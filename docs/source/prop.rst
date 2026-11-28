@@ -47,6 +47,19 @@ numerical propagator advances between samples without generating an
 interpolating ephemeris; ``result.ephemeris`` is ``None``. The returned samples
 still consume memory, as do event logs when enabled.
 
+**When to prefer direct mode:** Use it when the requested times are known
+in advance and the resulting state and derivative series comfortably fit in
+memory, for example for plotting or comparing trajectories. Numerical
+propagation does not retain interpolation steps for later queries.
+
+**When to avoid it:** For large sample or derivative series, use callback
+mode to process samples without retaining them in the result. If you need
+to query a trajectory repeatedly at additional times, use the two-step
+workflow instead; direct mode has no reusable trajectory and another
+one-step call must propagate again. The two-step numerical and DSST
+workflows store an interpolating ephemeris, which can require substantial
+memory; analytical propagators evaluate their model directly.
+
 Times may be absolute or relative to the initial epoch (or to ``reftime`` if
 given). Supply a scalar or a nonempty one-dimensional, nondecreasing sequence
 at or after the initial epoch. ``include_init=True`` prepends the initial epoch
@@ -104,6 +117,17 @@ result's ``states``, ``derivatives``, and ``ephemeris`` are ``None``, while
 termination information and event transitions remain available. Callback
 mode does not generate an interpolating ephemeris. The requested times, event
 logs, and anything retained by the callback still consume memory.
+
+**When to prefer callback mode:** Use it for large sample or derivative
+series that can be processed incrementally, such as writing samples to a file
+or updating summary statistics. It avoids retaining those series in the
+result, provided the callback does not accumulate them itself.
+
+**When to avoid it:** If you need the complete series in memory for analysis,
+direct mode is simpler. Callback mode is also unsuitable for querying
+additional times after the run without propagating again; use the two-step
+workflow when reusable trajectory access is needed. A slow callback runs
+synchronously and delays propagation.
 
 Two-Step Propagation
 --------------------
