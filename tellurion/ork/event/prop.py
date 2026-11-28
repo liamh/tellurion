@@ -7,19 +7,23 @@ from tellurion.ork import ensure_orekit_initialized
 ensure_orekit_initialized()
 
 from org.orekit.propagation import SpacecraftState
-from org.orekit.propagation.events import AltitudeDetector
+from org.orekit.propagation.events import AltitudeDetector, EventsLogger
 
 from . import eclipse, visibility
 
 
-def _add_pre(events, propagator, forceenv):
+def _add_pre(events, propagator, forceenv, log_altitude=False):
     """Add detectors and loggers for all events."""
     # Altitude detector to stop propagating if too low; this should always be present
-    propagator.addEventDetector(AltitudeDetector(float(events["altitude"].si.value), \
-                                                 forceenv["sphalt"]))
+    altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv["sphalt"])
+    altitude_logger = EventsLogger() if log_altitude else None
+    propagator.addEventDetector(
+        altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
+    )
     # Make the detectors and loggers
-    return {"eclipse": eclipse._mkdetlog(events, propagator, forceenv), \
-            "visibility": visibility._mkdetlog(events, propagator, forceenv)}
+    return {"eclipse": eclipse._mkdetlog(events, propagator, forceenv),
+            "visibility": visibility._mkdetlog(events, propagator, forceenv),
+            "altitude": altitude_logger}
 
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""

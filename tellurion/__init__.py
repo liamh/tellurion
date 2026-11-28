@@ -51,6 +51,8 @@ from tellurion.core import (
     PositionBase,
     PositionT,
     PositionVelocityT,
+    PropagationDerivatives,
+    PropagationResult,
     azelrange,
     circular,
     circeltma_names,
@@ -174,7 +176,7 @@ def prepare(*args, **kwargs):
 
 
 def propagate(*args, **kwargs):
-    """Execute a prepared Orekit-backed propagation."""
+    """Propagate an initial state or evaluate a prepared propagation."""
     return _ork_attr("propagate")(*args, **kwargs)
 
 
@@ -270,6 +272,8 @@ __all__ = [
     "PositionBase",
     "PositionT",
     "PositionVelocityT",
+    "PropagationDerivatives",
+    "PropagationResult",
     "abstime",
     "allplane",
     "azelrange",

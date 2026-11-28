@@ -15,10 +15,63 @@ multiple analytic and numerical methods. It supports:
 * **Numerical integration**: Full gravity model with optional atmospheric drag
 * **Event detection**: Eclipse, altitude termination, ground station visibility
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
+* **One-step direct workflow**: Propagate to requested times without storing an interpolating ephemeris
 * **Two-step workflow**: Prepare propagation, then propagate to arbitrary times
 
 Getting Started
 ===============
+
+One-Step Direct Propagation
+---------------------------
+
+Pass an initial state and requested times to :func:`tellurion.propagate`::
+
+    import astropy.units as u
+    import tellurion as tell
+
+    initial = tell.pvtcart([5740.1326835, 3314.06715, 0.,
+                            -2.7508268, 4.7645718, 5.5016537],
+                           tell.abstime('2025-01-01T00:00:00'))
+    result = tell.propagate(initial, [5, 10, 15]*u.min,
+                            propagator='numerical',
+                            forceenv=tell.setgravity(2, 0),
+                            mode='direct', include_init=False, output='pvt')
+    print(result.states)       # Reached requested samples
+    print(result.final_state)  # Actual final state, even if terminated early
+    print(result.termination_reason, result.unreached_times)
+
+Direct mode currently supports Keplerian and numerical propagators and
+osculating states only. ``mode='direct'`` is the default for an initial state;
+other modes and propagators are not yet supported in this workflow. The
+numerical propagator advances between samples without generating an
+interpolating ephemeris; ``result.ephemeris`` is ``None``. The returned samples
+still consume memory, as do event logs when enabled.
+
+Times may be absolute or relative to the initial epoch (or to ``reftime`` if
+given). Supply a scalar or a nonempty one-dimensional, nondecreasing sequence
+at or after the initial epoch. ``include_init=True`` prepends the initial epoch
+unless it is already the first requested time. A scalar request with
+``include_init=False`` produces a scalar PVT for ``output='pvt'`` or a
+one-row table for ``output='et'``; sequences produce a PVT series or table.
+The Earth-orbit propagators interpret the initial coordinates in their
+propagator frame; a supplied frame descriptor must match that frame.
+The output frame is available as ``result.frame``, including when the samples
+are an ephemeris table.
+
+``result.states`` contains reached requested samples, or ``None`` if none
+were reached. If the altitude detector stops propagation, the stop state is
+available as ``result.final_state``, ``termination_reason`` is ``'altitude'``,
+and remaining requested times are in ``unreached_times``. Eclipse and
+visibility transition outputs are in ``result.events`` under the same keys
+as in the two-step generator. If STM or drag-parameter Jacobians are enabled,
+``result.derivatives`` aligns with reached samples and
+``result.final_derivatives`` describes the actual final state. The STM shape
+is ``(6, 6)`` for a scalar request and ``(N, 6, 6)`` for a sequence; parameter
+Jacobians have shapes ``(6, P)`` and ``(N, 6, P)``. Parameter names, the
+reference time, and frame are included in the derivative object.
+
+Two-Step Propagation
+--------------------
 
 Basic Usage
 -----------
@@ -1081,6 +1134,10 @@ API Reference
 .. autofunction:: tellurion.prepare
 
 .. autofunction:: tellurion.propagate
+
+.. autoclass:: tellurion.PropagationResult
+
+.. autoclass:: tellurion.PropagationDerivatives
 
 .. autoclass:: tellurion.IntegratorOptions
 

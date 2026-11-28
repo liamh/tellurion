@@ -55,6 +55,8 @@ Adding new event detectors requires defining three support functions:
 """
 
 import astropy.units as u
+from astropy.time import Time
+import numpy as np
 
 from tellurion.ork import ensure_orekit_initialized
 
@@ -62,6 +64,7 @@ ensure_orekit_initialized()
 
 import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
+from org.orekit.frames import FramesFactory
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import PropagationType, SpacecraftState
 from org.orekit.propagation.analytical import (
@@ -76,7 +79,10 @@ from org.orekit.utils import (
 )
 
 import tellurion.astro.time as atime
-from tellurion.core import IntegratorOptions, MeanElementSetT, PositionVelocityT, element
+from tellurion.core import (
+    FrameDescriptor, IntegratorOptions, MeanElementSetT, PositionVelocityT,
+    PropagationDerivatives, PropagationResult, element,
+)
 from tellurion.ork.element import (
     _circularorbit,
     _equinoctialorbit,
@@ -84,6 +90,7 @@ from tellurion.ork.element import (
 )
 
 from . import convert, force, jacobian
+from .frame import resolve_orekit_frame
 from .event import prop as event
 
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
@@ -400,9 +407,12 @@ def _make_generator(getdatefrom, propfn):
     return generator
 
 
-def _configure_propagation(events, propagator, forceenv):
+def _configure_propagation(events, propagator, forceenv, log_altitude=False):
     """Attach event detectors and matrix harvesting without propagating."""
-    detlogs = event._add_pre(events, propagator, forceenv)
+    if log_altitude:
+        detlogs = event._add_pre(events, propagator, forceenv, log_altitude=True)
+    else:
+        detlogs = event._add_pre(events, propagator, forceenv)
     compute_pjac = force.compute_drag_pjac(forceenv)
     harvester = None
     if events.get("stm") or compute_pjac:
@@ -431,7 +441,174 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
     _execute_propagation(generator, proptime, events, configuration, reftime, output)
 
 
-def propagate(generator, reltimes, include_init=True, reftime="epoch", output="et"):
+def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch", output="et",
+              *, mode=None, propagator="auto", events=None, forceenv=None,
+              state_type=None, integrator_options=None, initial=None, times=None):
+    """Propagate an initial state directly, or evaluate a prepared generator.
+
+    For a new one-step run, pass an initial PVT or element set and a scalar
+    or nonempty one-dimensional sequence of times. Times may be relative to
+    ``reftime`` (the initial epoch by default) or absolute Astropy times.
+    They must be nondecreasing and not precede the initial epoch. With
+    ``include_init=True``, the initial epoch is prepended unless already
+    requested.
+
+    ``mode="direct"`` supports Keplerian and numerical propagators and
+    returns a `~tellurion.PropagationResult`. It does not generate an
+    interpolating ephemeris. ``output`` selects ``"pvt"`` or ``"et"`` for
+    the reached samples; the final state is always a scalar PVT. Altitude
+    termination leaves later samples in ``unreached_times``. Eclipse and
+    visibility transitions are in ``events``. STM and selected drag
+    parameter derivatives are aligned with the reached samples.
+
+    Passing a generator returned by `prepare` retains the two-step API and
+    returns the requested PVT or ephemeris table directly. The keyword-only
+    construction options are only available for one-step propagation.
+    ``initial`` and ``times`` are keyword aliases for ``generator`` and
+    ``reltimes``, respectively.
+    """
+    if initial is not None:
+        if generator is not None:
+            raise TypeError("specify either initial or generator, not both")
+        generator = initial
+    if times is not None:
+        if reltimes is not None:
+            raise TypeError("specify either times or reltimes, not both")
+        reltimes = times
+    if generator is None or reltimes is None:
+        raise TypeError("an initial state or generator and times are required")
+    if isinstance(generator, dict):
+        if (mode is not None or propagator != "auto" or events is not None
+                or forceenv is not None or state_type is not None
+                or integrator_options is not None):
+            raise ValueError("construction options cannot be used with a prepared generator")
+        return _propagate_prepared(generator, reltimes, include_init, reftime, output)
+    if mode not in (None, "direct"):
+        raise ValueError("only mode='direct' is currently supported")
+    return _propagate_direct(
+        generator, reltimes, include_init, reftime, output, propagator,
+        events, forceenv, state_type, integrator_options,
+    )
+
+
+def _propagate_direct(initstate, reltimes, include_init, reftime, output,
+                      propagator, events, forceenv, state_type, integrator_options):
+    if output not in ("pvt", "et"):
+        raise ValueError("output must be 'pvt' or 'et'")
+    forceenv = force.deffe if forceenv is None else forceenv
+    events = defev if events is None else events
+    if propagator == "auto":
+        propagator = _select_propagator(initstate, forceenv)
+    if propagator not in ("keplerian", "numerical"):
+        raise ValueError(f"direct mode does not yet support {propagator!r}")
+    if state_type not in (None, "osculating"):
+        raise ValueError("direct mode supports only osculating state output")
+    if integrator_options is not None:
+        if not isinstance(integrator_options, IntegratorOptions):
+            raise TypeError("integrator_options must be an IntegratorOptions instance")
+        integrator_options._validate_for(propagator)
+
+    if propagator == "numerical":
+        orbit, engine = _build_numerical(
+            initstate, forceenv, integrator_options or IntegratorOptions()
+        )
+        engine.setResetAtEnd(True)
+    else:
+        orbit, engine = _build_keplerian(initstate, forceenv)
+
+    frame = None
+    for axes, orekit_frame in (("EME2000", FramesFactory.getEME2000()),
+                               ("GCRF", FramesFactory.getGCRF())):
+        if orbit.getFrame().equals(orekit_frame):
+            frame = FrameDescriptor("Earth", axes)
+            break
+    input_frame = getattr(initstate, "frame", None)
+    if input_frame is not None and not orbit.getFrame().equals(resolve_orekit_frame(input_frame)):
+        raise ValueError("initial state frame does not match the propagator frame")
+    epoch = convert._abstime_from_okad(orbit.getDate())
+    reference = epoch if reftime == "epoch" else atime.abstime(reftime)
+    if not reference.isscalar:
+        raise ValueError("reftime must be scalar")
+    if ((isinstance(reltimes, (list, tuple)) and not reltimes)
+            or getattr(reltimes, "size", 1) == 0):
+        raise ValueError("reltimes must not be empty")
+    requested = atime.abstime(reltimes, reference)
+    if requested.ndim > 1:
+        raise ValueError("reltimes must be scalar or one-dimensional")
+    scalar = requested.isscalar and not include_init
+    if requested.isscalar:
+        requested = Time([requested])
+    offsets = (requested - epoch).to_value(u.s)
+    if not np.all(np.isfinite(offsets)):
+        raise ValueError("reltimes must be finite")
+    if np.any(offsets < -1e-6) or np.any(np.diff(offsets) < 0):
+        raise ValueError("direct mode requires nondecreasing times at or after the initial epoch")
+    if include_init and offsets[0] > 1e-6:
+        requested = atime.time_concat(epoch, requested)
+
+    generator = _make_generator(orbit, None)
+    detlogs, harvester, compute_pjac = _configure_propagation(
+        events, engine, forceenv, log_altitude=True
+    )
+    reached = []
+    final = None
+    stop_index = len(requested)
+    terminated = False
+    for index, when in enumerate(requested):
+        target = convert._abstime_to_okad(when)
+        final = engine.propagate(target)
+        reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
+        if reached_target:
+            reached.append(final)
+        if detlogs["altitude"].getLoggedEvents():
+            terminated = True
+            stop_index = index + int(reached_target)
+            break
+        if not reached_target:
+            raise RuntimeError("propagator stopped before the requested time without an altitude event")
+
+    event._add_post(detlogs, events, generator, reftime, output)
+    states = None
+    if reached:
+        samples = reached[0] if scalar and output == "pvt" else reached
+        pvt = convert._pvt(samples)
+        pvt.frame = frame
+        pvt.aux = event._evstates(generator, samples)
+        states = pvt if output == "pvt" else pvt.ephemeris()
+
+    def derivatives(samples, sample_times, is_scalar):
+        if harvester is None:
+            return None
+        stms = [jacobian.stm(harvester, state) for state in samples] if events.get("stm") else None
+        pjacs = [jacobian.pjac(harvester, state) for state in samples] if compute_pjac else None
+        if pjacs is not None and any(value is None for value in pjacs):
+            raise RuntimeError("Orekit did not provide the requested parameter Jacobian")
+        names = tuple(str(name) for name in harvester.getJacobiansColumnsNames()) if compute_pjac else ()
+        return PropagationDerivatives(
+            time=sample_times, reference_time=epoch,
+            stm=(stms[0] if is_scalar else np.stack(stms)) if stms is not None else None,
+            parameter_jacobian=(pjacs[0] if is_scalar else np.stack(pjacs)) if pjacs is not None else None,
+            parameter_names=names, frame=frame,
+        )
+
+    sample_times = (pvt.time[0] if scalar and not pvt.time.isscalar else pvt.time) if reached else None
+    final_time = convert._abstime_from_okad(final.getDate())
+    final_pvt = convert._pvt(final)
+    final_pvt.frame = frame
+    final_pvt.aux = event._evstates(generator, final)
+    return PropagationResult(
+        states=states, final_state=final_pvt, start_time=epoch,
+        requested_end_time=requested[-1],
+        termination_reason="altitude" if terminated else "completed",
+        unreached_times=requested[stop_index:], propagator=propagator,
+        mode="direct", state_type="osculating", frame=frame,
+        events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
+        derivatives=derivatives(reached, sample_times, scalar) if reached else None,
+        final_derivatives=derivatives([final], final_time, True),
+    )
+
+
+def _propagate_prepared(generator, reltimes, include_init=True, reftime="epoch", output="et"):
     """From an existing ephemeris generator, propagate to the time(s)
     relative to epoch of the initial state. The relative times must
     be quantities with physical type `'time'` , and if the size
