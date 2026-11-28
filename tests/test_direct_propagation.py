@@ -1,6 +1,14 @@
 """Short-arc tests for direct one-step propagation."""
 
+# Existing expected failures in test_prop.py are unrelated to these tests:
+# Brouwer-Lyddane convergence on leo2 is tracked at
+# https://forum.orekit.org/t/unable-to-compute-brouwer-lyddane-mean-parameters/5375/5?u=liamh
+# and an Orekit fix is in progress. Numerical propagation from circular
+# Keplerian elements has a singular Jacobian; circular elements also cannot
+# represent an equatorial orbit.
+
 import astropy.units as u
+from astropy.coordinates import EarthLocation
 from astropy.timeseries import TimeSeries
 import numpy as np
 import pytest
@@ -250,3 +258,201 @@ def test_prepared_api_remains_unchanged(leo1):
     assert isinstance(old, tell.PositionVelocityT)
     with pytest.raises(ValueError, match="construction options"):
         tell.propagate(gen, 1*u.min, mode="direct")
+
+
+@pytest.mark.parametrize("kind", ["keplerian", "numerical"])
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_callback_samples_match_direct(leo1, kind, output):
+    events = {"altitude": 125*u.km, "eclipse": [True, True], "visibility": [], "stm": True}
+    kwargs = dict(propagator=kind, forceenv=tell.setgravity(2, 0), events=events,
+                  output=output)
+    times = [20, 40, 40, 60, 80, 100]*u.min
+    expected = tell.propagate(leo1["pvt"], times, **kwargs)
+    received = []
+    result = tell.propagate(leo1["pvt"], times, mode="callback",
+                            callback=lambda state, deriv: received.append((state, deriv)),
+                            **kwargs)
+    expected_states = expected.states if output == "pvt" else expected.states.pvt()
+    assert len(received) == len(expected_states.time)
+    for i, (state, deriv) in enumerate(received):
+        assert isinstance(state, tell.PositionVelocityT if output == "pvt" else TimeSeries)
+        pvt = state if output == "pvt" else state.pvt()[0]
+        assert pvt.isscalar
+        assert abs((pvt.time - expected_states.time[i]).to_value(u.s)) < 1e-6
+        assert np.allclose(pvt.position_vector.to_value(u.m),
+                           expected_states.position_vector[i].to_value(u.m), atol=1e-5)
+        assert deriv.time.isscalar
+        assert np.allclose(deriv.stm, expected.derivatives.stm[i], rtol=1e-9, atol=1e-9)
+        if output == "pvt":
+            assert state.aux["eclipse"] == expected.states.aux["eclipse"].split()[i]
+        else:
+            assert state["eclipse"][0] == expected.states["eclipse"][i]
+    assert result.mode == "callback"
+    assert result.states is None and result.derivatives is None
+    assert result.ephemeris is None
+    assert result.termination_reason == "completed" and result.unreached_times.size == 0
+    assert np.allclose(result.final_derivatives.stm, expected.final_derivatives.stm)
+    assert result.events["sun transition"].time.size == expected.events["sun transition"].time.size
+
+
+def test_callback_jacobian_and_scalar_request(leo1):
+    forceenv = tell.dragforce(tell.setgravity(2, 0), "hp", [1.0, True])
+    events = {"altitude": 125*u.km, "eclipse": [], "visibility": [], "stm": True}
+    options = dict(include_init=False, forceenv=forceenv, events=events,
+                   propagator="numerical", output="pvt")
+    expected = tell.propagate(leo1["pvt"], 2*u.min, **options)
+    received = []
+    result = tell.propagate(leo1["pvt"], 2*u.min, mode="callback",
+                            callback=lambda state, deriv: received.append((state, deriv)),
+                            **options)
+    assert len(received) == 1
+    state, deriv = received[0]
+    assert state.isscalar and deriv.time.isscalar
+    assert deriv.parameter_jacobian.shape == (6, 1)
+    assert deriv.parameter_names == expected.derivatives.parameter_names
+    assert np.allclose(deriv.parameter_jacobian, expected.derivatives.parameter_jacobian)
+    assert np.allclose(result.final_derivatives.parameter_jacobian, deriv.parameter_jacobian)
+
+
+def test_callback_visibility_labels_and_transitions(leo1):
+    station = tell.observer_location(EarthLocation.from_geodetic(0*u.deg, 45*u.deg),
+                                     "Station")
+    events = {"altitude": 125*u.km, "eclipse": [], "visibility": [station]}
+    times = np.arange(1, 49)*30*u.min
+    expected = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt",
+                              events=events)
+    labels = []
+    result = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt",
+                            events=events, mode="callback",
+                            callback=lambda state, deriv: labels.append(
+                                state.aux["Station visibility"]))
+    assert labels == expected.states.aux["Station visibility"].split()
+    actual_transition = result.events["visibility"]["Station"]
+    expected_transition = expected.events["visibility"]["Station"]
+    assert actual_transition is not None
+    assert np.allclose((actual_transition.time - expected_transition.time).to_value(u.s), 0,
+                       atol=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["keplerian", "numerical"])
+def test_callback_early_altitude_termination(kind):
+    initial = tell.kepler(
+        tell.allplane({"altper": 160*u.km, "altapo": 20250*u.km,
+                       "inc": 28.5*u.deg, "argper": 0*u.deg,
+                       "raan": 0*u.deg, "ma": 180*u.deg}),
+        tell.abstime("2026-01-01 08:05:00"),
+    ).pvt()
+    options = dict(events={"altitude": 5000*u.km, "eclipse": [], "visibility": []},
+                   forceenv=tell.setgravity(2, 0), propagator=kind,
+                   include_init=False, output="pvt")
+    direct = tell.propagate(initial, [1, 4, 5]*u.hour, **options)
+    received = []
+    result = tell.propagate(initial, [1, 4, 5]*u.hour, mode="callback",
+                            callback=lambda state, deriv: received.append((state, deriv)),
+                            **options)
+    assert len(received) == 1 and received[0][1] is None
+    assert result.termination_reason == "altitude"
+    assert result.unreached_times.size == 2
+    assert abs((result.final_state.time - direct.final_state.time).to_value(u.s)) < 1e-6
+    received.clear()
+    result = tell.propagate(initial, [4, 5]*u.hour, mode="callback",
+                            callback=lambda state, deriv: received.append(state), **options)
+    assert not received and result.unreached_times.size == 2
+
+
+def test_callback_argument_validation_and_errors(leo1):
+    initial = leo1["pvt"]
+    with pytest.raises(TypeError, match="callable callback"):
+        tell.propagate(initial, 1*u.min, mode="callback")
+    with pytest.raises(TypeError, match="callable callback"):
+        tell.propagate(initial, 1*u.min, mode="callback", callback=123)
+    with pytest.raises(ValueError, match="only supported"):
+        tell.propagate(initial, 1*u.min, callback=lambda *_: None)
+    gen = tell.prepare(initial, 2*u.min, propagator="keplerian")
+    with pytest.raises(ValueError, match="construction options"):
+        tell.propagate(gen, 1*u.min, callback=lambda *_: None)
+    calls = []
+
+    def fail(state, derivatives):
+        calls.append(state.time)
+        raise RuntimeError("callback failed")
+
+    with pytest.raises(RuntimeError, match="callback failed"):
+        tell.propagate(initial, [1, 2]*u.min, include_init=False, output="pvt",
+                       mode="callback", callback=fail)
+    assert len(calls) == 1
+
+
+def test_callback_does_not_accumulate_samples_or_generate_ephemeris(leo1, monkeypatch):
+    from tellurion.ork import prop
+
+    build = prop._build_numerical
+    original_convert = prop.convert._pvt
+
+    class NoEphemeris:
+        def __init__(self, wrapped):
+            self.wrapped = wrapped
+
+        def __getattr__(self, name):
+            if name == "getEphemerisGenerator":
+                raise AssertionError("callback mode must not generate an ephemeris")
+            return getattr(self.wrapped, name)
+
+    def build_without_ephemeris(*args):
+        orbit, engine = build(*args)
+        return orbit, NoEphemeris(engine)
+
+    def no_batch_conversion(states, *args, **kwargs):
+        if isinstance(states, list) and len(states) > 1:
+            raise AssertionError("callback mode must not batch sample states")
+        return original_convert(states, *args, **kwargs)
+
+    monkeypatch.setattr(prop, "_build_numerical", build_without_ephemeris)
+    monkeypatch.setattr(prop.convert, "_pvt", no_batch_conversion)
+    count = 0
+
+    def consume(state, deriv):
+        nonlocal count
+        count += 1
+        assert deriv is not None
+
+    result = tell.propagate(
+        leo1["pvt"], np.arange(30)*u.s, include_init=False, output="et",
+        mode="callback", callback=consume, propagator="numerical",
+        forceenv=tell.setgravity(2, 0),
+        events={"altitude": 125*u.km, "eclipse": [], "visibility": [], "stm": True},
+    )
+    assert count == 30
+    assert result.states is None and result.derivatives is None
+
+
+def test_callback_runs_before_next_propagation(leo1, monkeypatch):
+    from tellurion.ork import prop
+
+    original = prop._build_keplerian
+    counts = {"propagated": 0, "delivered": 0}
+
+    class ObservedEngine:
+        def __init__(self, wrapped):
+            self.wrapped = wrapped
+
+        def __getattr__(self, name):
+            return getattr(self.wrapped, name)
+
+        def propagate(self, target):
+            assert counts["propagated"] == counts["delivered"]
+            counts["propagated"] += 1
+            return self.wrapped.propagate(target)
+
+    def build(*args):
+        orbit, engine = original(*args)
+        return orbit, ObservedEngine(engine)
+
+    def consume(state, deriv):
+        assert counts["propagated"] == counts["delivered"] + 1
+        counts["delivered"] += 1
+
+    monkeypatch.setattr(prop, "_build_keplerian", build)
+    tell.propagate(leo1["pvt"], [1, 2, 3]*u.min, include_init=False,
+                   propagator="keplerian", mode="callback", callback=consume)
+    assert counts == {"propagated": 3, "delivered": 3}

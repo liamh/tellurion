@@ -31,6 +31,16 @@ def _add_post(detlogs, events, generator, reftime, output):
     visibility._gentrans(detlogs["visibility"], events, generator, reftime, output)
     return generator
 
+
+def _register_detectors(detlogs, events, generator):
+    """Make detectors available for labeling states before propagation ends."""
+    if detlogs["eclipse"]:
+        generator["event detectors"]["eclipse"] = detlogs["eclipse"][0]
+    generator["event detectors"]["visibility"] = {
+        location["name"]: detector
+        for location, (detector, _) in zip(events["visibility"], detlogs["visibility"])
+    }
+
 # Replace _ephemeris with _evstates, which does not convert the pvt, just generates the event states
 def _evstates(generator, spacecraft_states):
     """Create the aux dictionary with event states."""

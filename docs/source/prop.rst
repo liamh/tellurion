@@ -15,7 +15,7 @@ multiple analytic and numerical methods. It supports:
 * **Numerical integration**: Full gravity model with optional atmospheric drag
 * **Event detection**: Eclipse, altitude termination, ground station visibility
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
-* **One-step direct workflow**: Propagate to requested times without storing an interpolating ephemeris
+* **One-step direct and callback workflows**: Propagate to requested times without storing an interpolating ephemeris
 * **Two-step workflow**: Prepare propagation, then propagate to arbitrary times
 
 Getting Started
@@ -40,9 +40,9 @@ Pass an initial state and requested times to :func:`tellurion.propagate`::
     print(result.final_state)  # Actual final state, even if terminated early
     print(result.termination_reason, result.unreached_times)
 
-Direct mode currently supports Keplerian and numerical propagators and
-osculating states only. ``mode='direct'`` is the default for an initial state;
-other modes and propagators are not yet supported in this workflow. The
+Direct and callback modes currently support Keplerian and numerical
+propagators and osculating states only. ``mode='direct'`` is the default for
+an initial state; other modes and propagators are not yet supported. The
 numerical propagator advances between samples without generating an
 interpolating ephemeris; ``result.ephemeris`` is ``None``. The returned samples
 still consume memory, as do event logs when enabled.
@@ -69,6 +69,41 @@ as in the two-step generator. If STM or drag-parameter Jacobians are enabled,
 is ``(6, 6)`` for a scalar request and ``(N, 6, 6)`` for a sequence; parameter
 Jacobians have shapes ``(6, P)`` and ``(N, 6, P)``. Parameter names, the
 reference time, and frame are included in the derivative object.
+
+One-Step Callback Propagation
+-----------------------------
+
+Use ``mode='callback'`` to process each reached sample without accumulating
+the state and derivative series in the result::
+
+    def consume(state, derivatives):
+        print(state.time, state.position_vector)
+        if derivatives is not None:
+            print(derivatives.stm)
+
+    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    result = tell.propagate(initial, [5, 10, 15]*u.min,
+                            propagator='numerical',
+                            forceenv=tell.setgravity(2, 0), events=events,
+                            mode='callback', callback=consume,
+                            include_init=False, output='pvt')
+    print(result.final_state, result.termination_reason)
+
+The callable is invoked synchronously as ``callback(state, derivatives)`` at
+each reached requested time, in order, not at every Orekit integration step.
+It receives a scalar PVT when ``output='pvt'`` or a one-row TimeSeries when
+``output='et'`` (the default), with the same event labels as direct mode.
+Derivatives are scalar :class:`~tellurion.PropagationDerivatives` objects, or
+``None`` when not requested. Callback return values are ignored; exceptions
+stop the run and propagate to the caller.
+
+The same time ordering and ``include_init`` rules as direct mode apply. An
+altitude stop between requested times is not delivered as a sample; it is
+available in ``result.final_state`` and ``result.final_derivatives``. The
+result's ``states``, ``derivatives``, and ``ephemeris`` are ``None``, while
+termination information and event transitions remain available. Callback
+mode does not generate an interpolating ephemeris. The requested times, event
+logs, and anything retained by the callback still consume memory.
 
 Two-Step Propagation
 --------------------

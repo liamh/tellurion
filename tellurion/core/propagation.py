@@ -32,15 +32,16 @@ class PropagationDerivatives:
 class PropagationResult:
     """Result of a one-step propagation.
 
-    ``states`` contains reached requested samples in the selected output
-    format, or None if no requested time was reached. ``final_state`` is a
+    In direct mode, ``states`` contains reached requested samples in the
+    selected output format, or None if none were reached. In callback mode,
+    ``states`` and ``derivatives`` are always None. ``final_state`` is a
     scalar PVT at the actual end, including an early termination point.
     ``unreached_times`` is an Astropy Time array. ``events`` contains the
     transition outputs using the same keys as the two-step generator.
     Derivatives align with ``states``; ``final_derivatives`` describes
     ``final_state`` even when termination occurs between requested samples.
     ``frame`` identifies the propagated Cartesian frame when known. Direct
-    mode does not produce a reusable ``ephemeris``.
+    and callback modes do not produce a reusable ``ephemeris``.
     """
 
     states: PositionVelocityT | TimeSeries | None

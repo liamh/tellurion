@@ -443,7 +443,8 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
 
 def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch", output="et",
               *, mode=None, propagator="auto", events=None, forceenv=None,
-              state_type=None, integrator_options=None, initial=None, times=None):
+              state_type=None, integrator_options=None, initial=None, times=None,
+              callback=None):
     """Propagate an initial state directly, or evaluate a prepared generator.
 
     For a new one-step run, pass an initial PVT or element set and a scalar
@@ -453,13 +454,25 @@ def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch",
     ``include_init=True``, the initial epoch is prepended unless already
     requested.
 
-    ``mode="direct"`` supports Keplerian and numerical propagators and
+    ``mode="direct"`` and ``mode="callback"`` support Keplerian and numerical
+    propagators and
     returns a `~tellurion.PropagationResult`. It does not generate an
     interpolating ephemeris. ``output`` selects ``"pvt"`` or ``"et"`` for
     the reached samples; the final state is always a scalar PVT. Altitude
     termination leaves later samples in ``unreached_times``. Eclipse and
     visibility transitions are in ``events``. STM and selected drag
     parameter derivatives are aligned with the reached samples.
+
+    In callback mode, ``callback`` must be callable and is invoked as
+    ``callback(state, derivatives)`` once per reached requested time,
+    including the initial epoch if requested. ``state`` is a scalar PVT for
+    ``output="pvt"`` or a one-row TimeSeries for ``output="et"``;
+    ``derivatives`` is a scalar `~tellurion.PropagationDerivatives` or None.
+    Calls happen synchronously in requested order, not at every Orekit
+    integrator step. Callback exceptions propagate to the caller. The result
+    does not retain sampled states or derivatives; final metadata and event
+    transitions remain available. No callback is made for an unrequested
+    altitude stop state.
 
     Passing a generator returned by `prepare` retains the two-step API and
     returns the requested PVT or ephemeris table directly. The keyword-only
@@ -480,19 +493,26 @@ def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch",
     if isinstance(generator, dict):
         if (mode is not None or propagator != "auto" or events is not None
                 or forceenv is not None or state_type is not None
-                or integrator_options is not None):
+                or integrator_options is not None or callback is not None):
             raise ValueError("construction options cannot be used with a prepared generator")
         return _propagate_prepared(generator, reltimes, include_init, reftime, output)
-    if mode not in (None, "direct"):
-        raise ValueError("only mode='direct' is currently supported")
+    if mode not in (None, "direct", "callback"):
+        raise ValueError("only mode='direct' or 'callback' is currently supported")
+    mode = mode or "direct"
+    if mode == "callback":
+        if not callable(callback):
+            raise TypeError("mode='callback' requires a callable callback")
+    elif callback is not None:
+        raise ValueError("callback is only supported with mode='callback'")
     return _propagate_direct(
         generator, reltimes, include_init, reftime, output, propagator,
-        events, forceenv, state_type, integrator_options,
+        events, forceenv, state_type, integrator_options, mode, callback,
     )
 
 
 def _propagate_direct(initstate, reltimes, include_init, reftime, output,
-                      propagator, events, forceenv, state_type, integrator_options):
+                      propagator, events, forceenv, state_type, integrator_options,
+                      mode, callback):
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     forceenv = force.deffe if forceenv is None else forceenv
@@ -500,9 +520,9 @@ def _propagate_direct(initstate, reltimes, include_init, reftime, output,
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
     if propagator not in ("keplerian", "numerical"):
-        raise ValueError(f"direct mode does not yet support {propagator!r}")
+        raise ValueError(f"{mode} mode does not yet support {propagator!r}")
     if state_type not in (None, "osculating"):
-        raise ValueError("direct mode supports only osculating state output")
+        raise ValueError(f"{mode} mode supports only osculating state output")
     if integrator_options is not None:
         if not isinstance(integrator_options, IntegratorOptions):
             raise TypeError("integrator_options must be an IntegratorOptions instance")
@@ -542,7 +562,7 @@ def _propagate_direct(initstate, reltimes, include_init, reftime, output,
     if not np.all(np.isfinite(offsets)):
         raise ValueError("reltimes must be finite")
     if np.any(offsets < -1e-6) or np.any(np.diff(offsets) < 0):
-        raise ValueError("direct mode requires nondecreasing times at or after the initial epoch")
+        raise ValueError(f"{mode} mode requires nondecreasing times at or after the initial epoch")
     if include_init and offsets[0] > 1e-6:
         requested = atime.time_concat(epoch, requested)
 
@@ -550,31 +570,7 @@ def _propagate_direct(initstate, reltimes, include_init, reftime, output,
     detlogs, harvester, compute_pjac = _configure_propagation(
         events, engine, forceenv, log_altitude=True
     )
-    reached = []
-    final = None
-    stop_index = len(requested)
-    terminated = False
-    for index, when in enumerate(requested):
-        target = convert._abstime_to_okad(when)
-        final = engine.propagate(target)
-        reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
-        if reached_target:
-            reached.append(final)
-        if detlogs["altitude"].getLoggedEvents():
-            terminated = True
-            stop_index = index + int(reached_target)
-            break
-        if not reached_target:
-            raise RuntimeError("propagator stopped before the requested time without an altitude event")
-
-    event._add_post(detlogs, events, generator, reftime, output)
-    states = None
-    if reached:
-        samples = reached[0] if scalar and output == "pvt" else reached
-        pvt = convert._pvt(samples)
-        pvt.frame = frame
-        pvt.aux = event._evstates(generator, samples)
-        states = pvt if output == "pvt" else pvt.ephemeris()
+    event._register_detectors(detlogs, events, generator)
 
     def derivatives(samples, sample_times, is_scalar):
         if harvester is None:
@@ -591,6 +587,41 @@ def _propagate_direct(initstate, reltimes, include_init, reftime, output,
             parameter_names=names, frame=frame,
         )
 
+    reached = []
+    final = None
+    stop_index = len(requested)
+    terminated = False
+    for index, when in enumerate(requested):
+        target = convert._abstime_to_okad(when)
+        final = engine.propagate(target)
+        reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
+        if reached_target:
+            if mode == "direct":
+                reached.append(final)
+            else:
+                sample = convert._pvt(final if output == "pvt" else [final])
+                sample.frame = frame
+                sample.aux = event._evstates(generator, final)
+                sample_time = sample.time if output == "pvt" else sample.time[0]
+                sample_derivatives = derivatives([final], sample_time, True)
+                callback(sample if output == "pvt" else sample.ephemeris(),
+                         sample_derivatives)
+        if detlogs["altitude"].getLoggedEvents():
+            terminated = True
+            stop_index = index + int(reached_target)
+            break
+        if not reached_target:
+            raise RuntimeError("propagator stopped before the requested time without an altitude event")
+
+    event._add_post(detlogs, events, generator, reftime, output)
+    states = None
+    if reached:
+        samples = reached[0] if scalar and output == "pvt" else reached
+        pvt = convert._pvt(samples)
+        pvt.frame = frame
+        pvt.aux = event._evstates(generator, samples)
+        states = pvt if output == "pvt" else pvt.ephemeris()
+
     sample_times = (pvt.time[0] if scalar and not pvt.time.isscalar else pvt.time) if reached else None
     final_time = convert._abstime_from_okad(final.getDate())
     final_pvt = convert._pvt(final)
@@ -601,7 +632,7 @@ def _propagate_direct(initstate, reltimes, include_init, reftime, output,
         requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
         unreached_times=requested[stop_index:], propagator=propagator,
-        mode="direct", state_type="osculating", frame=frame,
+        mode=mode, state_type="osculating", frame=frame,
         events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
