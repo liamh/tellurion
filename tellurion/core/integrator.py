@@ -18,14 +18,27 @@ class IntegratorOptions:
 
     Parameters
     ----------
-    min_step, max_step, initial_step : `~astropy.units.Quantity`
-        Positive scalar times. The initial step must lie within the limits.
+    min_step : `~astropy.units.Quantity`, default 0.001 s
+        Minimum adaptive integration step for numerical and DSST propagation.
+    max_step : `~astropy.units.Quantity`, default 1000 s
+        Maximum adaptive integration step for numerical and DSST propagation.
+    initial_step : `~astropy.units.Quantity`, default 60 s
+        Starting integration step for numerical and DSST propagation. Must
+        lie between ``min_step`` and ``max_step``.
     position_tolerance : `~astropy.units.Quantity`
-        Positive scalar length used to derive integrator tolerances.
-    mean_conversion_tolerance : float
-        Positive convergence threshold for Brouwer-Lyddane mean conversion.
-    mean_conversion_max_iterations : int
-        Maximum number of iterations in Brouwer-Lyddane mean conversion.
+        Positive scalar length used to derive numerical and DSST integrator
+        tolerances; default 0.001 m.
+    mean_conversion_tolerance : float, default 1e-5
+        Dimensionless convergence threshold for Brouwer-Lyddane conversion.
+    mean_conversion_max_iterations : int, default 500
+        Maximum iterations for each Brouwer-Lyddane mean conversion.
+
+    Notes
+    -----
+    Quantities must be finite positive scalars with compatible units. Non-default
+    controls not used by the selected propagator are rejected; Keplerian and
+    SGP4 reject the options object altogether. See :ref:`prop-numerical-controls`
+    for tuning guidance and examples.
     """
 
     min_step: u.Quantity = field(default_factory=lambda: 0.001 * u.s)

@@ -143,7 +143,9 @@ def prepare(
     integrator_options : `~tellurion.IntegratorOptions`, optional
         Numerical and DSST integration controls or Brouwer-Lyddane
         mean-conversion controls. The defaults preserve the existing behavior.
-        Unsupported non-default controls are rejected.
+        Unsupported non-default controls are rejected; Keplerian and SGP4
+        reject this argument. See :ref:`prop-numerical-controls` for option
+        definitions and tuning guidance.
     """
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)

@@ -61,29 +61,114 @@ initial state type and force environment::
     gen = tell.prepare(initstate, proptime, propagator='numerical',
                       forceenv=tell.setgravity(20, 20))
 
+.. _prop-numerical-controls:
+
 Numerical Controls
 ------------------
 
-``IntegratorOptions`` configures the numerical controls used during
-preparation. Numerical and DSST propagation use the step limits, initial
-step and position tolerance::
+:class:`tellurion.IntegratorOptions` sets the numerical controls used by
+:func:`tellurion.prepare`. Omitting it preserves the defaults below.
+Options are per run; changing one does not change the defaults for other
+runs. ``gen['integrator_options']`` records the effective options for
+numerical, DSST and Brouwer-Lyddane runs.
 
-    options = tell.IntegratorOptions(
-        min_step=0.01*u.s, max_step=300*u.s, initial_step=30*u.s,
-        position_tolerance=1*u.m,
-    )
+.. list-table:: Options and applicability
+   :header-rows: 1
+   :widths: 23 14 23 40
+
+   * - Option
+     - Default
+     - Propagators
+     - Meaning
+   * - ``min_step``
+     - 0.001 s
+     - Numerical, DSST
+     - Minimum adaptive integration step.
+   * - ``max_step``
+     - 1000 s
+     - Numerical, DSST
+     - Maximum adaptive integration step.
+   * - ``initial_step``
+     - 60 s
+     - Numerical, DSST
+     - Starting step size; subsequent steps are adapted by the integrator.
+   * - ``position_tolerance``
+     - 0.001 m
+     - Numerical, DSST
+     - Position-error scale from which Orekit derives absolute and relative
+       integration tolerances for the initial orbit.
+   * - ``mean_conversion_tolerance``
+     - ``1e-5``
+     - Brouwer-Lyddane
+     - Dimensionless convergence threshold used in conversion from
+       osculating to Brouwer-Lyddane mean elements.
+   * - ``mean_conversion_max_iterations``
+     - 500
+     - Brouwer-Lyddane
+     - Maximum iterations allowed for each mean-element conversion.
+
+The four integration controls must be finite, positive scalar Astropy
+quantities with time or length units as appropriate, and
+``min_step <= initial_step <= max_step``. The conversion tolerance must be
+a finite positive number and the iteration limit a positive integer.
+Quantities are stored in seconds or metres. Options are immutable; create a
+new object to change them.
+
+Numerical and DSST integration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Both use an adaptive Dormand-Prince integrator. It chooses steps between the
+minimum and maximum according to its error estimates; ``initial_step`` is
+only the starting choice. These are **internal integration steps**, not
+the times requested from ``tell.propagate``. In particular, ``max_step``
+does not set the spacing of returned samples or configure event-detector
+checking intervals.
+
+For example, to cap internal steps at five minutes while keeping the other
+defaults::
+
+    options = tell.IntegratorOptions(max_step=300*u.s)
     gen = tell.prepare(initstate, 1*u.day, propagator='numerical',
                        forceenv=tell.setgravity(20, 20),
                        integrator_options=options)
+    samples = tell.propagate(gen, [10*u.min, 40*u.min], output='pvt')
 
-The defaults are 0.001 s minimum, 1000 s maximum, 60 s initial step and
-0.001 m position tolerance. Orekit uses the position tolerance to derive
-integration tolerances; it is not a bound on the final position error. Step
-sizes and position tolerance must be positive scalar quantities, and the
-initial step must lie between the minimum and maximum.
+The same integration controls apply to both the osculating and mean runs
+when DSST mean output requires two propagations.
 
-For Brouwer-Lyddane, the same options object controls mean-orbit conversion
-instead::
+Start with the defaults and vary one control at a time:
+
+* **Position tolerance:** A smaller value generally makes the integrator
+  work harder; a larger one may be faster but less precise. Orekit derives
+  tolerances for the state components from this scale and the initial orbit.
+  These are local error estimates, not a guarantee of final position error.
+* **Maximum step:** Reduce it if a convergence comparison suggests that
+  limiting step size matters for the trajectory or quantities of interest.
+  A smaller cap generally costs more time and, for stored numerical/DSST
+  ephemerides, can increase memory use.
+* **Minimum step:** Lower it only if the integrator needs smaller steps to
+  meet its tolerances; this can substantially increase runtime. An
+  integration that cannot proceed within the allowed limits can fail.
+* **Initial step:** Adjust it if the default is unsuitable near the start;
+  the adaptive integrator subsequently chooses its own steps. Keep it
+  between the minimum and maximum.
+
+To assess a choice, repeat the same propagation with a tighter position
+tolerance and, separately, a smaller maximum step. Compare position and
+velocity at the same epochs and any relevant event times or derivatives.
+Choose settings whose changes are acceptably small for the application.
+This tests numerical sensitivity, not physical accuracy: force-model
+uncertainty and initial-state error remain, and DSST's averaged model differs
+from numerical integration. Compare osculating states when comparing physical
+trajectories.
+
+Brouwer-Lyddane mean conversion
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Brouwer-Lyddane is analytic, so it does not use integration step controls.
+It does use an iterative conversion from osculating to mean elements when
+building the propagator. If ``state_type='mean'``, Tellurion also performs
+that conversion for output states. Both use the following controls::
 
     options = tell.IntegratorOptions(
         mean_conversion_tolerance=1e-6,
@@ -91,13 +176,31 @@ instead::
     )
     gen = tell.prepare(initstate, 1*u.day, propagator='brouwer-lyddane',
                        forceenv=tell.setgravity(5, 0),
-                       integrator_options=options)
+                       state_type='mean', integrator_options=options)
 
-The conversion defaults are ``1e-5`` and 500 iterations. Non-default
-controls that do not apply to the selected propagator are rejected; options
-are not supported for Keplerian or SGP4 propagation. The effective options
-are available as ``gen['integrator_options']``. The multibody propagator has
-separate tolerance and step arguments.
+The conversion tolerance is a dimensionless scale for Orekit's convergence
+tests on the element corrections; it is not an error in metres or a bound
+on the propagated trajectory. A smaller threshold requires closer
+convergence and can take more iterations or fail to converge. The iteration
+limit is a cap, not a target: increasing it may help a slowly converging
+conversion but does not guarantee success. Relaxing the threshold may allow
+convergence at the expense of conversion precision.
+
+Start with the defaults. If conversion fails, examine the orbit and model
+assumptions as well as the iteration limit; do not assume that increasing
+the limit fixes every failure. If changing either control, compare the
+resulting mean elements and corresponding propagated states at relevant
+epochs with a tighter, converged run. Mean elements are model-specific.
+
+Unsupported options
+~~~~~~~~~~~~~~~~~~~
+
+Non-default conversion controls are rejected for numerical and DSST runs;
+non-default integration controls are rejected for Brouwer-Lyddane. With
+``propagator='auto'``, this check applies to the selected propagator. Passing
+any ``IntegratorOptions`` to Keplerian or SGP4 is rejected, even if it
+contains only defaults. Multibody propagation uses separate tolerance and
+step arguments; these options do not apply to it.
 
 .. _propagators:
 
@@ -940,6 +1043,8 @@ API Reference
 .. autofunction:: tellurion.prepare
 
 .. autofunction:: tellurion.propagate
+
+.. autoclass:: tellurion.IntegratorOptions
 
 .. autofunction:: tellurion.setgravity
 
