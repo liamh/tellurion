@@ -24,7 +24,9 @@ from tellurion.core.element import (
 )
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.integrator import IntegratorOptions
-from tellurion.core.propagation import PropagationDerivatives, PropagationResult
+from tellurion.core.propagation import (
+    PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
+)
 from tellurion.core.geog import earthloc, nullisland, observer_location
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
@@ -59,7 +61,9 @@ __all__ = [
     "PositionT",
     "PositionVelocityT",
     "PropagationDerivatives",
+    "PropagationEphemeris",
     "PropagationResult",
+    "PropagationSample",
     "azelrange",
     "circular",
     "circeltma_names",

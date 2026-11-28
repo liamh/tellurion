@@ -1,6 +1,7 @@
 """Result types for one-step propagation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Callable
 
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
@@ -12,12 +13,31 @@ from .frame import FrameDescriptor
 
 @dataclass
 class PropagationDerivatives:
-    """Cartesian derivatives at the associated state time(s).
+    """Osculating Cartesian derivatives at the associated state time(s).
 
-    ``stm`` has shape (6, 6) for a scalar time or (N, 6, 6) for a
-    sequence. ``parameter_jacobian``, when available, has corresponding
-    shape (6, P) or (N, 6, P). The derivatives are with respect to the
-    initial Cartesian state and selected force parameters, respectively.
+    Attributes
+    ----------
+    time : `~astropy.time.Time`
+        Scalar or vector of sample times, aligned with the matrices.
+    reference_time : `~astropy.time.Time`
+        Initial state epoch, relative to which the STM is computed.
+    stm : `~numpy.ndarray` or None
+        Derivative of the state with respect to the initial state, shape
+        ``(6, 6)`` for a scalar or ``(N, 6, 6)`` for a sequence.
+    parameter_jacobian : `~numpy.ndarray` or None
+        Derivative of the state with respect to selected force parameters,
+        shape ``(6, P)`` for a scalar or ``(N, 6, P)`` for a sequence.
+    parameter_names : tuple of str
+        Orekit names in Jacobian column order; empty if none were selected.
+    frame : `~tellurion.FrameDescriptor` or None
+        Frame of the Cartesian states, if known.
+
+    Notes
+    -----
+    State rows and STM columns are ordered ``x, y, z, vx, vy, vz`` in
+    meters and meters per second. The arrays do not carry units. Each
+    Jacobian column is differentiated with respect to its named parameter.
+    A matrix is None when that derivative was not requested.
     """
 
     time: Time
@@ -29,19 +49,75 @@ class PropagationDerivatives:
 
 
 @dataclass
+class PropagationSample:
+    """States and aligned derivatives returned by an ephemeris query.
+
+    ``states`` is a scalar or series PVT or a TimeSeries, depending on the
+    query and its ``output``. ``derivatives`` is None if none were requested
+    when the ephemeris was generated.
+    """
+
+    states: PositionVelocityT | TimeSeries
+    derivatives: PropagationDerivatives | None
+
+
+@dataclass
+class PropagationEphemeris:
+    """Reusable bounded trajectory, including requested derivatives.
+
+    ``start_time`` and ``end_time`` are inclusive absolute bounds. Relative
+    query times are measured from ``epoch``, the initial state time.
+    """
+
+    start_time: Time
+    end_time: Time
+    epoch: Time
+    _evaluate: Callable[[object, str], PropagationSample] = field(repr=False, compare=False)
+
+    def at(self, times, output="pvt"):
+        """Evaluate the trajectory and its requested derivatives.
+
+        Parameters
+        ----------
+        times : time or sequence of times
+            Absolute times or times relative to ``epoch``. A scalar or a
+            nonempty one-dimensional sequence, in any order, including
+            duplicates. Times must be within the inclusive bounds.
+        output : {"pvt", "et"}, default "pvt"
+            Return scalar or series PVTs, or a TimeSeries (one row for a
+            scalar query).
+
+        Returns
+        -------
+        `~tellurion.PropagationSample`
+            States and derivatives in query order. Only derivatives selected
+            when generating the ephemeris are available.
+
+        Raises
+        ------
+        ValueError
+            If times are empty, multidimensional, nonfinite or outside the
+            bounds, or if ``output`` is unsupported.
+        """
+        return self._evaluate(times, output)
+
+
+@dataclass
 class PropagationResult:
     """Result of a one-step propagation.
 
-    In direct mode, ``states`` contains reached requested samples in the
-    selected output format, or None if none were reached. In callback mode,
-    ``states`` and ``derivatives`` are always None. ``final_state`` is a
-    scalar PVT at the actual end, including an early termination point.
+    In direct and ephemeris modes, ``states`` contains reached requested
+    samples in the selected output format, or None if none were reached. In
+    callback mode, ``states`` and ``derivatives`` are always None.
+    ``final_state`` is a scalar PVT at the actual end, including an early
+    termination point.
     ``unreached_times`` is an Astropy Time array. ``events`` contains the
     transition outputs using the same keys as the two-step generator.
     Derivatives align with ``states``; ``final_derivatives`` describes
     ``final_state`` even when termination occurs between requested samples.
     ``frame`` identifies the propagated Cartesian frame when known. Direct
-    and callback modes do not produce a reusable ``ephemeris``.
+    and callback modes do not produce a reusable ``ephemeris``. Ephemeris
+    mode supplies a `PropagationEphemeris` for later bounded queries.
     """
 
     states: PositionVelocityT | TimeSeries | None
@@ -57,4 +133,4 @@ class PropagationResult:
     events: dict
     derivatives: PropagationDerivatives | None
     final_derivatives: PropagationDerivatives | None
-    ephemeris: None = None
+    ephemeris: PropagationEphemeris | None = None

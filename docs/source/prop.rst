@@ -15,7 +15,7 @@ multiple analytic and numerical methods. It supports:
 * **Numerical integration**: Full gravity model with optional atmospheric drag
 * **Event detection**: Eclipse, altitude termination, ground station visibility
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
-* **One-step direct and callback workflows**: Propagate to requested times without storing an interpolating ephemeris
+* **One-step workflows**: Direct, callback and reusable ephemeris propagation
 * **Two-step workflow**: Prepare propagation, then propagate to arbitrary times
 
 Getting Started
@@ -40,12 +40,12 @@ Pass an initial state and requested times to :func:`tellurion.propagate`::
     print(result.final_state)  # Actual final state, even if terminated early
     print(result.termination_reason, result.unreached_times)
 
-Direct and callback modes currently support Keplerian and numerical
-propagators and osculating states only. ``mode='direct'`` is the default for
-an initial state; other modes and propagators are not yet supported. The
-numerical propagator advances between samples without generating an
-interpolating ephemeris; ``result.ephemeris`` is ``None``. The returned samples
-still consume memory, as do event logs when enabled.
+Direct, callback and ephemeris modes currently support Keplerian and
+numerical propagators and osculating states only. ``mode='direct'`` is the
+default for an initial state; other propagators are not yet supported. The
+numerical propagator in direct mode advances between samples without
+generating an interpolating ephemeris; ``result.ephemeris`` is ``None``.
+The returned samples still consume memory, as do event logs when enabled.
 
 **When to prefer direct mode:** Use it when the requested times are known
 in advance and the resulting state and derivative series comfortably fit in
@@ -54,11 +54,9 @@ propagation does not retain interpolation steps for later queries.
 
 **When to avoid it:** For large sample or derivative series, use callback
 mode to process samples without retaining them in the result. If you need
-to query a trajectory repeatedly at additional times, use the two-step
-workflow instead; direct mode has no reusable trajectory and another
-one-step call must propagate again. The two-step numerical and DSST
-workflows store an interpolating ephemeris, which can require substantial
-memory; analytical propagators evaluate their model directly.
+to query a trajectory repeatedly at additional times, use ephemeris mode
+instead; direct mode has no reusable trajectory and another one-step call
+must propagate again.
 
 Times may be absolute or relative to the initial epoch (or to ``reftime`` if
 given). Supply a scalar or a nonempty one-dimensional, nondecreasing sequence
@@ -71,10 +69,11 @@ propagator frame; a supplied frame descriptor must match that frame.
 The output frame is available as ``result.frame``, including when the samples
 are an ephemeris table.
 
-``result.states`` contains reached requested samples, or ``None`` if none
-were reached. If the altitude detector stops propagation, the stop state is
-available as ``result.final_state``, ``termination_reason`` is ``'altitude'``,
-and remaining requested times are in ``unreached_times``. Eclipse and
+In direct and ephemeris modes, ``result.states`` contains reached requested
+samples, or ``None`` if none were reached. If the altitude detector stops
+propagation, the stop state is available as ``result.final_state``,
+``termination_reason`` is ``'altitude'``, and remaining requested times are
+in ``unreached_times``. Eclipse and
 visibility transition outputs are in ``result.events`` under the same keys
 as in the two-step generator. If STM or drag-parameter Jacobians are enabled,
 ``result.derivatives`` aligns with reached samples and
@@ -125,9 +124,95 @@ result, provided the callback does not accumulate them itself.
 
 **When to avoid it:** If you need the complete series in memory for analysis,
 direct mode is simpler. Callback mode is also unsuitable for querying
-additional times after the run without propagating again; use the two-step
-workflow when reusable trajectory access is needed. A slow callback runs
+additional times after the run without propagating again; use ephemeris mode
+when reusable trajectory access is needed. A slow callback runs
 synchronously and delays propagation.
+
+One-Step Ephemeris Propagation
+------------------------------
+
+Use ``mode='ephemeris'`` to generate a reusable bounded trajectory. The result
+includes the reached requested samples, as in direct mode, and an ephemeris
+that can be queried later::
+
+    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
+                            propagator='numerical',
+                            forceenv=tell.setgravity(2, 0), events=events,
+                            include_init=False, output='pvt')
+    print(result.derivatives.stm.shape)  # (2, 6, 6)
+
+    sample = result.ephemeris.at([12, 3]*u.min, output='pvt')
+    print(sample.states.time)
+    print(sample.derivatives.stm.shape)  # (2, 6, 6)
+    one = result.ephemeris.at(10*u.min)
+    print(one.derivatives.stm.shape)     # (6, 6)
+
+``at`` accepts scalar or nonempty one-dimensional absolute times or times
+relative to the initial epoch. Queries may be out of order or repeated; their
+order is preserved. The inclusive bounds are ``ephemeris.start_time`` and
+``ephemeris.end_time``. An altitude termination shortens the upper bound to
+the stop time, and out-of-bounds queries raise ``ValueError``. The original
+run's unreached samples are listed in ``result.unreached_times``.
+``at`` returns a :class:`~tellurion.PropagationSample`: ``states`` is a
+scalar PVT or PVT series for ``output='pvt'`` (the default), or a TimeSeries
+for ``output='et'``; ``derivatives`` contains the derivatives selected
+when the ephemeris was generated. Table ``from epoch`` values are relative
+to the first queried time, even for out-of-order queries. No new events are
+detected by querying; event labels are evaluated
+for the queried states and transition records remain in ``result.events``.
+The requested sample times used in the original call must still be
+nondecreasing, even though later queries may be in any order.
+
+**When to prefer ephemeris mode:** Use it when you need states or derivatives
+at additional times after the run, especially for repeated or out-of-order
+queries over the same trajectory.
+
+**When to avoid it:** Numerical ephemerides store integration data, so long
+or high-accuracy runs can use substantial memory. Use direct mode for a known
+series of manageable size, or callback mode for incremental processing.
+Keplerian ephemerides evaluate the analytical model rather than storing
+numerical interpolation steps. For DSST or Brouwer-Lyddane, use the existing
+two-step API; one-step ephemeris mode does not yet support them.
+
+.. _prop-one-step-derivatives:
+
+Requesting Derivatives
+----------------------
+
+Set ``'stm': True`` in ``events`` to request Cartesian state-transition
+matrices. To request a drag-parameter Jacobian in a numerical run, select
+the parameter in :func:`~tellurion.dragforce`::
+
+    forceenv = tell.dragforce(tell.setgravity(2, 0), 'hp',
+                             dragcoef=[1.0, True], dragarea=1.0)
+    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
+                            propagator='numerical', forceenv=forceenv,
+                            events=events, include_init=False, output='pvt')
+    print(result.derivatives.time)  # Times aligned with result.states
+    print(result.derivatives.stm.shape)  # (2, 6, 6)
+    print(result.derivatives.parameter_jacobian.shape)  # (2, 6, 1)
+    derivatives = result.ephemeris.at([7, 12]*u.min).derivatives
+    print(derivatives.parameter_names)
+    print(derivatives.parameter_jacobian.shape)  # (2, 6, 1)
+
+For direct and ephemeris modes, ``result.derivatives`` aligns with reached
+samples. Callback mode supplies scalar derivatives to each callback instead.
+In every mode ``result.final_derivatives`` is evaluated at the actual final
+state, including an altitude stop. If neither STM nor parameter derivatives
+are requested, these values are ``None``; if only one is selected, the
+other matrix field is ``None``.
+
+Matrices are NumPy arrays for Cartesian position and velocity in the
+propagator frame, in SI coordinates (meters and meters per second), with
+``reference_time`` equal to the initial epoch. STM rows and columns are
+ordered ``x, y, z, vx, vy, vz``; its 3-by-3 blocks have units of 1, seconds,
+inverse seconds, and 1. Parameter Jacobian rows use the same state order and
+columns follow ``parameter_names`` (Orekit's selected parameter names);
+their units are the state component's SI unit divided by the parameter's
+unit. Only selected drag parameters are supported by this one-step interface.
+These are osculating-state derivatives.
 
 Two-Step Propagation
 --------------------
@@ -801,8 +886,8 @@ Detect visibility from one or more Earth locations::
 State Transition Matrix (STM)
 -----------------------------
 
-Request the final state transition matrix by setting ``'stm': True`` in the
-``events`` dictionary::
+In the two-step workflow, request the final state transition matrix by
+setting ``'stm': True`` in the ``events`` dictionary::
 
     events = {
         'altitude': 125.0*u.km,
@@ -830,7 +915,9 @@ final parameter Jacobian is also stored in:
     pjac = gen['final']['parameters jacobian']
 
 Use the STM to estimate sensitivity of final Cartesian state to small changes
-in the initial Cartesian state.
+in the initial Cartesian state. The two-step output shown here provides final
+derivatives only; for derivatives at requested times in the one-step
+workflows, see :ref:`prop-one-step-derivatives`.
 
 See :doc:`tutorials/stm1` for a step-by-step STM workflow.
 
@@ -1197,6 +1284,11 @@ API Reference
 .. autoclass:: tellurion.PropagationResult
 
 .. autoclass:: tellurion.PropagationDerivatives
+
+.. autoclass:: tellurion.PropagationEphemeris
+   :members: at
+
+.. autoclass:: tellurion.PropagationSample
 
 .. autoclass:: tellurion.IntegratorOptions
 

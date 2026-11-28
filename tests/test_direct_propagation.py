@@ -65,7 +65,7 @@ def test_invalid_times_rejected(leo1, times):
 def test_unsupported_direct_options_rejected(leo1):
     initial = leo1["pvt"]
     with pytest.raises(ValueError, match="only mode"):
-        tell.propagate(initial, 1*u.min, mode="ephemeris")
+        tell.propagate(initial, 1*u.min, mode="invalid")
     with pytest.raises(ValueError, match="does not yet support"):
         tell.propagate(initial, 1*u.min, propagator="dsst")
     with pytest.raises(ValueError, match="osculating"):
