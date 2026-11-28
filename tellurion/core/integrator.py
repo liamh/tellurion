@@ -1,0 +1,85 @@
+"""Numerical controls for Earth-orbit propagation."""
+
+from dataclasses import dataclass, field
+import math
+import numbers
+
+import astropy.units as u
+
+
+@dataclass(frozen=True)
+class IntegratorOptions:
+    """Numerical controls for propagation and mean-orbit conversion.
+
+    The step sizes and position tolerance apply to numerical and DSST
+    propagation. The position tolerance is used to derive Orekit's
+    integrator tolerances; it is not a bound on the final position error.
+    The mean conversion controls apply to Brouwer-Lyddane propagation.
+
+    Parameters
+    ----------
+    min_step, max_step, initial_step : `~astropy.units.Quantity`
+        Positive scalar times. The initial step must lie within the limits.
+    position_tolerance : `~astropy.units.Quantity`
+        Positive scalar length used to derive integrator tolerances.
+    mean_conversion_tolerance : float
+        Positive convergence threshold for Brouwer-Lyddane mean conversion.
+    mean_conversion_max_iterations : int
+        Maximum number of iterations in Brouwer-Lyddane mean conversion.
+    """
+
+    min_step: u.Quantity = field(default_factory=lambda: 0.001 * u.s)
+    max_step: u.Quantity = field(default_factory=lambda: 1000.0 * u.s)
+    initial_step: u.Quantity = field(default_factory=lambda: 60.0 * u.s)
+    position_tolerance: u.Quantity = field(default_factory=lambda: 1e-3 * u.m)
+    mean_conversion_tolerance: float = 1e-5
+    mean_conversion_max_iterations: int = 500
+
+    def __post_init__(self):
+        for name, unit in (
+            ("min_step", u.s), ("max_step", u.s), ("initial_step", u.s),
+            ("position_tolerance", u.m),
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, u.Quantity) or not value.isscalar:
+                raise ValueError(f"{name} must be a scalar quantity in {unit}")
+            try:
+                scalar = float(value.to_value(unit))
+            except u.UnitConversionError as exc:
+                raise ValueError(f"{name} must have units compatible with {unit}") from exc
+            if not math.isfinite(scalar) or scalar <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+            canonical = scalar * unit
+            canonical.flags.writeable = False
+            object.__setattr__(self, name, canonical)
+
+        if not self.min_step <= self.initial_step <= self.max_step:
+            raise ValueError("min_step <= initial_step <= max_step is required")
+        tolerance = self.mean_conversion_tolerance
+        if (isinstance(tolerance, bool) or not isinstance(tolerance, numbers.Real)
+                or not math.isfinite(tolerance) or tolerance <= 0):
+            raise ValueError("mean_conversion_tolerance must be finite and positive")
+        object.__setattr__(self, "mean_conversion_tolerance", float(tolerance))
+        iterations = self.mean_conversion_max_iterations
+        if (isinstance(iterations, bool) or not isinstance(iterations, numbers.Integral)
+                or iterations <= 0):
+            raise ValueError("mean_conversion_max_iterations must be a positive integer")
+        object.__setattr__(self, "mean_conversion_max_iterations", int(iterations))
+
+    def _validate_for(self, propagator):
+        """Reject controls that the selected propagator cannot use."""
+        defaults = IntegratorOptions()
+        integration_fields = (
+            "min_step", "max_step", "initial_step", "position_tolerance"
+        )
+        mean_fields = ("mean_conversion_tolerance", "mean_conversion_max_iterations")
+        if propagator == "brouwer-lyddane":
+            unused = integration_fields
+        elif propagator in ("numerical", "dsst"):
+            unused = mean_fields
+        else:
+            raise ValueError(f"integrator_options are not supported for {propagator}")
+        if any(getattr(self, name) != getattr(defaults, name) for name in unused):
+            raise ValueError(
+                f"integrator_options contain controls not supported for {propagator}"
+            )

@@ -13,6 +13,7 @@ import tellurion as tell
 """Propagation tests using shared orbit fixtures."""
 
 
+@pytest.mark.propagation_fast
 @pytest.mark.parametrize("propagator,state_type", [
     ("sgp4", "mean"),
     ("numerical", "mean"),
@@ -24,6 +25,7 @@ def test_unsupported_state_type(propagator, state_type):
         tell.prepare(None, 1 * u.hour, propagator=propagator, state_type=state_type)
 
 
+@pytest.mark.propagation_fast
 def test_sgp4_explicit_osculating():
     tle = (
         "1 25544U 98067A   24306.50000000  .00001234  00000-0  23456-4 0  9991",
@@ -36,6 +38,262 @@ def test_sgp4_explicit_osculating():
     assert default["state_type"] == explicit["state_type"] == "osculating"
     assert np.linalg.norm((default["final"]["pvt"].position_vector -
                            explicit["final"]["pvt"].position_vector).to_value(u.m)) < 1e-6
+
+
+@pytest.mark.propagation_fast
+@pytest.mark.parametrize("kwargs", [
+    {"min_step": 0 * u.s},
+    {"max_step": np.inf * u.s},
+    {"initial_step": 2 * u.km},
+    {"position_tolerance": -1 * u.m},
+    {"position_tolerance": [1, 2] * u.m},
+    {"min_step": 70 * u.s},
+    {"mean_conversion_tolerance": np.nan},
+    {"mean_conversion_max_iterations": 0},
+    {"mean_conversion_max_iterations": True},
+])
+def test_invalid_integrator_options(kwargs):
+    with pytest.raises(ValueError):
+        tell.IntegratorOptions(**kwargs)
+
+
+@pytest.mark.propagation_fast
+def test_integrator_options_copy_and_convert_units():
+    step = 0.5 * u.min
+    options = tell.IntegratorOptions(initial_step=step)
+    step[...] = 1 * u.min
+    assert options.initial_step.to_value(u.s) == 30
+    with pytest.raises(ValueError, match="read-only"):
+        options.initial_step[...] = 1 * u.s
+
+
+@pytest.mark.propagation_fast
+@pytest.mark.parametrize("propagator,kwargs", [
+    ("keplerian", {}),
+    ("numerical", {"mean_conversion_tolerance": 1e-4}),
+    ("dsst", {"mean_conversion_max_iterations": 20}),
+    ("brouwer-lyddane", {"max_step": 500 * u.s}),
+])
+def test_integrator_options_reject_unused_controls(propagator, kwargs):
+    with pytest.raises(ValueError, match="not supported"):
+        tell.prepare(None, 1 * u.hour, propagator=propagator,
+                     integrator_options=tell.IntegratorOptions(**kwargs))
+
+
+@pytest.mark.propagation_fast
+@pytest.mark.parametrize("kind", ["numerical", "dsst", "brouwer-lyddane",
+                                   "keplerian", "sgp4"])
+def test_propagator_construction_does_not_run(kind, leo1, ell2, monkeypatch):
+    from tellurion.ork import dsst, prop
+    from org.orekit.propagation import PropagationType
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("construction must not propagate")
+
+    class NoPropagation:
+        def __init__(self, wrapped):
+            self.wrapped = wrapped
+
+        def __getattr__(self, name):
+            if name in ("propagate", "getPVCoordinates"):
+                return forbidden
+            return getattr(self.wrapped, name)
+
+    forceenv = tell.setgravity(2, 0)
+    options = tell.IntegratorOptions()
+    initial = leo1["pvt"]
+    if kind == "numerical":
+        real = prop.NumericalPropagator
+
+        class NumericalSpy:
+            tolerances = staticmethod(real.tolerances)
+
+            def __new__(cls, integrator):
+                return NoPropagation(real(integrator))
+
+        monkeypatch.setattr(prop, "NumericalPropagator", NumericalSpy)
+        orbit, propagator = prop._build_numerical(initial, forceenv, options)
+    elif kind == "dsst":
+        real = dsst.DSSTPropagator
+        monkeypatch.setattr(dsst, "DSSTPropagator",
+                            lambda *args: NoPropagation(real(*args)))
+        orbit, propagator = dsst._build_dsst(
+            initial, forceenv, options, PropagationType.OSCULATING
+        )
+    elif kind == "brouwer-lyddane":
+        real = prop.BrouwerLyddanePropagator
+
+        class BLSpy:
+            computeMeanOrbit = staticmethod(real.computeMeanOrbit)
+
+            def __new__(cls, *args):
+                return NoPropagation(real(*args))
+
+        monkeypatch.setattr(prop, "BrouwerLyddanePropagator", BLSpy)
+        orbit, propagator = prop._build_brouwer_lyddane(
+            ell2["pvt"], tell.setgravity(5, 0), options
+        )
+    elif kind == "keplerian":
+        real = prop.KeplerianPropagator
+        monkeypatch.setattr(prop, "KeplerianPropagator",
+                            lambda *args: NoPropagation(real(*args)))
+        orbit, propagator = prop._build_keplerian(initial, forceenv)
+    else:
+        real = prop.TLEPropagator
+
+        class SGP4Spy:
+            @staticmethod
+            def selectExtrapolator(tle):
+                return NoPropagation(real.selectExtrapolator(tle))
+
+        monkeypatch.setattr(prop, "TLEPropagator", SGP4Spy)
+        tle = [
+            "1 25544U 98067A   24306.50000000  .00001234  00000-0  23456-4 0  9991",
+            "2 25544  51.6436 150.1234 0001234  90.1234 270.0123 15.49567890123456",
+        ]
+        mean = tell.MeanElementSetT({}, tell.abstime("2024-11-01T12:00:00"),
+                                    tle, "SGP4", {})
+        orbit, propagator = prop._build_sgp4(mean)
+    assert orbit.getDate().equals(propagator.getInitialState().getDate())
+
+
+@pytest.mark.propagation_fast
+@pytest.mark.parametrize("kind", ["numerical", "dsst"])
+def test_custom_integrator_controls_are_used(kind, leo1, monkeypatch):
+    from tellurion.ork import prop
+
+    real_integrator = prop.DormandPrince853Integrator
+    real_numerical = prop.NumericalPropagator
+    seen = []
+
+    def make_integrator(min_step, max_step, abs_tol, rel_tol):
+        seen.append((min_step, max_step))
+        return real_integrator(min_step, max_step, abs_tol, rel_tol)
+
+    class NumericalSpy:
+        def __new__(cls, *args):
+            return real_numerical(*args)
+
+        @staticmethod
+        def tolerances(position, orbit, orbit_type):
+            seen.append(position)
+            return real_numerical.tolerances(position, orbit, orbit_type)
+
+    monkeypatch.setattr(prop, "DormandPrince853Integrator", make_integrator)
+    monkeypatch.setattr(prop, "NumericalPropagator", NumericalSpy)
+    options = tell.IntegratorOptions(
+        min_step=2*u.s, max_step=120*u.s, initial_step=30*u.s,
+        position_tolerance=2*u.m,
+    )
+    gen = tell.prepare(leo1["pvt"], 2*u.min, forceenv=tell.setgravity(2, 0),
+                       propagator=kind, integrator_options=options)
+    assert gen["integrator_options"] is options
+    # DSST mean output creates both an osculating and a mean integrator.
+    assert seen == [2.0, (2.0, 120.0)] * (2 if kind == "dsst" else 1)
+
+
+@pytest.mark.propagation_fast
+def test_initial_step_is_configured(leo1, monkeypatch):
+    from tellurion.ork import prop
+
+    class IntegratorSpy:
+        def setInitialStepSize(self, step):
+            self.initial_step = step
+
+    integrator = IntegratorSpy()
+    monkeypatch.setattr(prop, "DormandPrince853Integrator", lambda *args: integrator)
+    orbit = prop._convert_to_orbit(leo1["pvt"], tell.setgravity(2, 0))
+    result = prop._build_integrator(
+        orbit, tell.IntegratorOptions(initial_step=25*u.s)
+    )
+    assert result.initial_step == 25
+
+
+@pytest.mark.propagation_fast
+def test_configure_events_and_stm_without_propagating(leo1):
+    from tellurion.ork import prop
+
+    forceenv = tell.setgravity(2, 0)
+    _, propagator = prop._build_numerical(
+        leo1["pvt"], forceenv, tell.IntegratorOptions()
+    )
+
+    detectors = []
+
+    class NoPropagation:
+        def __getattr__(self, name):
+            if name == "propagate":
+                raise AssertionError("configuration must not propagate")
+            return getattr(propagator, name)
+
+        def addEventDetector(self, detector):
+            detectors.append(detector)
+            propagator.addEventDetector(detector)
+
+    events = {"altitude": 125*u.km, "eclipse": [], "visibility": [], "stm": True}
+    _, harvester, _ = prop._configure_propagation(events, NoPropagation(), forceenv)
+    assert harvester is not None
+    assert len(detectors) == 1
+
+
+@pytest.mark.propagation_fast
+def test_numerical_final_stm_and_parameter_jacobian(leo1):
+    forceenv = tell.dragforce(tell.setgravity(2, 0), "hp", [1.0, True])
+    events = {"altitude": 125*u.km, "eclipse": [], "visibility": [], "stm": True}
+    gen = tell.prepare(leo1["pvt"], 2*u.min, events=events,
+                       forceenv=forceenv, propagator="numerical")
+    stm = gen["final"]["stm"]
+    jacobian = gen["final"]["parameters jacobian"]
+    assert stm.shape == (6, 6)
+    assert jacobian.shape == (6, 1)
+    assert np.isfinite(stm).all()
+    assert np.isfinite(jacobian).all()
+
+
+@pytest.mark.propagation_fast
+def test_custom_brouwer_lyddane_mean_conversion_controls(ell2, monkeypatch):
+    from tellurion.ork import prop
+
+    real = prop.BrouwerLyddanePropagator
+    seen = []
+
+    class BLSpy:
+        def __new__(cls, *args):
+            return real(*args)
+
+        @staticmethod
+        def computeMeanOrbit(*args):
+            seen.append(args[-2:])
+            return real.computeMeanOrbit(*args)
+
+    monkeypatch.setattr(prop, "BrouwerLyddanePropagator", BLSpy)
+    options = tell.IntegratorOptions(
+        mean_conversion_tolerance=1e-6, mean_conversion_max_iterations=400
+    )
+    gen = tell.prepare(
+        ell2["pvt"], 10*u.min, forceenv=tell.setgravity(5, 0),
+        propagator="brouwer-lyddane", state_type="mean",
+        integrator_options=options,
+    )
+    tell.propagate(gen, 5*u.min, include_init=False, output="pvt")
+    assert len(seen) >= 3
+    assert all(pair == (1e-6, 400) for pair in seen)
+
+
+@pytest.mark.propagation_fast
+@pytest.mark.parametrize("kind", ["numerical", "dsst", "brouwer-lyddane"])
+def test_default_options_preserve_results(kind, leo1, ell2):
+    initial = ell2["pvt"] if kind == "brouwer-lyddane" else leo1["pvt"]
+    forceenv = tell.setgravity(5 if kind == "brouwer-lyddane" else 2, 0)
+    args = {"forceenv": forceenv, "propagator": kind}
+    implicit = tell.prepare(initial, 10*u.min, **args)
+    explicit = tell.prepare(
+        initial, 10*u.min, integrator_options=tell.IntegratorOptions(), **args
+    )
+    a = tell.propagate(implicit, 5*u.min, include_init=False, output="pvt")
+    b = tell.propagate(explicit, 5*u.min, include_init=False, output="pvt")
+    assert np.linalg.norm((a.position_vector - b.position_vector).to_value(u.m)) < 1e-6
+    assert np.linalg.norm((a.velocity_vector - b.velocity_vector).to_value(u.m/u.s)) < 1e-9
 
 
 class TestKeplerianPropagator:
@@ -83,6 +341,7 @@ class TestKeplerianPropagator:
 class TestBrouwerLyddanePropagator:
     """Test Brouwer-Lyddane (J2-J5 perturbations) propagator."""
 
+    @pytest.mark.propagation_fast
     def test_state_type_and_initial_state(self, ell2):
         from tellurion.ork import convert
         from org.orekit.propagation.analytical import BrouwerLyddanePropagator
@@ -655,6 +914,7 @@ class TestEclipseDetection:
 class TestDSSSTPropagator:
     """Test DSST (Draper Semi-analytical Satellite Theory) propagator."""
 
+    @pytest.mark.propagation_fast
     def test_mean_early_stop_matches_osculating(self):
         from tellurion.ork import convert
 
@@ -703,6 +963,7 @@ class TestDSSSTPropagator:
             proptime.to_value(u.s)
         )
 
+    @pytest.mark.propagation_fast
     def test_state_types_and_physical_events(self, leo1, monkeypatch):
         from tellurion.ork.event import prop as event
 

@@ -23,6 +23,7 @@ from tellurion.core.element import (
     timeelements,
 )
 from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.integrator import IntegratorOptions
 from tellurion.core.geog import earthloc, nullisland, observer_location
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
@@ -50,6 +51,7 @@ __all__ = [
     "EarthObservationT",
     "FrameDescriptor",
     "FrameKind",
+    "IntegratorOptions",
     "MeanElementSetT",
     "PVT",
     "PositionBase",

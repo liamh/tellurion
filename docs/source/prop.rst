@@ -61,6 +61,44 @@ initial state type and force environment::
     gen = tell.prepare(initstate, proptime, propagator='numerical',
                       forceenv=tell.setgravity(20, 20))
 
+Numerical Controls
+------------------
+
+``IntegratorOptions`` configures the numerical controls used during
+preparation. Numerical and DSST propagation use the step limits, initial
+step and position tolerance::
+
+    options = tell.IntegratorOptions(
+        min_step=0.01*u.s, max_step=300*u.s, initial_step=30*u.s,
+        position_tolerance=1*u.m,
+    )
+    gen = tell.prepare(initstate, 1*u.day, propagator='numerical',
+                       forceenv=tell.setgravity(20, 20),
+                       integrator_options=options)
+
+The defaults are 0.001 s minimum, 1000 s maximum, 60 s initial step and
+0.001 m position tolerance. Orekit uses the position tolerance to derive
+integration tolerances; it is not a bound on the final position error. Step
+sizes and position tolerance must be positive scalar quantities, and the
+initial step must lie between the minimum and maximum.
+
+For Brouwer-Lyddane, the same options object controls mean-orbit conversion
+instead::
+
+    options = tell.IntegratorOptions(
+        mean_conversion_tolerance=1e-6,
+        mean_conversion_max_iterations=500,
+    )
+    gen = tell.prepare(initstate, 1*u.day, propagator='brouwer-lyddane',
+                       forceenv=tell.setgravity(5, 0),
+                       integrator_options=options)
+
+The conversion defaults are ``1e-5`` and 500 iterations. Non-default
+controls that do not apply to the selected propagator are rejected; options
+are not supported for Keplerian or SGP4 propagation. The effective options
+are available as ``gen['integrator_options']``. The multibody propagator has
+separate tolerance and step arguments.
+
 .. _propagators:
 
 Propagators

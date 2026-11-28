@@ -107,6 +107,7 @@ python_functions = ["test_*"]
 addopts = "-p no:faulthandler -v --tb=short"
 markers = [
     "hdf5: tests requiring astropy-hdf5io (deselect with '-m not hdf5')",
+    "propagation_fast: short propagation refactor and regression tests",
 ]
 
 # Check/fix formatting and style for a single file

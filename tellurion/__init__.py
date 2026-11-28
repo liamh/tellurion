@@ -43,6 +43,7 @@ from tellurion.astro import (
 from tellurion.core import (
     FrameDescriptor,
     FrameKind,
+    IntegratorOptions,
     PVT,
     EarthObservationT,
     ElementSetT,

@@ -76,7 +76,7 @@ from org.orekit.utils import (
 )
 
 import tellurion.astro.time as atime
-from tellurion.core import MeanElementSetT, PositionVelocityT, element
+from tellurion.core import IntegratorOptions, MeanElementSetT, PositionVelocityT, element
 from tellurion.ork.element import (
     _circularorbit,
     _equinoctialorbit,
@@ -98,6 +98,7 @@ def prepare(
     output="et",
     propagator="auto",
     state_type=None,
+    integrator_options=None,
 ):
     """Prepare a propagation.
 
@@ -139,6 +140,10 @@ def prepare(
         states are model-specific and their Cartesian coordinates do not
         represent instantaneous spacecraft positions. Event detection uses
         osculating states. Initial-state interpretation is unchanged.
+    integrator_options : `~tellurion.IntegratorOptions`, optional
+        Numerical and DSST integration controls or Brouwer-Lyddane
+        mean-conversion controls. The defaults preserve the existing behavior.
+        Unsupported non-default controls are rejected.
     """
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
@@ -165,14 +170,27 @@ def prepare(
         raise ValueError("state_type must be 'mean', 'osculating', or None")
     if state_type == "mean" and propagator not in ("dsst", "brouwer-lyddane"):
         raise ValueError(f"mean state output is not supported for {propagator}")
+    if integrator_options is not None:
+        if not isinstance(integrator_options, IntegratorOptions):
+            raise TypeError("integrator_options must be an IntegratorOptions instance")
+        integrator_options._validate_for(propagator)
+    if propagator in ("numerical", "dsst", "brouwer-lyddane"):
+        integrator_options = integrator_options or IntegratorOptions()
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
     if propagator in ("dsst", "brouwer-lyddane"):
         generator = propagator_func(
-            initstate, proptime, events, forceenv, reftime, output, selected_type
+            initstate, proptime, events, forceenv, reftime, output, selected_type,
+            integrator_options,
+        )
+    elif propagator == "numerical":
+        generator = propagator_func(
+            initstate, proptime, events, forceenv, reftime, output, integrator_options
         )
     else:
         generator = propagator_func(initstate, proptime, events, forceenv, reftime, output)
     generator["state_type"] = selected_type
+    if integrator_options is not None:
+        generator["integrator_options"] = integrator_options
     return generator
 
 
@@ -186,21 +204,26 @@ def _select_propagator(initstate, forceenv):
         return "keplerian"
 
 
-def SGP4prep(meanels, proptime, events, forceenv, reftime, output):
-    """Propagate mean elements using SGP4"""
+def _build_sgp4(meanels):
+    """Construct an SGP4 propagator without propagating it."""
     if hasattr(meanels, "model") and meanels.model == "SGP4":
         tle = TLE(*meanels.tle)
-        propagator = TLEPropagator.selectExtrapolator(tle)
-        generator = _make_generator(
-            tle,
-            lambda propto: propagator.getPVCoordinates(
-                propto, forceenv["celestialframe"]
-            ),
-        )
-        generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
-        _additional(events, propagator, generator, proptime, forceenv, reftime, output)
-        return generator
+        return tle, TLEPropagator.selectExtrapolator(tle)
     raise ValueError("Can only propagate SGP4 mean elements with SGP4")
+
+
+def SGP4prep(meanels, proptime, events, forceenv, reftime, output):
+    """Propagate mean elements using SGP4"""
+    tle, propagator = _build_sgp4(meanels)
+    generator = _make_generator(
+        tle,
+        lambda propto: propagator.getPVCoordinates(
+            propto, forceenv["celestialframe"]
+        ),
+    )
+    generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
+    _additional(events, propagator, generator, proptime, forceenv, reftime, output)
+    return generator
 
 
 # -----------------------------------------------------------------------
@@ -235,10 +258,16 @@ def _cartorb(pvt, forceenv):
         forceenv["earthmu"].si.value,
     )
 
-def kaprep(initstate, proptime, events, forceenv, reftime, output):
-    """Prepare the Keplerian (two-body) analytic propagator"""
+def _build_keplerian(initstate, forceenv):
+    """Construct a Keplerian propagator without propagating it."""
     ork0 = _convert_to_orbit(initstate, forceenv)
     propagator = KeplerianPropagator(ork0, forceenv["earthmu"].si.value)
+    return ork0, propagator
+
+
+def kaprep(initstate, proptime, events, forceenv, reftime, output):
+    """Prepare the Keplerian (two-body) analytic propagator"""
+    ork0, propagator = _build_keplerian(initstate, forceenv)
     generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
@@ -261,29 +290,29 @@ def blprep_def(initstate, proptime, events, forceenv, reftime, output):
     return generator
 
 
-def blprep(initstate, proptime, events, forceenv, reftime, output, state_type="osculating"):
-    """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)"""
-
+def _build_brouwer_lyddane(initstate, forceenv, options):
+    """Construct the Brouwer-Lyddane propagator without propagating it."""
     ork0 = _convert_to_orbit(initstate, forceenv)
     m2 = 0.0
-    epsilon = 1e-5  # Reduced tolerance for near-circular orbit convergence
-    max_iterations = 500
-
     provider = forceenv["gravity-unnorm"]
     harmonics = provider.onDate(ork0.getDate())
-
-    # Use computeMeanOrbit with epsilon to convert osculating to mean orbit
     mean_orbit = BrouwerLyddanePropagator.computeMeanOrbit(
-        ork0, provider, harmonics, m2, epsilon, max_iterations
+        ork0, provider, harmonics, m2, options.mean_conversion_tolerance,
+        options.mean_conversion_max_iterations,
     )
-
-    # Now create the propagator with the mean orbit
     propagator = BrouwerLyddanePropagator(
-        mean_orbit,
-        provider,
-        PropagationType.MEAN,
-        m2,
+        mean_orbit, provider, PropagationType.MEAN, m2,
     )
+    return ork0, propagator
+
+
+def blprep(initstate, proptime, events, forceenv, reftime, output,
+           state_type="osculating", integrator_options=None):
+    """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)."""
+    options = integrator_options or IntegratorOptions()
+    ork0, propagator = _build_brouwer_lyddane(initstate, forceenv, options)
+    provider = forceenv["gravity-unnorm"]
+    m2 = 0.0
     generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
@@ -292,7 +321,8 @@ def blprep(initstate, proptime, events, forceenv, reftime, output, state_type="o
             orbit = state.getOrbit()
             mean = BrouwerLyddanePropagator.computeMeanOrbit(
                 orbit, provider, provider.onDate(orbit.getDate()),
-                m2, epsilon, max_iterations,
+                m2, options.mean_conversion_tolerance,
+                options.mean_conversion_max_iterations,
             )
             return SpacecraftState(mean, state.getAttitude(), state.getMass())
 
@@ -305,62 +335,15 @@ def blprep(initstate, proptime, events, forceenv, reftime, output, state_type="o
     return generator
 
 
-def niprep(initstate, proptime, events, forceenv, reftime, output):
-    """Make a generator for an ephemeris, optionally include eclipse
-    information. The result of this function is passed as the first
-    argument to `propagate()`.
-
-    Parameters
-    ----------
-    initstate: a PositionVelocityT representing the initial state
-
-    proptime:  u.Quantity, float
-      The maximum time to propagate, numbers are in seconds
-
-    forceenv:  dict
-      Forces to use; output of force.setgravity()
-
-    stopalt:   float
-      Stop propagation if altitude above spherical earth (m) drops below
-    this threshold
-
-    Returns
-    -------
-    An Orekit object that is passed to `propagate()` as the first
-    argument, if no event other than altitude is included in `events`.
-
-    If eclipse detection is added to `events`, then a dictionary with
-    the generator `['ephgen']`, and an ephemeris table `['sun
-    transitions']` with xyz positions is returned. The latter has a
-    two-character string 'suntrans', and elapsed time from the
-    previous transition 'elapsed'. There are also two detectors used
-    by `propagate()` in the dictionary.
-
-    """
-
+def _build_numerical(initstate, forceenv, options):
+    """Construct a numerical propagator without running it."""
     ork0 = _convert_to_orbit(initstate, forceenv)
-
-    # Set parameters
-    minstep = 0.001
-    maxstep = 1000.0
-    initStep = 60.0
-    positionTolerance = 1.0e-3
-    tolerances = NumericalPropagator.tolerances(positionTolerance, ork0, ork0.getType())
-
-    # Initialize the integrator
-    integrator = DormandPrince853Integrator(
-        minstep, maxstep, tolerances[0], tolerances[1]
-    )
-    integrator.setInitialStepSize(initStep)
-
+    integrator = _build_integrator(ork0, options)
     initialState = SpacecraftState(ork0, forceenv["mass"])
     propagator = NumericalPropagator(integrator)
     propagator.setResetAtEnd(False)
     propagator.setOrbitType(OrbitType.CARTESIAN)
     propagator.setInitialState(initialState)
-    ephgen = propagator.getEphemerisGenerator()
-
-    # Forces
     propagator.addForceModel(
         okgrav.HolmesFeatherstoneAttractionModel(
             forceenv["earthframe"], forceenv["gravity"]
@@ -368,6 +351,29 @@ def niprep(initstate, proptime, events, forceenv, reftime, output):
     )
     if "dragforce" in forceenv:
         propagator.addForceModel(forceenv["dragforce"])
+    return ork0, propagator
+
+
+def _build_integrator(orbit, options):
+    """Construct the numerical integrator used by numerical and DSST runs."""
+    tolerances = NumericalPropagator.tolerances(
+        options.position_tolerance.to_value(u.m), orbit, orbit.getType()
+    )
+    integrator = DormandPrince853Integrator(
+        options.min_step.to_value(u.s), options.max_step.to_value(u.s),
+        tolerances[0], tolerances[1],
+    )
+    integrator.setInitialStepSize(options.initial_step.to_value(u.s))
+    return integrator
+
+
+def niprep(initstate, proptime, events, forceenv, reftime, output,
+           integrator_options=None):
+    """Prepare a numerical ephemeris for the existing two-step API."""
+    ork0, propagator = _build_numerical(
+        initstate, forceenv, integrator_options or IntegratorOptions()
+    )
+    ephgen = propagator.getEphemerisGenerator()
 
     # Make generator, additional calculations, and initial propagation
     generator = _make_generator(
@@ -392,20 +398,22 @@ def _make_generator(getdatefrom, propfn):
     return generator
 
 
-def _additional(events, propagator, generator, proptime, forceenv, reftime, output):
-    """Additional calculations when propagating initially"""
-
-    # 1) Add pre-propagation actions
-    detlogs = event._add_pre(events, propagator, forceenv)  # Events
+def _configure_propagation(events, propagator, forceenv):
+    """Attach event detectors and matrix harvesting without propagating."""
+    detlogs = event._add_pre(events, propagator, forceenv)
     compute_pjac = force.compute_drag_pjac(forceenv)
+    harvester = None
     if events.get("stm") or compute_pjac:
-        harvester = jacobian._add_stm(propagator)  # State-transition matrix
+        harvester = jacobian._add_stm(propagator)
+    return detlogs, harvester, compute_pjac
 
-    # 2) Propagate, saving output (SpacecraftState)
+
+def _execute_propagation(generator, proptime, events, configuration, reftime, output):
+    """Run a configured propagator and collect its existing final metadata."""
+    detlogs, harvester, compute_pjac = configuration
     ss = generator["propfn"](generator["epoch"].shiftedBy(atime.timesec(proptime)))
     generator["final"] = {"state": ss, "pvt": convert._pvt(ss)}
 
-    # 3) Add post-propagation actions and save results to `generator`
     event._add_post(detlogs, events, generator, reftime, output)
     if events.get("stm"):
         generator["final"]["stm"] = jacobian.stm(harvester, generator["final"]["state"])
@@ -413,6 +421,12 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
         generator["final"]["parameters jacobian"] = jacobian.pjac(
             harvester, generator["final"]["state"]
         )
+
+
+def _additional(events, propagator, generator, proptime, forceenv, reftime, output):
+    """Configure and execute the existing prepare workflow."""
+    configuration = _configure_propagation(events, propagator, forceenv)
+    _execute_propagation(generator, proptime, events, configuration, reftime, output)
 
 
 def propagate(generator, reltimes, include_init=True, reftime="epoch", output="et"):
