@@ -111,8 +111,46 @@ The four integration controls must be finite, positive scalar Astropy
 quantities with time or length units as appropriate, and
 ``min_step <= initial_step <= max_step``. The conversion tolerance must be
 a finite positive number and the iteration limit a positive integer.
-Quantities are stored in seconds or metres. Options are immutable; create a
+Quantities are stored in seconds or meters. Options are immutable; create a
 new object to change them.
+
+Setting options
+~~~~~~~~~~~~~~~
+
+Specify only the options to change; the others keep their defaults. Any
+compatible units are accepted::
+
+    import astropy.units as u
+    import tellurion as tell
+
+    # Defaults
+    default = tell.IntegratorOptions()
+
+    # Change one option
+    capped = tell.IntegratorOptions(max_step=5*u.min)
+
+    # Change several integration options
+    tight = tell.IntegratorOptions(
+        min_step=0.01*u.s,
+        max_step=300*u.s,
+        initial_step=30*u.s,
+        position_tolerance=1*u.mm,
+    )
+
+    # Mean-conversion options, for Brouwer-Lyddane
+    conversion = tell.IntegratorOptions(
+        mean_conversion_tolerance=1e-6,
+        mean_conversion_max_iterations=200,
+    )
+
+    # Derive a variant by copying an existing object
+    import dataclasses
+    looser = dataclasses.replace(tight, position_tolerance=1*u.cm)
+
+    gen = tell.prepare(initstate, 1*u.day, propagator='numerical',
+                       forceenv=tell.setgravity(20, 20),
+                       integrator_options=tight)
+    print(gen['integrator_options'].max_step)   # 300.0 s
 
 Numerical and DSST integration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -179,7 +217,7 @@ that conversion for output states. Both use the following controls::
                        state_type='mean', integrator_options=options)
 
 The conversion tolerance is a dimensionless scale for Orekit's convergence
-tests on the element corrections; it is not an error in metres or a bound
+tests on the element corrections; it is not an error in meters or a bound
 on the propagated trajectory. A smaller threshold requires closer
 convergence and can take more iterations or fail to converge. The iteration
 limit is a cap, not a target: increasing it may help a slowly converging
@@ -986,7 +1024,7 @@ days under the Sun, Earth, Mars and Jupiter::
     cruise = tell.mbpropagate(gen, np.linspace(10*u.day, 200*u.day, 20))
     cruise.ephemeris().pprint_all(max_width=-1)
 
-Position is in kilometres from the solar system barycenter.
+Position is in kilometers from the solar system barycenter.
 
 Converting between frames
 -------------------------
