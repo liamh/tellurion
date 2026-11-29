@@ -103,10 +103,14 @@ class ForceEnvironment(Mapping):
             raise ValueError("drag requires a gravity field environment")
 
     @cached_property
-    def _legacy_values(self):
+    def _resolved_view(self):
         from tellurion.ork.force import _build_environment
 
         return _build_environment(self)
+
+    @cached_property
+    def _legacy_values(self):
+        return self._resolved_view.to_legacy()
 
     def __getitem__(self, key):
         return self._legacy_values[key]

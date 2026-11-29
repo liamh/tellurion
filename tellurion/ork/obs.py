@@ -17,18 +17,20 @@ from tellurion.ork import convert, force, geog
 
 
 def _topoframe(loc, name="topo loc", forceenv=force.deffe):
-    return TopocentricFrame(forceenv["earth"], geog.geodpt(loc), name)
+    forceenv = force._view_environment(forceenv)
+    return TopocentricFrame(forceenv.earth, geog.geodpt(loc), name)
 
 
 # Example demoa.prop.eclipse.ephempvt
 # ob1 = tork.aer(demoa.init.pvt, eloc.mcd)
 def aer(pvt, location, name="topo loc", forceenv=force.deffe):
     """The az-el-range for a PVT"""
+    forceenv = force._view_environment(forceenv)
     tspvc = convert._tspvc(pvt)
     oktime = tspvc.getDate()
     okpos = tspvc.getPosition()
     tf = _topoframe(location, name, forceenv)
-    cf = forceenv["celestialframe"]
+    cf = forceenv.celestial_frame
     azm = tf.getAzimuth(okpos, cf, oktime) * units.orkunits["angle"]
     elv = tf.getElevation(okpos, cf, oktime) * units.orkunits["angle"]
     rng = tf.getRange(okpos, cf, oktime) * units.orkunits["length"]
@@ -47,11 +49,12 @@ def eci(observation, name="topo loc", forceenv=force.deffe):
     """Find the ECI position and time of the observations made from
     the location. If observation is a Time or multiple times, find the site
     vector(s). Uses Orekit."""
+    forceenv = force._view_environment(forceenv)
     if type(observation) is obs.EarthObservationT:
         tf = _topoframe(observation.loc, name, forceenv)
         obork = units.orig_change_units(observation.obs, units.orkunits)
         tf = TopocentricFrame(
-            forceenv["earth"],
+            forceenv.earth,
             tf.pointAtDistance(
                 float(obork["azim"].value),
                 float(obork["elev"].value),
@@ -64,7 +67,7 @@ def eci(observation, name="topo loc", forceenv=force.deffe):
         # that point; of course, it is not the satellite's velocity.
         #
         return convert._pvt(
-            tf, getpvcargs=[dttm, forceenv["celestialframe"]], additional=dttm
+            tf, getpvcargs=[dttm, forceenv.celestial_frame], additional=dttm
         )
         # pos = convert._pvt(tf, getpvcargs=[dttm,
         # forceenv['celestialframe']]).pv['position'] return (pos,

@@ -208,9 +208,10 @@ def prepare(
 
 def _select_propagator(initstate, forceenv):
     """Auto-select propagator based on state type and force environment"""
+    forceenv = force._view_environment(forceenv)
     if isinstance(initstate, MeanElementSetT):
         return "sgp4"
-    elif forceenv.get("gravity-degree-order"):
+    elif forceenv.gravity_degree_order:
         return "numerical"
     else:
         return "keplerian"
@@ -226,11 +227,12 @@ def _build_sgp4(meanels):
 
 def SGP4prep(meanels, proptime, events, forceenv, reftime, output):
     """Propagate mean elements using SGP4"""
+    forceenv = force._view_environment(forceenv)
     tle, propagator = _build_sgp4(meanels)
     generator = _make_generator(
         tle,
         lambda propto: propagator.getPVCoordinates(
-            propto, forceenv["celestialframe"]
+            propto, forceenv.celestial_frame
         ),
     )
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
@@ -264,16 +266,18 @@ def _convert_to_orbit(state, forceenv):
 
 def _cartorb(pvt, forceenv):
     """Convert the PositionVelocityT state to an Orekit CartesianOrbit"""
+    forceenv = force._view_environment(forceenv)
     return CartesianOrbit(
         convert._tspvc(pvt),
-        forceenv["celestialframe"],
-        forceenv["earthmu"].si.value,
+        forceenv.celestial_frame,
+        forceenv.earth_mu.si.value,
     )
 
 def _build_keplerian(initstate, forceenv):
     """Construct a Keplerian propagator without propagating it."""
+    forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
-    propagator = KeplerianPropagator(ork0, forceenv["earthmu"].si.value)
+    propagator = KeplerianPropagator(ork0, forceenv.earth_mu.si.value)
     return ork0, propagator
 
 
@@ -289,12 +293,13 @@ def kaprep(initstate, proptime, events, forceenv, reftime, output):
 # Prepare Brouwer-Lyddane with defaults
 def blprep_def(initstate, proptime, events, forceenv, reftime, output):
     """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)"""
+    forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
     # M2 is along-track acceleration primarily caused by atmospheric
     # drag, like the B* term in SGP4. Here we set it to zero.
     m2 = 0.0
     propagator = BrouwerLyddanePropagator(
-        ork0, float(forceenv["earthmu"].si.value), forceenv["gravity-unnorm"], m2
+        ork0, float(forceenv.earth_mu.si.value), forceenv.gravity_unnormalized, m2
     )
     generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
@@ -304,9 +309,10 @@ def blprep_def(initstate, proptime, events, forceenv, reftime, output):
 
 def _build_brouwer_lyddane(initstate, forceenv, options):
     """Construct the Brouwer-Lyddane propagator without propagating it."""
+    forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
     m2 = 0.0
-    provider = forceenv["gravity-unnorm"]
+    provider = forceenv.gravity_unnormalized
     harmonics = provider.onDate(ork0.getDate())
     mean_orbit = BrouwerLyddanePropagator.computeMeanOrbit(
         ork0, provider, harmonics, m2, options.mean_conversion_tolerance,
@@ -331,9 +337,10 @@ def _bl_mean_state(state, provider, options):
 def blprep(initstate, proptime, events, forceenv, reftime, output,
            state_type="osculating", integrator_options=None):
     """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)."""
+    forceenv = force._view_environment(forceenv)
     options = integrator_options or IntegratorOptions()
     ork0, propagator = _build_brouwer_lyddane(initstate, forceenv, options)
-    provider = forceenv["gravity-unnorm"]
+    provider = forceenv.gravity_unnormalized
     generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
@@ -352,20 +359,21 @@ def blprep(initstate, proptime, events, forceenv, reftime, output,
 
 def _build_numerical(initstate, forceenv, options):
     """Construct a numerical propagator without running it."""
+    forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
     integrator = _build_integrator(ork0, options)
-    initialState = SpacecraftState(ork0, forceenv["mass"])
+    initialState = SpacecraftState(ork0, forceenv.mass)
     propagator = NumericalPropagator(integrator)
     propagator.setResetAtEnd(False)
     propagator.setOrbitType(OrbitType.CARTESIAN)
     propagator.setInitialState(initialState)
     propagator.addForceModel(
         okgrav.HolmesFeatherstoneAttractionModel(
-            forceenv["earthframe"], forceenv["gravity"]
+            forceenv.earth_frame, forceenv.gravity
         )
     )
-    if "dragforce" in forceenv:
-        propagator.addForceModel(forceenv["dragforce"])
+    if forceenv.drag_force is not None:
+        propagator.addForceModel(forceenv.drag_force)
     return ork0, propagator
 
 
@@ -415,6 +423,7 @@ def _make_generator(getdatefrom, propfn):
 
 def _configure_propagation(events, propagator, forceenv, log_altitude=False):
     """Attach event detectors and matrix harvesting without propagating."""
+    forceenv = force._view_environment(forceenv)
     if log_altitude:
         detlogs = event._add_pre(events, propagator, forceenv, log_altitude=True)
     else:
@@ -589,7 +598,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         orbit = engine.getInitialState().getOrbit()
 
     frame = None
-    output_frame = forceenv["celestialframe"] if propagator == "sgp4" else orbit.getFrame()
+    output_frame = forceenv.celestial_frame if propagator == "sgp4" else orbit.getFrame()
     for axes, orekit_frame in (("EME2000", FramesFactory.getEME2000()),
                                ("GCRF", FramesFactory.getGCRF())):
         if output_frame.equals(orekit_frame):
@@ -647,7 +656,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
                 return mean_initial
             return mean_engine.propagate(physical.getDate())
         if propagator == "brouwer-lyddane" and selected_type == "mean":
-            return _bl_mean_state(physical, forceenv["gravity-unnorm"], options)
+            return _bl_mean_state(physical, forceenv.gravity_unnormalized, options)
         return physical
 
     def make_pvt(physical, is_scalar):
@@ -898,8 +907,9 @@ def _to_spacecraft_state(posvel, forceenv=force.deffe):
     """From the TimeStampedPVCoordinates, CartesianOrbit, or
     PositionVelocityT, create a SpacecraftState.
     """
+    forceenv = force._view_environment(forceenv)
     if isinstance(posvel, TimeStampedPVCoordinates):
-        apvc = AbsolutePVCoordinates(forceenv["celestialframe"], posvel)
+        apvc = AbsolutePVCoordinates(forceenv.celestial_frame, posvel)
         return SpacecraftState(apvc)
     elif isinstance(posvel, PositionVelocityT):
         if posvel.isscalar:

@@ -103,7 +103,9 @@ _elphystype = {key: value["phystype"] for key, value in _eldict.items()}
 
 
 def elementval(
-    orbstate, elt, earthrad=force.deffe["earthrad"].si.value, forceenv=force.deffe
+    orbstate, elt,
+    earthrad=force._view_environment(force.deffe).earth_radius.si.value,
+    forceenv=force.deffe,
 ):
     """Compute orbital element(s) from any orbital state representation."""
     if element.iskepels(orbstate) or type(orbstate) is KeplerianOrbit:
@@ -181,6 +183,7 @@ def _keplerianorbit(
     forceenv=force.deffe,
 ):
     """Make a org.orekit.orbits.KeplerianOrbit from anything"""
+    forceenv = force._view_environment(forceenv)
     if element.iskepels(oes):
         return _keporb_from_components(oes.elements, oes.time, units, forceenv)
     elif type(oes) is KeplerianOrbit:
@@ -188,8 +191,8 @@ def _keplerianorbit(
     elif type(oes) is posvel.PositionVelocityT:
         co = CartesianOrbit(
             convert._tspvc(oes),
-            forceenv["celestialframe"],
-            forceenv["earthmu"].si.value,
+            forceenv.celestial_frame,
+            forceenv.earth_mu.si.value,
         )
         return OrbitType.KEPLERIAN.convertType(co)
     else:
@@ -204,6 +207,7 @@ def _keporb_from_components(
 ):
     """Make a org.orekit.orbits.KeplerianOrbit from orbital elements
     as a u.Quantity or Dict"""
+    fe = force._view_environment(fe)
     oessi = oes.si.value
     if "ma" in oessi.dtype.names:
         pat = PositionAngleType.MEAN
@@ -221,9 +225,9 @@ def _keporb_from_components(
         float(oessi["raan"]),
         anom,
         pat,
-        fe["celestialframe"],
+        fe.celestial_frame,
         convert._abstime_to_okad(epoch),
-        fe["earthmu"].si.value,
+        fe.earth_mu.si.value,
     )
     return orb.withCachedPositionAngleType(pat)
 
@@ -305,6 +309,7 @@ _circdict = element.sfdict(
 
 def _equinoctialorbit(oes, forceenv=force.deffe):
     """Make an org.orekit.orbits.EquinoctialOrbit from anything."""
+    forceenv = force._view_environment(forceenv)
     if element.isequels(oes):
         return _eqorb_from_components(oes.elements, oes.time, forceenv)
     elif type(oes) is EquinoctialOrbit:
@@ -312,8 +317,8 @@ def _equinoctialorbit(oes, forceenv=force.deffe):
     elif type(oes) is posvel.PositionVelocityT:
         co = CartesianOrbit(
             convert._tspvc(oes),
-            forceenv["celestialframe"],
-            forceenv["earthmu"].si.value,
+            forceenv.celestial_frame,
+            forceenv.earth_mu.si.value,
         )
         eo = OrbitType.EQUINOCTIAL.convertType(co)
         # Keep co alive to prevent GC while eo is being used
@@ -330,6 +335,7 @@ def _equinoctialorbit(oes, forceenv=force.deffe):
 
 def _eqorb_from_components(oes, epoch, fe=force.deffe):
     """Make an EquinoctialOrbit from a structured element Quantity."""
+    fe = force._view_environment(fe)
     oessi = oes.si.value
     if "ml" in oessi.dtype.names:
         pat = PositionAngleType.MEAN
@@ -348,9 +354,9 @@ def _eqorb_from_components(oes, epoch, fe=force.deffe):
         float(oessi["hy"]),
         lon,
         pat,
-        fe["celestialframe"],
+        fe.celestial_frame,
         convert._abstime_to_okad(epoch),
-        fe["earthmu"].si.value,
+        fe.earth_mu.si.value,
     )
 
     # Cache the construction angle type so reads of the same type are free
@@ -368,6 +374,7 @@ def _eqorb_from_components(oes, epoch, fe=force.deffe):
 
 def _circularorbit(oes, forceenv=force.deffe):
     """Make an org.orekit.orbits.CircularOrbit from anything."""
+    forceenv = force._view_environment(forceenv)
     if element.iscircels(oes):
         return _circorb_from_components(oes.elements, oes.time, forceenv)
     elif type(oes) is CircularOrbit:
@@ -375,8 +382,8 @@ def _circularorbit(oes, forceenv=force.deffe):
     elif type(oes) is posvel.PositionVelocityT:
         co = CartesianOrbit(
             convert._tspvc(oes),
-            forceenv["celestialframe"],
-            forceenv["earthmu"].si.value,
+            forceenv.celestial_frame,
+            forceenv.earth_mu.si.value,
         )
         circ = OrbitType.CIRCULAR.convertType(co)
         circ._cartesian_orbit = co
@@ -390,6 +397,7 @@ def _circularorbit(oes, forceenv=force.deffe):
 
 def _circorb_from_components(oes, epoch, fe=force.deffe):
     """Make a CircularOrbit from a structured element Quantity."""
+    fe = force._view_environment(fe)
     oessi = oes.si.value
     if "mla" in oessi.dtype.names:
         pat = PositionAngleType.MEAN
@@ -407,9 +415,9 @@ def _circorb_from_components(oes, epoch, fe=force.deffe):
         float(oessi["raan"]),
         lat,
         pat,
-        fe["celestialframe"],
+        fe.celestial_frame,
         convert._abstime_to_okad(epoch),
-        fe["earthmu"].si.value,
+        fe.earth_mu.si.value,
     )
     return orb.withCachedPositionAngleType(pat)
 
@@ -423,8 +431,9 @@ def _circorb_from_components(oes, epoch, fe=force.deffe):
 
 def _kepler(object, forceenv=force.deffe, mean_time_element=True):  # Add prefunits
     """The Kepler element set from the Cartesian PVT or equivalent"""
+    forceenv = force._view_environment(forceenv)
     co = CartesianOrbit(
-        convert._tspvc(object), forceenv["celestialframe"], forceenv["earthmu"].si.value
+        convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
     )
     ko = OrbitType.KEPLERIAN.convertType(co)
     if mean_time_element:
@@ -438,8 +447,9 @@ def _kepler(object, forceenv=force.deffe, mean_time_element=True):  # Add prefun
 
 def _equinoctial(object, forceenv=force.deffe, mean_time_element=True):
     """The equinoctial element set from the Cartesian PVT or equivalent."""
+    forceenv = force._view_environment(forceenv)
     co = CartesianOrbit(
-        convert._tspvc(object), forceenv["celestialframe"], forceenv["earthmu"].si.value
+        convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
     )
     eo = OrbitType.EQUINOCTIAL.convertType(co)
     elnames = element.equeltma_names if mean_time_element else element.equeltta_names
@@ -450,8 +460,9 @@ def _equinoctial(object, forceenv=force.deffe, mean_time_element=True):
 
 def _circular(object, forceenv=force.deffe, mean_time_element=True):
     """The circular element set from the Cartesian PVT or equivalent."""
+    forceenv = force._view_environment(forceenv)
     co = CartesianOrbit(
-        convert._tspvc(object), forceenv["celestialframe"], forceenv["earthmu"].si.value
+        convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
     )
     circ = OrbitType.CIRCULAR.convertType(co)
     elnames = element.circeltma_names if mean_time_element else element.circeltta_names
@@ -536,6 +547,7 @@ def allplane(oesdict, forceenv=force.deffe, unitlookup=units.prefunits):
             }
         )
     """
+    forceenv = force._view_environment(forceenv)
     names = oesdict.keys()
     if ("sma" in names or "memo" in names) and "ecc" in names:  # OR PERIOD IN NAMES
         if "memo" in names:
@@ -548,19 +560,19 @@ def allplane(oesdict, forceenv=force.deffe, unitlookup=units.prefunits):
         else:
             smav = oesdict["sma"]
             memo = np.sqrt(
-                forceenv["earthmu"].to(unitlookup["gravconst"]) / smav**3
+                forceenv.earth_mu.to(unitlookup["gravconst"]) / smav**3
             ).to(unitlookup["angular speed"], equivalencies=u.dimensionless_angles())
             new = {
                 "memo": memo,
                 "radper": smav * (1 - oesdict["ecc"]),
                 "radapo": smav * (1 + oesdict["ecc"]),
             }
-        new["altper"] = new["radper"] - forceenv["earthrad"]
-        new["altapo"] = new["radapo"] - forceenv["earthrad"]
+        new["altper"] = new["radper"] - forceenv.earth_radius
+        new["altapo"] = new["radapo"] - forceenv.earth_radius
     elif "altper" in names and "altapo" in names:
         new = {
-            "radper": oesdict["altper"] + forceenv["earthrad"],
-            "radapo": oesdict["altapo"] + forceenv["earthrad"],
+            "radper": oesdict["altper"] + forceenv.earth_radius,
+            "radapo": oesdict["altapo"] + forceenv.earth_radius,
         }
         new["sma"] = (new["radapo"] + new["radper"]) / 2
         new["ecc"] = (new["radapo"] - new["radper"]) / (new["radapo"] + new["radper"])
@@ -591,7 +603,8 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
 
         tork.sma(-20 * (u.km / u.s) ** 2)
     """
-    mu = forceenv["earthmu"]
+    forceenv = force._view_environment(forceenv)
+    mu = forceenv.earth_mu
     if type(input) is u.Quantity:
         quant = input
     else:
@@ -601,7 +614,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
         s1 = np.cbrt(mu / quant**2)
         s = s1.to(unitlookup["length"], equivalencies=u.dimensionless_angles())
         if altitude:
-            return s - forceenv["earthrad"]
+            return s - forceenv.earth_radius
         else:
             return s
     elif pdim == "time":
@@ -609,6 +622,6 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
     elif pdim == "specific energy":
         return (-mu / (2 * quant)).to(unitlookup["length"])
     elif pdim == "length":
-        return quant + forceenv["earthrad"]
+        return quant + forceenv.earth_radius
     else:
         raise ValueError("Cannot convert quantity to semimajor axis")

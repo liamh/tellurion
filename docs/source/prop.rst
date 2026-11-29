@@ -747,8 +747,9 @@ Numeric mass and area are interpreted as kg and m². Supported drag models are
 ``area_selected`` request drag-parameter derivatives where supported.
 To derive a new configuration without changing the original, use
 ``dataclasses.replace`` or ``dragforce``. For a ``ForceEnvironment``, each
-propagation builds its own Orekit force objects. Legacy environment
-dictionaries remain accepted, with their existing shared-object behavior.
+propagation builds its own resolved environment of Orekit objects. Legacy
+environment dictionaries are converted at the API boundary and remain
+accepted, with their existing shared-object behavior.
 Legacy keys can be read from a ``ForceEnvironment``, but configuration
 attributes cannot be assigned. Do not mutate objects obtained through legacy
 keys: propagation builds fresh objects from the typed configuration. Prefer

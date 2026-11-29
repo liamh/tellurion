@@ -71,11 +71,46 @@ def test_independent_orekit_force_models():
     env = tell.dragforce(tell.setgravity(2, 0), dragcoef=[1.0, True])
     first = force._resolve_environment(env)
     second = force._resolve_environment(env)
-    first_driver = first["dragforce"].getParametersDrivers()[1]
-    second_driver = second["dragforce"].getParametersDrivers()[1]
+    first_driver = first.drag_force.getParametersDrivers()[1]
+    second_driver = second.drag_force.getParametersDrivers()[1]
     first_driver.setSelected(False)
     assert second_driver.isSelected()
     assert env.drag.coefficient_selected
+
+
+def test_legacy_resolution_preserves_overrides_and_extras():
+    from tellurion.ork import force
+
+    original = dict(tell.setgravity(2, 0))
+    original["earthmu"] = 42 * u.m**3 / u.s**2
+    original["custom_body"] = object()
+    resolved = force._resolve_environment(original)
+    assert resolved.earth_mu == original["earthmu"]
+    assert resolved.body("custom_body") is original["custom_body"]
+    assert resolved.to_legacy()["custom_body"] is original["custom_body"]
+    assert tell.sma(2 * u.m, forceenv=original) == 2 * u.m + original["earthrad"]
+    original["custom_setting"] = None
+    with_drag = tell.dragforce(original, dragcoef=[2.0, True])
+    assert with_drag["custom_setting"] is None
+    assert with_drag["dragforce"].getParametersDrivers()[1].isSelected()
+    assert "dragforce" not in original
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+def test_typed_propagation_does_not_convert_to_legacy_dict(leo1, monkeypatch, prepared):
+    from tellurion.ork import force
+
+    def forbidden(_self):
+        raise AssertionError("typed propagation should use resolved attributes")
+
+    monkeypatch.setattr(force._ResolvedEnvironment, "to_legacy", forbidden)
+    env = tell.setgravity(2, 0)
+    if prepared:
+        gen = tell.prepare(leo1["pvt"], 2 * u.min, forceenv=env)
+        pvt = tell.propagate(gen, 2 * u.min, include_init=False, output="pvt")
+    else:
+        pvt = tell.propagate(leo1["pvt"], 2 * u.min, forceenv=env, output="pvt").pvt()
+    assert np.isfinite(pvt.position_vector.value).all()
 
 
 @pytest.mark.parametrize("mode", ["prepared", "direct", "callback", "ephemeris"])
@@ -83,7 +118,7 @@ def test_typed_and_legacy_environments_produce_same_states(leo1, mode):
     from tellurion.ork import force
 
     env = tell.dragforce(tell.setgravity(2, 0), "hp", [1.0, True])
-    legacy = force._resolve_environment(env)
+    legacy = force._resolve_environment(env).to_legacy()
     events = {"altitude": 125 * u.km, "eclipse": [], "visibility": [], "stm": True}
     initial = leo1["pvt"]
 

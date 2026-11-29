@@ -63,14 +63,15 @@ def lambert(
     tellurion.ork.convert._pvt : Convert Orekit Orbit objects to PositionVelocityT.
 
     """
+    forceenv = force._view_environment(forceenv)
     # Convert inputs to Orekit TimeStampedPVCoordinates
     tspvc1 = convert._tspvc(p1)
     tspvc2 = convert._tspvc(p2)
 
     # Estimate orbit at t1
-    solver = IodLambert(qu.sifloat(forceenv["earthmu"]))
+    solver = IodLambert(qu.sifloat(forceenv.earth_mu))
     orbit1 = solver.estimate(
-        forceenv["celestialframe"],
+        forceenv.celestial_frame,
         shortway,
         n_rev,
         tspvc1.getPosition(),
