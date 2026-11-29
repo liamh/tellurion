@@ -43,6 +43,7 @@ from tellurion.astro import (
 from tellurion.core import (
     FrameDescriptor,
     FrameKind,
+    IntegratorOptions,
     PVT,
     EarthObservationT,
     ElementSetT,
@@ -50,6 +51,10 @@ from tellurion.core import (
     PositionBase,
     PositionT,
     PositionVelocityT,
+    PropagationDerivatives,
+    PropagationEphemeris,
+    PropagationResult,
+    PropagationSample,
     azelrange,
     circular,
     circeltma_names,
@@ -173,7 +178,7 @@ def prepare(*args, **kwargs):
 
 
 def propagate(*args, **kwargs):
-    """Execute a prepared Orekit-backed propagation."""
+    """Propagate an initial state or evaluate a prepared propagation."""
     return _ork_attr("propagate")(*args, **kwargs)
 
 
@@ -269,6 +274,10 @@ __all__ = [
     "PositionBase",
     "PositionT",
     "PositionVelocityT",
+    "PropagationDerivatives",
+    "PropagationEphemeris",
+    "PropagationResult",
+    "PropagationSample",
     "abstime",
     "allplane",
     "azelrange",
