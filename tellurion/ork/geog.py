@@ -28,12 +28,13 @@ def siderealtime(time=None, location=None, forceenv=force.deffe):
     current time, default `location` is the prime meridian (i.e.,
     Greenwich sidereal time).
     """
+    forceenv = force._view_environment(forceenv)
     if not time:
         time = atime.abstime(0)
 
     def gst(time):
         if time.isscalar:
-            vs = forceenv["gmst"].value(convert._abstime_to_okad(time))
+            vs = forceenv.gmst.value(convert._abstime_to_okad(time))
         else:
             vs = [gst(tm) for tm in time]
         return coord.Longitude(vs, u.radian).to(u.deg)
@@ -54,15 +55,17 @@ def geodpt(earthloc):
 
 
 def _topoframe(loc, name="", forceenv=force.deffe):
-    return TopocentricFrame(forceenv["earth"], geodpt(loc), name)
+    forceenv = force._view_environment(forceenv)
+    return TopocentricFrame(forceenv.earth, geodpt(loc), name)
 
 
 def sitevec(
     loc, times, name="sitevec", unitlookup=units.prefunits, forceenv=force.deffe
 ):
     """The site vector for an earth location at the specified times."""
+    forceenv = force._view_environment(forceenv)
     tf = _topoframe(loc, name, forceenv)
-    ret = convert._pvt_from_coordinates(tf, times, forceenv["celestialframe"])
+    ret = convert._pvt_from_coordinates(tf, times, forceenv.celestial_frame)
     if name:
         ret.name = name
     return ret
@@ -73,10 +76,11 @@ def eciaer(observation, name="", unitlookup=units.prefunits, forceenv=force.deff
     made from the location. If observation is a Time or multiple
     times, find the site vector(s). Uses Orekit.
     """
+    forceenv = force._view_environment(forceenv)
     tf = _topoframe(observation.loc, name, forceenv)
     aerork = quant.change_units(observation.obs, units.orkunits)
     tf = TopocentricFrame(
-        forceenv["earth"],
+        forceenv.earth,
         tf.pointAtDistance(
             float(aerork["azim"].value),
             float(aerork["elev"].value),
@@ -85,7 +89,7 @@ def eciaer(observation, name="", unitlookup=units.prefunits, forceenv=force.deff
         name,
     )
     tspvc = tf.getPVCoordinates(
-        convert._abstime_to_okad(observation.time), forceenv["celestialframe"]
+        convert._abstime_to_okad(observation.time), forceenv.celestial_frame
     )
     pvt = convert._pvt(tspvc)
     return pvt.position
@@ -93,8 +97,9 @@ def eciaer(observation, name="", unitlookup=units.prefunits, forceenv=force.deff
 
 def aereci(postime, location, forceenv=force.deffe):
     """The EarthObservation (az-el-range) for a PositionT from an observer location"""
+    forceenv = force._view_environment(forceenv)
     tf = _topoframe(location, "local frame", forceenv)
-    cf = forceenv["celestialframe"]
+    cf = forceenv.celestial_frame
 
     def aer(postime):
         if postime.isscalar:

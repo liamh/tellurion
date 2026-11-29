@@ -37,7 +37,7 @@ def _mkdetlog(events, propagator, forceenv):
     def single(obsloc, observer_body="earth"):
         """Make a visibility detector and logger for a single location
         and add it to the `propagator`."""
-        tf = TopocentricFrame(forceenv[observer_body], \
+        tf = TopocentricFrame(forceenv.body(observer_body), \
                               geog.geodpt(obsloc["location"]), obsloc["name"])
         detector = ElevationDetector(tf).withConstantElevation(obsloc["minelev"].radian)
         return (detector, util._make_evdet(propagator, detector, True))

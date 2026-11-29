@@ -1,29 +1,132 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, fields, replace
+
 import astropy.units as u
 import numpy as np
 
+from tellurion.core.force import DragOptions, ForceEnvironment
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
-from org.orekit.bodies import CelestialBodyFactory, OneAxisEllipsoid
+from org.orekit.bodies import CelestialBody, CelestialBodyFactory, OneAxisEllipsoid
 from org.orekit.forces.drag import DragForce, IsotropicDrag
-from org.orekit.forces.gravity.potential import GravityFieldFactory
-from org.orekit.frames import FramesFactory
+from org.orekit.forces.gravity.potential import (
+    GravityFieldFactory,
+    NormalizedSphericalHarmonicsProvider,
+    UnnormalizedSphericalHarmonicsProvider,
+)
+from org.orekit.frames import Frame, FramesFactory
 from org.orekit.models.earth.atmosphere import (
     DTM2000,
     NRLMSISE00,
+    Atmosphere,
     HarrisPriester,
 )
 from org.orekit.models.earth.atmosphere.data import CssiSpaceWeatherData
-from org.orekit.time import TimeScalesFactory
+from org.orekit.time import TimeScalarFunction, TimeScalesFactory
 
 # from .
 from org.orekit.utils import Constants, IERSConventions
+
+MOON_FLATTENING = 0.0012
 
 OneAxisEllipsoid.__repr__ = lambda self: (
     f"<Near-spherical body equatorial radius {self.getEquatorialRadius()}m, "
     f"polar radius difference {-self.getEquatorialRadius() * self.getFlattening()}m >"
 )
+
+_LEGACY_NAMES = {
+    "earth_frame": "earthframe",
+    "celestial_frame": "celestialframe",
+    "earth_angular_speed": "earthangspd",
+    "earth_flattening": "earthflat",
+    "sun_radius": "sunrad",
+    "spherical_earth": "sphalt",
+    "earth_radius": "earthrad",
+    "earth_mu": "earthmu",
+    "gravity_unnormalized": "gravity-unnorm",
+    "gravity_degree_order": "gravity-degree-order",
+    "drag_force": "dragforce",
+    "drag_area": "dragarea",
+    "drag_coefficient": "dragcoef",
+    "ballistic_coefficient": "B",
+    "atmosphere": "atmdens",
+    "srp_model": "srpmodel",
+}
+
+
+@dataclass(frozen=True)
+class _ResolvedEnvironment:
+    """Run-specific Orekit objects and physical constants."""
+
+    earth_frame: Frame | None = None
+    celestial_frame: Frame | None = None
+    earth_angular_speed: float | None = None
+    earth_flattening: float | None = None
+    sun: CelestialBody | None = None
+    sun_radius: u.Quantity | None = None
+    gmst: TimeScalarFunction | None = None
+    earth: OneAxisEllipsoid | None = None
+    spherical_earth: OneAxisEllipsoid | None = None
+    moon: OneAxisEllipsoid | None = None
+    earth_radius: u.Quantity | None = None
+    earth_mu: u.Quantity | None = None
+    gravity: NormalizedSphericalHarmonicsProvider | None = None
+    gravity_unnormalized: UnnormalizedSphericalHarmonicsProvider | None = None
+    gravity_degree_order: tuple[int, int] | None = None
+    mass: float | None = None
+    atmosphere: Atmosphere | None = None
+    drag_force: DragForce | None = None
+    drag_area: float | None = None
+    drag_coefficient: float | None = None
+    ballistic_coefficient: float | None = None
+    srp_model: object | None = None
+    crp: float | None = None
+    area: float | None = None
+    extra: dict[str, object] | None = None
+
+    @classmethod
+    def from_legacy(cls, values):
+        names = {f.name for f in fields(cls)} - {"extra"}
+        aliases = {legacy: name for name, legacy in _LEGACY_NAMES.items()}
+        kwargs = {}
+        extra = {}
+        for key, value in values.items():
+            name = aliases.get(key, key)
+            if name in names:
+                kwargs[name] = value
+            else:
+                extra[key] = value
+        if kwargs.get("gravity_degree_order") is not None:
+            kwargs["gravity_degree_order"] = tuple(kwargs["gravity_degree_order"])
+        return cls(**kwargs, extra=extra or None)
+
+    def to_legacy(self):
+        values = dict(self.extra or {})
+        for item in fields(self):
+            if item.name == "extra":
+                continue
+            value = getattr(self, item.name)
+            if value is not None:
+                if item.name == "gravity_degree_order":
+                    value = list(value)
+                values[_LEGACY_NAMES.get(item.name, item.name)] = value
+        return values
+
+    def body(self, name):
+        if name == "earth":
+            body = self.earth
+        elif name == "moon":
+            body = self.moon
+        else:
+            body = None
+        if body is not None:
+            return body
+        if self.extra is not None and name in self.extra:
+            return self.extra[name]
+        raise KeyError(name)
 
 
 def celestial(force):
@@ -43,34 +146,81 @@ def celestial(force):
         "sphalt": OneAxisEllipsoid(force["earthrad"].si.value, 0.0, efr),
         "moon": OneAxisEllipsoid(
             Constants.MOON_EQUATORIAL_RADIUS,
-            0.0012,
+            MOON_FLATTENING,
             CelestialBodyFactory.getMoon().getBodyOrientedFrame(),
         ),
     }
 
 
 def setgravity(degree, order, mass=100.0):
-    """Set the environmental constants such as reference frame and
-    planetary properties.  Arguments are the degree and order of the
-    gravitational model to use, and the mass of the spacecraft.
-    """
-    eg = GravityFieldFactory.getNormalizedProvider(degree, order)
-    force = {
-        "gravity": eg,
-        "gravity-unnorm":  # For Brouwer-Lyddane
-        GravityFieldFactory.getUnnormalizedProvider(degree, order),
-        "gravity-degree-order": [eg.getMaxDegree(), eg.getMaxOrder()],
-        "earthrad": eg.getAe() * u.m,
-        "earthmu": eg.getMu() * u.m**3 / u.s**2,
-        "mass": mass,
-    }  # Needed by several forces but not gravity
-    return celestial(force) | force
+    """Create an Earth gravity environment; numeric mass is in kilograms."""
+    return ForceEnvironment(degree, order, mass)
 
 
 def kepleranalytic():
-    eg = GravityFieldFactory.getNormalizedProvider(0, 0)
-    force = {"earthrad": eg.getAe() * u.m, "earthmu": eg.getMu() * u.m**3 / u.s**2}
-    return celestial(force) | force
+    """Create the analytic two-body Earth environment."""
+    return ForceEnvironment(None, None)
+
+
+def _build_environment(environment):
+    """Build fresh Orekit objects for an immutable force configuration."""
+    degree = environment.gravity_degree
+    order = environment.gravity_order
+    eg = GravityFieldFactory.getNormalizedProvider(
+        0 if degree is None else degree, 0 if order is None else order
+    )
+    earth_frame = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+    flattening = Constants.IERS2010_EARTH_FLATTENING
+    radius = eg.getAe()
+    values = _ResolvedEnvironment(
+        earth_frame=earth_frame,
+        celestial_frame=FramesFactory.getEME2000(),
+        earth_angular_speed=Constants.IERS2010_EARTH_ANGULAR_VELOCITY,
+        earth_flattening=flattening,
+        sun=CelestialBodyFactory.getSun(),
+        sun_radius=Constants.SUN_RADIUS * u.m,
+        gmst=IERSConventions.IERS_2010.getGMSTFunction(
+            TimeScalesFactory.getUT1(IERSConventions.IERS_2010, True)
+        ),
+        earth=OneAxisEllipsoid(radius, flattening, earth_frame),
+        spherical_earth=OneAxisEllipsoid(radius, 0.0, earth_frame),
+        moon=OneAxisEllipsoid(
+            Constants.MOON_EQUATORIAL_RADIUS,
+            MOON_FLATTENING,
+            CelestialBodyFactory.getMoon().getBodyOrientedFrame(),
+        ),
+        earth_radius=radius * u.m,
+        earth_mu=eg.getMu() * u.m**3 / u.s**2,
+        gravity=eg if degree is not None else None,
+        gravity_unnormalized=(
+            GravityFieldFactory.getUnnormalizedProvider(degree, order)
+            if degree is not None
+            else None
+        ),
+        gravity_degree_order=(
+            (eg.getMaxDegree(), eg.getMaxOrder()) if degree is not None else None
+        ),
+        mass=environment.mass if degree is not None else None,
+    )
+    if environment.drag is not None:
+        values = _add_drag(values, environment.drag)
+    return values
+
+
+def _resolve_environment(environment):
+    if isinstance(environment, _ResolvedEnvironment):
+        return environment
+    if isinstance(environment, ForceEnvironment):
+        return _build_environment(environment)
+    if isinstance(environment, dict):
+        return _ResolvedEnvironment.from_legacy(environment)
+    raise TypeError("forceenv must be a ForceEnvironment or legacy dictionary")
+
+
+def _view_environment(environment):
+    if isinstance(environment, ForceEnvironment):
+        return environment._resolved_view
+    return _resolve_environment(environment)
 
 
 # Default force & environment
@@ -133,53 +283,60 @@ def dragforce(force, atmdensname=default_atmdens, dragcoef=1.0, dragarea=1.0):
     `atmdens` is one of `'hp'` for Harris-Priester (default), `'dtm'`
     for DTM2000, or `'msis'` for NRLMSIS.
 
-    The parameters `dragcoef` and `drarea` should be either a
+    The parameters `dragcoef` and `dragarea` should be either a
     numerical value, or a list of numerical value and a boolean. The
     boolean specifies whether the Jacobian matrix should be computed;
     if only a number is given, then the Jacobian will not be computed
     for that parameter.
     """
-    ### There are no units given for dragarea; they should be SI
-    match atmdensname:
+
+    def parameter(value, name):
+        if isinstance(value, (list, tuple)):
+            if len(value) != 2:
+                raise ValueError(f"{name} must be a value or [value, selected]")
+            return value
+        return value, False
+
+    dc, dcjac = parameter(dragcoef, "dragcoef")
+    da, dajac = parameter(dragarea, "dragarea")
+    options = DragOptions(atmdensname, dc, da, dcjac, dajac)
+    if isinstance(force, ForceEnvironment):
+        return replace(force, drag=options)
+    if isinstance(force, dict):
+        return force | _add_drag(_resolve_environment(force), options).to_legacy()
+    raise TypeError("force must be a ForceEnvironment or legacy dictionary")
+
+
+def _add_drag(force, options):
+    match options.model:
         case "hp":  # Harris-Priester atmospheric density model
-            atmdens = HarrisPriester(force["sun"], force["earth"])
+            atmdens = HarrisPriester(force.sun, force.earth)
         case "dtm":  # DTM2000 atmospheric density model
-            atmdens = DTM2000(_swdata, force["sun"], force["earth"])
+            atmdens = DTM2000(_swdata, force.sun, force.earth)
         case "msis":
-            atmdens = NRLMSISE00(_swdata, force["sun"], force["earth"])
-    mass = force["mass"]  # The models need a spacecraft mass, unit kg.
-    if type(dragarea) is list:
-        da = dragarea[0]
-        dajac = dragarea[1]
-    else:
-        da = dragarea
-        dajac = False
-    if type(dragcoef) is list:
-        dc = dragcoef[0]
-        dcjac = dragcoef[1]
-    else:
-        dc = dragcoef
-        dcjac = False
+            atmdens = NRLMSISE00(_swdata, force.sun, force.earth)
+    mass = force.mass
+    da, dc = options.area, options.coefficient
     df = DragForce(atmdens, IsotropicDrag(da, dc))
-    df.getParametersDrivers()[0].setSelected(dajac)
-    df.getParametersDrivers()[1].setSelected(dcjac)
-    drforce = {
-        "dragarea": da,
-        # Cross-sectional area perpendicular to atmosphere direction, m^2
-        "dragcoef": dc,  # Coefficient of drag
-        "B": da * dc / mass,
-        "atmdens": atmdens,
-        "dragforce": df,
-    }
-    return force | drforce
+    df.getParametersDrivers()[0].setSelected(options.area_selected)
+    df.getParametersDrivers()[1].setSelected(options.coefficient_selected)
+    return replace(
+        force,
+        drag_area=da,
+        drag_coefficient=dc,
+        ballistic_coefficient=da * dc / mass,
+        atmosphere=atmdens,
+        drag_force=df,
+    )
 
 
 def compute_drag_pjac(forceenv):
     """Boolean indicating whether the atmospheric drag parameters Jacobian
     should be calculated."""
-    return forceenv.get("dragforce") and (
-        forceenv["dragforce"].getParametersDrivers()[0].isSelected()
-        or forceenv["dragforce"].getParametersDrivers()[1].isSelected()
+    drag = _view_environment(forceenv).drag_force
+    return drag is not None and (
+        drag.getParametersDrivers()[0].isSelected()
+        or drag.getParametersDrivers()[1].isSelected()
     )
 
 

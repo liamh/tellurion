@@ -15,7 +15,7 @@ from . import eclipse, visibility
 def _add_pre(events, propagator, forceenv, log_altitude=False):
     """Add detectors and loggers for all events."""
     # Altitude detector to stop propagating if too low; this should always be present
-    altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv["sphalt"])
+    altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.spherical_earth)
     altitude_logger = EventsLogger() if log_altitude else None
     propagator.addEventDetector(
         altitude_logger.monitorDetector(altitude) if altitude_logger else altitude

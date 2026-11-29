@@ -13,7 +13,7 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
 from org.orekit.utils import Constants
 
 from tellurion.core import IntegratorOptions
-from tellurion.ork import convert
+from tellurion.ork import convert, force
 from tellurion.ork.prop import (
     _additional, _build_integrator, _convert_to_orbit, _make_generator,
 )
@@ -21,34 +21,35 @@ from tellurion.ork.prop import (
 
 def _build_dsst(initstate, forceenv, options, propagation_type):
     """Construct a DSST propagator without propagating it."""
+    forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
     integrator = _build_integrator(ork0, options)
-    initial_state = SpacecraftState(ork0, forceenv["mass"])
+    initial_state = SpacecraftState(ork0, forceenv.mass)
     propagator = DSSTPropagator(integrator, propagation_type)
     propagator.setInitialState(initial_state)
 
-    degree, order = forceenv.get("gravity-degree-order", (0, 0))
+    degree, order = (forceenv.gravity_degree_order or (0, 0))
     if degree >= 2:
         propagator.addForceModel(
-            DSSTZonal(forceenv["earthframe"], forceenv["gravity-unnorm"])
+            DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized)
         )
         if order > 0:
             propagator.addForceModel(
                 DSSTTesseral(
-                    forceenv["earthframe"],
+                    forceenv.earth_frame,
                     Constants.WGS84_EARTH_ANGULAR_VELOCITY,
-                    forceenv["gravity-unnorm"],
+                    forceenv.gravity_unnormalized,
                 )
             )
 
-    if "dragforce" in forceenv:
+    if forceenv.drag_force is not None:
         propagator.addForceModel(
-            DSSTAtmosphericDrag(forceenv["dragforce"], forceenv["earthmu"].si.value)
+            DSSTAtmosphericDrag(forceenv.drag_force, forceenv.earth_mu.si.value)
         )
 
-    if "srpmodel" in forceenv:
+    if forceenv.srp_model is not None:
         srp = DSSTSolarRadiationPressure(
-            forceenv["srpmodel"], forceenv["crp"], forceenv["area"], forceenv["mass"]
+            forceenv.srp_model, forceenv.crp, forceenv.area, forceenv.mass
         )
         propagator.addForceModel(srp)
     return ork0, propagator
