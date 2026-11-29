@@ -23,6 +23,7 @@ from tellurion.core.element import (
     timeelements,
 )
 from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.force import DragOptions, ForceEnvironment
 from tellurion.core.integrator import IntegratorOptions
 from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
@@ -52,6 +53,8 @@ from tellurion.core.util import magdiff
 __all__ = [
     "ElementSetT",
     "EarthObservationT",
+    "DragOptions",
+    "ForceEnvironment",
     "FrameDescriptor",
     "FrameKind",
     "IntegratorOptions",

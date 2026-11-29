@@ -40,7 +40,7 @@ def lambert(
         if False, solves for long way direction. Default is True.
     n_rev : int, optional
         Number of complete revolutions around the central body. Default is 0.
-    forceenv : dict or ForceEnvironment, optional
+    forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration containing the central body gravitational
         parameter (``'earthmu'``) and inertial reference frame (``'celestialframe'``).
         Default is ``force.deffe``.

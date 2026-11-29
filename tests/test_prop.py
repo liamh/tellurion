@@ -347,6 +347,8 @@ class TestBrouwerLyddanePropagator:
         from org.orekit.propagation.analytical import BrouwerLyddanePropagator
 
         forceenv = tell.setgravity(5, 0)
+        assert isinstance(forceenv, tell.ForceEnvironment)
+        assert (forceenv.gravity_degree, forceenv.gravity_order) == (5, 0)
         gens = {
             kind: tell.prepare(ell2["pvt"], 30 * u.min, forceenv=forceenv,
                                propagator="brouwer-lyddane", state_type=kind)

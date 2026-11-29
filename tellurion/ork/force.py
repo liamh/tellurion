@@ -1,6 +1,9 @@
+from dataclasses import replace
+
 import astropy.units as u
 import numpy as np
 
+from tellurion.core.force import DragOptions, ForceEnvironment
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
@@ -50,27 +53,42 @@ def celestial(force):
 
 
 def setgravity(degree, order, mass=100.0):
-    """Set the environmental constants such as reference frame and
-    planetary properties.  Arguments are the degree and order of the
-    gravitational model to use, and the mass of the spacecraft.
-    """
-    eg = GravityFieldFactory.getNormalizedProvider(degree, order)
-    force = {
-        "gravity": eg,
-        "gravity-unnorm":  # For Brouwer-Lyddane
-        GravityFieldFactory.getUnnormalizedProvider(degree, order),
-        "gravity-degree-order": [eg.getMaxDegree(), eg.getMaxOrder()],
-        "earthrad": eg.getAe() * u.m,
-        "earthmu": eg.getMu() * u.m**3 / u.s**2,
-        "mass": mass,
-    }  # Needed by several forces but not gravity
-    return celestial(force) | force
+    """Create an Earth gravity environment; numeric mass is in kilograms."""
+    return ForceEnvironment(degree, order, mass)
 
 
 def kepleranalytic():
-    eg = GravityFieldFactory.getNormalizedProvider(0, 0)
-    force = {"earthrad": eg.getAe() * u.m, "earthmu": eg.getMu() * u.m**3 / u.s**2}
-    return celestial(force) | force
+    """Create the analytic two-body Earth environment."""
+    return ForceEnvironment(None, None)
+
+
+def _build_environment(environment):
+    """Build fresh Orekit objects for an immutable force configuration."""
+    degree = environment.gravity_degree
+    order = environment.gravity_order
+    eg = GravityFieldFactory.getNormalizedProvider(
+        0 if degree is None else degree, 0 if order is None else order
+    )
+    values = {"earthrad": eg.getAe() * u.m, "earthmu": eg.getMu() * u.m**3 / u.s**2}
+    if degree is not None:
+        values.update({
+            "gravity": eg,
+            "gravity-unnorm": GravityFieldFactory.getUnnormalizedProvider(degree, order),
+            "gravity-degree-order": [eg.getMaxDegree(), eg.getMaxOrder()],
+            "mass": environment.mass,
+        })
+    values = celestial(values) | values
+    if environment.drag is not None:
+        values = _add_drag(values, environment.drag)
+    return values
+
+
+def _resolve_environment(environment):
+    if isinstance(environment, ForceEnvironment):
+        return _build_environment(environment)
+    if isinstance(environment, dict):
+        return environment
+    raise TypeError("forceenv must be a ForceEnvironment or legacy dictionary")
 
 
 # Default force & environment
@@ -133,36 +151,42 @@ def dragforce(force, atmdensname=default_atmdens, dragcoef=1.0, dragarea=1.0):
     `atmdens` is one of `'hp'` for Harris-Priester (default), `'dtm'`
     for DTM2000, or `'msis'` for NRLMSIS.
 
-    The parameters `dragcoef` and `drarea` should be either a
+    The parameters `dragcoef` and `dragarea` should be either a
     numerical value, or a list of numerical value and a boolean. The
     boolean specifies whether the Jacobian matrix should be computed;
     if only a number is given, then the Jacobian will not be computed
     for that parameter.
     """
-    ### There are no units given for dragarea; they should be SI
-    match atmdensname:
+    def parameter(value, name):
+        if isinstance(value, (list, tuple)):
+            if len(value) != 2:
+                raise ValueError(f"{name} must be a value or [value, selected]")
+            return value
+        return value, False
+
+    dc, dcjac = parameter(dragcoef, "dragcoef")
+    da, dajac = parameter(dragarea, "dragarea")
+    options = DragOptions(atmdensname, dc, da, dcjac, dajac)
+    if isinstance(force, ForceEnvironment):
+        return replace(force, drag=options)
+    if isinstance(force, dict):
+        return _add_drag(force, options)
+    raise TypeError("force must be a ForceEnvironment or legacy dictionary")
+
+
+def _add_drag(force, options):
+    match options.model:
         case "hp":  # Harris-Priester atmospheric density model
             atmdens = HarrisPriester(force["sun"], force["earth"])
         case "dtm":  # DTM2000 atmospheric density model
             atmdens = DTM2000(_swdata, force["sun"], force["earth"])
         case "msis":
             atmdens = NRLMSISE00(_swdata, force["sun"], force["earth"])
-    mass = force["mass"]  # The models need a spacecraft mass, unit kg.
-    if type(dragarea) is list:
-        da = dragarea[0]
-        dajac = dragarea[1]
-    else:
-        da = dragarea
-        dajac = False
-    if type(dragcoef) is list:
-        dc = dragcoef[0]
-        dcjac = dragcoef[1]
-    else:
-        dc = dragcoef
-        dcjac = False
+    mass = force["mass"]
+    da, dc = options.area, options.coefficient
     df = DragForce(atmdens, IsotropicDrag(da, dc))
-    df.getParametersDrivers()[0].setSelected(dajac)
-    df.getParametersDrivers()[1].setSelected(dcjac)
+    df.getParametersDrivers()[0].setSelected(options.area_selected)
+    df.getParametersDrivers()[1].setSelected(options.coefficient_selected)
     drforce = {
         "dragarea": da,
         # Cross-sectional area perpendicular to atmosphere direction, m^2

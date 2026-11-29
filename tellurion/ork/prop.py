@@ -119,8 +119,8 @@ def prepare(
         Time of propagation.
     events : dict or list, optional
         Definitions for discrete state transitions. See :ref:`event` for details.
-    forceenv : dict, optional
-        Force environment configuration.
+    forceenv : `~tellurion.ForceEnvironment` or dict, optional
+        Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
         Reference time used to fill the relevant column of the ephemeris table.
     output : {``"et"``, ``"pvt"``}, default: ``"et"``
@@ -156,6 +156,7 @@ def prepare(
         reject this argument. See :ref:`prop-numerical-controls` for option
         definitions and tuning guidance.
     """
+    forceenv = force._resolve_environment(forceenv)
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
 
@@ -539,7 +540,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
                         mode, callback):
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
-    forceenv = force.deffe if forceenv is None else forceenv
+    forceenv = force._resolve_environment(force.deffe if forceenv is None else forceenv)
     events = defev if events is None else events
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)

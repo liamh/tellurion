@@ -725,6 +725,41 @@ atmospheric drag.
                       propagator='numerical')
     result = tell.propagate(gen, [0.5*u.day])
 
+Force Environments
+==================
+
+``forceenv`` describes Earth gravity, spacecraft mass and optional drag;
+it does not configure integration controls, events or output frames.
+:func:`tellurion.setgravity`, :func:`tellurion.kepleranalytic` and
+:func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
+objects. Existing constructor calls retain their behavior. A configuration can
+also be constructed directly::
+
+    env = tell.ForceEnvironment(
+        gravity_degree=20, gravity_order=20, mass=1000*u.kg,
+        drag=tell.DragOptions(model='hp', coefficient=2.2, area=1*u.m**2),
+    )
+    result = tell.propagate(initial, [5, 10]*u.min,
+                            forceenv=env, propagator='numerical', output='pvt')
+
+Numeric mass and area are interpreted as kg and m². Supported drag models are
+``'hp'``, ``'dtm'`` and ``'msis'``. ``coefficient_selected`` and
+``area_selected`` request drag-parameter derivatives where supported.
+To derive a new configuration without changing the original, use
+``dataclasses.replace`` or ``dragforce``. For a ``ForceEnvironment``, each
+propagation builds its own Orekit force objects. Legacy environment
+dictionaries remain accepted, with their existing shared-object behavior.
+Legacy keys can be read from a ``ForceEnvironment``, but configuration
+attributes cannot be assigned. Do not mutate objects obtained through legacy
+keys: propagation builds fresh objects from the typed configuration. Prefer
+the typed attributes for new code.
+
+The default environment and automatic propagator selection are unchanged.
+``kepleranalytic()`` has no configured gravity field and selects the analytic
+two-body path; the default environment corresponds to ``setgravity(0, 0)``.
+This first version describes Earth-orbit environments only; multibody
+propagation still uses its separate API.
+
 Force Model Recipes
 ===================
 
@@ -1319,8 +1354,8 @@ Tuning and limitations
   Horizons or OEM frames other than Earth/GCRF, Earth/EME2000 and barycentric
   ICRF) raise ``ValueError``
   rather than being guessed.
-* Changing ``forceenv["celestialframe"]`` to ICRF does not make the ordinary
-  Earth-orbit propagators barycentric multibody propagators.
+* Earth-orbit force environments do not make the ordinary propagators
+  barycentric multibody propagators.
 * Orekit data (ephemerides, in particular DE) must be installed; see
   :doc:`installation`.
 
@@ -1345,6 +1380,10 @@ API Reference
 .. autoclass:: tellurion.PropagationSample
 
 .. autoclass:: tellurion.IntegratorOptions
+
+.. autoclass:: tellurion.ForceEnvironment
+
+.. autoclass:: tellurion.DragOptions
 
 .. autofunction:: tellurion.setgravity
 
