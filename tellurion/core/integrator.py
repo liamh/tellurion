@@ -96,3 +96,40 @@ class IntegratorOptions:
             raise ValueError(
                 f"integrator_options contain controls not supported for {propagator}"
             )
+
+
+@dataclass(frozen=True)
+class MultibodyIntegratorOptions:
+    """Scalar Dormand-Prince tolerances and step limits for absolute PV.
+
+    Absolute tolerance is applied to SI position and velocity components;
+    relative tolerance is dimensionless. Step limits are Astropy time quantities.
+    """
+
+    min_step: u.Quantity = field(default_factory=lambda: 0.001 * u.s)
+    max_step: u.Quantity = field(default_factory=lambda: 86400 * u.s)
+    absolute_tolerance: float = 1e-3
+    relative_tolerance: float = 1e-12
+
+    def __post_init__(self):
+        for name in ("min_step", "max_step"):
+            value = getattr(self, name)
+            if not isinstance(value, u.Quantity) or not value.isscalar:
+                raise ValueError(f"{name} must be a scalar time quantity")
+            try:
+                value = float(value.to_value(u.s))
+            except u.UnitConversionError as exc:
+                raise ValueError(f"{name} must have time units") from exc
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+            canonical = value * u.s
+            canonical.flags.writeable = False
+            object.__setattr__(self, name, canonical)
+        if self.min_step > self.max_step:
+            raise ValueError("min_step must not exceed max_step")
+        for name in ("absolute_tolerance", "relative_tolerance"):
+            value = getattr(self, name)
+            if (isinstance(value, bool) or not isinstance(value, numbers.Real)
+                    or not math.isfinite(value) or value <= 0):
+                raise ValueError(f"{name} must be finite and positive")
+            object.__setattr__(self, name, float(value))

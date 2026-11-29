@@ -101,7 +101,7 @@ defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False
 def prepare(
     initstate,
     proptime,
-    events=defev,
+    events=None,
     forceenv=force.deffe,
     reftime="epoch",
     output="et",
@@ -129,7 +129,7 @@ def prepare(
         * ``"et"`` : Ephemeris table (:class:`~astropy.timeseries.TimeSeries`).
         * ``"pvt"`` : :class:`~tellurion.PositionVelocityT`
 
-    propagator : {'auto', 'keplerian', 'brouwer-lyddane', 'dsst', 'numerical', 'sgp4'}, default: 'auto'
+    propagator : {'auto', 'keplerian', 'brouwer-lyddane', 'dsst', 'numerical', 'sgp4', 'multibody'}, default: 'auto'
         See :ref:`propagators` for details and :ref:`propcomp` for a summary table.
 
         =====================  ==================================================
@@ -149,13 +149,23 @@ def prepare(
         states are model-specific and their Cartesian coordinates do not
         represent instantaneous spacecraft positions. Event detection uses
         osculating states. Initial-state interpretation is unchanged.
-    integrator_options : `~tellurion.IntegratorOptions`, optional
+    integrator_options : `~tellurion.IntegratorOptions` or `~tellurion.MultibodyIntegratorOptions`, optional
         Numerical and DSST integration controls or Brouwer-Lyddane
         mean-conversion controls. The defaults preserve the existing behavior.
         Unsupported non-default controls are rejected; Keplerian and SGP4
-        reject this argument. See :ref:`prop-numerical-controls` for option
-        definitions and tuning guidance.
+        reject this argument. Multibody uses `~tellurion.MultibodyIntegratorOptions`.
+        See :ref:`prop-numerical-controls` for option definitions and tuning guidance.
     """
+    if getattr(forceenv, "point_mass_bodies", None) is not None:
+        if propagator not in ("auto", "multibody"):
+            raise ValueError("point-mass bodies require the multibody propagator")
+        propagator = "multibody"
+    if propagator == "multibody":
+        from . import multibody
+
+        return multibody._prepare(initstate, proptime, forceenv, events,
+                                  state_type, integrator_options, output)
+    events = defev if events is None else events
     forceenv = force._resolve_environment(forceenv)
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
@@ -459,19 +469,20 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
 def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch", output="et",
               *, mode=None, propagator="auto", events=None, forceenv=None,
               state_type=None, integrator_options=None, initial=None, times=None,
-              callback=None):
+              callback=None, frame=None):
     """Propagate an initial state directly, or evaluate a prepared generator.
 
     For a new one-step run, pass an initial PVT or element set and a scalar
     or nonempty one-dimensional sequence of times. Times may be relative to
     ``reftime`` (the initial epoch by default) or absolute Astropy times.
-    They must be nondecreasing and not precede the initial epoch. With
+    Earth-orbit times must be nondecreasing and not precede the initial epoch.
+    Multibody times may also be nonincreasing and at or before that epoch. With
     ``include_init=None`` (default), scalar requests exclude the initial
     state and sequences include it. ``include_init=True`` prepends the
     initial epoch unless already requested; ``False`` does not prepend it.
 
     ``mode="direct"``, ``"callback"`` and ``"ephemeris"`` support Keplerian,
-    numerical, Brouwer-Lyddane, DSST, and SGP4 and return a
+    numerical, Brouwer-Lyddane, DSST, SGP4 and multibody and return a
     `~tellurion.PropagationResult`. DSST defaults to mean output; other
     propagators default to osculating output. Mean output is available for
     DSST and Brouwer-Lyddane. ``output`` selects ``"pvt"`` or ``"et"``
@@ -510,6 +521,11 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     construction options are only available for one-step propagation.
     ``initial`` and ``times`` are keyword aliases for ``generator`` and
     ``reltimes``, respectively.
+
+    Multibody runs require point_mass_bodies in the force environment and
+    a frame-tagged scalar PVT. ``frame`` selects their output frame; the
+    default is barycentric ICRF. Monotonic backwards times are also supported.
+    Multibody events and derivatives are not yet supported.
     """
     if initial is not None:
         if generator is not None:
@@ -526,6 +542,15 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
                 or forceenv is not None or state_type is not None
                 or integrator_options is not None or callback is not None):
             raise ValueError("construction options cannot be used with a prepared generator")
+        if generator.get("kind") == "multibody":
+            from . import multibody
+
+            return multibody._prepared(
+                generator, reltimes, True if include_init is None else include_init,
+                reftime, output, frame,
+            )
+        if frame is not None:
+            raise ValueError("frame is only supported for multibody propagation")
         return _propagate_prepared(
             generator, reltimes, True if include_init is None else include_init,
             reftime, output,
@@ -538,6 +563,19 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
             raise TypeError("mode='callback' requires a callable callback")
     elif callback is not None:
         raise ValueError("callback is only supported with mode='callback'")
+    if getattr(forceenv, "point_mass_bodies", None) is not None:
+        if propagator not in ("auto", "multibody"):
+            raise ValueError("point-mass bodies require the multibody propagator")
+        propagator = "multibody"
+    if propagator == "multibody":
+        from . import multibody
+
+        return multibody._one_step(
+            generator, reltimes, include_init, reftime, output, forceenv, events,
+            state_type, integrator_options, mode, callback, frame,
+        )
+    if frame is not None:
+        raise ValueError("frame is only supported for multibody propagation")
     return _propagate_one_step(
         generator, reltimes, include_init, reftime, output, propagator,
         events, forceenv, state_type, integrator_options, mode, callback,

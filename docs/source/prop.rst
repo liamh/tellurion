@@ -43,7 +43,7 @@ Pass an initial state and requested times to :func:`tellurion.propagate`::
     print(result.termination_reason, result.unreached_times)
 
 Direct, callback and ephemeris modes support Keplerian, numerical,
-Brouwer-Lyddane, DSST, and SGP4 propagators. DSST and Brouwer-Lyddane
+Brouwer-Lyddane, DSST, SGP4 and multibody propagators. DSST and Brouwer-Lyddane
 also support mean state output; DSST defaults to mean and the others default
 to osculating. ``mode='direct'`` is the default for an initial state. The
 numerical propagator in direct mode advances between samples without
@@ -62,8 +62,10 @@ instead; direct mode has no reusable trajectory and another one-step call
 must propagate again.
 
 Times may be absolute or relative to the initial epoch (or to ``reftime`` if
-given). Supply a scalar or a nonempty one-dimensional, nondecreasing sequence
-at or after the initial epoch. By default, scalar requests exclude the initial
+given). For Earth-orbit propagators, supply a scalar or a nonempty
+one-dimensional, nondecreasing sequence at or after the initial epoch.
+Multibody also supports monotonic backwards propagation; see :ref:`multibody`.
+By default, scalar requests exclude the initial
 state and sequence requests include it. Pass ``include_init=True`` or
 ``False`` to override this; ``True`` prepends the initial epoch unless it is
 already the first requested time. A scalar request with ``include_init=False``
@@ -758,8 +760,8 @@ the typed attributes for new code.
 The default environment and automatic propagator selection are unchanged.
 ``kepleranalytic()`` has no configured gravity field and selects the analytic
 two-body path; the default environment corresponds to ``setgravity(0, 0)``.
-This first version describes Earth-orbit environments only; multibody
-propagation still uses its separate API.
+For multibody propagation, configure ``point_mass_bodies`` instead; see
+:ref:`multibody`.
 
 Force Model Recipes
 ===================
@@ -1239,10 +1241,10 @@ Relative frame ephemeris
 Multibody (cislunar and interplanetary) propagation
 ===================================================
 
-:func:`tellurion.mbprepare` and :func:`tellurion.mbpropagate` propagate a
-spacecraft under the point-mass gravity of several named bodies at once. They
-are separate from :func:`~tellurion.prepare` and :func:`~tellurion.propagate`
-(which remain the Earth-orbit tools), and use the same two-step workflow.
+:func:`tellurion.prepare` and :func:`tellurion.propagate` also propagate a
+spacecraft under the point-mass gravity of several named bodies at once.
+Set ``point_mass_bodies`` on the force environment to select multibody
+propagation automatically, or specify ``propagator="multibody"``.
 
 How it works
 ------------
@@ -1250,10 +1252,11 @@ How it works
 * The state is integrated in the inertial, solar-system-barycentric ICRF frame.
   This single frame is valid near Earth, near the Moon and in deep space, so
   the propagation never switches origin.
-* Each body in the ``bodies`` list contributes one Orekit
+* Each body in ``point_mass_bodies`` contributes one Orekit
   ``SingleBodyAbsoluteAttraction``, with positions from the Orekit ephemerides
   (``CelestialBodyFactory`` names such as ``"Sun"``, ``"Earth"``, ``"Moon"``,
-  ``"Jupiter"``).  The default is Sun, Earth and Moon.
+  ``"Jupiter"``). The list is required and must be nonempty and unique.
+  Point-mass environments cannot be converted to legacy dictionaries.
 * The initial state must carry a ``frame`` descriptor
   (see :ref:`posvel-frames`). It is converted to barycentric ICRF internally,
   and results are tagged with their frame and may be requested in any
@@ -1262,7 +1265,11 @@ How it works
   and barycentric
   ``FrameDescriptor("Solar System Barycenter", "ICRF")``.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
-  gravity field, drag, radiation pressure, or events.
+  gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
+  be combined with point masses. Events, STMs, parameter derivatives and
+  mean-state output are not supported and explicit requests raise an error.
+  Omitting events requests none for multibody propagation; the Earth-orbit
+  default altitude detector remains unchanged.
 
 Cislunar example
 ----------------
@@ -1285,15 +1292,22 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity::
     init = tell.pvt(kep)
     init.frame = eci                      # tag the initial state
 
-    gen = tell.mbprepare(init, 6*u.day, ["Sun", "Earth", "Moon"])
-    out = tell.mbpropagate(gen, np.linspace(1*u.day, 6*u.day, 6),
-                           include_init=True, frame=eci)
+    env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
+    gen = tell.prepare(init, 6*u.day, forceenv=env)
+    out = tell.propagate(gen, np.linspace(1*u.day, 6*u.day, 6),
+                         include_init=True, frame=eci, output="pvt")
     out.ephemeris().pprint_all(max_width=-1)
+
+The same environment supports the one-step modes::
+
+    result = tell.propagate(init, [1, 6]*u.day, forceenv=env,
+                            mode="ephemeris", frame=eci, output="pvt")
+    intermediate = result.trajectory.at(3*u.day).states
 
 Omitting ``frame=`` returns the states in barycentric ICRF, which is the
 natural frame for plotting transfers that leave the Earth-Moon system::
 
-    bary = tell.mbpropagate(gen, [6*u.day])
+    bary = tell.propagate(gen, [6*u.day], include_init=False, output="pvt")
     print(bary.frame)                     # Solar System Barycenter / ICRF
 
 Interplanetary example
@@ -1307,10 +1321,11 @@ days under the Sun, Earth, Mars and Jupiter::
     pv_eci = np.array([7000.0, 0.0, 0.0, 0.0, 10.9, 0.0])   # km, km/s
     init = tell.pvtcart(pv_eci, tell.abstime("2026-10-01T00:00:00"),
                         frame=tell.FrameDescriptor("Earth", "EME2000"))
-    gen = tell.mbprepare(init, 200*u.day,
-                         ["Sun", "Earth", "Moon", "Mars", "Jupiter"],
-                         maxstep=86400.0)
-    cruise = tell.mbpropagate(gen, np.linspace(10*u.day, 200*u.day, 20))
+    env = tell.ForceEnvironment(
+        point_mass_bodies=("Sun", "Earth", "Moon", "Mars", "Jupiter"))
+    options = tell.MultibodyIntegratorOptions(max_step=1*u.day)
+    gen = tell.prepare(init, 200*u.day, forceenv=env, integrator_options=options)
+    cruise = tell.propagate(gen, np.linspace(10*u.day, 200*u.day, 20), output="pvt")
     cruise.ephemeris().pprint_all(max_width=-1)
 
 Position is in kilometers from the solar system barycenter.
@@ -1338,8 +1353,9 @@ transforms it to barycentric ICRF, including the Earth's position and velocity::
     ref = tell.horizons("-1024", "@399",
                         "2026-04-02T02:00:00", "2026-04-05T02:00:00", "1h")
     init = ref[0]
-    gen = tell.mbprepare(init, 3*u.day, ["Sun", "Earth", "Moon"])
-    mine = tell.mbpropagate(gen, np.linspace(1*u.hour, 3*u.day, 72))
+    env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
+    gen = tell.prepare(init, 3*u.day, forceenv=env)
+    mine = tell.propagate(gen, np.linspace(1*u.hour, 3*u.day, 72), output="pvt")
     mine = tell.transform_pvt(mine, tell.FrameDescriptor("Earth", "GCRF"))
 
 Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of
@@ -1349,8 +1365,14 @@ field), which is typically what limits cislunar accuracy.
 Tuning and limitations
 ----------------------
 
-* ``rtol``/``atol`` (default ``1e-12``/``1e-3``) control the
-  Dormand-Prince 8(5,3) integrator; ``minstep`` and ``maxstep`` are in seconds.
+* :class:`tellurion.MultibodyIntegratorOptions` configures scalar relative and
+  absolute tolerances (defaults ``1e-12`` and ``1e-3``) and step limits
+  (defaults 0.001 s and 1 day) for the Dormand-Prince 8(5,3) integrator.
+  Absolute tolerance is applied to SI position and velocity components.
+* One-step direct, callback and ephemeris modes are supported. A one-step
+  multibody sequence must be monotonic and entirely on one side of the initial
+  epoch, allowing backwards propagation with decreasing times. Ephemeris
+  queries may be in any order within the resulting bounds.
 * Descriptors that Tellurion cannot resolve (Moon-centered frames and
   Horizons or OEM frames other than Earth/GCRF, Earth/EME2000 and barycentric
   ICRF) raise ``ValueError``
@@ -1362,10 +1384,6 @@ Tuning and limitations
 
 API Reference
 =============
-
-.. autofunction:: tellurion.mbprepare
-
-.. autofunction:: tellurion.mbpropagate
 
 .. autofunction:: tellurion.prepare
 
@@ -1381,6 +1399,8 @@ API Reference
 .. autoclass:: tellurion.PropagationSample
 
 .. autoclass:: tellurion.IntegratorOptions
+
+.. autoclass:: tellurion.MultibodyIntegratorOptions
 
 .. autoclass:: tellurion.ForceEnvironment
 
