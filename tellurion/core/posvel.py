@@ -1334,6 +1334,12 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
                output='pvt')
     >>> new = tell.pvtcart(prop.to_array(), None, tell.siunits)
 
+    With one-step propagation, use the result's PVT directly. A time
+    sequence includes the initial state by default:
+
+    >>> result = tell.propagate(demoa.init.pvt, prop5m1h, output="pvt")
+    >>> new = result.pvt()
+
     See Also
     --------
     PositionT : Position without velocity

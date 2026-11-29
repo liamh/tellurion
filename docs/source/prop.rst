@@ -35,8 +35,10 @@ Pass an initial state and requested times to :func:`tellurion.propagate`::
     result = tell.propagate(initial, [5, 10, 15]*u.min,
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0),
-                            mode='direct', include_init=False, output='pvt')
-    print(result.states)       # Reached requested samples
+                            mode='direct', output='pvt')
+    print(result.initial_state)  # Scalar PVT at the initial epoch
+    print(result.pvt())          # Initial state and reached requested samples
+    table = result.ephemeris(elapsed=False)  # Create a table when needed
     print(result.final_state)  # Actual final state, even if terminated early
     print(result.termination_reason, result.unreached_times)
 
@@ -44,7 +46,7 @@ Direct, callback and ephemeris modes currently support Keplerian and
 numerical propagators and osculating states only. ``mode='direct'`` is the
 default for an initial state; other propagators are not yet supported. The
 numerical propagator in direct mode advances between samples without
-generating an interpolating ephemeris; ``result.ephemeris`` is ``None``.
+generating an interpolating ephemeris; ``result.trajectory`` is ``None``.
 The returned samples still consume memory, as do event logs when enabled.
 
 **When to prefer direct mode:** Use it when the requested times are known
@@ -60,10 +62,13 @@ must propagate again.
 
 Times may be absolute or relative to the initial epoch (or to ``reftime`` if
 given). Supply a scalar or a nonempty one-dimensional, nondecreasing sequence
-at or after the initial epoch. ``include_init=True`` prepends the initial epoch
-unless it is already the first requested time. A scalar request with
-``include_init=False`` produces a scalar PVT for ``output='pvt'`` or a
-one-row table for ``output='et'``; sequences produce a PVT series or table.
+at or after the initial epoch. By default, scalar requests exclude the initial
+state and sequence requests include it. Pass ``include_init=True`` or
+``False`` to override this; ``True`` prepends the initial epoch unless it is
+already the first requested time. A scalar request with ``include_init=False``
+produces a scalar PVT for ``output='pvt'`` or a one-row table for
+``output='et'``; sequences produce a PVT series or table. The legacy two-step
+API still includes the initial state by default, even for scalar requests.
 The Earth-orbit propagators interpret the initial coordinates in their
 propagator frame; a supplied frame descriptor must match that frame.
 The output frame is available as ``result.frame``, including when the samples
@@ -81,6 +86,17 @@ as in the two-step generator. If STM or drag-parameter Jacobians are enabled,
 is ``(6, 6)`` for a scalar request and ``(N, 6, 6)`` for a sequence; parameter
 Jacobians have shapes ``(6, P)`` and ``(N, 6, P)``. Parameter names, the
 reference time, and frame are included in the derivative object.
+
+``result.initial_state`` is always a scalar PVT, even when it is not included
+in the samples. ``result.pvt()`` returns the reached samples as a PVT, and
+``result.ephemeris(...)`` creates a TimeSeries with the same options as
+``PositionVelocityT.ephemeris(...)``. A scalar sample produces a one-row
+table. These methods do not add the initial state: use ``include_init`` when
+propagating to obtain the complete sampled sequence and aligned derivatives.
+They raise ``ValueError`` if no samples were reached or retained. The
+``output='et'`` option still creates ``result.states`` as a table immediately;
+it also retains the PVT for ``result.pvt()`` and later table conversions.
+Use ``output='pvt'`` to defer table creation until ``result.ephemeris()``.
 
 One-Step Callback Propagation
 -----------------------------
@@ -112,9 +128,11 @@ stop the run and propagate to the caller.
 The same time ordering and ``include_init`` rules as direct mode apply. An
 altitude stop between requested times is not delivered as a sample; it is
 available in ``result.final_state`` and ``result.final_derivatives``. The
-result's ``states``, ``derivatives``, and ``ephemeris`` are ``None``, while
+result's ``states``, ``derivatives``, and ``trajectory`` are ``None``, while
 termination information and event transitions remain available. Callback
-mode does not generate an interpolating ephemeris. The requested times, event
+mode does not retain samples, so ``result.pvt()`` and ``result.ephemeris()``
+raise ``ValueError``. ``result.initial_state`` and ``result.final_state``
+remain available. The requested times, event
 logs, and anything retained by the callback still consume memory.
 
 **When to prefer callback mode:** Use it for large sample or derivative
@@ -132,8 +150,8 @@ One-Step Ephemeris Propagation
 ------------------------------
 
 Use ``mode='ephemeris'`` to generate a reusable bounded trajectory. The result
-includes the reached requested samples, as in direct mode, and an ephemeris
-that can be queried later::
+includes the reached requested samples, as in direct mode, and a
+``result.trajectory`` that can be queried later::
 
     events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
@@ -142,16 +160,16 @@ that can be queried later::
                             include_init=False, output='pvt')
     print(result.derivatives.stm.shape)  # (2, 6, 6)
 
-    sample = result.ephemeris.at([12, 3]*u.min, output='pvt')
+    sample = result.trajectory.at([12, 3]*u.min, output='pvt')
     print(sample.states.time)
     print(sample.derivatives.stm.shape)  # (2, 6, 6)
-    one = result.ephemeris.at(10*u.min)
+    one = result.trajectory.at(10*u.min)
     print(one.derivatives.stm.shape)     # (6, 6)
 
 ``at`` accepts scalar or nonempty one-dimensional absolute times or times
 relative to the initial epoch. Queries may be out of order or repeated; their
-order is preserved. The inclusive bounds are ``ephemeris.start_time`` and
-``ephemeris.end_time``. An altitude termination shortens the upper bound to
+order is preserved. The inclusive bounds are ``result.trajectory.start_time`` and
+``result.trajectory.end_time``. An altitude termination shortens the upper bound to
 the stop time, and out-of-bounds queries raise ``ValueError``. The original
 run's unreached samples are listed in ``result.unreached_times``.
 ``at`` returns a :class:`~tellurion.PropagationSample`: ``states`` is a
@@ -193,7 +211,7 @@ the parameter in :func:`~tellurion.dragforce`::
     print(result.derivatives.time)  # Times aligned with result.states
     print(result.derivatives.stm.shape)  # (2, 6, 6)
     print(result.derivatives.parameter_jacobian.shape)  # (2, 6, 1)
-    derivatives = result.ephemeris.at([7, 12]*u.min).derivatives
+    derivatives = result.trajectory.at([7, 12]*u.min).derivatives
     print(derivatives.parameter_names)
     print(derivatives.parameter_jacobian.shape)  # (2, 6, 1)
 

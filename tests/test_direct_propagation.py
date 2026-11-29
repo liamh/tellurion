@@ -34,7 +34,7 @@ def test_direct_matches_prepared_samples(leo1, kind, output):
     assert np.max(np.abs((actual.velocity_vector - expected.velocity_vector).to_value(u.m/u.s))) < 1e-4
     assert result.termination_reason == "completed"
     assert result.unreached_times.size == 0
-    assert result.ephemeris is None
+    assert result.trajectory is None
     assert result.propagator == kind
     assert abs((result.final_state.time - expected.time[-1]).to_value(u.s)) < 1e-6
 
@@ -191,6 +191,11 @@ def test_direct_stops_at_altitude_between_samples(kind):
         assert early.derivatives is None
         assert early.unreached_times.size == 2
         assert early.final_derivatives.stm.shape == (6, 6)
+        assert abs((early.initial_state.time - initial.time).to_value(u.s)) < 1e-6
+        with pytest.raises(ValueError, match="no sampled states"):
+            early.pvt()
+        with pytest.raises(ValueError, match="no sampled states"):
+            early.ephemeris()
 
 
 def test_direct_eclipse_events_match_prepared(leo1):
@@ -289,7 +294,7 @@ def test_callback_samples_match_direct(leo1, kind, output):
             assert state["eclipse"][0] == expected.states["eclipse"][i]
     assert result.mode == "callback"
     assert result.states is None and result.derivatives is None
-    assert result.ephemeris is None
+    assert result.trajectory is None
     assert result.termination_reason == "completed" and result.unreached_times.size == 0
     assert np.allclose(result.final_derivatives.stm, expected.final_derivatives.stm)
     assert result.events["sun transition"].time.size == expected.events["sun transition"].time.size
@@ -456,3 +461,108 @@ def test_callback_runs_before_next_propagation(leo1, monkeypatch):
     tell.propagate(leo1["pvt"], [1, 2, 3]*u.min, include_init=False,
                    propagator="keplerian", mode="callback", callback=consume)
     assert counts == {"propagated": 3, "delivered": 3}
+
+
+@pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
+def test_include_initial_default_and_overrides(leo1, mode):
+    kwargs = {"mode": mode, "propagator": "keplerian", "output": "pvt"}
+    received = []
+    if mode == "callback":
+        kwargs["callback"] = lambda state, deriv: received.append(state.time)
+
+    def run(times, **extra):
+        received.clear()
+        result = tell.propagate(leo1["pvt"], times, **kwargs, **extra)
+        actual = received.copy() if mode == "callback" else (
+            [result.pvt().time] if result.pvt().isscalar else list(result.pvt().time)
+        )
+        return result, np.array([(t - leo1["pvt"].time).to_value(u.s) for t in actual])
+
+    scalar, times = run(5*u.min)
+    assert np.allclose(times, [300], atol=1e-6)
+    assert scalar.initial_state.isscalar
+    assert abs((scalar.initial_state.time - leo1["pvt"].time).to_value(u.s)) < 1e-6
+    assert np.allclose(scalar.initial_state.position_vector.to_value(u.m),
+                       leo1["pvt"].position_vector.to_value(u.m), atol=1e-6)
+    _, times = run([5, 10]*u.min)
+    assert np.allclose(times, [0, 300, 600], atol=1e-6)
+    _, times = run([5*u.min])
+    assert np.allclose(times, [0, 300], atol=1e-6)
+    _, times = run([5*u.min], include_init=False)
+    assert np.allclose(times, [300], atol=1e-6)
+    _, times = run([0, 5]*u.min)
+    assert np.allclose(times, [0, 300], atol=1e-6)
+    _, times = run(5*u.min, include_init=True)
+    assert np.allclose(times, [0, 300], atol=1e-6)
+    _, times = run([5, 10]*u.min, include_init=False)
+    assert np.allclose(times, [300, 600], atol=1e-6)
+
+
+@pytest.mark.parametrize("mode", ["direct", "ephemeris"])
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_result_pvt_and_lazy_ephemeris(leo1, mode, output, monkeypatch):
+    events = {"altitude": 125*u.km, "eclipse": [True, True], "visibility": [], "stm": True}
+    result = tell.propagate(leo1["pvt"], [5, 10]*u.min, mode=mode,
+                            propagator="keplerian", events=events, output=output)
+    pvt = result.pvt()
+    assert pvt.time.size == 3
+    assert pvt.frame == result.frame
+    assert len(pvt.aux["eclipse"].split()) == 3
+    assert result.derivatives.stm.shape == (3, 6, 6)
+    original = tell.PositionVelocityT.ephemeris
+    calls = []
+
+    def observed(self, *args, **kwargs):
+        calls.append(kwargs)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(tell.PositionVelocityT, "ephemeris", observed)
+    table = result.ephemeris(elapsed=False, reftime=None,
+                             columnnames=["pos", "vel"], components=True,
+                             pvformats=("%.3f", "%.4f"))
+    assert len(calls) == 1
+    assert "elapsed" not in table.colnames
+    assert "pos_x" in table.colnames and "vel_z" in table.colnames
+    assert table["pos_x"].info.format == "%.3f"
+    assert table["eclipse"].tolist() == pvt.aux["eclipse"].split()
+    assert np.allclose((table.time - pvt.time).to_value(u.s), 0, atol=1e-6)
+    spherical = result.ephemeris(coordinate_type="spherical", reftime=None)
+    assert "rtasc" in spherical.colnames
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("mode", ["direct", "ephemeris"])
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_result_scalar_pvt_and_table(leo1, mode, output):
+    result = tell.propagate(leo1["pvt"], 5*u.min, mode=mode,
+                            propagator="keplerian", output=output)
+    assert result.pvt().isscalar
+    table = result.ephemeris()
+    assert len(table) == 1
+    assert abs((table.time[0] - result.pvt().time).to_value(u.s)) < 1e-6
+
+
+def test_callback_has_initial_but_no_retained_samples(leo1):
+    result = tell.propagate(leo1["pvt"], 5*u.min, mode="callback",
+                            callback=lambda state, deriv: None)
+    assert result.initial_state.isscalar
+    with pytest.raises(ValueError, match="no sampled states"):
+        result.pvt()
+    with pytest.raises(ValueError, match="no sampled states"):
+        result.ephemeris()
+
+
+def test_initial_state_from_elements(leo1):
+    result = tell.propagate(leo1["kep"], 5*u.min, propagator="keplerian",
+                            output="pvt")
+    assert result.initial_state.isscalar
+    assert abs((result.initial_state.time - leo1["pvt"].time).to_value(u.s)) < 1e-6
+    assert np.allclose(result.initial_state.position_vector.to_value(u.m),
+                       leo1["pvt"].position_vector.to_value(u.m), atol=1e-6)
+
+
+def test_prepared_include_initial_default_unchanged(leo1):
+    gen = tell.prepare(leo1["pvt"], 5*u.min, propagator="keplerian")
+    states = tell.propagate(gen, 5*u.min, output="pvt")
+    assert states.time.size == 2
+    assert abs((states.time[0] - leo1["pvt"].time).to_value(u.s)) < 1e-6

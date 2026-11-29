@@ -84,6 +84,7 @@ from tellurion.core import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult,
     PropagationSample, element,
 )
+from tellurion.core.propagation import _as_series
 from tellurion.ork.element import (
     _circularorbit,
     _equinoctialorbit,
@@ -442,7 +443,7 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
     _execute_propagation(generator, proptime, events, configuration, reftime, output)
 
 
-def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch", output="et",
+def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch", output="et",
               *, mode=None, propagator="auto", events=None, forceenv=None,
               state_type=None, integrator_options=None, initial=None, times=None,
               callback=None):
@@ -452,8 +453,9 @@ def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch",
     or nonempty one-dimensional sequence of times. Times may be relative to
     ``reftime`` (the initial epoch by default) or absolute Astropy times.
     They must be nondecreasing and not precede the initial epoch. With
-    ``include_init=True``, the initial epoch is prepended unless already
-    requested.
+    ``include_init=None`` (default), scalar requests exclude the initial
+    state and sequences include it. ``include_init=True`` prepends the
+    initial epoch unless already requested; ``False`` does not prepend it.
 
     ``mode="direct"``, ``"callback"`` and ``"ephemeris"`` support Keplerian
     and numerical propagators with osculating states and return a
@@ -474,7 +476,7 @@ def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch",
     transitions remain available. No callback is made for an unrequested
     altitude stop state.
 
-    In ephemeris mode, ``result.ephemeris.at(times, output)`` queries the
+    In ephemeris mode, ``result.trajectory.at(times, output)`` queries the
     bounded trajectory and returns states and requested derivatives. Numerical
     ephemerides store integration steps; Keplerian ephemerides evaluate the
     analytical model. Direct and callback modes do not store an ephemeris.
@@ -483,7 +485,8 @@ def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch",
     ``result.final_derivatives`` describes the actual final state.
 
     Passing a generator returned by `prepare` retains the two-step API and
-    returns the requested PVT or ephemeris table directly. The keyword-only
+    returns the requested PVT or ephemeris table directly. Its default
+    ``include_init`` remains True. The keyword-only
     construction options are only available for one-step propagation.
     ``initial`` and ``times`` are keyword aliases for ``generator`` and
     ``reltimes``, respectively.
@@ -503,7 +506,10 @@ def propagate(generator=None, reltimes=None, include_init=True, reftime="epoch",
                 or forceenv is not None or state_type is not None
                 or integrator_options is not None or callback is not None):
             raise ValueError("construction options cannot be used with a prepared generator")
-        return _propagate_prepared(generator, reltimes, include_init, reftime, output)
+        return _propagate_prepared(
+            generator, reltimes, True if include_init is None else include_init,
+            reftime, output,
+        )
     if mode not in (None, "direct", "callback", "ephemeris"):
         raise ValueError("only mode='direct', 'callback' or 'ephemeris' is currently supported")
     mode = mode or "direct"
@@ -563,6 +569,10 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     requested = atime.abstime(reltimes, reference)
     if requested.ndim > 1:
         raise ValueError("reltimes must be scalar or one-dimensional")
+    if requested.isscalar and isinstance(reltimes, (list, tuple)):
+        requested = Time([requested])
+    if include_init is None:
+        include_init = not requested.isscalar
     scalar = requested.isscalar and not include_init
     if requested.isscalar:
         requested = Time([requested])
@@ -579,6 +589,10 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         events, engine, forceenv, log_altitude=True
     )
     event._register_detectors(detlogs, events, generator)
+    initial = engine.getInitialState()
+    initial_pvt = convert._pvt(initial)
+    initial_pvt.frame = frame
+    initial_pvt.aux = event._evstates(generator, initial)
 
     def derivatives(samples, sample_times, is_scalar):
         if harvester is None:
@@ -598,7 +612,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     if mode == "ephemeris":
         return _generate_ephemeris(
             engine, orbit, requested, scalar, epoch, generator, detlogs,
-            events, reftime, output, frame, derivatives, propagator,
+            events, reftime, output, frame, derivatives, propagator, initial_pvt,
         )
 
     reached = []
@@ -642,7 +656,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     final_pvt.frame = frame
     final_pvt.aux = event._evstates(generator, final)
     return PropagationResult(
-        states=states, final_state=final_pvt, start_time=epoch,
+        states=states, initial_state=initial_pvt, final_state=final_pvt, start_time=epoch,
         requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
         unreached_times=requested[stop_index:], propagator=propagator,
@@ -650,11 +664,12 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
+        _sample_pvt=(pvt[0] if scalar and not pvt.isscalar else pvt) if reached else None,
     )
 
 
 def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detlogs,
-                        events, reftime, output, frame, derivatives, propagator):
+                        events, reftime, output, frame, derivatives, propagator, initial_pvt):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
@@ -716,19 +731,22 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
     reached = requested[:reached_count]
     samples = None
     if reached_count:
-        samples = ephemeris.at(reached[0] if scalar else reached, output=output)
+        samples = ephemeris.at(reached[0] if scalar else reached, output="pvt")
     final_pvt = convert._pvt(final)
     final_pvt.frame = frame
     final_pvt.aux = event._evstates(generator, final)
     return PropagationResult(
-        states=samples.states if samples else None,
-        final_state=final_pvt, start_time=epoch, requested_end_time=requested[-1],
+        states=(samples.states if output == "pvt" else _as_series(samples.states).ephemeris())
+        if samples else None,
+        initial_state=initial_pvt, final_state=final_pvt, start_time=epoch,
+        requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
         unreached_times=requested[reached_count:], propagator=propagator,
         mode="ephemeris", state_type="osculating", frame=frame,
         events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
         derivatives=samples.derivatives if samples else None,
-        final_derivatives=derivatives([final], end_time, True), ephemeris=ephemeris,
+        final_derivatives=derivatives([final], end_time, True), trajectory=ephemeris,
+        _sample_pvt=samples.states if samples else None,
     )
 
 

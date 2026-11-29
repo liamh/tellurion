@@ -9,6 +9,7 @@ import numpy as np
 
 from .posvel import PositionVelocityT
 from .frame import FrameDescriptor
+from . import pvhelper
 
 
 @dataclass
@@ -109,18 +110,22 @@ class PropagationResult:
     In direct and ephemeris modes, ``states`` contains reached requested
     samples in the selected output format, or None if none were reached. In
     callback mode, ``states`` and ``derivatives`` are always None.
-    ``final_state`` is a scalar PVT at the actual end, including an early
+    ``initial_state`` is a scalar PVT at the initial epoch; ``final_state``
+    is a scalar PVT at the actual end, including an early
     termination point.
     ``unreached_times`` is an Astropy Time array. ``events`` contains the
     transition outputs using the same keys as the two-step generator.
     Derivatives align with ``states``; ``final_derivatives`` describes
     ``final_state`` even when termination occurs between requested samples.
     ``frame`` identifies the propagated Cartesian frame when known. Direct
-    and callback modes do not produce a reusable ``ephemeris``. Ephemeris
+    and callback modes do not produce a reusable ``trajectory``. Ephemeris
     mode supplies a `PropagationEphemeris` for later bounded queries.
+    ``pvt()`` and ``ephemeris()`` convert the reached samples, not the
+    trajectory. They raise ValueError when no samples are retained.
     """
 
     states: PositionVelocityT | TimeSeries | None
+    initial_state: PositionVelocityT
     final_state: PositionVelocityT
     start_time: Time
     requested_end_time: Time
@@ -133,4 +138,38 @@ class PropagationResult:
     events: dict
     derivatives: PropagationDerivatives | None
     final_derivatives: PropagationDerivatives | None
-    ephemeris: PropagationEphemeris | None = None
+    trajectory: PropagationEphemeris | None = None
+    _sample_pvt: PositionVelocityT | None = field(default=None, repr=False, compare=False)
+
+    def pvt(self):
+        """Return reached samples as a PVT, or raise if none were retained."""
+        if self._sample_pvt is None:
+            raise ValueError("no sampled states are retained in this result")
+        return self._sample_pvt
+
+    def ephemeris(self, elapsed=True, reftime="epoch", coordinate_type="cartesian",
+                  columnnames=None, components=None,
+                  pvformats=(pvhelper._pos_format, pvhelper._vel_format)):
+        """Convert reached samples to a table, using PVT ephemeris options.
+
+        A scalar sample produces a one-row table. No table is cached, so
+        different formatting options can be used on each call.
+        """
+        pvt = _as_series(self.pvt())
+        return pvt.ephemeris(
+            elapsed=elapsed, reftime=reftime, coordinate_type=coordinate_type,
+            columnnames=columnnames, components=components, pvformats=pvformats,
+        )
+
+
+def _as_series(pvt):
+    """Make scalar PVTs into one-element series for table conversion."""
+    if not pvt.isscalar:
+        return pvt
+    series = PositionVelocityT(
+        time=Time([pvt.time]), cartesian=pvt.cartesian.reshape(1),
+        frame=pvt.frame, aux=pvt.aux.copy(),
+    )
+    if hasattr(pvt, "name"):
+        series.name = pvt.name
+    return series

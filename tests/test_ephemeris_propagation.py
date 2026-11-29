@@ -18,7 +18,7 @@ def test_ephemeris_samples_and_queries_match_direct(leo1, kind, output):
     expected = tell.propagate(leo1["pvt"], times, **kwargs)
     result = tell.propagate(leo1["pvt"], times, mode="ephemeris", **kwargs)
     assert result.mode == "ephemeris"
-    assert isinstance(result.ephemeris, tell.PropagationEphemeris)
+    assert isinstance(result.trajectory, tell.PropagationEphemeris)
     assert result.termination_reason == "completed"
     assert result.unreached_times.size == 0
     actual = result.states if output == "pvt" else result.states.pvt()
@@ -29,7 +29,7 @@ def test_ephemeris_samples_and_queries_match_direct(leo1, kind, output):
                        rtol=2e-7, atol=2e-7)
     assert np.allclose(result.final_derivatives.stm, result.derivatives.stm[-1])
 
-    sample = result.ephemeris.at([9, 0, 3, 9]*u.min, output=output)
+    sample = result.trajectory.at([9, 0, 3, 9]*u.min, output=output)
     assert isinstance(sample, tell.PropagationSample)
     assert isinstance(sample.states, tell.PositionVelocityT if output == "pvt" else TimeSeries)
     pvt = sample.states if output == "pvt" else sample.states.pvt()
@@ -40,7 +40,7 @@ def test_ephemeris_samples_and_queries_match_direct(leo1, kind, output):
                            expected_pvt.position_vector[index].to_value(u.m), rtol=0, atol=0.02)
         assert np.allclose(sample.derivatives.stm[i], compare.derivatives.stm[index],
                            rtol=2e-6, atol=2e-6)
-    scalar = result.ephemeris.at(leo1["pvt"].time + 3*u.min, output=output)
+    scalar = result.trajectory.at(leo1["pvt"].time + 3*u.min, output=output)
     assert scalar.derivatives.time.isscalar
     assert scalar.derivatives.stm.shape == (6, 6)
     assert scalar.states.isscalar if output == "pvt" else len(scalar.states) == 1
@@ -59,7 +59,7 @@ def test_ephemeris_drag_jacobians_at_requested_and_query_times(leo1):
     assert result.derivatives.parameter_names == direct.derivatives.parameter_names
     assert np.allclose(result.derivatives.parameter_jacobian,
                        direct.derivatives.parameter_jacobian, rtol=1e-5, atol=1e-9)
-    query = result.ephemeris.at(90*u.s)
+    query = result.trajectory.at(90*u.s)
     expected = tell.propagate(leo1["pvt"], 90*u.s, **kwargs)
     assert query.derivatives.parameter_jacobian.shape == (6, 1)
     assert np.allclose(query.derivatives.parameter_jacobian,
@@ -73,7 +73,7 @@ def test_ephemeris_drag_jacobian_finite_difference():
     selected = tell.dragforce(gravity, "hp", [1.0, True], 1.0)
     nominal = tell.propagate(initial, [30, 60]*u.min, forceenv=selected,
                              mode="ephemeris", **options)
-    query = nominal.ephemeris.at([30, 45, 60]*u.min)
+    query = nominal.trajectory.at([30, 45, 60]*u.min)
     assert query.derivatives.stm is None
     assert "drag coefficient" in query.derivatives.parameter_names[0]
     h = 0.01
@@ -115,7 +115,7 @@ def test_ephemeris_stm_matches_finite_differences(leo1, kind):
             (a.position_vector - b.position_vector).to_value(u.m),
             (a.velocity_vector - b.velocity_vector).to_value(u.m/u.s),
         ], axis=1) / (2*step)
-        query = nominal.ephemeris.at([1, 3]*u.min)
+        query = nominal.trajectory.at([1, 3]*u.min)
         assert np.allclose(query.derivatives.stm[:, :, i], finite_diff, rtol=1e-4, atol=2e-5)
 
 
@@ -134,20 +134,23 @@ def test_ephemeris_early_stop_and_bounds(kind):
     assert result.states is None and result.derivatives is None
     assert result.unreached_times.size == 2
     assert result.final_derivatives.stm.shape == (6, 6)
-    assert abs((result.ephemeris.end_time - result.final_state.time).to_value(u.s)) < 1e-6
-    end = result.ephemeris.at(result.ephemeris.end_time)
+    assert abs((result.initial_state.time - initial.time).to_value(u.s)) < 1e-6
+    with pytest.raises(ValueError, match="no sampled states"):
+        result.pvt()
+    assert abs((result.trajectory.end_time - result.final_state.time).to_value(u.s)) < 1e-6
+    end = result.trajectory.at(result.trajectory.end_time)
     assert np.allclose(end.derivatives.stm, result.final_derivatives.stm)
     with pytest.raises(ValueError, match="bounds"):
-        result.ephemeris.at(4*u.hour)
+        result.trajectory.at(4*u.hour)
     with pytest.raises(ValueError, match="bounds"):
-        result.ephemeris.at(-1*u.s)
+        result.trajectory.at(-1*u.s)
     with_samples = tell.propagate(initial, [1, 4, 5]*u.hour, include_init=False,
                                   output="pvt", mode="ephemeris", propagator=kind,
                                   events=events, forceenv=tell.setgravity(2, 0))
     assert with_samples.states.time.size == 1
     assert with_samples.derivatives.stm.shape == (1, 6, 6)
     assert with_samples.unreached_times.size == 2
-    assert np.allclose(with_samples.ephemeris.at(1*u.hour).derivatives.stm,
+    assert np.allclose(with_samples.trajectory.at(1*u.hour).derivatives.stm,
                        with_samples.derivatives.stm[0])
 
 
@@ -157,17 +160,17 @@ def test_ephemeris_initial_epoch_only_and_invalid_queries(leo1, kind):
     result = tell.propagate(leo1["pvt"], 0*u.s, include_init=False, output="pvt",
                             mode="ephemeris", propagator=kind,
                             forceenv=tell.setgravity(2, 0), events=events)
-    sample = result.ephemeris.at(0*u.s)
+    sample = result.trajectory.at(0*u.s)
     assert sample.states.isscalar
     assert np.allclose(sample.derivatives.stm, np.eye(6), atol=1e-10)
     with pytest.raises(ValueError, match="bounds"):
-        result.ephemeris.at(1*u.s)
+        result.trajectory.at(1*u.s)
     with pytest.raises(ValueError, match="empty"):
-        result.ephemeris.at([])
+        result.trajectory.at([])
     with pytest.raises(ValueError, match="one-dimensional"):
-        result.ephemeris.at([[0, 0]]*u.s)
+        result.trajectory.at([[0, 0]]*u.s)
     with pytest.raises(ValueError, match="output"):
-        result.ephemeris.at(0*u.s, output="bad")
+        result.trajectory.at(0*u.s, output="bad")
 
 
 @pytest.mark.parametrize("kind", ["keplerian", "numerical"])
@@ -180,7 +183,7 @@ def test_ephemeris_event_labels_and_transitions(leo1, kind):
     transitions = result.events["sun transition"]
     assert transitions is not None
     count = transitions.time.size
-    query = result.ephemeris.at([100, 60, 20, 60]*u.min)
+    query = result.trajectory.at([100, 60, 20, 60]*u.min)
     expected_labels = direct.states.aux["eclipse"].split()
     assert query.states.aux["eclipse"].split() == [
         expected_labels[4], expected_labels[2], expected_labels[0], expected_labels[2],
