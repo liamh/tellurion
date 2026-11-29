@@ -30,6 +30,8 @@ from org.orekit.time import TimeScalarFunction, TimeScalesFactory
 # from .
 from org.orekit.utils import Constants, IERSConventions
 
+MOON_FLATTENING = 0.0012
+
 OneAxisEllipsoid.__repr__ = lambda self: (
     f"<Near-spherical body equatorial radius {self.getEquatorialRadius()}m, "
     f"polar radius difference {-self.getEquatorialRadius() * self.getFlattening()}m >"
@@ -144,7 +146,7 @@ def celestial(force):
         "sphalt": OneAxisEllipsoid(force["earthrad"].si.value, 0.0, efr),
         "moon": OneAxisEllipsoid(
             Constants.MOON_EQUATORIAL_RADIUS,
-            0.0012,
+            MOON_FLATTENING,
             CelestialBodyFactory.getMoon().getBodyOrientedFrame(),
         ),
     }
@@ -184,7 +186,7 @@ def _build_environment(environment):
         spherical_earth=OneAxisEllipsoid(radius, 0.0, earth_frame),
         moon=OneAxisEllipsoid(
             Constants.MOON_EQUATORIAL_RADIUS,
-            0.0012,
+            MOON_FLATTENING,
             CelestialBodyFactory.getMoon().getBodyOrientedFrame(),
         ),
         earth_radius=radius * u.m,
