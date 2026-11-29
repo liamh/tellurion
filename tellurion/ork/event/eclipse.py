@@ -51,7 +51,9 @@ def _mkdetlog(events, propagator, forceenv, occluder="earth"):
 def _gentrans(detlogs, generator, reftime, output):
     """Generate eclipse transitions."""
     def transtable(loggers, state_chars, reftime, output):
-        pvt = util._event_transition_table(loggers, _column_label, state_chars, reftime)
+        pvt = util._event_transition_table(
+            loggers, _column_label, state_chars, reftime,
+            generator.get("event output frame"), generator.get("event frame descriptor"))
         if output=="pvt":
             return pvt
         elif hasattr(pvt,"ephemeris"):

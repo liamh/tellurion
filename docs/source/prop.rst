@@ -42,9 +42,10 @@ Pass an initial state and requested times to :func:`tellurion.propagate`::
     print(result.final_state)  # Actual final state, even if terminated early
     print(result.termination_reason, result.unreached_times)
 
-Direct, callback and ephemeris modes currently support Keplerian and
-numerical propagators and osculating states only. ``mode='direct'`` is the
-default for an initial state; other propagators are not yet supported. The
+Direct, callback and ephemeris modes support Keplerian, numerical,
+Brouwer-Lyddane, DSST, and SGP4 propagators. DSST and Brouwer-Lyddane
+also support mean state output; DSST defaults to mean and the others default
+to osculating. ``mode='direct'`` is the default for an initial state. The
 numerical propagator in direct mode advances between samples without
 generating an interpolating ephemeris; ``result.trajectory`` is ``None``.
 The returned samples still consume memory, as do event logs when enabled.
@@ -69,10 +70,29 @@ already the first requested time. A scalar request with ``include_init=False``
 produces a scalar PVT for ``output='pvt'`` or a one-row table for
 ``output='et'``; sequences produce a PVT series or table. The legacy two-step
 API still includes the initial state by default, even for scalar requests.
-The Earth-orbit propagators interpret the initial coordinates in their
-propagator frame; a supplied frame descriptor must match that frame.
+The Earth-orbit propagators interpret initial Cartesian coordinates in their
+propagator frame; a supplied frame descriptor must match that frame. SGP4
+uses a scalar SGP4 mean element set as input and transforms its TEME states
+and event transition positions to the force environment's celestial frame.
 The output frame is available as ``result.frame``, including when the samples
 are an ephemeris table.
+
+For example, select DSST or Brouwer-Lyddane with an explicit state type::
+
+    dsst = tell.propagate(initial, [5, 10]*u.min, propagator='dsst',
+                          forceenv=tell.setgravity(2, 0), state_type='osculating',
+                          mode='direct', output='pvt')
+    bl = tell.propagate(initial, [5, 10]*u.min, propagator='brouwer-lyddane',
+                        forceenv=tell.setgravity(5, 0), state_type='mean',
+                        mode='ephemeris', output='pvt')
+    mean_state = bl.trajectory.at(7*u.min).states
+
+For SGP4, supply a scalar ``MeanElementSetT`` obtained from
+:func:`~tellurion.spacetrack_latest`; ``propagator='auto'`` selects SGP4::
+
+    iss = tell.spacetrack_latest(25544, stclient=stclient)[25544]
+    sgp4 = tell.propagate(iss, [5, 10]*u.min, mode='ephemeris', output='pvt')
+    later = sgp4.trajectory.at(7*u.min).states
 
 In direct and ephemeris modes, ``result.states`` contains reached requested
 samples, or ``None`` if none were reached. If the altitude detector stops
@@ -80,15 +100,15 @@ propagation, the stop state is available as ``result.final_state``,
 ``termination_reason`` is ``'altitude'``, and remaining requested times are
 in ``unreached_times``. Eclipse and
 visibility transition outputs are in ``result.events`` under the same keys
-as in the two-step generator. If STM or drag-parameter Jacobians are enabled,
+as in the two-step generator. If supported STM or drag-parameter Jacobians are enabled,
 ``result.derivatives`` aligns with reached samples and
 ``result.final_derivatives`` describes the actual final state. The STM shape
 is ``(6, 6)`` for a scalar request and ``(N, 6, 6)`` for a sequence; parameter
 Jacobians have shapes ``(6, P)`` and ``(N, 6, P)``. Parameter names, the
 reference time, and frame are included in the derivative object.
 
-``result.initial_state`` is always a scalar PVT, even when it is not included
-in the samples. ``result.pvt()`` returns the reached samples as a PVT, and
+``result.initial_state`` is always a scalar PVT in the selected state type,
+even when it is not included in the samples. ``result.pvt()`` returns the reached samples as a PVT, and
 ``result.ephemeris(...)`` creates a TimeSeries with the same options as
 ``PositionVelocityT.ephemeris(...)``. A scalar sample produces a one-row
 table. These methods do not add the initial state: use ``include_init`` when
@@ -189,9 +209,10 @@ queries over the same trajectory.
 **When to avoid it:** Numerical ephemerides store integration data, so long
 or high-accuracy runs can use substantial memory. Use direct mode for a known
 series of manageable size, or callback mode for incremental processing.
-Keplerian ephemerides evaluate the analytical model rather than storing
-numerical interpolation steps. For DSST or Brouwer-Lyddane, use the existing
-two-step API; one-step ephemeris mode does not yet support them.
+Keplerian, Brouwer-Lyddane and SGP4 ephemerides evaluate the analytical
+model rather than storing numerical interpolation steps. DSST ephemerides
+store integration data. DSST mean output requires a second propagation;
+ephemeris mode retains both physical and mean trajectories.
 
 .. _prop-one-step-derivatives:
 
@@ -199,7 +220,8 @@ Requesting Derivatives
 ----------------------
 
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
-matrices. To request a drag-parameter Jacobian in a numerical run, select
+matrices for Keplerian, numerical, or Brouwer-Lyddane propagation. To request
+a drag-parameter Jacobian in a numerical run, select
 the parameter in :func:`~tellurion.dragforce`::
 
     forceenv = tell.dragforce(tell.setgravity(2, 0), 'hp',
@@ -221,6 +243,14 @@ In every mode ``result.final_derivatives`` is evaluated at the actual final
 state, including an altitude stop. If neither STM nor parameter derivatives
 are requested, these values are ``None``; if only one is selected, the
 other matrix field is ``None``.
+
+One-step DSST and SGP4 reject STM and selected drag-parameter Jacobian
+requests. DSST's currently exposed matrices have not produced reliable
+osculating Cartesian sensitivities in finite-difference checks, and SGP4's
+native matrices require a frame and initial-state sensitivity treatment.
+Keplerian and Brouwer-Lyddane reject selected drag-parameter Jacobians; they
+do not use the numerical drag model. These requests raise ``ValueError``
+rather than returning misleading matrices.
 
 Matrices are NumPy arrays for Cartesian position and velocity in the
 propagator frame, in SI coordinates (meters and meters per second), with
@@ -948,17 +978,23 @@ setup. The :func:`~tellurion.propagate` function then computes the position and 
 Mean and Osculating States
 --------------------------
 
-The ``state_type`` argument of :func:`~tellurion.prepare` selects the orbit
-represented by the output, independently of the ``output`` format::
+The ``state_type`` argument of :func:`~tellurion.prepare` or one-step
+:func:`~tellurion.propagate` selects the orbit represented by the output,
+independently of the ``output`` format::
 
     gen = tell.prepare(initstate, 1*u.day, forceenv=tell.setgravity(5, 0),
                        propagator='dsst', state_type='osculating')
     pvt = tell.propagate(gen, times, output='pvt')
 
+    result = tell.propagate(initstate, times, forceenv=tell.setgravity(5, 0),
+                            propagator='dsst', state_type='osculating',
+                            mode='direct', output='pvt')
+
 ``'osculating'`` is supported for all propagators. ``'mean'`` is supported
 for DSST and Brouwer-Lyddane; other propagators reject it. For backward
 compatibility the default is mean for DSST and osculating for the others.
-The selected type is recorded in ``gen['state_type']``.
+The selected type is recorded in ``gen['state_type']`` or
+``result.state_type``.
 
 Mean orbits depend on the propagation theory and are not interchangeable
 between DSST, Brouwer-Lyddane and SGP4. A mean orbit's Cartesian coordinates

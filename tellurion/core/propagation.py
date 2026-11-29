@@ -115,8 +115,10 @@ class PropagationResult:
     termination point.
     ``unreached_times`` is an Astropy Time array. ``events`` contains the
     transition outputs using the same keys as the two-step generator.
-    Derivatives align with ``states``; ``final_derivatives`` describes
-    ``final_state`` even when termination occurs between requested samples.
+    Derivatives align with ``states`` by time and describe osculating
+    states even when the selected output is mean. ``final_derivatives``
+    describes the physical state at the actual stop time, even when
+    termination occurs between requested samples.
     ``frame`` identifies the propagated Cartesian frame when known. Direct
     and callback modes do not produce a reusable ``trajectory``. Ephemeris
     mode supplies a `PropagationEphemeris` for later bounded queries.

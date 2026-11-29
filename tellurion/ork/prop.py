@@ -1,5 +1,5 @@
 """
-Propagate orbit states in two steps: `prepare()` and `propagate()`.
+Propagate orbit states in one step or using `prepare()` and `propagate()`.
 
 Overview of Propagators
 -----------------------
@@ -317,25 +317,28 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
     return ork0, propagator
 
 
+def _bl_mean_state(state, provider, options):
+    orbit = state.getOrbit()
+    mean = BrouwerLyddanePropagator.computeMeanOrbit(
+        orbit, provider, provider.onDate(orbit.getDate()),
+        0.0, options.mean_conversion_tolerance,
+        options.mean_conversion_max_iterations,
+    )
+    return SpacecraftState(mean, state.getAttitude(), state.getMass())
+
+
 def blprep(initstate, proptime, events, forceenv, reftime, output,
            state_type="osculating", integrator_options=None):
     """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)."""
     options = integrator_options or IntegratorOptions()
     ork0, propagator = _build_brouwer_lyddane(initstate, forceenv, options)
     provider = forceenv["gravity-unnorm"]
-    m2 = 0.0
     generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
     if state_type == "mean":
         def to_mean(state):
-            orbit = state.getOrbit()
-            mean = BrouwerLyddanePropagator.computeMeanOrbit(
-                orbit, provider, provider.onDate(orbit.getDate()),
-                m2, options.mean_conversion_tolerance,
-                options.mean_conversion_max_iterations,
-            )
-            return SpacecraftState(mean, state.getAttitude(), state.getMass())
+            return _bl_mean_state(state, provider, options)
 
         physical_propfn = generator["propfn"]
         generator["osculating propfn"] = physical_propfn
@@ -457,13 +460,16 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     state and sequences include it. ``include_init=True`` prepends the
     initial epoch unless already requested; ``False`` does not prepend it.
 
-    ``mode="direct"``, ``"callback"`` and ``"ephemeris"`` support Keplerian
-    and numerical propagators with osculating states and return a
-    `~tellurion.PropagationResult`. ``output`` selects ``"pvt"`` or ``"et"``
+    ``mode="direct"``, ``"callback"`` and ``"ephemeris"`` support Keplerian,
+    numerical, Brouwer-Lyddane, DSST, and SGP4 and return a
+    `~tellurion.PropagationResult`. DSST defaults to mean output; other
+    propagators default to osculating output. Mean output is available for
+    DSST and Brouwer-Lyddane. ``output`` selects ``"pvt"`` or ``"et"``
     for the reached samples; the final state is always a scalar PVT. Altitude
     termination leaves later samples in ``unreached_times``. Eclipse and
-    visibility transitions are in ``events``. STM and selected drag
-    parameter derivatives are aligned with the reached samples.
+    visibility     transitions are in ``events``. Available STM and selected drag parameter
+    derivatives are aligned with reached samples and describe osculating
+    states even for mean output.
 
     In callback mode, ``callback`` must be callable and is invoked as
     ``callback(state, derivatives)`` once per reached requested time,
@@ -478,11 +484,15 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
 
     In ephemeris mode, ``result.trajectory.at(times, output)`` queries the
     bounded trajectory and returns states and requested derivatives. Numerical
-    ephemerides store integration steps; Keplerian ephemerides evaluate the
-    analytical model. Direct and callback modes do not store an ephemeris.
+    and DSST ephemerides store integration steps; analytical ephemerides
+    evaluate the analytical model. Direct and callback modes do not store
+    an ephemeris.
     Set ``events["stm"]`` to true to request an STM, or select numerical
     drag parameters in `~tellurion.dragforce` to request their Jacobian.
-    ``result.final_derivatives`` describes the actual final state.
+    One-step STM is supported for Keplerian, numerical and Brouwer-Lyddane;
+    drag parameter Jacobians are supported for numerical propagation only.
+    DSST and SGP4 derivative requests raise ValueError.
+    ``result.final_derivatives`` describes the actual final physical state.
 
     Passing a generator returned by `prepare` retains the two-step API and
     returns the requested PVT or ephemeris table directly. Its default
@@ -533,27 +543,55 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     events = defev if events is None else events
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
-    if propagator not in ("keplerian", "numerical"):
-        raise ValueError(f"{mode} mode does not yet support {propagator!r}")
-    if state_type not in (None, "osculating"):
-        raise ValueError(f"{mode} mode supports only osculating state output")
+    if propagator not in ("keplerian", "numerical", "brouwer-lyddane", "dsst", "sgp4"):
+        raise ValueError(f"Unknown propagator: {propagator}")
+    if state_type not in (None, "mean", "osculating"):
+        raise ValueError("state_type must be 'mean', 'osculating', or None")
+    if state_type == "mean" and propagator not in ("dsst", "brouwer-lyddane"):
+        raise ValueError(f"mean state output is not supported for {propagator}")
     if integrator_options is not None:
         if not isinstance(integrator_options, IntegratorOptions):
             raise TypeError("integrator_options must be an IntegratorOptions instance")
         integrator_options._validate_for(propagator)
 
+    if propagator in ("dsst", "sgp4") and (
+        events.get("stm") or force.compute_drag_pjac(forceenv)
+    ):
+        raise ValueError(f"derivatives are not supported for {propagator} one-step propagation")
+    if propagator in ("keplerian", "brouwer-lyddane") and force.compute_drag_pjac(forceenv):
+        raise ValueError(f"drag parameter derivatives are not supported for {propagator}")
+
+    selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
+    options = integrator_options or IntegratorOptions()
+    mean_engine = None
     if propagator == "numerical":
         orbit, engine = _build_numerical(
-            initstate, forceenv, integrator_options or IntegratorOptions()
+            initstate, forceenv, options
         )
         engine.setResetAtEnd(True)
-    else:
+    elif propagator == "keplerian":
         orbit, engine = _build_keplerian(initstate, forceenv)
+    elif propagator == "brouwer-lyddane":
+        orbit, engine = _build_brouwer_lyddane(initstate, forceenv, options)
+    elif propagator == "dsst":
+        from .dsst import _build_dsst
+
+        orbit, engine = _build_dsst(initstate, forceenv, options, PropagationType.OSCULATING)
+        engine.setResetAtEnd(True)
+        if selected_type == "mean":
+            _, mean_engine = _build_dsst(initstate, forceenv, options, PropagationType.MEAN)
+            mean_engine.setResetAtEnd(True)
+    else:
+        if isinstance(initstate, MeanElementSetT) and not initstate.time.isscalar:
+            raise ValueError("SGP4 one-step propagation requires a scalar mean element set")
+        _, engine = _build_sgp4(initstate)
+        orbit = engine.getInitialState().getOrbit()
 
     frame = None
+    output_frame = forceenv["celestialframe"] if propagator == "sgp4" else orbit.getFrame()
     for axes, orekit_frame in (("EME2000", FramesFactory.getEME2000()),
                                ("GCRF", FramesFactory.getGCRF())):
-        if orbit.getFrame().equals(orekit_frame):
+        if output_frame.equals(orekit_frame):
             frame = FrameDescriptor("Earth", axes)
             break
     input_frame = getattr(initstate, "frame", None)
@@ -585,14 +623,43 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         requested = atime.time_concat(epoch, requested)
 
     generator = _make_generator(orbit, None)
+    if propagator == "sgp4":
+        generator["event output frame"] = output_frame
+        generator["event frame descriptor"] = frame
     detlogs, harvester, compute_pjac = _configure_propagation(
         events, engine, forceenv, log_altitude=True
     )
     event._register_detectors(detlogs, events, generator)
-    initial = engine.getInitialState()
-    initial_pvt = convert._pvt(initial)
+    initial = (engine.propagate(orbit.getDate()) if propagator == "brouwer-lyddane"
+               else engine.getInitialState())
+    mean_initial = None
+    if mean_engine is not None:
+        from .dsst import DSSTPropagator
+
+        mean_initial = DSSTPropagator.computeMeanState(
+            initial, mean_engine.getAttitudeProvider(), mean_engine.getAllForceModels()
+        )
+
+    def output_state(physical):
+        if mean_engine is not None:
+            if abs(physical.getDate().durationFrom(orbit.getDate())) <= 1e-6:
+                return mean_initial
+            return mean_engine.propagate(physical.getDate())
+        if propagator == "brouwer-lyddane" and selected_type == "mean":
+            return _bl_mean_state(physical, forceenv["gravity-unnorm"], options)
+        return physical
+
+    def make_pvt(physical, is_scalar):
+        values = [output_state(state) for state in physical]
+        if propagator == "sgp4":
+            values = [state.getPVCoordinates(output_frame) for state in values]
+        pvt = convert._pvt(values[0] if is_scalar else values)
+        pvt.frame = frame
+        pvt.aux = event._evstates(generator, physical[0] if is_scalar else physical)
+        return pvt
+
+    initial_pvt = make_pvt([initial], True)
     initial_pvt.frame = frame
-    initial_pvt.aux = event._evstates(generator, initial)
 
     def derivatives(samples, sample_times, is_scalar):
         if harvester is None:
@@ -613,6 +680,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         return _generate_ephemeris(
             engine, orbit, requested, scalar, epoch, generator, detlogs,
             events, reftime, output, frame, derivatives, propagator, initial_pvt,
+            selected_type, mean_engine, make_pvt,
         )
 
     reached = []
@@ -627,9 +695,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
             if mode == "direct":
                 reached.append(final)
             else:
-                sample = convert._pvt(final if output == "pvt" else [final])
-                sample.frame = frame
-                sample.aux = event._evstates(generator, final)
+                sample = make_pvt([final], output == "pvt")
                 sample_time = sample.time if output == "pvt" else sample.time[0]
                 sample_derivatives = derivatives([final], sample_time, True)
                 callback(sample if output == "pvt" else sample.ephemeris(),
@@ -644,23 +710,18 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     event._add_post(detlogs, events, generator, reftime, output)
     states = None
     if reached:
-        samples = reached[0] if scalar and output == "pvt" else reached
-        pvt = convert._pvt(samples)
-        pvt.frame = frame
-        pvt.aux = event._evstates(generator, samples)
+        pvt = make_pvt(reached, scalar and output == "pvt")
         states = pvt if output == "pvt" else pvt.ephemeris()
 
     sample_times = (pvt.time[0] if scalar and not pvt.time.isscalar else pvt.time) if reached else None
     final_time = convert._abstime_from_okad(final.getDate())
-    final_pvt = convert._pvt(final)
-    final_pvt.frame = frame
-    final_pvt.aux = event._evstates(generator, final)
+    final_pvt = make_pvt([final], True)
     return PropagationResult(
         states=states, initial_state=initial_pvt, final_state=final_pvt, start_time=epoch,
         requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
         unreached_times=requested[stop_index:], propagator=propagator,
-        mode=mode, state_type="osculating", frame=frame,
+        mode=mode, state_type=selected_type, frame=frame,
         events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
@@ -669,7 +730,8 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
 
 
 def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detlogs,
-                        events, reftime, output, frame, derivatives, propagator, initial_pvt):
+                        events, reftime, output, frame, derivatives, propagator, initial_pvt,
+                        state_type, mean_engine, make_pvt):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
@@ -680,6 +742,18 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
     end_date = final.getDate()
     # Numerical Orekit ephemerides have no interpolator for a zero-length run.
     bounded = ephgen.getGeneratedEphemeris() if end_date.durationFrom(start_date) > 0 else None
+    if mean_engine is not None and end_date.durationFrom(start_date) > 0:
+        mean_ephgen = mean_engine.getEphemerisGenerator()
+        mean_engine.propagate(end_date)
+        mean_bounded = mean_ephgen.getGeneratedEphemeris()
+
+        # Queries may be out of order; evaluate mean samples from the bounded run.
+        def make_pvt(physical, is_scalar):
+            mean_states = [mean_bounded.propagate(state.getDate()) for state in physical]
+            pvt = convert._pvt(mean_states[0] if is_scalar else mean_states)
+            pvt.frame = frame
+            pvt.aux = event._evstates(generator, physical[0] if is_scalar else physical)
+            return pvt
     end_time = convert._abstime_from_okad(end_date)
     event._add_post(detlogs, events, generator, reftime, output)
 
@@ -709,9 +783,7 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
             else:
                 sample = bounded.propagate(date)
             samples.append(sample)
-        pvt = convert._pvt(samples[0] if is_scalar and output == "pvt" else samples)
-        pvt.frame = frame
-        pvt.aux = event._evstates(generator, samples[0] if is_scalar and output == "pvt" else samples)
+        pvt = make_pvt(samples, is_scalar and output == "pvt")
         sample_times = pvt.time[0] if is_scalar and not pvt.time.isscalar else pvt.time
         states = pvt
         if output == "et":
@@ -732,9 +804,7 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
     samples = None
     if reached_count:
         samples = ephemeris.at(reached[0] if scalar else reached, output="pvt")
-    final_pvt = convert._pvt(final)
-    final_pvt.frame = frame
-    final_pvt.aux = event._evstates(generator, final)
+    final_pvt = make_pvt([final], True)
     return PropagationResult(
         states=(samples.states if output == "pvt" else _as_series(samples.states).ephemeris())
         if samples else None,
@@ -742,7 +812,7 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
         requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
         unreached_times=requested[reached_count:], propagator=propagator,
-        mode="ephemeris", state_type="osculating", frame=frame,
+        mode="ephemeris", state_type=state_type, frame=frame,
         events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
         derivatives=samples.derivatives if samples else None,
         final_derivatives=derivatives([final], end_time, True), trajectory=ephemeris,

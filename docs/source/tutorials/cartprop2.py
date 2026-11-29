@@ -18,7 +18,7 @@
 # This notebook demonstrates the four available propagators: Keplerian, Brouwer-Lyddane, DSST, and Numerical.
 # It compares their speed and differences for different orbital scenarios.
 # The two-step API is used throughout the timings for comparable setup and
-# sampling; Brouwer-Lyddane and DSST are not yet supported by one-step modes.
+# sampling. All four propagators also support the one-step API.
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
 # ## Setup

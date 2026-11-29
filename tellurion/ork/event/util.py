@@ -21,7 +21,8 @@ def _make_evdet(propagator, detector, continue_prop=True):
     propagator.addEventDetector(loggeddet)
     return logger
 
-def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"):
+def _event_transition_table(loggers, column_label, state_labels, reftime="epoch",
+                            output_frame=None, frame_descriptor=None):
     """Create an ephemeris PVT with the event added to the aux dict"""
 
     def transition_pairs(string):
@@ -41,7 +42,12 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
         """
         loggedevents = logger.getLoggedEvents()
         if loggedevents:
-            pvt = convert._pvt([ev.getState() for ev in loggedevents])
+            states = [ev.getState() for ev in loggedevents]
+            if output_frame is not None:
+                states = [state.getPVCoordinates(output_frame) for state in states]
+            pvt = convert._pvt(states)
+            if frame_descriptor is not None:
+                pvt.frame = frame_descriptor
             pvt.aux = {column_label: " ".join([inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
                                    for ev in loggedevents])}
             return pvt

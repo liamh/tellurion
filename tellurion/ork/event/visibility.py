@@ -53,7 +53,9 @@ def _gentrans(detlogs, events, generator, reftime, output="et"):
         """Add a column with the visibility transitions for a single observer location."""
         colname = " ".join([obsloc["name"],_column_label])
         if logger:
-            pvt = util._event_transition_table([logger], colname, _states, reftime)
+            pvt = util._event_transition_table(
+                [logger], colname, _states, reftime,
+                generator.get("event output frame"), generator.get("event frame descriptor"))
             if pvt:
                 if output=="pvt":
                     return pvt
