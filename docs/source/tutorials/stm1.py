@@ -31,7 +31,7 @@ import tellurion as tell
 
 
 # %% [markdown]
-# ## Prepare propagation with STM enabled
+# ## Propagate with STM enabled
 #
 # Set `events['stm'] = True` and use a numerical propagator with a force model.
 #
@@ -51,28 +51,50 @@ events = {
     "stm": True,
 }
 
-gen = tell.prepare(
+result = tell.propagate(
     initstate,
-    proptime,
+    [1, 2]*u.hour,
     events=events,
     forceenv=forceenv,
     propagator="numerical",
+    mode="ephemeris",
+    output="pvt",
 )
-
-_ = tell.propagate(gen, [proptime], output="pvt")
 
 
 # %% [markdown]
 # ## Inspect STM output
 #
-# The final STM is stored in `gen['final']['stm']`.
+# The sampled STMs align with `result.pvt()` (including the initial state by
+# default). `final_derivatives` describes the actual stop state, even if an
+# event terminates propagation between samples. A trajectory query returns
+# states and derivatives in the order requested.
 #
 
 # %%
-phi = np.array(gen["final"]["stm"])
+print("Sample times:", result.derivatives.time)
+print("Sample STM shape:", result.derivatives.stm.shape)
+query = result.trajectory.at([90, 30]*u.min)
+print("Query STM shape:", query.derivatives.stm.shape)
+phi = result.final_derivatives.stm
 print("STM shape:", phi.shape)
 print("Top-left 3x3 block:\n", phi[:3, :3])
 
+# %% [markdown]
+# To calculate a force-parameter Jacobian, select the drag coefficient in the
+# force model. Columns are identified by Orekit's parameter names. The state
+# rows are in meters and meters per second; matrices have no attached units.
+
+# %%
+drag_env = tell.dragforce(tell.setgravity(2, 0), 'hp',
+                          dragcoef=[1.0, True], dragarea=1.0)
+drag_result = tell.propagate(
+    initstate, [30, 60]*u.min, events=events, forceenv=drag_env,
+    propagator="numerical", mode="ephemeris", include_init=False, output="pvt")
+print("Parameter names:", drag_result.derivatives.parameter_names)
+print("Sample parameter Jacobian shape:", drag_result.derivatives.parameter_jacobian.shape)
+drag_query = drag_result.trajectory.at(45*u.min)
+print("Queried parameter Jacobian:", drag_query.derivatives.parameter_jacobian)
 
 # %% [markdown]
 # ## Sensitivity check with finite differences
@@ -93,13 +115,12 @@ cart_pert = np.concatenate(
         cart0["velocity"].si.value,
     ]
 )
-init_pert = tell.pvtcart(cart_pert, initstate.time)
+init_pert = tell.pvtcart(cart_pert, initstate.time, specunits=tell.siunits)
 
-gen_nom = tell.prepare(initstate, proptime, events=events, forceenv=forceenv, propagator="numerical")
-gen_pert = tell.prepare(init_pert, proptime, events=events, forceenv=forceenv, propagator="numerical")
-
-final_nom = tell.propagate(gen_nom, [proptime], output="pvt")[-1]
-final_pert = tell.propagate(gen_pert, [proptime], output="pvt")[-1]
+final_nom = result.final_state
+final_pert = tell.propagate(
+    init_pert, proptime, forceenv=forceenv, propagator="numerical",
+    output="pvt").final_state
 
 dx_fd = np.concatenate(
     [
