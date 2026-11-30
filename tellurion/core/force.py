@@ -1,4 +1,4 @@
-"""Immutable configuration for Earth-orbit force environments."""
+"""Immutable configuration for propagation force environments."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -58,12 +58,18 @@ class DragOptions:
 class ForceEnvironment(Mapping):
     """Earth-orbit or multibody point-mass force configuration.
 
-    ``gravity_degree`` and ``gravity_order`` select the Earth gravity field;
+    ``central_body`` selects ``"Earth"`` (the default) or ``"Moon"``.
+    ``gravity_model`` is an optional gravity-model identifier. Moon-centered
+    environments and explicit gravity models are configuration only: they
+    cannot yet be used for propagation or resolved to Orekit objects.
+    ``gravity_degree`` and ``gravity_order`` select the gravity field;
     ``mass`` is in kg when given as a number. Set both gravity values to
     None for the analytic two-body environment used by ``kepleranalytic``.
     ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
     a nonempty sequence of unique Orekit body names, or None for Earth-orbit
     propagation. Point masses cannot be combined with Earth harmonics or drag.
+    For that separate barycentric mode, ``central_body`` retains its default
+    and does not select an attraction center.
     ``earth_model`` selects the Earth reference ellipsoid used for ground
     locations and events: ``"iers2010"`` (default) or ``"wgs84"``.
 
@@ -78,8 +84,19 @@ class ForceEnvironment(Mapping):
     drag: DragOptions | None = None
     point_mass_bodies: tuple[str, ...] | None = None
     earth_model: str = "iers2010"
+    central_body: str = "Earth"
+    gravity_model: str | None = None
 
     def __post_init__(self):
+        if not isinstance(self.central_body, str) or (
+            self.central_body.strip().casefold() not in ("earth", "moon")
+        ):
+            raise ValueError("central_body must be 'Earth' or 'Moon'")
+        object.__setattr__(self, "central_body", self.central_body.strip().title())
+        if self.gravity_model is not None:
+            if not isinstance(self.gravity_model, str) or not self.gravity_model.strip():
+                raise ValueError("gravity_model must be a nonempty string or None")
+            object.__setattr__(self, "gravity_model", self.gravity_model.strip())
         if self.earth_model not in ("iers2010", "wgs84"):
             raise ValueError("earth_model must be 'iers2010' or 'wgs84'")
         degree, order = self.gravity_degree, self.gravity_order
@@ -109,6 +126,8 @@ class ForceEnvironment(Mapping):
             raise TypeError("drag must be a DragOptions instance or None")
         if self.drag is not None and degree is None:
             raise ValueError("drag requires a gravity field environment")
+        if self.central_body != "Earth" and self.drag is not None:
+            raise ValueError("drag is only supported for Earth-centered environments")
         if self.point_mass_bodies is not None:
             bodies = self.point_mass_bodies
             if isinstance(bodies, str):
@@ -121,6 +140,11 @@ class ForceEnvironment(Mapping):
                 raise ValueError("point_mass_bodies must not contain duplicates")
             if self.drag is not None or degree not in (None, 0):
                 raise ValueError("point-mass bodies cannot be combined with Earth harmonics or drag")
+            if self.central_body != "Earth" or self.gravity_model is not None:
+                raise ValueError(
+                    "point-mass bodies cannot be combined with a central body "
+                    "other than Earth or an explicit gravity model"
+                )
             object.__setattr__(self, "point_mass_bodies", bodies)
 
     @cached_property

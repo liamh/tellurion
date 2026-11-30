@@ -20,6 +20,42 @@ def test_force_environment_validation_and_copy():
     assert env.mass == 1000
 
 
+def test_central_body_configuration():
+    earth = tell.ForceEnvironment()
+    assert earth.central_body == "Earth"
+    assert earth.gravity_model is None
+
+    moon = tell.ForceEnvironment(
+        4, 4, central_body=" moon ", gravity_model=" lunar-model "
+    )
+    assert moon.central_body == "Moon"
+    assert moon.gravity_model == "lunar-model"
+    assert replace(moon, gravity_order=2).central_body == "Moon"
+    with pytest.raises(FrozenInstanceError):
+        moon.central_body = "Earth"
+
+
+def test_default_and_explicit_earth_propagation_match(leo1):
+    states = [
+        tell.propagate(
+            leo1["pvt"], 2 * u.min, forceenv=env, output="pvt"
+        ).pvt()
+        for env in (None, tell.ForceEnvironment(central_body="Earth"))
+    ]
+    np.testing.assert_allclose(
+        states[0].position_vector.to_value(u.m),
+        states[1].position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-6,
+    )
+    np.testing.assert_allclose(
+        states[0].velocity_vector.to_value(u.m / u.s),
+        states[1].velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-9,
+    )
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -33,6 +69,13 @@ def test_force_environment_validation_and_copy():
         {"drag": {}},
         {"gravity_degree": None, "gravity_order": None, "drag": tell.DragOptions()},
         {"earth_model": "invalid"},
+        {"central_body": "Mars"},
+        {"central_body": None},
+        {"gravity_model": ""},
+        {"gravity_model": 42},
+        {"central_body": "Moon", "drag": tell.DragOptions()},
+        {"central_body": "Moon", "point_mass_bodies": ("Moon",)},
+        {"gravity_model": "model", "point_mass_bodies": ("Earth",)},
     ],
 )
 def test_invalid_environment(kwargs):
@@ -79,6 +122,30 @@ def test_independent_orekit_force_models():
     first_driver.setSelected(False)
     assert second_driver.isSelected()
     assert env.drag.coefficient_selected
+
+
+@pytest.mark.parametrize(
+    "env, message",
+    [
+        (tell.ForceEnvironment(central_body="Moon"), "Moon-centered"),
+        (tell.ForceEnvironment(gravity_model="model"), "explicit gravity models"),
+    ],
+)
+def test_unimplemented_environment_cannot_resolve_or_propagate(leo1, env, message):
+    from tellurion.ork import force
+
+    with pytest.raises(ValueError, match=message):
+        force._resolve_environment(env)
+    with pytest.raises(ValueError, match=message):
+        dict(env)
+    with pytest.raises(ValueError, match=message):
+        tell.prepare(leo1["pvt"], 2 * u.min, forceenv=env)
+    for mode in ("direct", "callback", "ephemeris"):
+        kwargs = {"callback": lambda state, derivatives: None} if mode == "callback" else {}
+        with pytest.raises(ValueError, match=message):
+            tell.propagate(
+                leo1["pvt"], 2 * u.min, forceenv=env, mode=mode, **kwargs
+            )
 
 
 def test_legacy_resolution_preserves_overrides_and_extras():

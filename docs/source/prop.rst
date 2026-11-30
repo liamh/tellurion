@@ -758,6 +758,16 @@ attributes cannot be assigned. Do not mutate objects obtained through legacy
 keys: propagation builds fresh objects from the typed configuration. Prefer
 the typed attributes for new code.
 
+``central_body`` defaults to ``"Earth"``. ``"Moon"`` may also be specified
+in a configuration, along with an optional nonempty ``gravity_model`` name,
+but Moon-centered propagation and explicit gravity model selection are not
+implemented yet. Resolving or propagating with either raises ``ValueError``;
+no Earth gravity model is substituted. Moon configurations cannot request
+Earth atmospheric drag or the separate barycentric ``point_mass_bodies`` mode.
+An unset ``gravity_model`` preserves the existing Earth model selection.
+For barycentric point-mass propagation, the default ``central_body`` does not
+select an attraction center; the listed bodies determine the forces.
+
 ``earth_model`` selects the Earth reference ellipsoid used for ground
 locations, visibility, Earth eclipse and altitude termination. The default is
 ``"iers2010"``; ``"wgs84"`` selects the WGS84 reference ellipsoid. Both use
