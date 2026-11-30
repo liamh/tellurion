@@ -102,7 +102,7 @@ def _event_options(events):
     return {"altitude": altitude, "eclipse": eclipse, "visibility": visibility}
 
 
-def _configure_events(engine, start, events, backward, frame):
+def _configure_events(engine, start, events, backward, frame, env):
     context = {
         "event detectors": {},
         "event output frame": resolve_orekit_frame(frame),
@@ -111,12 +111,12 @@ def _configure_events(engine, start, events, backward, frame):
     if not (events["altitude"] is not None or any(events["eclipse"])
             or events["visibility"]):
         return context, None
-    environment = force._resolve_environment(force.deffe)
+    environment = force._resolve_environment(env)
     if events["altitude"] is not None:
         from org.orekit.propagation.events import AltitudeDetector
 
         altitude = AltitudeDetector(
-            events["altitude"].to_value(u.m), environment.spherical_earth
+            events["altitude"].to_value(u.m), environment.earth
         )
         if altitude.g(start) < 0:
             raise ValueError("initial state is below the altitude threshold")
@@ -219,7 +219,7 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
         raise ValueError("proptime must be a finite scalar duration")
     epoch = start.getDate()
     end = epoch.shiftedBy(float(span))
-    context, logs = _configure_events(engine, start, events, span < 0, SSB_ICRF)
+    context, logs = _configure_events(engine, start, events, span < 0, SSB_ICRF, env)
     if span:
         generator = engine.getEphemerisGenerator()
         final = engine.propagate(end)
@@ -327,7 +327,7 @@ def _one_step(
     if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
     scalar = scalar and not include_init
-    context, logs = _configure_events(engine, start, events, not forward, target_frame)
+    context, logs = _configure_events(engine, start, events, not forward, target_frame, env)
     initial_pvt = _pvt([start], True, target_frame, context)
     final = start
     trajectory = None

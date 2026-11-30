@@ -734,8 +734,7 @@ Force Environments
 it does not configure integration controls, events or output frames.
 :func:`tellurion.setgravity`, :func:`tellurion.kepleranalytic` and
 :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
-objects. Existing constructor calls retain their behavior. A configuration can
-also be constructed directly::
+objects. A configuration can also be constructed directly::
 
     env = tell.ForceEnvironment(
         gravity_degree=20, gravity_order=20, mass=1000*u.kg,
@@ -756,6 +755,18 @@ Legacy keys can be read from a ``ForceEnvironment``, but configuration
 attributes cannot be assigned. Do not mutate objects obtained through legacy
 keys: propagation builds fresh objects from the typed configuration. Prefer
 the typed attributes for new code.
+
+``earth_model`` selects the Earth reference ellipsoid used for ground
+locations, visibility, Earth eclipse and altitude termination. The default is
+``"iers2010"``; ``"wgs84"`` selects the WGS84 reference ellipsoid. Both use
+Orekit's IERS 2010 terrestrial frame; the setting selects a shape, not a
+datum or plate-motion transformation. The same choice applies to Earth-orbit
+and multibody propagation. It does not change the selected gravity field or
+point-mass force model. For example::
+
+    earth_env = tell.setgravity(2, 0, earth_model="wgs84")
+    multibody_env = tell.ForceEnvironment(
+        point_mass_bodies=("Sun", "Earth", "Moon"), earth_model="wgs84")
 
 The default environment and automatic propagator selection are unchanged.
 ``kepleranalytic()`` has no configured gravity field and selects the analytic
@@ -946,7 +957,10 @@ Stop propagation if altitude drops below a threshold::
     events = {'altitude': 125.0*u.km, 'eclipse': [], 'visibility': []}
     gen = tell.prepare(initstate, proptime, events=events)
 
-Propagation will terminate when the satellite reaches the specified altitude.
+Propagation will terminate when the satellite reaches the specified geodetic
+altitude above the selected Earth ellipsoid. This replaces the earlier
+spherical-Earth altitude threshold and can change event times, especially
+away from the equator.
 
 Ground Station Visibility
 --------------------------
@@ -958,8 +972,8 @@ Detect visibility from one or more Earth locations::
 
     # Define ground stations
     stations = [
-        {'name': 'Station 1', 'lon': 0.0*u.deg, 'lat': 45.0*u.deg, 'elevation': 0*u.m},
-        {'name': 'Station 2', 'lon': 180.0*u.deg, 'lat': -45.0*u.deg, 'elevation': 0*u.m}
+        tell.observer_location(tell.GeodeticLocation(45*u.deg, 0*u.deg), "Station 1"),
+        tell.observer_location(tell.GeodeticLocation(-45*u.deg, 180*u.deg), "Station 2"),
     ]
 
     events = {
@@ -968,6 +982,24 @@ Detect visibility from one or more Earth locations::
         'visibility': stations
     }
     gen = tell.prepare(initstate, proptime, events=events)
+
+``GeodeticLocation`` supplies latitude, longitude and ellipsoidal height
+directly. The values are interpreted on the selected Orekit Earth ellipsoid;
+height is not height above mean sea level. For an Astropy ``EarthLocation``,
+the default conversion preserves its Earth-fixed Cartesian coordinates and
+uses Orekit's ellipsoid to determine the geodetic point. To retain the earlier
+behavior, explicitly preserve Astropy's geodetic latitude, longitude and
+height instead::
+
+    astropy_location = EarthLocation.from_geodetic(-104*u.deg, 30*u.deg)
+    legacy_location = tell.EarthLocationInput(astropy_location, conversion="geodetic")
+    station = tell.observer_location(legacy_location, "Station")
+
+The two interpretations can give different physical station positions when
+Astropy and Orekit use different ellipsoids. Cartesian coordinates are
+assumed to be in Orekit's terrestrial frame; no datum or epoch transformation
+is performed. These location types and conversions also apply to Orekit-backed
+station and observation calculations.
 
 State Transition Matrix (STM)
 -----------------------------
@@ -1270,7 +1302,7 @@ How it works
   output are not supported and explicit requests raise an error.
 * Altitude termination, Earth eclipse and Earth-station visibility events are
   supported. Omitting events requests none for multibody propagation; the
-  Earth-orbit default altitude detector remains unchanged.
+  Earth-orbit default still enables the altitude detector.
 
 Cislunar example
 ----------------
@@ -1354,8 +1386,8 @@ Use the existing Earth-event options, supplying only those needed::
     print(result.events["visibility"]["Station"])
     print(result.termination_reason, result.unreached_times)
 
-Altitude is measured relative to the same spherical Earth model used by the
-Earth-orbit propagators. The run stops on entering the region below the
+Altitude is measured relative to the same selected Earth ellipsoid used by
+the Earth-orbit propagators. The run stops on entering the region below the
 threshold, whether propagating forward or backward. A state initially below
 the threshold raises ``ValueError``. An altitude stop shortens the trajectory
 bounds; its state is ``result.final_state``, and later requested samples are
@@ -1448,6 +1480,10 @@ API Reference
 .. autoclass:: tellurion.ForceEnvironment
 
 .. autoclass:: tellurion.DragOptions
+
+.. autoclass:: tellurion.GeodeticLocation
+
+.. autoclass:: tellurion.EarthLocationInput
 
 .. autofunction:: tellurion.setgravity
 

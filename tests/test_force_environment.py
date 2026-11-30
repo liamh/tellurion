@@ -32,6 +32,7 @@ def test_force_environment_validation_and_copy():
         {"mass": 1 * u.m},
         {"drag": {}},
         {"gravity_degree": None, "gravity_order": None, "drag": tell.DragOptions()},
+        {"earth_model": "invalid"},
     ],
 )
 def test_invalid_environment(kwargs):
@@ -63,6 +64,8 @@ def test_force_constructors_and_legacy_access():
     with pytest.raises(TypeError):
         env["mass"] = 20
     assert tell.kepleranalytic().gravity_degree is None
+    assert tell.setgravity(0, 0, earth_model="wgs84").earth_model == "wgs84"
+    assert tell.kepleranalytic(earth_model="wgs84").earth_model == "wgs84"
 
 
 def test_independent_orekit_force_models():
