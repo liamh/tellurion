@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 import astropy.units as u
+from astropy.coordinates import EarthLocation
 
 import tellurion as tell
 
@@ -237,9 +238,6 @@ def test_one_step_initial_scalar_and_zero_ephemeris(leo_eci):
 @pytest.mark.parametrize(
     "events",
     [
-        {"altitude": 125 * u.km},
-        {"eclipse": [True, False]},
-        {"visibility": [{"name": "station"}]},
         {"stm": True},
         {"other": True},
     ],
@@ -249,6 +247,195 @@ def test_unsupported_multibody_events_are_rejected(leo_eci, events):
         tell.prepare(leo_eci, 1 * u.min, forceenv=ENV, events=events)
     with pytest.raises(ValueError, match="multibody"):
         tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events=events)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
+def test_multibody_events_match_prepared_and_sample_labels(leo_eci, direction, mode):
+    station = tell.observer_location(
+        EarthLocation.from_geodetic((-60 if direction == 1 else 0) * u.deg,
+                                    30 * u.deg), "Station"
+    )
+    events = {"eclipse": [True, True], "visibility": [station]}
+    times = direction * np.arange(1, 13) * 10 * u.min
+    gen = tell.prepare(leo_eci, direction * 2 * u.hour, forceenv=ENV,
+                       events=events, output="pvt")
+    prepared = tell.propagate(gen, times, include_init=False, output="pvt",
+                              frame=EARTH_EME2000)
+    callbacks = []
+    kwargs = {"callback": lambda state, deriv: callbacks.append(state)} if mode == "callback" else {}
+    result = tell.propagate(
+        leo_eci, times, forceenv=ENV, events=events, mode=mode,
+        include_init=False, output="pvt", frame=EARTH_EME2000, **kwargs,
+    )
+    assert result.termination_reason == "completed"
+    assert "eclipse" in prepared.aux and "Station visibility" in prepared.aux
+    samples = callbacks if mode == "callback" else list(result.pvt())
+    assert [s.aux["eclipse"] for s in samples] == prepared.aux["eclipse"].split()
+    assert [s.aux["Station visibility"] for s in samples] == prepared.aux["Station visibility"].split()
+    for key in ("sun transition",):
+        assert gen[key] is not None
+        assert result.events[key].frame == EARTH_EME2000
+        assert gen[key].frame == SSB_ICRF
+        assert result.events[key].aux == gen[key].aux
+        np.testing.assert_allclose((result.events[key].time - gen[key].time).to_value(u.s),
+                                   0, atol=0.01)
+        converted = tell.transform_pvt(gen[key], EARTH_EME2000)
+        np.testing.assert_allclose(result.events[key].position_vector.to_value(u.m),
+                                   converted.position_vector.to_value(u.m), rtol=0, atol=20)
+    assert result.events["visibility"]["Station"] is not None
+    assert result.events["visibility"]["Station"].aux == gen["visibility"]["Station"].aux
+    np.testing.assert_allclose(
+        (result.events["visibility"]["Station"].time -
+         gen["visibility"]["Station"].time).to_value(u.s), 0, atol=0.01
+    )
+    if mode == "ephemeris":
+        query = result.trajectory.at(times[[3, 0, 3]]).states
+        assert query.aux["eclipse"].split() == [samples[i].aux["eclipse"] for i in [3, 0, 3]]
+        for transition, label in ((result.events["sun transition"], "eclipse"),
+                                  (result.events["visibility"]["Station"], "Station visibility")):
+            for time, expected in zip(transition.time, transition.aux[label].split()):
+                before = result.trajectory.at(time - 3 * u.s).states.aux[label]
+                after = result.trajectory.at(time + 3 * u.s).states.aux[label]
+                assert before + after == expected
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
+def test_multibody_altitude_stop_and_bounds(direction, mode):
+    initial = tell.pvtcart([6878, 0, 0, -direction * 1.0, 7.6, 0], EPOCH,
+                           frame=EARTH_EME2000)
+    events = {"altitude": 400 * u.km}
+    times = direction * np.array([0, 1, 4, 8]) * u.min
+    callbacks = []
+    kwargs = {"callback": lambda state, deriv: callbacks.append(state)} if mode == "callback" else {}
+    result = tell.propagate(initial, times, forceenv=ENV, events=events,
+                            mode=mode, output="pvt", frame=EARTH_EME2000, **kwargs)
+    assert result.termination_reason == "altitude"
+    assert len(result.unreached_times) > 0
+    stop_time = (result.final_state.time - EPOCH).to_value(u.s)
+    assert 0 < direction * stop_time < 8 * 60
+    from tellurion.ork import force
+    radius = force._resolve_environment(force.deffe).earth_radius.to_value(u.m)
+    assert np.linalg.norm(result.final_state.position_vector.to_value(u.m)) - radius == pytest.approx(
+        400000, abs=20
+    )
+    gen = tell.prepare(initial, direction * 8 * u.min, forceenv=ENV,
+                       events=events, output="pvt")
+    assert (gen["final"]["pvt"].time - result.final_state.time).to_value(u.s) == pytest.approx(0, abs=0.01)
+    with pytest.raises(ValueError, match="bounds"):
+        tell.propagate(gen, direction * 8 * u.min, include_init=False, output="pvt")
+    if mode == "callback":
+        assert len(callbacks) == len(times) - len(result.unreached_times)
+    else:
+        assert len(result.pvt()) == len(times) - len(result.unreached_times)
+    if mode == "ephemeris":
+        np.testing.assert_allclose(
+            result.trajectory.at(result.final_state.time).states.position_vector.to_value(u.m),
+            result.final_state.position_vector.to_value(u.m), atol=0.1,
+        )
+        with pytest.raises(ValueError, match="bounds"):
+            result.trajectory.at(direction * 8 * u.min)
+
+
+def test_multibody_event_validation(leo_eci):
+    for events in ({"eclipse": [True]}, {"altitude": 1 * u.s},
+                   {"altitude": -1 * u.km}, {"visibility": [{"name": "missing"}]}):
+        with pytest.raises(ValueError):
+            tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events=events)
+    with pytest.raises(ValueError, match="below"):
+        tell.propagate(leo_eci, 1 * u.min, forceenv=ENV,
+                       events={"altitude": 1000 * u.km})
+
+
+def test_multibody_events_match_keplerian_short_arc(leo_eci):
+    station = tell.observer_location(
+        EarthLocation.from_geodetic(-60 * u.deg, 30 * u.deg), "Station"
+    )
+    events = {"altitude": 125 * u.km, "eclipse": [True, True], "visibility": [station]}
+    multibody = tell.propagate(leo_eci, 2 * u.hour, forceenv=ENV, events=events,
+                               mode="ephemeris", output="pvt")
+    keplerian = tell.propagate(leo_eci, 2 * u.hour, propagator="keplerian",
+                               events=events, mode="ephemeris", output="pvt")
+    for key in ("sun transition", "visibility"):
+        actual = multibody.events[key]
+        expected = keplerian.events[key]
+        if key == "visibility":
+            actual, expected = actual["Station"], expected["Station"]
+        assert actual.aux == expected.aux
+        np.testing.assert_allclose((actual.time - expected.time).to_value(u.s), 0,
+                                   rtol=0, atol=0.2)
+
+
+def test_multibody_disabled_events_and_no_reached_samples(leo_eci):
+    disabled = {"altitude": False, "eclipse": None, "visibility": None, "stm": False}
+    result = tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events=disabled)
+    assert result.events == {}
+    initial = tell.pvtcart([6878, 0, 0, -1.0, 7.6, 0], EPOCH,
+                           frame=EARTH_EME2000)
+    for mode in ("direct", "callback", "ephemeris"):
+        samples = []
+        kwargs = {"callback": lambda s, d: samples.append(s)} if mode == "callback" else {}
+        result = tell.propagate(initial, [5, 10] * u.min, forceenv=ENV,
+                                events={"altitude": 400 * u.km}, mode=mode,
+                                include_init=False, output="et", **kwargs)
+        assert result.states is None
+        assert len(result.unreached_times) == 2
+        assert result.termination_reason == "altitude"
+        assert samples == []
+        if mode == "ephemeris":
+            assert result.trajectory.at(result.final_state.time, output="et").states is not None
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_multibody_event_table_output(leo_eci, direction):
+    result = tell.propagate(leo_eci, direction * np.array([30, 60, 90, 120]) * u.min,
+                            forceenv=ENV, events={"eclipse": [True, True]},
+                            mode="ephemeris", output="et", frame=EARTH_EME2000)
+    assert "eclipse" in result.states.colnames
+    assert len(result.events["sun transition"]) > 0
+    assert "eclipse" in result.events["sun transition"].colnames
+    assert "eclipse" in result.trajectory.at(direction * 30 * u.min, output="et").states.colnames
+
+
+def test_multibody_callback_event_table_labels(leo_eci):
+    events = {"eclipse": [True, True]}
+    times = np.array([10, 30, 60]) * u.min
+    expected = tell.propagate(leo_eci, times, forceenv=ENV, events=events,
+                              output="et", include_init=False)
+    samples = []
+    result = tell.propagate(leo_eci, times, forceenv=ENV, events=events,
+                            mode="callback", output="et", include_init=False,
+                            callback=lambda state, derivatives: samples.append(state))
+    assert result.states is None
+    assert [sample["eclipse"][0] for sample in samples] == list(expected.states["eclipse"])
+
+
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_multibody_single_transition(leo_eci, output):
+    station = tell.observer_location(
+        EarthLocation.from_geodetic(-60 * u.deg, 30 * u.deg), "Station"
+    )
+    for events, duration, key in (
+        ({"eclipse": [True, False]}, 36 * u.min, "sun transition"),
+        ({"visibility": [station]}, 101 * u.min, "visibility"),
+    ):
+        result = tell.propagate(leo_eci, duration, forceenv=ENV,
+                                events=events, output=output)
+        gen = tell.prepare(leo_eci, duration, forceenv=ENV,
+                           events=events, output=output)
+        one_step, two_step = result.events[key], gen[key]
+        if key == "visibility":
+            one_step, two_step = one_step["Station"], two_step["Station"]
+        assert len(one_step) == len(two_step) == 1
+
+
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_single_transition_for_earth_propagator(leo_eci, output):
+    events = {"altitude": 125 * u.km, "eclipse": [True, False], "visibility": []}
+    result = tell.propagate(leo_eci, 36 * u.min, propagator="keplerian",
+                            events=events, output=output)
+    assert len(result.events["sun transition"]) == 1
 
 
 def test_multibody_configuration_validation(leo_eci):

@@ -164,7 +164,7 @@ def prepare(
         from . import multibody
 
         return multibody._prepare(initstate, proptime, forceenv, events,
-                                  state_type, integrator_options, output)
+                                  state_type, integrator_options, output, reftime)
     events = defev if events is None else events
     forceenv = force._resolve_environment(forceenv)
     if propagator == "auto":
@@ -525,7 +525,8 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     Multibody runs require point_mass_bodies in the force environment and
     a frame-tagged scalar PVT. ``frame`` selects their output frame; the
     default is barycentric ICRF. Monotonic backwards times are also supported.
-    Multibody events and derivatives are not yet supported.
+    Multibody events are opt-in and use Earth-based detectors. Multibody
+    derivatives are not yet supported.
     """
     if initial is not None:
         if generator is not None:
