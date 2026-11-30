@@ -16,10 +16,12 @@ ensure_orekit_initialized()
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.bodies import GeodeticPoint
 from org.orekit.frames import TopocentricFrame
+from org.orekit.time import AbsoluteDate
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
 from tellurion.core import obs
+from tellurion.core.geog import EarthLocationInput, GeodeticLocation
 from tellurion.ork import convert, force
 
 
@@ -39,24 +41,36 @@ def siderealtime(time=None, location=None, forceenv=force.deffe):
             vs = [gst(tm) for tm in time]
         return coord.Longitude(vs, u.radian).to(u.deg)
 
-    if hasattr(location, "lon"):
-        return coord.Longitude(gst(time) - location.lon)
-    else:
+    if location is None:
         return gst(time)
+    longitude = geodpt(location, forceenv.earth).getLongitude() * u.rad
+    return coord.Longitude(gst(time) - longitude)
 
 
-def geodpt(earthloc):
-    """Create the Orekit GeodeticPoint from an AstroPy EarthLocation"""
-    geod = earthloc.geodetic
-    lat_rdn = float(geod.lat.radian)
-    lon_rdn = float(geod.lon.radian)
-    altitude_m = float(geod.height.si.value)
-    return GeodeticPoint(lat_rdn, lon_rdn, altitude_m)
+def geodpt(location, earth=None):
+    """Resolve a location using the selected Orekit Earth ellipsoid."""
+    if earth is None:
+        earth = force._view_environment(force.deffe).earth
+    if isinstance(location, GeodeticLocation):
+        return GeodeticPoint(float(location.latitude.radian),
+                             float(location.longitude.radian),
+                             float(location.height.to_value(u.m)))
+    if isinstance(location, coord.EarthLocation):
+        location = EarthLocationInput(location)
+    if not isinstance(location, EarthLocationInput):
+        raise TypeError("location must be an EarthLocation, EarthLocationInput or GeodeticLocation")
+    if location.conversion == "geodetic":
+        geod = location.location.geodetic
+        return GeodeticPoint(float(geod.lat.radian), float(geod.lon.radian),
+                             float(geod.height.to_value(u.m)))
+    coordinates = location.location.to_geocentric()
+    xyz = [float(component.to_value(u.m)) for component in coordinates]
+    return earth.transform(Vector3D(*xyz), earth.getBodyFrame(), AbsoluteDate.ARBITRARY_EPOCH)
 
 
 def _topoframe(loc, name="", forceenv=force.deffe):
     forceenv = force._view_environment(forceenv)
-    return TopocentricFrame(forceenv.earth, geodpt(loc), name)
+    return TopocentricFrame(forceenv.earth, geodpt(loc, forceenv.earth), name)
 
 
 def sitevec(

@@ -28,7 +28,7 @@ from tellurion.core.integrator import IntegratorOptions, MultibodyIntegratorOpti
 from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
-from tellurion.core.geog import earthloc, nullisland, observer_location
+from tellurion.core.geog import EarthLocationInput, GeodeticLocation, earthloc, nullisland, observer_location
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
 from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
@@ -53,6 +53,8 @@ from tellurion.core.util import magdiff
 __all__ = [
     "ElementSetT",
     "EarthObservationT",
+    "EarthLocationInput",
+    "GeodeticLocation",
     "DragOptions",
     "ForceEnvironment",
     "FrameDescriptor",

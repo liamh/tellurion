@@ -152,14 +152,14 @@ def celestial(force):
     }
 
 
-def setgravity(degree, order, mass=100.0):
+def setgravity(degree, order, mass=100.0, *, earth_model="iers2010"):
     """Create an Earth gravity environment; numeric mass is in kilograms."""
-    return ForceEnvironment(degree, order, mass)
+    return ForceEnvironment(degree, order, mass, earth_model=earth_model)
 
 
-def kepleranalytic():
+def kepleranalytic(*, earth_model="iers2010"):
     """Create the analytic two-body Earth environment."""
-    return ForceEnvironment(None, None)
+    return ForceEnvironment(None, None, earth_model=earth_model)
 
 
 def _build_environment(environment):
@@ -170,8 +170,12 @@ def _build_environment(environment):
         0 if degree is None else degree, 0 if order is None else order
     )
     earth_frame = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
-    flattening = Constants.IERS2010_EARTH_FLATTENING
-    radius = eg.getAe()
+    if environment.earth_model == "iers2010":
+        radius = Constants.IERS2010_EARTH_EQUATORIAL_RADIUS
+        flattening = Constants.IERS2010_EARTH_FLATTENING
+    else:
+        radius = Constants.WGS84_EARTH_EQUATORIAL_RADIUS
+        flattening = Constants.WGS84_EARTH_FLATTENING
     values = _ResolvedEnvironment(
         earth_frame=earth_frame,
         celestial_frame=FramesFactory.getEME2000(),
@@ -219,6 +223,8 @@ def _resolve_environment(environment):
 
 def _view_environment(environment):
     if isinstance(environment, ForceEnvironment):
+        if environment.point_mass_bodies is not None:
+            return _build_environment(environment)
         return environment._resolved_view
     return _resolve_environment(environment)
 

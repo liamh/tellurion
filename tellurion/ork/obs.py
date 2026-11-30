@@ -18,7 +18,7 @@ from tellurion.ork import convert, force, geog
 
 def _topoframe(loc, name="topo loc", forceenv=force.deffe):
     forceenv = force._view_environment(forceenv)
-    return TopocentricFrame(forceenv.earth, geog.geodpt(loc), name)
+    return TopocentricFrame(forceenv.earth, geog.geodpt(loc, forceenv.earth), name)
 
 
 # Example demoa.prop.eclipse.ephempvt

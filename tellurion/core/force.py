@@ -64,6 +64,8 @@ class ForceEnvironment(Mapping):
     ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
     a nonempty sequence of unique Orekit body names, or None for Earth-orbit
     propagation. Point masses cannot be combined with Earth harmonics or drag.
+    ``earth_model`` selects the Earth reference ellipsoid used for ground
+    locations and events: ``"iers2010"`` (default) or ``"wgs84"``.
 
     The object is immutable. Legacy dictionary keys can be read for
     compatibility, but are not the configuration API and cannot be assigned.
@@ -75,8 +77,11 @@ class ForceEnvironment(Mapping):
     mass: float = 100.0
     drag: DragOptions | None = None
     point_mass_bodies: tuple[str, ...] | None = None
+    earth_model: str = "iers2010"
 
     def __post_init__(self):
+        if self.earth_model not in ("iers2010", "wgs84"):
+            raise ValueError("earth_model must be 'iers2010' or 'wgs84'")
         degree, order = self.gravity_degree, self.gravity_order
         if (degree is None) != (order is None):
             raise ValueError(

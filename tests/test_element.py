@@ -153,15 +153,31 @@ def test_allplane(geo1, ell1):
                           "inc":45*u.deg, "argper": 120.0*u.deg,
                           "raan": 80.0*u.deg, "ma": 0.0*u.deg})
 
-    np.testing.assert_allclose(smaecc['sma'], 16583.13646*u.km)
+    np.testing.assert_allclose(smaecc['sma'], 16583.1366*u.km)
     np.testing.assert_allclose(smaecc['ecc'], 0.60573583*u.dimensionless_unscaled)
-    np.testing.assert_allclose(alts['altper'], 821.86354*u.km)
-    np.testing.assert_allclose(alts['altapo'], 2421.86354*u.km)
+    np.testing.assert_allclose(alts['altper'], 821.8634*u.km)
+    np.testing.assert_allclose(alts['altapo'], 2421.8634*u.km)
     np.testing.assert_allclose(geo1['kep'].elements['sma'], 42164.1696233*u.km)
     # Test conversion to semimajor axis
     np.testing.assert_allclose(tell.sma(1e4*u.s), 10032.11910363*u.km)
     np.testing.assert_allclose(tell.sma(-20*(u.km/u.s)**2), 9965.0110375*u.km)
     np.testing.assert_allclose(ell1['kep'].elements['sma'], 24446.15304165*u.km)
+
+
+def test_element_altitude_uses_selected_earth_model():
+    iers = tell.ForceEnvironment(earth_model="iers2010")
+    wgs = tell.ForceEnvironment(earth_model="wgs84")
+    elements = {"sma": 8000*u.km, "ecc": 0.1, "inc": 45*u.deg,
+                "argper": 0*u.deg, "raan": 0*u.deg, "ma": 0*u.deg}
+    kep = tell.kepler(elements, tell.abstime("2025-01-01"))
+    for env in (iers, wgs):
+        alt = tell.elementval(kep, "altper", forceenv=env)
+        computed = tell.allplane(elements, forceenv=env)["altper"]
+        np.testing.assert_allclose(alt.to_value(u.m), computed.to_value(u.m),
+                                   rtol=0, atol=1e-6)
+    assert (tell.elementval(kep, "altper", forceenv=iers) -
+            tell.elementval(kep, "altper", forceenv=wgs)).to_value(u.m) == pytest.approx(0.4)
+    assert tell.elementval(kep, "altper", earthrad=6000000, forceenv=wgs).to_value(u.m) == pytest.approx(1200000)
 
 
 # -----------------------------------------------------------------------
@@ -175,7 +191,7 @@ def test_posvel(leo1, leo2, geo1, ell1, ell2, vang1, gps1):
     np.testing.assert_allclose(leo1['pvt'].cartesian['velocity'].si.value,
                                np.array([-2308.74628271, -4909.03309813, -5460.30174535]))
     np.testing.assert_allclose(np.array(leo1['pvt'].spherical.si.value.tolist()),
-                               np.array([3.17087017e+00, 4.21989266e-01, 6.72813646e+06,
+                               np.array([3.17087017e+00, 4.21989266e-01, 6.72813660e+06,
                                          7.88434305e-04, -8.89601706e-04, -2.66453526e-12]),
                                atol=1.0e-7, rtol=0.0)
     np.testing.assert_allclose(leo2['pvt'].cartesian['position'].si.value,

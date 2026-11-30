@@ -104,10 +104,12 @@ _elphystype = {key: value["phystype"] for key, value in _eldict.items()}
 
 def elementval(
     orbstate, elt,
-    earthrad=force._view_environment(force.deffe).earth_radius.si.value,
+    earthrad=None,
     forceenv=force.deffe,
 ):
     """Compute orbital element(s) from any orbital state representation."""
+    if earthrad is None:
+        earthrad = force._view_environment(forceenv).earth_radius.si.value
     if element.iskepels(orbstate) or type(orbstate) is KeplerianOrbit:
         ko = _keplerianorbit(orbstate, forceenv=forceenv)
         return element.statefnval(ko, elt, _eldict, earthrad)

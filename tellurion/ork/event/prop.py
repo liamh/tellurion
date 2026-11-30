@@ -17,7 +17,7 @@ def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     """Add detectors and loggers for all events."""
     altitude_logger = None
     if events["altitude"] is not None:
-        altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.spherical_earth)
+        altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.earth)
         if backward:
             altitude = altitude.withHandler(StopOnIncreasing())
         altitude_logger = EventsLogger() if log_altitude else None

@@ -338,6 +338,60 @@ def test_multibody_altitude_stop_and_bounds(direction, mode):
             result.trajectory.at(direction * 8 * u.min)
 
 
+@pytest.mark.parametrize("model", ["iers2010", "wgs84"])
+@pytest.mark.parametrize("propagator", ["keplerian", "multibody"])
+def test_altitude_stop_uses_selected_ellipsoid(model, propagator):
+    from org.hipparchus.geometry.euclidean.threed import Vector3D
+    from org.orekit.bodies import GeodeticPoint
+    from org.orekit.frames import FramesFactory
+    from org.orekit.utils import TimeStampedPVCoordinates
+    from tellurion.ork import convert, force
+
+    earth_env = tell.ForceEnvironment(earth_model=model)
+    env = (tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"),
+                                 earth_model=model)
+           if propagator == "multibody" else earth_env)
+    earth = force._resolve_environment(earth_env).earth
+    date = convert._abstime_to_okad(EPOCH)
+    start = earth.transform(GeodeticPoint(np.deg2rad(70), 0.0, 500000.0))
+    velocity = Vector3D(-1000 * np.cos(np.deg2rad(70)), 0,
+                        -1000 * np.sin(np.deg2rad(70)))
+    body_pv = TimeStampedPVCoordinates(date, start, velocity)
+    inertial = earth.getBodyFrame().getTransformTo(FramesFactory.getEME2000(), date)
+    initial = convert._pvt(inertial.transformPVCoordinates(body_pv))
+    initial.frame = EARTH_EME2000
+    events = {"altitude": 400 * u.km, "eclipse": [], "visibility": []}
+    kwargs = {"frame": EARTH_EME2000} if propagator == "multibody" else {}
+    result = tell.propagate(initial, 10 * u.min, propagator=propagator,
+                            forceenv=env, events=events, output="pvt", **kwargs)
+    assert result.termination_reason == "altitude"
+    stop = convert._tspvc(result.final_state)
+    position = stop.getPosition()
+    point = earth.transform(position, FramesFactory.getEME2000(), stop.getDate())
+    assert point.getAltitude() == pytest.approx(400000, abs=0.1)
+    # A spherical detector differs by kilometres at this latitude.
+    assert abs(position.getNorm() - earth.getEquatorialRadius() - 400000) > 10000
+
+
+@pytest.mark.parametrize("model", ["iers2010", "wgs84"])
+def test_geodetic_location_visibility_on_both_propagators(leo_eci, model):
+    station = tell.observer_location(
+        tell.GeodeticLocation(30 * u.deg, -60 * u.deg, 300 * u.m), "Station"
+    )
+    events = {"altitude": 125 * u.km, "eclipse": [], "visibility": [station]}
+    results = []
+    for kind in ("keplerian", "multibody"):
+        env = tell.ForceEnvironment(
+            point_mass_bodies=("Sun", "Earth", "Moon") if kind == "multibody" else None,
+            earth_model=model,
+        )
+        results.append(tell.propagate(leo_eci, 2 * u.hour, propagator=kind,
+                                      forceenv=env, events=events, output="pvt"))
+    earth, mb = (result.events["visibility"]["Station"] for result in results)
+    assert earth.aux == mb.aux
+    np.testing.assert_allclose((earth.time - mb.time).to_value(u.s), 0, atol=0.2)
+
+
 def test_multibody_event_validation(leo_eci):
     for events in ({"eclipse": [True]}, {"altitude": 1 * u.s},
                    {"altitude": -1 * u.km}, {"visibility": [{"name": "missing"}]}):
