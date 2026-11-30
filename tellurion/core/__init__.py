@@ -24,7 +24,7 @@ from tellurion.core.element import (
 )
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.force import DragOptions, ForceEnvironment
-from tellurion.core.integrator import IntegratorOptions
+from tellurion.core.integrator import IntegratorOptions, MultibodyIntegratorOptions
 from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
@@ -58,6 +58,7 @@ __all__ = [
     "FrameDescriptor",
     "FrameKind",
     "IntegratorOptions",
+    "MultibodyIntegratorOptions",
     "MeanElementSetT",
     "PVT",
     "PositionBase",

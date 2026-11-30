@@ -4,13 +4,13 @@ import astropy.units as u
 
 import tellurion as tell
 
-
 pytestmark = pytest.mark.requires_orekit_data
 
 
 EARTH_EME2000 = tell.FrameDescriptor("Earth", "EME2000")
 SSB_ICRF = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
 EPOCH = tell.abstime("2025-01-01T00:00:00")
+ENV = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
 LEO = [5740.13268349, 3314.06715, 0.0, -2.75082684, 4.76457184, 5.50165367]
 
 
@@ -20,16 +20,21 @@ def leo_eci():
 
 
 def test_generator_contents(leo_eci):
-    gen = tell.mbprepare(leo_eci, 1 * u.hour, ["Sun", "earth", "Moon"])
+    gen = tell.prepare(leo_eci, 1 * u.hour, forceenv=ENV)
     assert gen["frame"] == SSB_ICRF
     assert len(gen["bodies"]) == 3
+    assert gen["pvt0"].frame == SSB_ICRF
+    assert gen["final"]["pvt"].frame == SSB_ICRF
+    assert tell.timerange(gen).to_value(u.s) == pytest.approx(3600)
 
 
 def test_output_frame_tags(leo_eci):
-    gen = tell.mbprepare(leo_eci, 1 * u.hour)
+    gen = tell.prepare(leo_eci, 1 * u.hour, forceenv=ENV)
     steps = np.linspace(10 * u.minute, 60 * u.minute, 6)
-    bary = tell.mbpropagate(gen, steps)
-    eci = tell.mbpropagate(gen, steps, frame=EARTH_EME2000)
+    bary = tell.propagate(gen, steps, include_init=False, output="pvt")
+    eci = tell.propagate(
+        gen, steps, frame=EARTH_EME2000, include_init=False, output="pvt"
+    )
     assert bary.frame == SSB_ICRF
     assert eci.frame == EARTH_EME2000
     assert len(bary) == len(eci) == 6
@@ -38,23 +43,29 @@ def test_output_frame_tags(leo_eci):
 def test_gcrf_input_and_output(leo_eci):
     frame = tell.FrameDescriptor("Earth", "GCRF")
     initial = tell.transform_pvt(leo_eci, frame)
-    gen = tell.mbprepare(initial, 1 * u.hour)
-    out = tell.mbpropagate(gen, [30 * u.minute], include_init=True, frame=frame)
+    gen = tell.prepare(initial, 1 * u.hour, forceenv=ENV)
+    out = tell.propagate(
+        gen, [30 * u.minute], include_init=True, frame=frame, output="pvt"
+    )
     assert out.frame == frame
     np.testing.assert_allclose(
         out[0].position_vector.to_value(u.m),
-        initial.position_vector.to_value(u.m), rtol=0, atol=1e-2
+        initial.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-2,
     )
     np.testing.assert_allclose(
         out[0].velocity_vector.to_value(u.m / u.s),
-        initial.velocity_vector.to_value(u.m / u.s), rtol=0, atol=1e-5
+        initial.velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-5,
     )
 
 
 def test_include_init_round_trips_to_input(leo_eci):
-    gen = tell.mbprepare(leo_eci, 1 * u.hour)
-    out = tell.mbpropagate(
-        gen, [30 * u.minute], include_init=True, frame=EARTH_EME2000
+    gen = tell.prepare(leo_eci, 1 * u.hour, forceenv=ENV)
+    out = tell.propagate(
+        gen, [30 * u.minute], include_init=True, frame=EARTH_EME2000, output="pvt"
     )
     np.testing.assert_allclose(
         out[0].position_vector.to_value(u.km), LEO[:3], atol=1e-6
@@ -65,8 +76,10 @@ def test_include_init_round_trips_to_input(leo_eci):
 
 
 def test_cislunar_matches_two_body_over_short_arc(leo_eci):
-    gen = tell.mbprepare(leo_eci, 1 * u.hour)
-    mb = tell.mbpropagate(gen, [1 * u.hour], frame=EARTH_EME2000)
+    gen = tell.prepare(leo_eci, 1 * u.hour, forceenv=ENV)
+    mb = tell.propagate(
+        gen, [1 * u.hour], frame=EARTH_EME2000, include_init=False, output="pvt"
+    )
     kgen = tell.prepare(leo_eci, 1 * u.hour, propagator="keplerian")
     kep = tell.propagate(kgen, [1 * u.hour], output="pvt")
     final = lambda x: np.ravel(x.position_vector.to_value(u.km))[-3:]
@@ -75,10 +88,14 @@ def test_cislunar_matches_two_body_over_short_arc(leo_eci):
 
 
 def test_backward_propagation_returns_to_start(leo_eci):
-    fwd = tell.mbprepare(leo_eci, 2 * u.hour)
-    end = tell.mbpropagate(fwd, [2 * u.hour], frame=EARTH_EME2000)
-    back = tell.mbprepare(end, -2 * u.hour)
-    start = tell.mbpropagate(back, [-2 * u.hour], frame=EARTH_EME2000)
+    fwd = tell.prepare(leo_eci, 2 * u.hour, forceenv=ENV)
+    end = tell.propagate(
+        fwd, 2 * u.hour, frame=EARTH_EME2000, include_init=False, output="pvt"
+    )
+    back = tell.prepare(end, -2 * u.hour, forceenv=ENV)
+    start = tell.propagate(
+        back, -2 * u.hour, frame=EARTH_EME2000, include_init=False, output="pvt"
+    )
     np.testing.assert_allclose(
         np.ravel(start.position_vector.to_value(u.km)), LEO[:3], atol=1e-3
     )
@@ -87,11 +104,13 @@ def test_backward_propagation_returns_to_start(leo_eci):
 def test_interplanetary_heliocentric_arc():
     au = 149597870.7
     vcirc = 29.78
-    pvt = tell.pvtcart(
-        [au, 0.0, 0.0, 0.0, vcirc, 0.0], EPOCH, frame=SSB_ICRF
+    pvt = tell.pvtcart([au, 0.0, 0.0, 0.0, vcirc, 0.0], EPOCH, frame=SSB_ICRF)
+    gen = tell.prepare(
+        pvt,
+        30 * u.day,
+        forceenv=tell.ForceEnvironment(point_mass_bodies=("Sun", "Jupiter")),
     )
-    gen = tell.mbprepare(pvt, 30 * u.day, ["Sun", "Jupiter"])
-    out = tell.mbpropagate(gen, [30 * u.day])
+    out = tell.propagate(gen, [30 * u.day], include_init=False, output="pvt")
     r = np.linalg.norm(out.position_vector.to_value(u.km))
     assert abs(r - au) / au < 0.05
     assert out.frame == SSB_ICRF
@@ -99,9 +118,228 @@ def test_interplanetary_heliocentric_arc():
 
 def test_errors(leo_eci):
     with pytest.raises(ValueError, match="Unknown celestial body"):
-        tell.mbprepare(leo_eci, 1 * u.hour, ["Vulcan"])
-    with pytest.raises(ValueError, match="At least one"):
-        tell.mbprepare(leo_eci, 1 * u.hour, [])
+        tell.prepare(
+            leo_eci,
+            1 * u.hour,
+            forceenv=tell.ForceEnvironment(point_mass_bodies=("Vulcan",)),
+        )
+    with pytest.raises(ValueError, match="nonempty"):
+        tell.ForceEnvironment(point_mass_bodies=())
     noframe = tell.pvtcart(LEO, EPOCH)
     with pytest.raises(ValueError, match="frame descriptor"):
-        tell.mbprepare(noframe, 1 * u.hour)
+        tell.prepare(noframe, 1 * u.hour, forceenv=ENV)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_one_step_modes_agree_with_prepared(leo_eci, direction, output):
+    times = direction * np.array([10, 20, 30]) * u.min
+    expected = tell.propagate(
+        tell.prepare(leo_eci, direction * 30 * u.min, forceenv=ENV),
+        times,
+        include_init=False,
+        output="pvt",
+        frame=EARTH_EME2000,
+    )
+    samples = []
+    for mode in ("direct", "callback", "ephemeris"):
+        kwargs = (
+            {
+                "callback": lambda state, derivatives: samples.append(
+                    (state, derivatives)
+                )
+            }
+            if mode == "callback"
+            else {}
+        )
+        result = tell.propagate(
+            leo_eci,
+            times,
+            forceenv=ENV,
+            mode=mode,
+            output=output,
+            include_init=False,
+            frame=EARTH_EME2000,
+            **kwargs,
+        )
+        assert result.propagator == "multibody"
+        assert result.frame == EARTH_EME2000
+        assert result.termination_reason == "completed"
+        assert len(result.unreached_times) == 0
+        assert result.derivatives is result.final_derivatives is None
+        if mode == "callback":
+            assert result.states is None
+            assert len(samples) == 3
+            assert all(d is None for _, d in samples)
+            actual = np.array(
+                [
+                    (
+                        s.position_vector if output == "pvt" else s["position"][0]
+                    ).to_value(u.m)
+                    for s, _ in samples
+                ]
+            )
+        else:
+            actual = result.pvt().position_vector.to_value(u.m)
+            assert len(result.ephemeris()) == len(times)
+            if output == "et":
+                assert len(result.states) == len(times)
+            np.testing.assert_allclose(
+                result.pvt().velocity_vector.to_value(u.m / u.s),
+                expected.velocity_vector.to_value(u.m / u.s),
+                rtol=0,
+                atol=1e-4,
+            )
+        np.testing.assert_allclose(
+            actual, expected.position_vector.to_value(u.m), rtol=0, atol=0.1
+        )
+        if mode == "ephemeris":
+            queried = result.trajectory.at(times[[2, 0, 2]]).states
+            np.testing.assert_allclose(
+                queried.position_vector.to_value(u.m),
+                expected.position_vector.to_value(u.m)[[2, 0, 2]],
+                rtol=0,
+                atol=0.1,
+            )
+            table = result.trajectory.at(times[[2, 0, 2]], output="et").states
+            assert len(table) == 3
+            np.testing.assert_allclose(
+                table["position"].to_value(u.m),
+                queried.position_vector.to_value(u.m),
+                atol=1e-6,
+            )
+            with pytest.raises(ValueError, match="bounds"):
+                result.trajectory.at(direction * 31 * u.min)
+
+
+def test_one_step_initial_scalar_and_zero_ephemeris(leo_eci):
+    for mode in ("direct", "ephemeris"):
+        result = tell.propagate(leo_eci, 0 * u.s, forceenv=ENV, mode=mode, output="pvt")
+        assert result.pvt().isscalar
+        assert result.initial_state.frame == SSB_ICRF
+        if mode == "ephemeris":
+            assert result.trajectory.at(0 * u.s).states.isscalar
+            with pytest.raises(ValueError, match="bounds"):
+                result.trajectory.at(1 * u.s)
+    result = tell.propagate(leo_eci, [1, 2] * u.min, forceenv=ENV, output="pvt")
+    assert len(result.pvt()) == 3
+    with_frame = tell.propagate(
+        leo_eci, 0 * u.s, forceenv=ENV, output="pvt", frame=EARTH_EME2000
+    )
+    np.testing.assert_allclose(
+        with_frame.initial_state.velocity_vector.to_value(u.m / u.s),
+        leo_eci.velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-5,
+    )
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        {"altitude": 125 * u.km},
+        {"eclipse": [True, False]},
+        {"visibility": [{"name": "station"}]},
+        {"stm": True},
+        {"other": True},
+    ],
+)
+def test_unsupported_multibody_events_are_rejected(leo_eci, events):
+    with pytest.raises(ValueError, match="multibody"):
+        tell.prepare(leo_eci, 1 * u.min, forceenv=ENV, events=events)
+    with pytest.raises(ValueError, match="multibody"):
+        tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events=events)
+
+
+def test_multibody_configuration_validation(leo_eci):
+    with pytest.raises(ValueError, match="duplicates"):
+        tell.ForceEnvironment(point_mass_bodies=("Moon", "moon"))
+    with pytest.raises(ValueError, match="legacy dictionaries"):
+        dict(ENV)
+    with pytest.raises(ValueError, match="harmonics or drag"):
+        tell.ForceEnvironment(gravity_degree=2, point_mass_bodies=("Earth",))
+    with pytest.raises(ValueError, match="harmonics or drag"):
+        tell.ForceEnvironment(drag=tell.DragOptions(), point_mass_bodies=("Earth",))
+    with pytest.raises(ValueError, match="require the multibody"):
+        tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, propagator="keplerian")
+    with pytest.raises(ValueError, match="point_mass_bodies"):
+        tell.propagate(leo_eci, 1 * u.min, propagator="multibody")
+    with pytest.raises(ValueError, match="monotonic"):
+        tell.propagate(leo_eci, [-1, 1] * u.min, forceenv=ENV)
+    with pytest.raises(TypeError, match="MultibodyIntegratorOptions"):
+        tell.prepare(
+            leo_eci,
+            1 * u.min,
+            forceenv=ENV,
+            integrator_options=tell.IntegratorOptions(),
+        )
+    with pytest.raises(ValueError, match="osculating"):
+        tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, state_type="mean")
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"min_step": 0 * u.s},
+        {"min_step": 2 * u.s, "max_step": 1 * u.s},
+        {"max_step": 1 * u.m},
+        {"absolute_tolerance": np.inf},
+        {"relative_tolerance": 0},
+    ],
+)
+def test_invalid_multibody_integrator_options(kwargs):
+    with pytest.raises(ValueError):
+        tell.MultibodyIntegratorOptions(**kwargs)
+
+
+def test_multibody_options_and_time_validation(leo_eci):
+    options = tell.MultibodyIntegratorOptions(max_step=30 * u.s)
+    gen = tell.prepare(leo_eci, 2 * u.min, forceenv=ENV, integrator_options=options)
+    assert gen["integrator_options"] == options
+    with pytest.raises(ValueError, match="bounds"):
+        tell.propagate(gen, 3 * u.min, include_init=False)
+    result = tell.propagate(
+        leo_eci, 2 * u.min, forceenv=ENV, mode="ephemeris", integrator_options=options
+    )
+    for bad in ([], [[0, 1]] * u.min):
+        with pytest.raises(ValueError):
+            result.trajectory.at(bad)
+    with pytest.raises(ValueError, match="output"):
+        result.trajectory.at(1 * u.min, output="invalid")
+
+
+def test_direct_and_callback_do_not_generate_ephemeris(leo_eci, monkeypatch):
+    from tellurion.ork import multibody
+
+    build = multibody._build
+
+    class NoEphemeris:
+        def __init__(self, engine):
+            self.engine = engine
+
+        def getEphemerisGenerator(self):
+            raise AssertionError("direct and callback must not create an ephemeris")
+
+        def __getattr__(self, name):
+            return getattr(self.engine, name)
+
+    def wrapped(*args):
+        engine, state = build(*args)
+        return NoEphemeris(engine), state
+
+    monkeypatch.setattr(multibody, "_build", wrapped)
+    tell.propagate(leo_eci, [1, 2] * u.min, forceenv=ENV, mode="direct")
+    tell.propagate(
+        leo_eci,
+        [1, 2] * u.min,
+        forceenv=ENV,
+        mode="callback",
+        callback=lambda state, derivatives: None,
+    )
+
+
+def test_multibody_prepared_legacy_defaults_and_no_old_api(leo_eci):
+    gen = tell.prepare(leo_eci, 60, forceenv=ENV, propagator="multibody")
+    assert len(tell.propagate(gen, 30 * u.s)) == 2
+    assert not hasattr(tell, "mbprepare")
+    assert not hasattr(tell, "mbpropagate")

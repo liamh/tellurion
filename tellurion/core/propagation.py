@@ -158,10 +158,15 @@ class PropagationResult:
         different formatting options can be used on each call.
         """
         pvt = _as_series(self.pvt())
-        return pvt.ephemeris(
-            elapsed=elapsed, reftime=reftime, coordinate_type=coordinate_type,
+        table = pvt.ephemeris(
+            elapsed=elapsed, reftime=None if reftime == "epoch" else reftime,
+            coordinate_type=coordinate_type,
             columnnames=columnnames, components=components, pvformats=pvformats,
         )
+        if reftime == "epoch":
+            table.add_column((pvt.time - pvt.time[0]).quantity_str,
+                             index=1, name="from epoch")
+        return table
 
 
 def _as_series(pvt):

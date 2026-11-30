@@ -56,12 +56,14 @@ class DragOptions:
 
 @dataclass(frozen=True)
 class ForceEnvironment(Mapping):
-    """Earth-orbit gravity and optional atmospheric drag configuration.
+    """Earth-orbit or multibody point-mass force configuration.
 
     ``gravity_degree`` and ``gravity_order`` select the Earth gravity field;
     ``mass`` is in kg when given as a number. Set both gravity values to
     None for the analytic two-body environment used by ``kepleranalytic``.
-    ``drag`` is a `DragOptions` instance or None.
+    ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
+    a nonempty sequence of unique Orekit body names, or None for Earth-orbit
+    propagation. Point masses cannot be combined with Earth harmonics or drag.
 
     The object is immutable. Legacy dictionary keys can be read for
     compatibility, but are not the configuration API and cannot be assigned.
@@ -72,6 +74,7 @@ class ForceEnvironment(Mapping):
     gravity_order: int | None = 0
     mass: float = 100.0
     drag: DragOptions | None = None
+    point_mass_bodies: tuple[str, ...] | None = None
 
     def __post_init__(self):
         degree, order = self.gravity_degree, self.gravity_order
@@ -101,11 +104,26 @@ class ForceEnvironment(Mapping):
             raise TypeError("drag must be a DragOptions instance or None")
         if self.drag is not None and degree is None:
             raise ValueError("drag requires a gravity field environment")
+        if self.point_mass_bodies is not None:
+            bodies = self.point_mass_bodies
+            if isinstance(bodies, str):
+                raise ValueError("point_mass_bodies must be a nonempty sequence of names")
+            bodies = tuple(bodies)
+            if not bodies or any(not isinstance(b, str) or not b.strip() for b in bodies):
+                raise ValueError("point_mass_bodies must be a nonempty sequence of names")
+            bodies = tuple(b.strip() for b in bodies)
+            if len({b.casefold() for b in bodies}) != len(bodies):
+                raise ValueError("point_mass_bodies must not contain duplicates")
+            if self.drag is not None or degree not in (None, 0):
+                raise ValueError("point-mass bodies cannot be combined with Earth harmonics or drag")
+            object.__setattr__(self, "point_mass_bodies", bodies)
 
     @cached_property
     def _resolved_view(self):
         from tellurion.ork.force import _build_environment
 
+        if self.point_mass_bodies is not None:
+            raise ValueError("multibody environments cannot be represented as legacy dictionaries")
         return _build_environment(self)
 
     @cached_property
