@@ -14,19 +14,21 @@ from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.forces.gravity import SingleBodyAbsoluteAttraction
 from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.numerical import NumericalPropagator
-from org.orekit.utils import AbsolutePVCoordinates, TimeStampedPVCoordinates
+from org.orekit.utils import AbsolutePVCoordinates, CartesianDerivativesFilter, TimeStampedPVCoordinates
+from jpype import JArray, JDouble
 
 import tellurion.astro.time as atime
 from tellurion.core import (
     FrameDescriptor,
     MultibodyIntegratorOptions,
     PositionVelocityT,
+    PropagationDerivatives,
     PropagationEphemeris,
     PropagationResult,
     PropagationSample,
 )
 from tellurion.core.propagation import _as_series
-from tellurion.ork import convert, force
+from tellurion.ork import convert, force, jacobian
 from tellurion.ork.event import prop as event
 from tellurion.ork.frame import resolve_orekit_frame, transform_pvt
 
@@ -57,8 +59,6 @@ def _validate(env, events, state_type, options):
     for key in supplied:
         if key not in ("altitude", "eclipse", "visibility", "stm"):
             raise ValueError(f"unsupported multibody event option {key!r}")
-    if supplied.get("stm"):
-        raise ValueError("multibody derivatives are not supported")
     if options is None:
         return MultibodyIntegratorOptions()
     if not isinstance(options, MultibodyIntegratorOptions):
@@ -99,7 +99,41 @@ def _event_options(events):
     names = [location["name"] for location in visibility]
     if len(set(names)) != len(names):
         raise ValueError("visibility observer names must be unique")
-    return {"altitude": altitude, "eclipse": eclipse, "visibility": visibility}
+    return {"altitude": altitude, "eclipse": eclipse, "visibility": visibility,
+            "stm": bool(supplied.get("stm"))}
+
+
+def _frame_jacobian(source, target, date):
+    matrix = JArray(JDouble, 2)([[0.0] * 6 for _ in range(6)])
+    source.getTransformTo(target, date).getJacobian(
+        CartesianDerivativesFilter.USE_PV, matrix
+    )
+    return np.array(matrix)
+
+
+def _derivatives(harvester, states, scalar, epoch, frame):
+    if harvester is None:
+        return None
+    integration_frame = resolve_orekit_frame(SSB_ICRF)
+    output_frame = resolve_orekit_frame(frame)
+    reference = _frame_jacobian(output_frame, integration_frame, epoch)
+    matrices = []
+    for state in states:
+        date = state.getDate()
+        native = (np.eye(6) if date.durationFrom(epoch) == 0
+                  else jacobian.stm(harvester, state))
+        matrices.append(
+            _frame_jacobian(integration_frame, output_frame, date) @ native @ reference
+        )
+    times = [convert._abstime_from_okad(state.getDate()) for state in states]
+    return PropagationDerivatives(
+        time=times[0] if scalar else Time(times),
+        reference_time=convert._abstime_from_okad(epoch),
+        stm=matrices[0] if scalar else np.stack(matrices),
+        parameter_jacobian=None,
+        parameter_names=(),
+        frame=frame,
+    )
 
 
 def _configure_events(engine, start, events, backward, frame, env):
@@ -220,6 +254,7 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
     epoch = start.getDate()
     end = epoch.shiftedBy(float(span))
     context, logs = _configure_events(engine, start, events, span < 0, SSB_ICRF, env)
+    harvester = jacobian._add_stm(engine) if events["stm"] else None
     if span:
         generator = engine.getEphemerisGenerator()
         final = engine.propagate(end)
@@ -247,11 +282,16 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
         "final": {"state": final, "pvt": _pvt([final], True, SSB_ICRF, context)},
         "ephemeris": bounded,
     }
+    if harvester is not None:
+        result["final"]["stm"] = _derivatives(
+            harvester, [final], True, epoch, SSB_ICRF
+        ).stm
     result.update(_collect_events(context, logs, events, reftime, output))
     return result
 
 
-def _evaluate(bounded, initial, times, epoch, low, high, output, frame, context):
+def _evaluate(bounded, initial, times, epoch, low, high, output, frame, context,
+              harvester=None):
     requested, scalar = _times(times, epoch)
     states = []
     for when in requested:
@@ -263,7 +303,8 @@ def _evaluate(bounded, initial, times, epoch, low, high, output, frame, context)
         else:
             states.append(bounded.propagate(date))
     pvt = _pvt(states, scalar, frame, context)
-    return PropagationSample(_output(pvt, output), None), pvt
+    derivatives = _derivatives(harvester, states, scalar, initial.getDate(), frame)
+    return PropagationSample(_output(pvt, output), derivatives), pvt
 
 
 def _prepared(generator, times, include_init, reftime, output, frame):
@@ -328,6 +369,7 @@ def _one_step(
         requested = atime.time_concat(epoch, requested)
     scalar = scalar and not include_init
     context, logs = _configure_events(engine, start, events, not forward, target_frame, env)
+    harvester = jacobian._add_stm(engine) if events["stm"] else None
     initial_pvt = _pvt([start], True, target_frame, context)
     final = start
     trajectory = None
@@ -352,7 +394,8 @@ def _one_step(
 
         def evaluate(query, output="pvt"):
             return _evaluate(
-                bounded, start, query, epoch, low, high, output, target_frame, context
+                bounded, start, query, epoch, low, high, output, target_frame, context,
+                harvester,
             )[0]
 
         trajectory = PropagationEphemeris(
@@ -366,12 +409,14 @@ def _one_step(
                        if forward else
                        convert._abstime_to_okad(when).durationFrom(actual_end) >= -1e-6)]
         if reached:
-            _, pvt = _evaluate(
+            sample, pvt = _evaluate(
                 bounded, start, reached[0] if scalar else Time(reached), epoch,
-                low, high, "pvt", target_frame, context,
+                low, high, "pvt", target_frame, context, harvester,
             )
+            sample_derivatives = sample.derivatives
         else:
             pvt = None
+            sample_derivatives = None
     else:
         reached = []
         for when in requested:
@@ -389,12 +434,17 @@ def _one_step(
             if reached_target:
                 reached.append(when)
                 if mode == "callback":
-                    callback(_output(_pvt([final], True, target_frame, context), output), None)
+                    callback(
+                        _output(_pvt([final], True, target_frame, context), output),
+                        _derivatives(harvester, [final], True, start.getDate(), target_frame),
+                    )
                 else:
                     retained.append(final)
             if _stopped(logs):
                 break
         pvt = _pvt(retained, scalar, target_frame, context) if retained else None
+        sample_derivatives = (_derivatives(harvester, retained, scalar, start.getDate(), target_frame)
+                              if retained else None)
     event_results = _collect_events(context, logs, events, reftime, output)
     return PropagationResult(
         states=_output(pvt, output) if pvt is not None else None,
@@ -409,8 +459,8 @@ def _one_step(
         state_type="osculating",
         frame=target_frame,
         events=event_results,
-        derivatives=None,
-        final_derivatives=None,
+        derivatives=sample_derivatives,
+        final_derivatives=_derivatives(harvester, [final], True, start.getDate(), target_frame),
         trajectory=trajectory,
         _sample_pvt=pvt,
     )

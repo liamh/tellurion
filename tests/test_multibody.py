@@ -238,7 +238,6 @@ def test_one_step_initial_scalar_and_zero_ephemeris(leo_eci):
 @pytest.mark.parametrize(
     "events",
     [
-        {"stm": True},
         {"other": True},
     ],
 )
@@ -247,6 +246,143 @@ def test_unsupported_multibody_events_are_rejected(leo_eci, events):
         tell.prepare(leo_eci, 1 * u.min, forceenv=ENV, events=events)
     with pytest.raises(ValueError, match="multibody"):
         tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events=events)
+
+
+@pytest.mark.parametrize("target", [EARTH_EME2000, SSB_ICRF,
+                                    tell.FrameDescriptor("Earth", "GCRF")])
+@pytest.mark.parametrize("direction", [1, -1])
+def test_multibody_stm_matches_finite_differences(leo_eci, target, direction):
+    base = tell.transform_pvt(leo_eci, target)
+    state = np.r_[base.position_vector.to_value(u.m),
+                  base.velocity_vector.to_value(u.m / u.s)]
+    steps = np.array([100., 100., 100., 0.1, 0.1, 0.1])
+    options = tell.MultibodyIntegratorOptions(
+        max_step=30 * u.s, absolute_tolerance=1e-5, relative_tolerance=1e-14
+    )
+    kwargs = dict(forceenv=ENV, integrator_options=options, output="pvt",
+                  frame=target, include_init=False)
+    time = direction * 15 * u.min
+    nominal = tell.propagate(leo_eci, time, events={"stm": True}, **kwargs)
+    numerical = np.empty((6, 6))
+    for column, step in enumerate(steps):
+        samples = []
+        for sign in (1, -1):
+            perturbed = state.copy()
+            perturbed[column] += sign * step
+            initial = tell.pvtcart((perturbed[:3] * u.m, perturbed[3:] * u.m / u.s),
+                                   base.time, frame=target)
+            sample = tell.propagate(initial, time, **kwargs).pvt()
+            samples.append(np.r_[sample.position_vector.to_value(u.m),
+                                 sample.velocity_vector.to_value(u.m / u.s)])
+        numerical[:, column] = (samples[0] - samples[1]) / (2 * step)
+    actual = nominal.derivatives.stm
+    np.testing.assert_allclose(actual[:3, :3], numerical[:3, :3], rtol=0, atol=3e-6)
+    np.testing.assert_allclose(actual[:3, 3:], numerical[:3, 3:], rtol=0, atol=3e-3)
+    np.testing.assert_allclose(actual[3:, :3], numerical[3:, :3], rtol=0, atol=3e-9)
+    np.testing.assert_allclose(actual[3:, 3:], numerical[3:, 3:], rtol=0, atol=3e-6)
+    assert nominal.derivatives.frame == target
+    assert nominal.derivatives.parameter_jacobian is None
+
+
+def test_multibody_stm_transforms_both_endpoints(leo_eci):
+    from jpype import JArray, JDouble
+    from org.orekit.utils import CartesianDerivativesFilter
+    from tellurion.ork import convert
+
+    time = 20 * u.min
+    options = dict(forceenv=ENV, events={"stm": True}, output="pvt")
+    bary = tell.propagate(leo_eci, time, frame=SSB_ICRF, **options)
+    earth = tell.propagate(leo_eci, time, frame=EARTH_EME2000, **options)
+    source = tell.resolve_orekit_frame(SSB_ICRF)
+    target = tell.resolve_orekit_frame(EARTH_EME2000)
+
+    def transform_jacobian(source, target, when):
+        matrix = JArray(JDouble, 2)([[0.0] * 6 for _ in range(6)])
+        source.getTransformTo(target, convert._abstime_to_okad(when)).getJacobian(
+            CartesianDerivativesFilter.USE_PV, matrix
+        )
+        return np.array(matrix)
+
+    output_jacobian = transform_jacobian(source, target, earth.final_state.time)
+    input_jacobian = transform_jacobian(target, source, leo_eci.time)
+    expected = output_jacobian @ bary.derivatives.stm @ input_jacobian
+    np.testing.assert_allclose(earth.derivatives.stm, expected, rtol=0, atol=1e-10)
+    assert np.max(np.abs(expected - bary.derivatives.stm @ input_jacobian)) > 1e-5
+    assert np.max(np.abs(expected - output_jacobian @ bary.derivatives.stm)) > 1e-5
+
+
+@pytest.mark.parametrize("stm", [None, False, 0])
+def test_multibody_stm_disabled(leo_eci, stm):
+    result = tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events={"stm": stm})
+    assert result.derivatives is result.final_derivatives is None
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize("output", ["pvt", "et"])
+def test_multibody_stm_modes_and_prepared(leo_eci, direction, output):
+    times = direction * np.array([0, 3, 7, 7, 15]) * u.min
+    kwargs = dict(forceenv=ENV, events={"stm": True}, frame=EARTH_EME2000,
+                  output=output, include_init=False,
+                  integrator_options=tell.MultibodyIntegratorOptions(max_step=30 * u.s))
+    direct = tell.propagate(leo_eci, times, mode="direct", **kwargs)
+    assert direct.derivatives.stm.shape == (5, 6, 6)
+    np.testing.assert_allclose(direct.derivatives.stm[0], np.eye(6), atol=1e-12)
+    assert np.all(direct.derivatives.time == direct.pvt().time)
+    assert direct.derivatives.reference_time == leo_eci.time
+    ephemeris = tell.propagate(leo_eci, times, mode="ephemeris", **kwargs)
+    np.testing.assert_allclose(ephemeris.derivatives.stm, direct.derivatives.stm,
+                               rtol=1e-8, atol=1e-5)
+    query = ephemeris.trajectory.at(times[[4, 0, 2, 4]], output=output)
+    np.testing.assert_allclose(query.derivatives.stm, direct.derivatives.stm[[4, 0, 2, 4]],
+                               rtol=1e-8, atol=1e-5)
+    callbacks = []
+    callback = tell.propagate(leo_eci, times, mode="callback",
+                              callback=lambda state, deriv: callbacks.append(deriv), **kwargs)
+    assert callback.derivatives is None
+    np.testing.assert_allclose(np.stack([d.stm for d in callbacks]), direct.derivatives.stm,
+                               rtol=1e-8, atol=1e-8)
+    np.testing.assert_allclose(callback.final_derivatives.stm, direct.derivatives.stm[-1])
+    prepared = tell.prepare(leo_eci, direction * 15 * u.min, forceenv=ENV,
+                            events={"stm": True})
+    bary = tell.propagate(leo_eci, direction * 15 * u.min, forceenv=ENV,
+                          events={"stm": True}, output="pvt")
+    np.testing.assert_allclose(prepared["final"]["stm"], bary.derivatives.stm,
+                               rtol=1e-8, atol=1e-5)
+
+
+@pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
+def test_multibody_stm_altitude_stop(mode):
+    initial = tell.pvtcart([6878, 0, 0, -1.0, 7.6, 0], EPOCH, frame=EARTH_EME2000)
+    kwargs = {"callback": lambda state, derivatives: pytest.fail("unexpected sample")} if mode == "callback" else {}
+    result = tell.propagate(initial, [5, 10] * u.min, forceenv=ENV,
+                            events={"altitude": 400 * u.km, "stm": True},
+                            include_init=False, mode=mode, output="pvt",
+                            frame=EARTH_EME2000, **kwargs)
+    assert result.termination_reason == "altitude"
+    assert result.states is result.derivatives is None
+    assert result.final_derivatives.time == result.final_state.time
+    fixed_time = tell.propagate(initial, result.final_state.time, forceenv=ENV,
+                                events={"stm": True}, output="pvt", frame=EARTH_EME2000)
+    np.testing.assert_allclose(result.final_derivatives.stm, fixed_time.derivatives.stm,
+                               rtol=1e-7, atol=1e-5)
+    if mode == "ephemeris":
+        np.testing.assert_allclose(
+            result.trajectory.at(result.final_state.time).derivatives.stm,
+            result.final_derivatives.stm, rtol=1e-9, atol=1e-6,
+        )
+
+
+def test_multibody_stm_zero_duration(leo_eci):
+    for mode in ("direct", "ephemeris"):
+        result = tell.propagate(leo_eci, 0 * u.s, forceenv=ENV, events={"stm": True},
+                                mode=mode, output="pvt", frame=EARTH_EME2000)
+        np.testing.assert_allclose(result.derivatives.stm, np.eye(6), atol=1e-12)
+        np.testing.assert_allclose(result.final_derivatives.stm, np.eye(6), atol=1e-12)
+        if mode == "ephemeris":
+            np.testing.assert_allclose(result.trajectory.at(0 * u.s).derivatives.stm,
+                                       np.eye(6), atol=1e-12)
+    prepared = tell.prepare(leo_eci, 0 * u.s, forceenv=ENV, events={"stm": True})
+    np.testing.assert_array_equal(prepared["final"]["stm"], np.eye(6))
 
 
 @pytest.mark.parametrize("direction", [1, -1])

@@ -222,9 +222,9 @@ Requesting Derivatives
 ----------------------
 
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
-matrices for Keplerian, numerical, or Brouwer-Lyddane propagation. To request
-a drag-parameter Jacobian in a numerical run, select
-the parameter in :func:`~tellurion.dragforce`::
+matrices for Keplerian, numerical, Brouwer-Lyddane, or multibody propagation.
+To request a drag-parameter Jacobian in a numerical run, select the parameter
+in :func:`~tellurion.dragforce`::
 
     forceenv = tell.dragforce(tell.setgravity(2, 0), 'hp',
                              dragcoef=[1.0, True], dragarea=1.0)
@@ -242,9 +242,10 @@ the parameter in :func:`~tellurion.dragforce`::
 For direct and ephemeris modes, ``result.derivatives`` aligns with reached
 samples. Callback mode supplies scalar derivatives to each callback instead.
 In every mode ``result.final_derivatives`` is evaluated at the actual final
-state, including an altitude stop. If neither STM nor parameter derivatives
-are requested, these values are ``None``; if only one is selected, the
-other matrix field is ``None``.
+state, including an altitude stop. Stop-state derivatives are evaluated at
+the fixed stop epoch; they do not include event-time sensitivity. If neither
+STM nor parameter derivatives are requested, these values are ``None``; if
+only one is selected, the other matrix field is ``None``.
 
 One-step DSST and SGP4 reject STM and selected drag-parameter Jacobian
 requests. DSST's currently exposed matrices have not produced reliable
@@ -255,8 +256,9 @@ do not use the numerical drag model. These requests raise ``ValueError``
 rather than returning misleading matrices.
 
 Matrices are NumPy arrays for Cartesian position and velocity in the
-propagator frame, in SI coordinates (meters and meters per second), with
-``reference_time`` equal to the initial epoch. STM rows and columns are
+propagator frame (or the selected output frame for multibody), in SI
+coordinates (meters and meters per second), with ``reference_time`` equal to
+the initial epoch. STM rows and columns are
 ordered ``x, y, z, vx, vy, vz``; its 3-by-3 blocks have units of 1, seconds,
 inverse seconds, and 1. Parameter Jacobian rows use the same state order and
 columns follow ``parameter_names`` (Orekit's selected parameter names);
@@ -1298,8 +1300,8 @@ How it works
   ``FrameDescriptor("Solar System Barycenter", "ICRF")``.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
-  be combined with point masses. STMs, parameter derivatives and mean-state
-  output are not supported and explicit requests raise an error.
+  be combined with point masses. STMs are supported; point-mass parameter
+  derivatives and mean-state output are not supported.
 * Altitude termination, Earth eclipse and Earth-station visibility events are
   supported. Omitting events requests none for multibody propagation; the
   Earth-orbit default still enables the altitude detector.
@@ -1404,6 +1406,34 @@ time and their labels describe the change in increasing-time order, even for
 backward propagation. Querying an ephemeris evaluates labels but does not
 detect additional events. Visibility uses Earth observer locations; choosing
 other eclipse or observer bodies is not yet supported.
+
+Multibody state-transition matrices
+-----------------------------------
+
+Request an STM with ``events={"stm": True}`` in either workflow::
+
+    result = tell.propagate(init, [1, 3, 6]*u.day, forceenv=env,
+                            events={"stm": True}, mode="ephemeris",
+                            frame=eci, output="pvt", include_init=False)
+    stm = result.derivatives.stm             # (3, 6, 6)
+    later_stm = result.trajectory.at(2*u.day).derivatives.stm
+    final_stm = result.final_derivatives.stm
+
+    gen = tell.prepare(init, 6*u.day, forceenv=env, events={"stm": True})
+    barycentric_final_stm = gen["final"]["stm"]
+
+One-step STM rows describe the output state and columns the initial state,
+both in the selected output frame at their respective epochs, regardless of
+the initial state's input frame. The default is SSB/ICRF. The two-step
+generator stores its final STM in SSB/ICRF; requesting a different frame
+from ``propagate(gen, frame=...)`` changes the returned states, not the
+stored matrix. Matrices use SI Cartesian coordinates. At an altitude stop,
+the final STM is evaluated at the fixed stop time and does not include
+event-time sensitivity.
+
+Point-mass parameter Jacobians are not exposed. In Orekit 13.1.9, selecting
+an attraction coefficient for an absolute-PV state fails during propagation;
+this limitation is distinct from STM support.
 
 Converting between frames
 -------------------------
