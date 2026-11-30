@@ -8,18 +8,22 @@ ensure_orekit_initialized()
 
 from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import AltitudeDetector, EventsLogger
+from org.orekit.propagation.events.handlers import StopOnIncreasing
 
 from . import eclipse, visibility
 
 
-def _add_pre(events, propagator, forceenv, log_altitude=False):
+def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     """Add detectors and loggers for all events."""
-    # Altitude detector to stop propagating if too low; this should always be present
-    altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.spherical_earth)
-    altitude_logger = EventsLogger() if log_altitude else None
-    propagator.addEventDetector(
-        altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
-    )
+    altitude_logger = None
+    if events["altitude"] is not None:
+        altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.spherical_earth)
+        if backward:
+            altitude = altitude.withHandler(StopOnIncreasing())
+        altitude_logger = EventsLogger() if log_altitude else None
+        propagator.addEventDetector(
+            altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
+        )
     # Make the detectors and loggers
     return {"eclipse": eclipse._mkdetlog(events, propagator, forceenv),
             "visibility": visibility._mkdetlog(events, propagator, forceenv),

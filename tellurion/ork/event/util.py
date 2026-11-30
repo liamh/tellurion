@@ -6,7 +6,9 @@ ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EventsLogger
 from org.orekit.propagation.events.handlers import ContinueOnEvent
+from org.orekit.utils import TimeStampedPVCoordinates
 
+from tellurion.core.propagation import _as_series
 from tellurion.ork import convert
 
 
@@ -44,7 +46,15 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
         if loggedevents:
             states = [ev.getState() for ev in loggedevents]
             if output_frame is not None:
-                states = [state.getPVCoordinates(output_frame) for state in states]
+                states = [
+                    state.getPVCoordinates(output_frame) if state.isOrbitDefined()
+                    else TimeStampedPVCoordinates(
+                        state.getDate(),
+                        state.getAbsPVA().getPosition(state.getDate(), output_frame),
+                        state.getAbsPVA().getVelocity(state.getDate(), output_frame),
+                    )
+                    for state in states
+                ]
             pvt = convert._pvt(states)
             if frame_descriptor is not None:
                 pvt.frame = frame_descriptor
@@ -61,7 +71,7 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
                 if pvtl is not None:
                     pvtlist.append(pvtl)
         if pvtlist:
-            return pvtlist[0].merge(pvtlist[1:])
+            return _as_series(pvtlist[0].merge(pvtlist[1:]))
 
 def _label_positive_count(detectors, labels):
     """Determine the appropriate event label by the number of positive counts among the detectors."""

@@ -1266,10 +1266,11 @@ How it works
   ``FrameDescriptor("Solar System Barycenter", "ICRF")``.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
-  be combined with point masses. Events, STMs, parameter derivatives and
-  mean-state output are not supported and explicit requests raise an error.
-  Omitting events requests none for multibody propagation; the Earth-orbit
-  default altitude detector remains unchanged.
+  be combined with point masses. STMs, parameter derivatives and mean-state
+  output are not supported and explicit requests raise an error.
+* Altitude termination, Earth eclipse and Earth-station visibility events are
+  supported. Omitting events requests none for multibody propagation; the
+  Earth-orbit default altitude detector remains unchanged.
 
 Cislunar example
 ----------------
@@ -1329,6 +1330,48 @@ days under the Sun, Earth, Mars and Jupiter::
     cruise.ephemeris().pprint_all(max_width=-1)
 
 Position is in kilometers from the solar system barycenter.
+
+Multibody events
+----------------
+
+Events are independent of the selected point-mass bodies: for example, an
+Earth eclipse detector can be requested even if Earth is not a force source.
+Use the existing Earth-event options, supplying only those needed::
+
+    from astropy.coordinates import EarthLocation
+
+    station = tell.observer_location(
+        EarthLocation.from_geodetic(-104*u.deg, 30*u.deg), "Station")
+    events = {
+        "altitude": 125*u.km,
+        "eclipse": [True, True],  # Earth umbra and penumbra
+        "visibility": [station],
+    }
+    result = tell.propagate(init, [1, 3, 6]*u.day, forceenv=env,
+                            events=events, mode="ephemeris",
+                            frame=eci, output="pvt")
+    print(result.events["sun transition"])
+    print(result.events["visibility"]["Station"])
+    print(result.termination_reason, result.unreached_times)
+
+Altitude is measured relative to the same spherical Earth model used by the
+Earth-orbit propagators. The run stops on entering the region below the
+threshold, whether propagating forward or backward. A state initially below
+the threshold raises ``ValueError``. An altitude stop shortens the trajectory
+bounds; its state is ``result.final_state``, and later requested samples are
+listed in ``result.unreached_times``. The stop state is not a requested sample
+unless its epoch was requested. In callback mode, only reached requested
+samples are delivered.
+
+Samples and bounded ephemeris queries carry eclipse and visibility labels.
+One-step transition positions use the selected output frame (SSB/ICRF by
+default). With the two-step interface, transitions are in the prepared
+generator's SSB/ICRF frame, while ``propagate(..., frame=...)`` selects the
+frame of the returned samples. Transition records are sorted by increasing
+time and their labels describe the change in increasing-time order, even for
+backward propagation. Querying an ephemeris evaluates labels but does not
+detect additional events. Visibility uses Earth observer locations; choosing
+other eclipse or observer bodies is not yet supported.
 
 Converting between frames
 -------------------------
