@@ -510,7 +510,8 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     an ephemeris.
     Set ``events["stm"]`` to true to request an STM, or select numerical
     drag parameters in `~tellurion.dragforce` to request their Jacobian.
-    One-step STM is supported for Keplerian, numerical and Brouwer-Lyddane;
+    One-step STM is supported for Keplerian, numerical, Brouwer-Lyddane
+    and multibody propagation;
     drag parameter Jacobians are supported for numerical propagation only.
     DSST and SGP4 derivative requests raise ValueError.
     ``result.final_derivatives`` describes the actual final physical state.
@@ -526,7 +527,8 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     a frame-tagged scalar PVT. ``frame`` selects their output frame; the
     default is barycentric ICRF. Monotonic backwards times are also supported.
     Multibody events are opt-in and use Earth-based detectors. Multibody
-    derivatives are not yet supported.
+    STMs describe initial and final states in the selected output frame;
+    point-mass parameter derivatives are not supported.
     """
     if initial is not None:
         if generator is not None:

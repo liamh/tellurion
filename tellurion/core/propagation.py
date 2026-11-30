@@ -31,14 +31,18 @@ class PropagationDerivatives:
     parameter_names : tuple of str
         Orekit names in Jacobian column order; empty if none were selected.
     frame : `~tellurion.FrameDescriptor` or None
-        Frame of the Cartesian states, if known.
+        Frame of the Cartesian states, if known. For a multibody STM this
+        frame describes both the initial state at ``reference_time`` and
+        the output state at ``time``, even if the input used another frame.
 
     Notes
     -----
     State rows and STM columns are ordered ``x, y, z, vx, vy, vz`` in
     meters and meters per second. The arrays do not carry units. Each
     Jacobian column is differentiated with respect to its named parameter.
-    A matrix is None when that derivative was not requested.
+    A matrix is None when that derivative was not requested. Derivatives
+    are evaluated at a fixed state time; at an event stop they do not
+    include sensitivity of the event time.
     """
 
     time: Time
