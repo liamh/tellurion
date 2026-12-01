@@ -77,6 +77,11 @@ form is most natural::
 See :func:`~tellurion.allplane` and :func:`~tellurion.sma`
 for the full list of accepted inputs.
 
+For these orbital element conversions, altitude is orbital radius minus the
+selected ellipsoid's equatorial radius; it is not the geodetic altitude of a
+specific position. Pass the same ``forceenv`` to element functions when using
+a non-default Earth model.
+
 Element Set Container
 =====================
 

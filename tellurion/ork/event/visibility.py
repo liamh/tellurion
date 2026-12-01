@@ -28,7 +28,7 @@ def _mkdetlog(events, propagator, forceenv):
     for an observer at the requested locations.
 
     `locations`: A list of dicts with the following keys
-        `'location'`: The location of the observer (an astropy.coordinates.earth.EarthLocation)
+        `'location'`: An EarthLocation, EarthLocationInput, or GeodeticLocation
         `'minelev'` : The minimum elevation (a u.Angle)
         `'name'`    : The name of the observing location (a string)
 
@@ -37,8 +37,8 @@ def _mkdetlog(events, propagator, forceenv):
     def single(obsloc, observer_body="earth"):
         """Make a visibility detector and logger for a single location
         and add it to the `propagator`."""
-        tf = TopocentricFrame(forceenv[observer_body], \
-                              geog.geodpt(obsloc["location"]), obsloc["name"])
+        earth = forceenv.body(observer_body)
+        tf = TopocentricFrame(earth, geog.geodpt(obsloc["location"], earth), obsloc["name"])
         detector = ElevationDetector(tf).withConstantElevation(obsloc["minelev"].radian)
         return (detector, util._make_evdet(propagator, detector, True))
 
@@ -53,7 +53,9 @@ def _gentrans(detlogs, events, generator, reftime, output="et"):
         """Add a column with the visibility transitions for a single observer location."""
         colname = " ".join([obsloc["name"],_column_label])
         if logger:
-            pvt = util._event_transition_table([logger], colname, _states, reftime)
+            pvt = util._event_transition_table(
+                [logger], colname, _states, reftime,
+                generator.get("event output frame"), generator.get("event frame descriptor"))
             if pvt:
                 if output=="pvt":
                     return pvt

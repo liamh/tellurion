@@ -2,9 +2,7 @@ from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
-from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
-from org.orekit.propagation import SpacecraftState
-from org.orekit.propagation.numerical import NumericalPropagator
+from org.orekit.propagation import PropagationType, SpacecraftState
 from org.orekit.propagation.semianalytical.dsst import DSSTPropagator
 from org.orekit.propagation.semianalytical.dsst.forces import (
     DSSTAtmosphericDrag,
@@ -14,58 +12,58 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
 )
 from org.orekit.utils import Constants
 
-from tellurion.ork.prop import _additional, _convert_to_orbit, _make_generator
+from tellurion.core import IntegratorOptions
+from tellurion.ork import convert, force
+from tellurion.ork.prop import (
+    _additional, _build_integrator, _convert_to_orbit, _make_generator,
+)
 
 
-def dsstprep(initstate, proptime, events, forceenv, reftime, output):
-    """Prepare the DSST propagator"""
+def _build_dsst(initstate, forceenv, options, propagation_type):
+    """Construct a DSST propagator without propagating it."""
+    forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
+    integrator = _build_integrator(ork0, options)
+    initial_state = SpacecraftState(ork0, forceenv.mass)
+    propagator = DSSTPropagator(integrator, propagation_type)
+    propagator.setInitialState(initial_state)
 
-    # DSST integration parameters
-    minstep = 0.001
-    maxstep = 1000.0
-    initStep = 60.0
-    positionTolerance = 1.0e-3
-    tolerances = NumericalPropagator.tolerances(positionTolerance, ork0, ork0.getType())
-
-    # Initialize the integrator for DSST's numerical part
-    integrator = DormandPrince853Integrator(
-        minstep, maxstep, tolerances[0], tolerances[1]
-    )
-    integrator.setInitialStepSize(initStep)
-
-    # Create initial spacecraft state
-    initialState = SpacecraftState(ork0, forceenv["mass"])
-
-    # Create DSST propagator
-    propagator = DSSTPropagator(integrator)
-    propagator.setInitialState(initialState)
-
-    # Add force models
-    if forceenv.get("gravity-degree-order"):
-        _, order = forceenv["gravity-degree-order"]
-        zonal = DSSTZonal(forceenv["gravity-unnorm"])
-        propagator.addForceModel(zonal)
-
-        if order > 0:
-            tesseral = DSSTTesseral(
-                forceenv["earthframe"],
-                Constants.WGS84_EARTH_ANGULAR_VELOCITY,
-                forceenv["gravity-unnorm"],
-            )
-            propagator.addForceModel(tesseral)
-
-    if "dragforce" in forceenv:
-        atm_drag = DSSTAtmosphericDrag(
-            forceenv["dragmodel"], forceenv["cdrag"], forceenv["area"], forceenv["mass"]
+    degree, order = (forceenv.gravity_degree_order or (0, 0))
+    if degree >= 2:
+        propagator.addForceModel(
+            DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized)
         )
-        propagator.addForceModel(atm_drag)
+        if order > 0:
+            propagator.addForceModel(
+                DSSTTesseral(
+                    forceenv.earth_frame,
+                    Constants.WGS84_EARTH_ANGULAR_VELOCITY,
+                    forceenv.gravity_unnormalized,
+                )
+            )
 
-    if "srpmodel" in forceenv:
+    if forceenv.drag_force is not None:
+        propagator.addForceModel(
+            DSSTAtmosphericDrag(forceenv.drag_force, forceenv.earth_mu.si.value)
+        )
+
+    if forceenv.srp_model is not None:
         srp = DSSTSolarRadiationPressure(
-            forceenv["srpmodel"], forceenv["crp"], forceenv["area"], forceenv["mass"]
+            forceenv.srp_model, forceenv.crp, forceenv.area, forceenv.mass
         )
         propagator.addForceModel(srp)
+    return ork0, propagator
+
+
+def dsstprep(initstate, proptime, events, forceenv, reftime, output,
+             state_type="mean", integrator_options=None):
+    """Prepare the DSST propagator."""
+    options = integrator_options or IntegratorOptions()
+
+    # Event detectors must see osculating states, independently of output.
+    ork0, propagator = _build_dsst(
+        initstate, forceenv, options, PropagationType.OSCULATING
+    )
 
     # Get ephemeris generator BEFORE creating the main generator
     ephgen = propagator.getEphemerisGenerator()
@@ -86,5 +84,21 @@ def dsstprep(initstate, proptime, events, forceenv, reftime, output):
     generator["propfn"] = lambda propto: gge.propagate(propto)
     generator["mindate"] = gge.getMinDate()
     generator["maxdate"] = gge.getMaxDate()
+
+    if state_type == "mean":
+        _, mean_propagator = _build_dsst(
+            initstate, forceenv, options, PropagationType.MEAN
+        )
+        mean_ephgen = mean_propagator.getEphemerisGenerator()
+        final_date = generator["final"]["state"].getDate()
+        mean_propagator.propagate(generator["epoch"], final_date)
+        mean_eph = mean_ephgen.getGeneratedEphemeris()
+        generator["osculating propfn"] = generator["propfn"]
+        generator["propfn"] = lambda date: mean_eph.propagate(date)
+        generator["mindate"] = mean_eph.getMinDate()
+        generator["maxdate"] = mean_eph.getMaxDate()
+        generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
+        generator["final"]["state"] = generator["propfn"](final_date)
+        generator["final"]["pvt"] = convert._pvt(generator["final"]["state"])
 
     return generator

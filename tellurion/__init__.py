@@ -41,13 +41,25 @@ from tellurion.astro import (
     vstack,
 )
 from tellurion.core import (
+    FrameDescriptor,
+    FrameKind,
+    ForceEnvironment,
+    DragOptions,
+    IntegratorOptions,
+    MultibodyIntegratorOptions,
     PVT,
     EarthObservationT,
+    EarthLocationInput,
+    GeodeticLocation,
     ElementSetT,
     MeanElementSetT,
     PositionBase,
     PositionT,
     PositionVelocityT,
+    PropagationDerivatives,
+    PropagationEphemeris,
+    PropagationResult,
+    PropagationSample,
     azelrange,
     circular,
     circeltma_names,
@@ -60,6 +72,7 @@ from tellurion.core import (
     equinoctial,
     equtimeelements,
     gnuserid,
+    horizons,
     iscircels,
     isequels,
     iskepels,
@@ -69,6 +82,7 @@ from tellurion.core import (
     location,
     magdiff,
     nullisland,
+    oempvt,
     obsdict1,
     observer_location,
     pvtcart,
@@ -169,7 +183,7 @@ def prepare(*args, **kwargs):
 
 
 def propagate(*args, **kwargs):
-    """Execute a prepared Orekit-backed propagation."""
+    """Propagate an initial state or evaluate a prepared propagation."""
     return _ork_attr("propagate")(*args, **kwargs)
 
 
@@ -186,6 +200,16 @@ def dragforce(*args, **kwargs):
 def siderealtime(*args, **kwargs):
     """Compute sidereal time using Orekit reference frames."""
     return _ork_attr("siderealtime")(*args, **kwargs)
+
+
+def resolve_orekit_frame(*args, **kwargs):
+    """Resolve a supported frame descriptor to an Orekit Frame."""
+    return _ork_attr("resolve_orekit_frame")(*args, **kwargs)
+
+
+def transform_pvt(*args, **kwargs):
+    """Transform a PVT state or series to a supported inertial frame."""
+    return _ork_attr("transform_pvt")(*args, **kwargs)
 
 
 def elementval(*args, **kwargs):
@@ -238,11 +262,23 @@ __all__ = [
     "__version__",
     "ElementSetT",
     "EarthObservationT",
+    "EarthLocationInput",
+    "GeodeticLocation",
+    "DragOptions",
+    "FrameDescriptor",
+    "FrameKind",
+    "ForceEnvironment",
+    "IntegratorOptions",
+    "MultibodyIntegratorOptions",
     "MeanElementSetT",
     "PVT",
     "PositionBase",
     "PositionT",
     "PositionVelocityT",
+    "PropagationDerivatives",
+    "PropagationEphemeris",
+    "PropagationResult",
+    "PropagationSample",
     "abstime",
     "allplane",
     "azelrange",
@@ -262,6 +298,7 @@ __all__ = [
     "from_array",
     "fromtime",
     "gnuserid",
+    "horizons",
     "gravconstunits",
     "hcat",
     "hstack",
@@ -281,6 +318,7 @@ __all__ = [
     "obsdict1",
     "prefunits",
     "nullisland",
+    "oempvt",
     "observer_location",
     "orekit_available",
     "prefnumabstime",
@@ -288,6 +326,7 @@ __all__ = [
     "propagate",
     "pvt",
     "pvtcart",
+    "resolve_orekit_frame",
     "quantity_to_array",
     "quantity_to_dict",
     "rev",
@@ -309,6 +348,7 @@ __all__ = [
     "timeelements",
     "time_concat",
     "timesec",
+    "transform_pvt",
     "to_array",
     "tselements",
     "tq",

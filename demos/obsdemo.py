@@ -65,6 +65,8 @@ demod.mcd_ecl.ephem = tell.propagate(demod.mcd_ecl.prep, np.linspace(0.25*u.hour
 demoa.propn.vis = Munch() # Example with numerical propagation defined in demoa
 demoa.propn.vis.events = {'altitude': 125.0*u.km, 'eclipse': [], \
                          'visibility': [tell.observer_location(eloc.mcd, "McDonald")]}
-demoa.propn.vis.prep = tell.prepare(demoa.init.pvt, 8*u.hour, demoa.propn.vis.events)
-demoa.propn.vis.ephem = tell.propagate(demoa.propn.vis.prep, np.linspace(0.25*u.hour, 8*u.hour, 32))
-demoa.propn.vis.mcdonald = demoa.propn.vis.prep['visibility']['McDonald']
+demoa.propn.vis.result = tell.propagate(
+    demoa.init.pvt, np.linspace(0.25*u.hour, 8*u.hour, 32),
+    events=demoa.propn.vis.events, propagator='numerical', output='pvt')
+demoa.propn.vis.ephem = demoa.propn.vis.result.ephemeris()
+demoa.propn.vis.mcdonald = demoa.propn.vis.result.events['visibility']['McDonald']

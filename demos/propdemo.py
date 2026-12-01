@@ -32,13 +32,43 @@ demoa.init.kep = demoa.init.pvt.kepler()  # Convert PVT to Kepler elements
 demoa.init.seekep = demoa.init.kep.elements.to_dict()  # Easier to read Kepler elements
 demoa.init.cart = demoa.init.kep.pvt()  # Convert back to Cartesian, same as demoa.init.pvt
 
+# --------- One-step propagation modes --------------
+# A sequence includes the initial state by default; scalar requests do not.
+demoa.modes = Munch()
+demoa.modes.direct = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='numerical', mode='direct', output='pvt')
+demoa.modes.initial = demoa.modes.direct.initial_state
+demoa.modes.samples = demoa.modes.direct.pvt()
+demoa.modes.table = demoa.modes.direct.ephemeris(elapsed=False)
+demoa.modes.scalar = tell.propagate(
+    demoa.init.pvt, 1*u.hour, propagator='keplerian', output='pvt')
+demoa.modes.scalar_with_initial = tell.propagate(
+    demoa.init.pvt, 1*u.hour, propagator='keplerian', include_init=True, output='pvt')
+demoa.modes.sequence_without_initial = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='keplerian', include_init=False, output='pvt')
+
+# Callback mode processes samples without retaining the series.
+def show_sample(state, derivatives):
+    print(state.time, state.position_vector)
+
+demoa.modes.callback = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='numerical', mode='callback',
+    callback=show_sample, include_init=False, output='pvt')
+
+# Ephemeris mode retains numerical interpolation data for later bounded queries.
+demoa.modes.ephemeris = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='numerical', mode='ephemeris', output='pvt')
+demoa.modes.query = demoa.modes.ephemeris.trajectory.at([12, 3]*u.min)
+
 # --------- Relative state --------------
 # Curtis 4th edition example 7.1, pp. 355-357
 curtis_ex71 = Munch()
 curtis_ex71.a_pvt = tell.pvtcart(([-266.77, 3865.8, 5426.2,
                                    -6.4836, -3.6198, 2.4156]), newyear)
+curtis_ex71.a_pvt.name = "Curtis-ex7.1 A"
 curtis_ex71.b_pvt = tell.pvtcart(([-5890.71, -2979.8, 1792.2,
                                    0.93583, -5.2403, -5.5009]), newyear)
+curtis_ex71.b_pvt.name = "Curtis-ex7.1 B"
 # Compare curtis_ex71.lvlh.cartesian with results at step 9, at the top of p. 357
 curtis_ex71.lvlh = tell.lvlh(curtis_ex71.b_pvt, curtis_ex71.a_pvt)
 curtis_ex71.ntw = tell.ntw(curtis_ex71.b_pvt, curtis_ex71.a_pvt)

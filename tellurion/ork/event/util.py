@@ -6,7 +6,9 @@ ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EventsLogger
 from org.orekit.propagation.events.handlers import ContinueOnEvent
+from org.orekit.utils import TimeStampedPVCoordinates
 
+from tellurion.core.propagation import _as_series
 from tellurion.ork import convert
 
 
@@ -21,7 +23,8 @@ def _make_evdet(propagator, detector, continue_prop=True):
     propagator.addEventDetector(loggeddet)
     return logger
 
-def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"):
+def _event_transition_table(loggers, column_label, state_labels, reftime="epoch",
+                            output_frame=None, frame_descriptor=None):
     """Create an ephemeris PVT with the event added to the aux dict"""
 
     def transition_pairs(string):
@@ -41,7 +44,20 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
         """
         loggedevents = logger.getLoggedEvents()
         if loggedevents:
-            pvt = convert._pvt([ev.getState() for ev in loggedevents])
+            states = [ev.getState() for ev in loggedevents]
+            if output_frame is not None:
+                states = [
+                    state.getPVCoordinates(output_frame) if state.isOrbitDefined()
+                    else TimeStampedPVCoordinates(
+                        state.getDate(),
+                        state.getAbsPVA().getPosition(state.getDate(), output_frame),
+                        state.getAbsPVA().getVelocity(state.getDate(), output_frame),
+                    )
+                    for state in states
+                ]
+            pvt = convert._pvt(states)
+            if frame_descriptor is not None:
+                pvt.frame = frame_descriptor
             pvt.aux = {column_label: " ".join([inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
                                    for ev in loggedevents])}
             return pvt
@@ -55,7 +71,7 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
                 if pvtl is not None:
                     pvtlist.append(pvtl)
         if pvtlist:
-            return pvtlist[0].merge(pvtlist[1:])
+            return _as_series(pvtlist[0].merge(pvtlist[1:]))
 
 def _label_positive_count(detectors, labels):
     """Determine the appropriate event label by the number of positive counts among the detectors."""

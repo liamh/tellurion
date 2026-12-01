@@ -22,9 +22,17 @@ from tellurion.core.element import (
     statefnval,
     timeelements,
 )
-from tellurion.core.geog import earthloc, nullisland, observer_location
+from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.force import DragOptions, ForceEnvironment
+from tellurion.core.integrator import IntegratorOptions, MultibodyIntegratorOptions
+from tellurion.core.propagation import (
+    PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
+)
+from tellurion.core.geog import EarthLocationInput, GeodeticLocation, earthloc, nullisland, observer_location
 from tellurion.core.geonames import elev, gnuserid, location, userid
+from tellurion.core.horizons import horizons
 from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
+from tellurion.core.oem import oempvt
 from tellurion.core.posvel import (
     PVT,
     PositionBase,
@@ -45,11 +53,23 @@ from tellurion.core.util import magdiff
 __all__ = [
     "ElementSetT",
     "EarthObservationT",
+    "EarthLocationInput",
+    "GeodeticLocation",
+    "DragOptions",
+    "ForceEnvironment",
+    "FrameDescriptor",
+    "FrameKind",
+    "IntegratorOptions",
+    "MultibodyIntegratorOptions",
     "MeanElementSetT",
     "PVT",
     "PositionBase",
     "PositionT",
     "PositionVelocityT",
+    "PropagationDerivatives",
+    "PropagationEphemeris",
+    "PropagationResult",
+    "PropagationSample",
     "azelrange",
     "circular",
     "circeltma_names",
@@ -62,6 +82,7 @@ __all__ = [
     "equinoctial",
     "equtimeelements",
     "gnuserid",
+    "horizons",
     "iscircels",
     "isequels",
     "iskepels",
@@ -71,6 +92,7 @@ __all__ = [
     "location",
     "magdiff",
     "nullisland",
+    "oempvt",
     "obsdict1",
     "observer_location",
     "pvtcart",

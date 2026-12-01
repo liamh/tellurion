@@ -16,7 +16,9 @@
 # # Propagator Comparison Tutorial
 #
 # This notebook demonstrates the four available propagators: Keplerian, Brouwer-Lyddane, DSST, and Numerical.
-# It compares their speed, accuracy, and suitability for different orbital scenarios.
+# It compares their speed and differences for different orbital scenarios.
+# The two-step API is used throughout the timings for comparable setup and
+# sampling. All four propagators also support the one-step API.
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
 # ## Setup
@@ -88,12 +90,14 @@ print(f"  inclination: {leo2['kep'].elements['inc']:.1f}")
 # %% [markdown] editable=true slideshow={"slide_type": ""}
 # ## Propagator 1: Keplerian (Two-Body)
 #
-# The fastest propagator with no perturbations. Baseline for comparison.
+# A two-body baseline. Use the same elliptical orbit for all four methods:
+# Brouwer-Lyddane's mean-element conversion does not converge for `leo2`
+# with the current Orekit implementation.
 
 # %% editable=true slideshow={"slide_type": ""}
-# Propagate LEO orbit with Keplerian
+# Propagate the elliptical orbit with Keplerian
 t0 = time.time()
-gen_kep = tell.prepare(leo2['pvt'], 1.0*u.day, propagator='keplerian')
+gen_kep = tell.prepare(vang1['pvt'], 1.0*u.day, propagator='keplerian')
 ephem_kep = tell.propagate(gen_kep, prop_medium)
 t_kep = time.time() - t0
 
@@ -106,17 +110,15 @@ print(f"Position at t=12h: {ephem_kep[6]['position']}")
 # ## Propagator 2: Brouwer-Lyddane (J2-J5 Perturbations)
 #
 # Analytic propagator with mean element theory. Much more accurate than Keplerian for perturbed orbits,
-# but still very fast. Limited to J2-J5 gravity model. For unknown reasons, this fails on `leo2`, but it works for `vang1`.
+# but still very fast. Limited to the J2-J5 gravity model.
 
 # %%
-# Propagate LEO orbit with Brouwer-Lyddane (J2-J5)
+# Propagate the same elliptical orbit with Brouwer-Lyddane (J2-J5)
 forceenv_bl = tell.setgravity(5, 0)  # J2-J5 (zonal only)
 
 t0 = time.time()
 
-# Unfortunately, this example results in a non-convergence error
-# org.orekit.errors.OrekitException: org.orekit.errors.OrekitException: unable to compute Brouwer-Lyddane mean parameters after 501 iterations
-gen_bl = tell.prepare(leo2['pvt'], 1.0*u.day, forceenv=forceenv_bl, propagator='brouwer-lyddane')
+gen_bl = tell.prepare(vang1['pvt'], 1.0*u.day, forceenv=forceenv_bl, propagator='brouwer-lyddane')
 ephem_bl = tell.propagate(gen_bl, prop_medium)
 t_bl = time.time() - t0
 
@@ -132,15 +134,17 @@ print(f"Mean position difference vs Keplerian: {np.mean(pos_diff_bl):.3f}")
 # %% [markdown] editable=true slideshow={"slide_type": ""}
 # ## Propagator 3: DSST (Semi-Analytical)
 #
-# Semi-analytical propagator combining numerical integration with perturbation averaging.
-# Excellent for long-term propagation with full gravity model. 2-10x faster than numerical integration.
+# Semi-analytical propagator combining numerical integration with perturbation
+# averaging. Performance depends on the orbit, force model, and output type.
 
 # %%
-# Propagate LEO orbit with DSST (full gravity model)
+# Propagate the same elliptical orbit with DSST (full gravity model).
+# Request osculating states to compare instantaneous Cartesian positions.
 forceenv_dsst = tell.setgravity(20, 20)  # Full 20x20 gravity model
 
 t0 = time.time()
-gen_dsst = tell.prepare(leo2['pvt'], 1.0*u.day, forceenv=forceenv_dsst, propagator='dsst')
+gen_dsst = tell.prepare(vang1['pvt'], 1.0*u.day, forceenv=forceenv_dsst,
+                        propagator='dsst', state_type='osculating')
 ephem_dsst = tell.propagate(gen_dsst, prop_medium)
 t_dsst = time.time() - t0
 
@@ -159,11 +163,11 @@ print(f"Mean position difference vs Keplerian: {np.mean(pos_diff_dsst):.3f}")
 # Full numerical integration with highest accuracy. Slowest method but best for short-term, high-precision propagation.
 
 # %%
-# Propagate LEO orbit with Numerical integration (full gravity model)
+# Propagate the same elliptical orbit with numerical integration
 forceenv_num = tell.setgravity(20, 20)  # Full 20x20 gravity model
 
 t0 = time.time()
-gen_num = tell.prepare(leo2['pvt'], 1.0*u.day, forceenv=forceenv_num, propagator='numerical')
+gen_num = tell.prepare(vang1['pvt'], 1.0*u.day, forceenv=forceenv_num, propagator='numerical')
 ephem_num = tell.propagate(gen_num, prop_medium)
 t_num = time.time() - t0
 
@@ -190,13 +194,13 @@ times = {
     'Numerical': t_num
 }
 
-print("Speed Comparison (LEO, 1 day propagation):")
+print("Speed Comparison (elliptical orbit, 1 day propagation):")
 print("-" * 50)
 for name, t in sorted(times.items(), key=lambda x: x[1]):
     ratio = t / t_kep
     print(f"{name:20s}: {t*1000:8.2f} ms  ({ratio:6.1f}x Keplerian)")
 
-print(f"\nDSST speedup over Numerical: {t_num/t_dsst:.1f}x")
+print(f"\nNumerical time / DSST time: {t_num/t_dsst:.3f}")
 
 
 # %% [markdown]
@@ -228,9 +232,9 @@ for name, diffs in errors.items():
 
 
 # %% [markdown]
-# ## Long-Term Propagation: DSST Advantage
+# ## Long-Term Propagation Comparison
 #
-# Demonstrate DSST's advantage over numerical for longer propagations (10 days)
+# Compare DSST and numerical propagation over 10 days for the LEO orbit.
 
 # %%
 print("Long-term propagation (10 days):")
@@ -238,7 +242,8 @@ print("-" * 50)
 
 # DSST for 10 days
 t0 = time.time()
-gen_dsst_long = tell.prepare(leo2['pvt'], 10.0*u.day, forceenv=forceenv_dsst, propagator='dsst')
+gen_dsst_long = tell.prepare(leo2['pvt'], 10.0*u.day, forceenv=forceenv_dsst,
+                             propagator='dsst', state_type='osculating')
 ephem_dsst_long = tell.propagate(gen_dsst_long, prop_long)
 t_dsst_long = time.time() - t0
 
@@ -251,7 +256,7 @@ ephem_num_long = tell.propagate(gen_num_long, prop_long)
 t_num_long = time.time() - t0
 
 print(f"Numerical (10 days): {t_num_long*1000:8.2f} ms")
-print(f"\nSpeedup: {t_num_long/t_dsst_long:.1f}x")
+print(f"\nNumerical time / DSST time: {t_num_long/t_dsst_long:.3f}")
 
 
 # %% [markdown]
@@ -279,7 +284,7 @@ for i in range(len(ephem_kep)):
     raan_dsst.append(kep_dsst['raan'].value)
     raan_num.append(kep_num['raan'].value)
 
-times_hours = (prop_medium.to(u.hour).value)
+times_hours = (ephem_kep.time - ephem_kep.time[0]).to_value(u.hour)
 
 # Plot RAAN evolution
 fig, ax = plt.subplots(figsize=(10, 6))
@@ -289,7 +294,7 @@ ax.plot(times_hours, raan_dsst, '^-', label='DSST', linewidth=2)
 ax.plot(times_hours, raan_num, 'd-', label='Numerical', linewidth=2)
 ax.set_xlabel('Time (hours)', fontsize=12)
 ax.set_ylabel('RAAN (degrees)', fontsize=12)
-ax.set_title('RAAN Evolution: Effect of J2 Perturbations (LEO)', fontsize=14)
+ax.set_title('RAAN Evolution: Effect of J2 Perturbations (elliptical orbit)', fontsize=14)
 ax.legend(fontsize=10)
 ax.grid(True, alpha=0.3)
 plt.tight_layout()
@@ -312,7 +317,7 @@ print(f"  Numerical:          {raan_num[-1] - raan_num[0]:+.4f}°")
 orbits = {'LEO': leo2, 'Elliptical': vang1, 'GEO': geo1}
 propagators = ['keplerian', 'brouwer-lyddane', 'dsst', 'numerical']
 forceenvs = {
-    'keplerian': None,
+    'keplerian': tell.kepleranalytic(),
     'brouwer-lyddane': tell.setgravity(5, 0),
     'dsst': tell.setgravity(20, 20),
     'numerical': tell.setgravity(20, 20)
@@ -328,8 +333,9 @@ for orbit_name, orbit_data in orbits.items():
         
         try:
             t0 = time.time()
-            gen = tell.prepare(orbit_data['pvt'], 1.0*u.day, 
-                              forceenv=forceenv, propagator=prop_type)
+            gen = tell.prepare(orbit_data['pvt'], 1.0*u.day,
+                              forceenv=forceenv, propagator=prop_type,
+                              state_type='osculating')
             ephem = tell.propagate(gen, prop_medium)
             t_exec = time.time() - t0
             
@@ -359,6 +365,12 @@ for orbit_name in orbits.keys():
         else:
             row.append("FAIL")
     print(f"{row[0]:<15} {row[1]:<15} {row[2]:<18} {row[3]:<12} {row[4]:<12}")
+
+for orbit_name in orbits:
+    for prop_type in propagators:
+        entry = results[orbit_name][prop_type]
+        if not entry['success']:
+            print(f"{orbit_name}, {prop_type}: {entry['error']}")
 
 
 # %% [markdown]
@@ -395,8 +407,8 @@ PROPAGATOR SELECTION GUIDE
    - Long-term propagation (days to weeks)
    - Full gravity model needed (tesseral harmonics)
    - Speed/accuracy tradeoff important
-   - 2-10x faster than numerical needed
-   Speed: ★★★☆☆ (2-10x slower than Keplerian, 2-10x faster than Numerical)
+   - Benchmarking confirms a suitable speed/accuracy tradeoff
+   Speed: varies with orbit, model, and output type
    Accuracy: ★★★★☆ (high)
    Duration: Weeks-months
 
@@ -429,7 +441,7 @@ DECISION TREE:
    - No perturbations: Use Keplerian
 
 4. What's your speed/accuracy requirement?
-   - Need 2-10x speedup over numerical: Use DSST
+   - Need a speedup over numerical: benchmark DSST for your case
    - Need absolute best accuracy: Use Numerical
    - Need very fast: Use Keplerian or Brouwer-Lyddane
 """)

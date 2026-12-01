@@ -1,0 +1,145 @@
+"""Immutable configuration for Earth-orbit force environments."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cached_property
+import math
+import numbers
+
+import astropy.units as u
+
+
+def _number(value, name, unit, *, positive=False):
+    if isinstance(value, u.Quantity):
+        try:
+            value = value.to_value(unit)
+        except u.UnitConversionError as exc:
+            raise ValueError(f"{name} must have units compatible with {unit}") from exc
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise ValueError(f"{name} must be a finite scalar")
+    value = float(value)
+    if not math.isfinite(value) or (value <= 0 if positive else value < 0):
+        raise ValueError(
+            f"{name} must be finite and {'positive' if positive else 'nonnegative'}"
+        )
+    return value
+
+
+@dataclass(frozen=True)
+class DragOptions:
+    """Atmospheric drag configuration; numeric area values are in m².
+
+    The selection flags request derivatives with respect to the corresponding
+    parameter when supported by the propagator.
+    """
+
+    model: str = "hp"
+    coefficient: float = 1.0
+    area: float = 1.0
+    coefficient_selected: bool = False
+    area_selected: bool = False
+
+    def __post_init__(self):
+        if self.model not in ("hp", "dtm", "msis"):
+            raise ValueError("drag model must be 'hp', 'dtm', or 'msis'")
+        object.__setattr__(
+            self,
+            "coefficient",
+            _number(self.coefficient, "coefficient", u.dimensionless_unscaled),
+        )
+        object.__setattr__(self, "area", _number(self.area, "area", u.m**2))
+        if not isinstance(self.coefficient_selected, bool) or not isinstance(
+            self.area_selected, bool
+        ):
+            raise ValueError("drag parameter selection flags must be bool")
+
+
+@dataclass(frozen=True)
+class ForceEnvironment(Mapping):
+    """Earth-orbit or multibody point-mass force configuration.
+
+    ``gravity_degree`` and ``gravity_order`` select the Earth gravity field;
+    ``mass`` is in kg when given as a number. Set both gravity values to
+    None for the analytic two-body environment used by ``kepleranalytic``.
+    ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
+    a nonempty sequence of unique Orekit body names, or None for Earth-orbit
+    propagation. Point masses cannot be combined with Earth harmonics or drag.
+    ``earth_model`` selects the Earth reference ellipsoid used for ground
+    locations and events: ``"iers2010"`` (default) or ``"wgs84"``.
+
+    The object is immutable. Legacy dictionary keys can be read for
+    compatibility, but are not the configuration API and cannot be assigned.
+    Numerical controls, propagation mode and events are configured separately.
+    """
+
+    gravity_degree: int | None = 0
+    gravity_order: int | None = 0
+    mass: float = 100.0
+    drag: DragOptions | None = None
+    point_mass_bodies: tuple[str, ...] | None = None
+    earth_model: str = "iers2010"
+
+    def __post_init__(self):
+        if self.earth_model not in ("iers2010", "wgs84"):
+            raise ValueError("earth_model must be 'iers2010' or 'wgs84'")
+        degree, order = self.gravity_degree, self.gravity_order
+        if (degree is None) != (order is None):
+            raise ValueError(
+                "gravity_degree and gravity_order must both be set or both be None"
+            )
+        if degree is not None:
+            if (
+                isinstance(degree, bool)
+                or not isinstance(degree, numbers.Integral)
+                or isinstance(order, bool)
+                or not isinstance(order, numbers.Integral)
+                or degree < 0
+                or order < 0
+                or order > degree
+            ):
+                raise ValueError(
+                    "gravity degree and order must be integers with 0 <= order <= degree"
+                )
+            object.__setattr__(self, "gravity_degree", int(degree))
+            object.__setattr__(self, "gravity_order", int(order))
+        object.__setattr__(
+            self, "mass", _number(self.mass, "mass", u.kg, positive=True)
+        )
+        if self.drag is not None and not isinstance(self.drag, DragOptions):
+            raise TypeError("drag must be a DragOptions instance or None")
+        if self.drag is not None and degree is None:
+            raise ValueError("drag requires a gravity field environment")
+        if self.point_mass_bodies is not None:
+            bodies = self.point_mass_bodies
+            if isinstance(bodies, str):
+                raise ValueError("point_mass_bodies must be a nonempty sequence of names")
+            bodies = tuple(bodies)
+            if not bodies or any(not isinstance(b, str) or not b.strip() for b in bodies):
+                raise ValueError("point_mass_bodies must be a nonempty sequence of names")
+            bodies = tuple(b.strip() for b in bodies)
+            if len({b.casefold() for b in bodies}) != len(bodies):
+                raise ValueError("point_mass_bodies must not contain duplicates")
+            if self.drag is not None or degree not in (None, 0):
+                raise ValueError("point-mass bodies cannot be combined with Earth harmonics or drag")
+            object.__setattr__(self, "point_mass_bodies", bodies)
+
+    @cached_property
+    def _resolved_view(self):
+        from tellurion.ork.force import _build_environment
+
+        if self.point_mass_bodies is not None:
+            raise ValueError("multibody environments cannot be represented as legacy dictionaries")
+        return _build_environment(self)
+
+    @cached_property
+    def _legacy_values(self):
+        return self._resolved_view.to_legacy()
+
+    def __getitem__(self, key):
+        return self._legacy_values[key]
+
+    def __iter__(self):
+        return iter(self._legacy_values)
+
+    def __len__(self):
+        return len(self._legacy_values)

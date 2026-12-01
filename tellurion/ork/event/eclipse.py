@@ -27,11 +27,11 @@ def _mkdetlog(events, propagator, forceenv, occluder="earth"):
         """Make an eclipse detector for either umbra (`umbra=True`) or
         penumbra (`umbra=False`) and add it to the `propagator`."""
         if umbra:
-            detector = EclipseDetector(forceenv["sun"], forceenv["sunrad"].si.value, \
-                                               forceenv[occluder]).withUmbra()
+            detector = EclipseDetector(forceenv.sun, forceenv.sun_radius.si.value, \
+                                               forceenv.body(occluder)).withUmbra()
         else:
-            detector = EclipseDetector(forceenv["sun"], forceenv["sunrad"].si.value, \
-                                               forceenv[occluder]).withPenumbra()
+            detector = EclipseDetector(forceenv.sun, forceenv.sun_radius.si.value, \
+                                               forceenv.body(occluder)).withPenumbra()
         return (detector, util._make_evdet(propagator, detector, True))
 
     umbra_penumbra = events[_column_label]
@@ -51,7 +51,9 @@ def _mkdetlog(events, propagator, forceenv, occluder="earth"):
 def _gentrans(detlogs, generator, reftime, output):
     """Generate eclipse transitions."""
     def transtable(loggers, state_chars, reftime, output):
-        pvt = util._event_transition_table(loggers, _column_label, state_chars, reftime)
+        pvt = util._event_transition_table(
+            loggers, _column_label, state_chars, reftime,
+            generator.get("event output frame"), generator.get("event frame descriptor"))
         if output=="pvt":
             return pvt
         elif hasattr(pvt,"ephemeris"):

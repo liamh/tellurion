@@ -75,13 +75,30 @@ tell.allplane(demoa.init.kep.elements.to_dict())
 # ### Analytical Kepler propagator
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
-# In this section, we propagate the previous state `demoa.init.pvt` using an analytical two-body propagator and store the computation in `demoa.propa`. The ephemeris table includes the initial state (this is the default but is shown explicitly here) and shows both the time from epoch and the elapsed time from the previous time step.
+# Propagate the previous state using an analytical two-body propagator. A
+# sequence of requested times includes the initial state by default.
 
 # %% editable=true slideshow={"slide_type": ""}
 demoa.propa = Munch()
-demoa.propa.gen = tell.prepare(demoa.init.pvt, 1*u.day, forceenv=tell.kepleranalytic())
-demoa.propa.ephem = tell.propagate(demoa.propa.gen, prop5m1h, include_init=True)
+demoa.propa.result = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='keplerian', output='pvt')
+demoa.propa.pvt = demoa.propa.result.pvt()
+demoa.propa.ephem = demoa.propa.result.ephemeris()
 demoa.propa.ephem
+
+# %% [markdown]
+# `result.initial_state` is always available. Scalar requests omit it from the
+# samples by default; `include_init=True` includes it, while
+# `include_init=False` excludes it for a sequence.
+
+# %%
+scalar = tell.propagate(demoa.init.pvt, 1*u.hour, propagator='keplerian', output='pvt')
+scalar_with_initial = tell.propagate(
+    demoa.init.pvt, 1*u.hour, propagator='keplerian', include_init=True, output='pvt')
+series_without_initial = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='keplerian', include_init=False, output='pvt')
+print(scalar.initial_state.time, scalar.final_state.time)
+print(len(scalar_with_initial.pvt().time), len(series_without_initial.pvt().time))
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
 # To get the full vectors, get the `'position'` or `'velocity'` columns explicitly (the suppression of the middle component of the vectors is a limitation of AstroPy that will [fixed soon](https://github.com/astropy/astropy/pull/19123)).
@@ -105,19 +122,14 @@ demoa.propa.altperapo
 # %%
 demoa.propa.eclipse = Munch()
 demoa.propa.eclipse.events = {'altitude': 125.0*u.km, 'eclipse': [True, True], 'visibility': []}
-demoa.propa.eclipse.genevpvt = tell.prepare(demoa.init.pvt, 8*u.hour, demoa.propa.eclipse.events, output='pvt')
-demoa.propa.eclipse.suntrans = demoa.propa.eclipse.genevpvt['sun transition'].ephemeris()
-
-
-# %%
-demoa.propa.eclipse = Munch()
-demoa.propa.eclipse.events = {'altitude': 125.0*u.km, 'eclipse': [True, True], 'visibility': []}
-demoa.propa.eclipse.genevpvt = tell.prepare(demoa.init.pvt, 8*u.hour, demoa.propa.eclipse.events, forceenv=tell.kepleranalytic(), output='pvt')
-demoa.propa.eclipse.suntrans = demoa.propa.eclipse.genevpvt['sun transition'].ephemeris()
+demoa.propa.eclipse.result = tell.propagate(
+    demoa.init.pvt, 8*u.hour, events=demoa.propa.eclipse.events,
+    propagator='keplerian', output='pvt')
+demoa.propa.eclipse.suntrans = demoa.propa.eclipse.result.events['sun transition'].ephemeris()
 demoa.propa.eclipse.suntrans
 
 # %% [markdown]
-# The `[True, True]` argument in the `events` dictionary for `'eclipse'` indicates we would like to see both umbra and penumbra events. Notice the time in umbra is around 8 or 9 seconds, as this is a low-earth orbit. 
+# The `[True, True]` value for `'eclipse'` requests both umbra and penumbra transitions.
 
 # %% [markdown]
 # ### Numerical propagator
@@ -129,17 +141,40 @@ demoa.propa.eclipse.suntrans
 demoa.propn = Munch()
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
-# Make the propagation generator, which is necessary to create an ephemeris. A maximum time must be specified; we will make it 1 day.
+# Direct mode returns the requested samples without keeping numerical
+# interpolation steps. The table is created only when requested.
 
 # %%
-demoa.propn.gen = tell.prepare(demoa.init.pvt, 1*u.day)
+demoa.propn.result = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='numerical', mode='direct', output='pvt')
 
 # %% [markdown]
 # Propagate for 1 hour in 5 minute steps, and include the initial state in the ephemeris table; note the middle (`Y`) value for the position and velocity vectors has been elided, but it is present 
 
 # %%
-demoa.propn.ephem = tell.propagate(demoa.propn.gen, prop5m1h, True)
+demoa.propn.ephem = demoa.propn.result.ephemeris()
 demoa.propn.ephem
+
+# %% [markdown]
+# For large sample series, callback mode processes each reached sample without
+# retaining the series. Use ephemeris mode instead for repeated queries at
+# additional times, at the cost of storing numerical interpolation data.
+# Callback mode cannot subsequently return a sample table.
+
+# %%
+def consume(state, derivatives):
+    print(state.time, state.position_vector)
+
+callback_result = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='numerical', mode='callback',
+    callback=consume, include_init=False, output='pvt')
+print(callback_result.final_state.time, callback_result.termination_reason)
+
+trajectory_result = tell.propagate(
+    demoa.init.pvt, prop5m1h, propagator='numerical', mode='ephemeris',
+    output='pvt')
+sample = trajectory_result.trajectory.at([12, 3]*u.min)
+print(sample.states.time)
 
 # %% [markdown]
 # Let's look at the difference between the and numerical results using the function `magdiff()` that computes the magnitude of the difference between two vectors.
@@ -156,7 +191,7 @@ demoa.propa.andiff
 # ## Data at single points
 
 # %% [markdown]
-# This section shows how to get single-point propagation data. In the first computation, propagate to 12 hours with the previously-defined generator, which is within the maximum allowable time of 1 day for this generator.
+# This section shows how to get individual states from the sampled series.
 
 # %% [markdown]
 # Find the state at step 5. The function `.pvt()` converts the ephemeris table into a `PositionVelocityT` object, and `.to_dict()` in the last step is to make the elements result easier to read.

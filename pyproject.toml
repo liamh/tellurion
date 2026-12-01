@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tellurion"
-version = "0.1.1"
+version = "0.1.2"
 description = "Astrodynamics and satellite navigation using Orekit and AstroPy"
 authors = [{name = "Liam Healy"}]
 readme = "README.md"
@@ -24,7 +24,7 @@ dependencies = [
     "astropy>=8.0",
     "numpy>=1.20",
     "jdk4py",
-    "orekit-jpype",
+    "orekit-jpype>=12.1",
     "funcy",
     "pandas",
     "spacetrack",
@@ -37,6 +37,16 @@ dependencies = [
 # HDF5 serialization support
 hdf5 = [
     "astropy-hdf5io>=0.1.0",
+]
+
+# CCSDS Orbit Ephemeris Message reader
+oem = [
+    "oem>=0.4.5",
+]
+
+# JPL Horizons state-vector queries
+horizons = [
+    "astroquery>=0.4.7",
 ]
 
 # Documentation dependencies
@@ -97,6 +107,7 @@ python_functions = ["test_*"]
 addopts = "-p no:faulthandler -v --tb=short"
 markers = [
     "hdf5: tests requiring astropy-hdf5io (deselect with '-m not hdf5')",
+    "propagation_fast: short propagation refactor and regression tests",
 ]
 
 # Check/fix formatting and style for a single file
