@@ -1306,8 +1306,9 @@ How it works
   and results are tagged with their frame and may be requested in any
   supported frame with ``frame=``.  Supported frames are Earth-centered
   ``FrameDescriptor("Earth", "EME2000")``, ``FrameDescriptor("Earth", "GCRF")``,
-  and barycentric
-  ``FrameDescriptor("Solar System Barycenter", "ICRF")``.
+  barycentric ``FrameDescriptor("Solar System Barycenter", "ICRF")`` and
+  Moon-centered ICRF, lunar equator/node and body-oriented frames; see
+  :ref:`posvel-frames`.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
@@ -1488,10 +1489,8 @@ Tuning and limitations
   multibody sequence must be monotonic and entirely on one side of the initial
   epoch, allowing backwards propagation with decreasing times. Ephemeris
   queries may be in any order within the resulting bounds.
-* Descriptors that Tellurion cannot resolve (Moon-centered frames and
-  Horizons or OEM frames other than Earth/GCRF, Earth/EME2000 and barycentric
-  ICRF) raise ``ValueError``
-  rather than being guessed.
+* Descriptors that Tellurion cannot resolve raise ``ValueError`` rather than
+  being guessed; see :ref:`posvel-frames` for the supported frames.
 * Earth-orbit force environments do not make the ordinary propagators
   barycentric multibody propagators.
 * Orekit data (ephemerides, in particular DE) must be installed; see

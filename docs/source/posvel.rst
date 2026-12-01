@@ -160,10 +160,10 @@ its origin is Earth and its axes are ICRF-aligned.
 Orekit Frame Resolution and Transformation
 ------------------------------------------
 
-Tellurion resolves Earth-centered GCRF and EME2000 and solar-system-barycentric ICRF
-descriptors to Orekit frames. A PVT with a supported descriptor can be
-transformed at its epoch, including the frame-origin translation and its
-contribution to velocity. In Orekit, GCRF and ICRF have aligned axes but
+Tellurion resolves Earth-centered GCRF and EME2000, solar-system-barycentric
+ICRF, and the Moon-centered frames below. A PVT with a supported descriptor can
+be transformed at its epoch, including the frame-origin translation, axis
+rotation, and their contributions to velocity. In Orekit, GCRF and ICRF have aligned axes but
 different origins; GCRF and EME2000 share Earth's center but differ by a
 small frame-bias rotation. Merely changing a descriptor does not transform
 coordinates::
@@ -177,10 +177,34 @@ coordinates::
     barycentric_state = tell.transform_pvt(earth_state, barycentric_icrf)
     earth_state_again = tell.transform_pvt(barycentric_state, earth_eme2000)
 
+The Moon-centered frames are::
+
+    moon_icrf = tell.FrameDescriptor("Moon", "ICRF")
+    moon_equator = tell.FrameDescriptor(
+        "Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM)
+    moon_fixed = tell.FrameDescriptor(
+        "Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
+    lunar_state = tell.transform_pvt(barycentric_state, moon_equator)
+
+``moon_icrf`` has fixed ICRF-aligned axes and a translating lunar origin.
+``moon_equator`` is Orekit's Moon/inertial frame: its Z axis follows the
+IAU lunar pole, and X follows the normalized cross product of the ICRF Z
+axis and that pole. ICRF Z is close to, but differs by frame bias from, the
+Earth mean pole of J2000 used in the JPL IAU-node-of-epoch definition; neither
+is the instantaneous terrestrial rotation axis.
+The lunar pole and node vary with time, including the approximately 18.6-year
+term, so this frame is not strictly inertial even though Orekit labels it
+pseudo-inertial. ``CUSTOM`` makes that distinction explicit. ``moon_fixed``
+is Orekit's IAU Moon body-oriented frame. Its orientation is not necessarily
+the principal-axis or mean-Earth frame of a particular gravity dataset.
+Moon-centered Horizons states with ``refplane="earth"`` have the equivalent
+``ICRF/Earth-equator`` descriptor and resolve to ``moon_icrf``.
+
 Use :func:`~tellurion.resolve_orekit_frame` to resolve a descriptor directly.
-Unsupported origins, axes, and non-inertial frame kinds are rejected rather
-than inferred. Orekit and its data must be initialized before either helper
-is used.
+Unsupported origins, axes and frame kinds are rejected rather than inferred.
+Orekit ephemerides are required for Moon-origin transformations. Frame
+support does not yet enable lunar central-body propagation or lunar orbital
+element conversion; Earth-orbit helpers reject states with mismatched frames.
 
 Coordinate Systems
 ==================

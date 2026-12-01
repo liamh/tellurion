@@ -64,6 +64,7 @@ ensure_orekit_initialized()
 
 import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
+from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.frames import FramesFactory
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import PropagationType, SpacecraftState
@@ -92,7 +93,7 @@ from tellurion.ork.element import (
 )
 
 from . import convert, force, jacobian
-from .frame import resolve_orekit_frame
+from .frame import _validate_pvt_frame, resolve_orekit_frame
 from .event import prop as event
 
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
@@ -277,11 +278,25 @@ def _convert_to_orbit(state, forceenv):
 def _cartorb(pvt, forceenv):
     """Convert the PositionVelocityT state to an Orekit CartesianOrbit"""
     forceenv = force._view_environment(forceenv)
+    _validate_pvt_frame(pvt, forceenv.celestial_frame)
     return CartesianOrbit(
         convert._tspvc(pvt),
         forceenv.celestial_frame,
         forceenv.earth_mu.si.value,
     )
+
+
+def _moon_cartorb(pvt, gravity=None):
+    """Build a Moon-centered orbit; a supplied provider must be lunar."""
+    if not isinstance(pvt, PositionVelocityT) or not pvt.isscalar:
+        raise ValueError("Moon-centered orbit requires a scalar PVT")
+    if pvt.frame is None or pvt.time is None:
+        raise ValueError("Moon-centered orbit requires a frame and epoch")
+    frame = resolve_orekit_frame(FrameDescriptor("Moon", "ICRF"))
+    _validate_pvt_frame(pvt, frame)
+    mu = CelestialBodyFactory.getMoon().getGM() if gravity is None else gravity.getMu()
+    return CartesianOrbit(convert._tspvc(pvt), frame, mu)
+
 
 def _build_keplerian(initstate, forceenv):
     """Construct a Keplerian propagator without propagating it."""
