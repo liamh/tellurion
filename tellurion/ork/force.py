@@ -164,6 +164,10 @@ def kepleranalytic(*, earth_model="iers2010"):
 
 def _build_environment(environment):
     """Build fresh Orekit objects for an immutable force configuration."""
+    if environment.central_body != "Earth":
+        raise ValueError("Moon-centered force environments are not yet supported")
+    if environment.gravity_model is not None:
+        raise ValueError("explicit gravity models are not yet supported")
     degree = environment.gravity_degree
     order = environment.gravity_order
     eg = GravityFieldFactory.getNormalizedProvider(

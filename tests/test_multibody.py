@@ -249,7 +249,12 @@ def test_unsupported_multibody_events_are_rejected(leo_eci, events):
 
 
 @pytest.mark.parametrize("target", [EARTH_EME2000, SSB_ICRF,
-                                    tell.FrameDescriptor("Earth", "GCRF")])
+                                    tell.FrameDescriptor("Earth", "GCRF"),
+                                    tell.FrameDescriptor("Moon", "ICRF"),
+                                    tell.FrameDescriptor("Moon", "OREKIT_MOON_EQUATOR",
+                                                         tell.FrameKind.CUSTOM),
+                                    tell.FrameDescriptor("Moon", "IAU_MOON",
+                                                         tell.FrameKind.BODY_FIXED)])
 @pytest.mark.parametrize("direction", [1, -1])
 def test_multibody_stm_matches_finite_differences(leo_eci, target, direction):
     base = tell.transform_pvt(leo_eci, target)

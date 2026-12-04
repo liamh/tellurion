@@ -758,6 +758,16 @@ attributes cannot be assigned. Do not mutate objects obtained through legacy
 keys: propagation builds fresh objects from the typed configuration. Prefer
 the typed attributes for new code.
 
+``central_body`` defaults to ``"Earth"``. ``"Moon"`` may also be specified
+in a configuration, along with an optional nonempty ``gravity_model`` name,
+but Moon-centered propagation and explicit gravity model selection are not
+implemented yet. Resolving or propagating with either raises ``ValueError``;
+no Earth gravity model is substituted. Moon configurations cannot request
+Earth atmospheric drag or the separate barycentric ``point_mass_bodies`` mode.
+An unset ``gravity_model`` preserves the existing Earth model selection.
+For barycentric point-mass propagation, the default ``central_body`` does not
+select an attraction center; the listed bodies determine the forces.
+
 ``earth_model`` selects the Earth reference ellipsoid used for ground
 locations, visibility, Earth eclipse and altitude termination. The default is
 ``"iers2010"``; ``"wgs84"`` selects the WGS84 reference ellipsoid. Both use
@@ -1296,8 +1306,9 @@ How it works
   and results are tagged with their frame and may be requested in any
   supported frame with ``frame=``.  Supported frames are Earth-centered
   ``FrameDescriptor("Earth", "EME2000")``, ``FrameDescriptor("Earth", "GCRF")``,
-  and barycentric
-  ``FrameDescriptor("Solar System Barycenter", "ICRF")``.
+  barycentric ``FrameDescriptor("Solar System Barycenter", "ICRF")`` and
+  Moon-centered ICRF, lunar equator/node and body-oriented frames; see
+  :ref:`posvel-frames`.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
@@ -1478,10 +1489,8 @@ Tuning and limitations
   multibody sequence must be monotonic and entirely on one side of the initial
   epoch, allowing backwards propagation with decreasing times. Ephemeris
   queries may be in any order within the resulting bounds.
-* Descriptors that Tellurion cannot resolve (Moon-centered frames and
-  Horizons or OEM frames other than Earth/GCRF, Earth/EME2000 and barycentric
-  ICRF) raise ``ValueError``
-  rather than being guessed.
+* Descriptors that Tellurion cannot resolve raise ``ValueError`` rather than
+  being guessed; see :ref:`posvel-frames` for the supported frames.
 * Earth-orbit force environments do not make the ordinary propagators
   barycentric multibody propagators.
 * Orekit data (ephemerides, in particular DE) must be installed; see

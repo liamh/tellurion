@@ -22,6 +22,7 @@ from org.orekit.orbits import (
 from tellurion.astro import units
 from tellurion.core import element, posvel
 from tellurion.ork import convert, force
+from tellurion.ork.frame import _validate_pvt_frame
 
 ###########################################
 #### Element values from orbital state ####
@@ -191,6 +192,7 @@ def _keplerianorbit(
     elif type(oes) is KeplerianOrbit:
         return oes
     elif type(oes) is posvel.PositionVelocityT:
+        _validate_pvt_frame(oes, forceenv.celestial_frame)
         co = CartesianOrbit(
             convert._tspvc(oes),
             forceenv.celestial_frame,
@@ -317,6 +319,7 @@ def _equinoctialorbit(oes, forceenv=force.deffe):
     elif type(oes) is EquinoctialOrbit:
         return oes
     elif type(oes) is posvel.PositionVelocityT:
+        _validate_pvt_frame(oes, forceenv.celestial_frame)
         co = CartesianOrbit(
             convert._tspvc(oes),
             forceenv.celestial_frame,
@@ -382,6 +385,7 @@ def _circularorbit(oes, forceenv=force.deffe):
     elif type(oes) is CircularOrbit:
         return oes
     elif type(oes) is posvel.PositionVelocityT:
+        _validate_pvt_frame(oes, forceenv.celestial_frame)
         co = CartesianOrbit(
             convert._tspvc(oes),
             forceenv.celestial_frame,
@@ -434,6 +438,7 @@ def _circorb_from_components(oes, epoch, fe=force.deffe):
 def _kepler(object, forceenv=force.deffe, mean_time_element=True):  # Add prefunits
     """The Kepler element set from the Cartesian PVT or equivalent"""
     forceenv = force._view_environment(forceenv)
+    _validate_pvt_frame(object, forceenv.celestial_frame)
     co = CartesianOrbit(
         convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
     )
@@ -450,6 +455,7 @@ def _kepler(object, forceenv=force.deffe, mean_time_element=True):  # Add prefun
 def _equinoctial(object, forceenv=force.deffe, mean_time_element=True):
     """The equinoctial element set from the Cartesian PVT or equivalent."""
     forceenv = force._view_environment(forceenv)
+    _validate_pvt_frame(object, forceenv.celestial_frame)
     co = CartesianOrbit(
         convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
     )
@@ -463,6 +469,7 @@ def _equinoctial(object, forceenv=force.deffe, mean_time_element=True):
 def _circular(object, forceenv=force.deffe, mean_time_element=True):
     """The circular element set from the Cartesian PVT or equivalent."""
     forceenv = force._view_environment(forceenv)
+    _validate_pvt_frame(object, forceenv.celestial_frame)
     co = CartesianOrbit(
         convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
     )
