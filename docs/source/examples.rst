@@ -5,8 +5,8 @@ Follow these notebooks in the documentation, open them in Google Colab, or
 download them to run locally. Each is independent; for local setup, see
 :doc:`installation`.
 
-Getting started
----------------
+Orbital State
+-------------
 
 :doc:`tutorials/orbital_state_conversion`
    Create orbital states and convert between state representations and elements.
