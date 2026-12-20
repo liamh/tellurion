@@ -68,7 +68,7 @@ events = {
 # %% [markdown]
 # ## Propagate and inspect the STM
 #
-# The STM is the derivative `Phi(t, t0) = d x(t) / d x(t0)`. For a small
+# The STM is the derivative $\Phi(t, t_0) = \frac{\partial x(t)}{\partial x(t_0)}$. For a small
 # initial-state change, `delta_x(t) ≈ Phi(t, t0) @ delta_x(t0)`. Orekit starts
 # the STM at the identity matrix and computes it along the nominal trajectory.
 # Request it with `events["stm"] = True`.
