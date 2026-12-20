@@ -254,6 +254,55 @@ the fixed stop epoch; they do not include event-time sensitivity. If neither
 STM nor parameter derivatives are requested, these values are ``None``; if
 only one is selected, the other matrix field is ``None``.
 
+The following table applies to **one-step** propagation. Parameter-Jacobian
+support, where available, applies to all three modes.
+
+.. list-table:: One-step derivative support
+   :header-rows: 1
+   :widths: 23 14 14 14 35
+
+   * - Propagator
+     - Direct STM
+     - Callback STM
+     - Ephemeris STM
+     - Parameter Jacobian
+   * - Keplerian
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - Numerical
+     - Yes
+     - Yes
+     - Yes
+     - Selected drag parameters
+   * - Brouwer-Lyddane
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - Multibody
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - DSST
+     - No
+     - No
+     - No
+     - No
+   * - SGP4
+     - No
+     - No
+     - No
+     - No
+
+In direct mode, derivatives are returned for reached samples; callback mode
+delivers them to the callback without retaining the series. Ephemeris mode
+returns derivatives for reached samples and permits later bounded queries.
+The two-step workflow instead exposes final derivatives on the prepared
+generator; see :ref:`prop-two-step-stm`.
+
 One-step DSST and SGP4 reject STM and selected drag-parameter Jacobian
 requests. DSST's currently exposed matrices have not produced reliable
 osculating Cartesian sensitivities in finite-difference checks, and SGP4's
@@ -1012,6 +1061,8 @@ Astropy and Orekit use different ellipsoids. Cartesian coordinates are
 assumed to be in Orekit's terrestrial frame; no datum or epoch transformation
 is performed. These location types and conversions also apply to Orekit-backed
 station and observation calculations.
+
+.. _prop-two-step-stm:
 
 State Transition Matrix (STM)
 -----------------------------
