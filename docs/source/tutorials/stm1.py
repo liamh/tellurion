@@ -153,6 +153,41 @@ print("Final position standard deviations [m]:", np.sqrt(np.diag(P)[:3]))
 print("Final velocity standard deviations [m/s]:", np.sqrt(np.diag(P)[3:]))
 
 # %% [markdown]
+# ## Compute a multibody STM
+#
+# For [multibody propagation](https://tellurion.readthedocs.io/en/production/prop.html#multibody-cislunar-and-interplanetary-propagation),
+# give the initial state a frame descriptor and select the point-mass bodies.
+# Here the input is Earth-centered EME2000 and the requested output frame is
+# Earth-centered GCRF.
+#
+# The one-step STM's rows describe the output state and its columns the
+# initial state, **both in the selected output frame**, at their respective
+# epochs. With the two-step interface, the generator's final STM is instead
+# in solar-system-barycentric ICRF, even if its sampled states are requested
+# in another frame. Both matrices use SI Cartesian coordinates.
+
+# %%
+eme2000 = tell.FrameDescriptor("Earth", "EME2000")
+gcrf = tell.FrameDescriptor("Earth", "GCRF")
+multibody_initial = tell.pvtcart(
+    (initial.position_vector, initial.velocity_vector), initial.time, frame=eme2000,
+)
+multibody_env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
+multibody = tell.propagate(
+    multibody_initial, [30, 60] * u.min, forceenv=multibody_env,
+    events={"stm": True}, mode="ephemeris", frame=gcrf,
+    include_init=False, output="pvt",
+)
+print("One-step STM frame:", multibody.derivatives.frame)
+print("One-step STM reference and sample times:",
+      multibody.derivatives.reference_time, multibody.derivatives.time)
+print("One-step STM shape:", multibody.derivatives.stm.shape)
+
+gen = tell.prepare(multibody_initial, 1 * u.hour, forceenv=multibody_env,
+                   events={"stm": True})
+print("Two-step barycentric final STM shape:", gen["final"]["stm"].shape)
+
+# %% [markdown]
 # ## Inspect a force-parameter Jacobian
 #
 # A parameter Jacobian is different from the STM: its columns describe
@@ -185,8 +220,5 @@ print("Queried parameter Jacobian:", drag_query.derivatives.parameter_jacobian)
 # requested. At an altitude stop they are evaluated at a fixed stop time and
 # do not include event-time sensitivity.
 #
-# For multibody propagation, one-step STM rows and columns use the selected
-# output frame at their respective epochs. The two-step generator stores its
-# final STM in barycentric ICRF. Consult the
-# [propagation guide](https://tellurion.readthedocs.io/en/production/prop.html)
+# Consult the [multibody propagation guide](https://tellurion.readthedocs.io/en/production/prop.html#multibody-cislunar-and-interplanetary-propagation)
 # for supported frames, modes, and derivative limitations.
