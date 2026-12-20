@@ -1027,11 +1027,54 @@ class TestDSSSTPropagator:
         assert np.linalg.norm((actual.position_vector - reference.position_vector)
                               .to_value(u.m)) < 1000
 
-    def test_dsst_drag_force(self, leo1):
-        forceenv = tell.dragforce(tell.setgravity(2, 0))
-        gen = tell.prepare(leo1["pvt"], 10 * u.min, forceenv=forceenv,
-                           propagator="dsst", state_type="osculating")
-        assert tell.propagate(gen, 5 * u.min, include_init=False, output="pvt") is not None
+    @pytest.mark.propagation_fast
+    @pytest.mark.parametrize("degree,order", [(2, 0), (4, 0), (4, 4)])
+    @pytest.mark.parametrize("state_type", ["mean", "osculating"])
+    def test_dsst_drag_force(self, leo1, degree, order, state_type):
+        gravity = tell.setgravity(degree, order)
+        with_drag = tell.dragforce(gravity, "hp", dragcoef=2.2, dragarea=20.0)
+        duration = 1 * u.hour
+
+        def propagate(forceenv, propagator, state_type):
+            gen = tell.prepare(leo1["pvt"], duration, forceenv=forceenv,
+                               propagator=propagator, state_type=state_type)
+            return tell.propagate(gen, duration, include_init=False, output="pvt")
+
+        actual = propagate(with_drag, "dsst", state_type)
+        no_drag = propagate(gravity, "dsst", state_type)
+        assert abs((actual.time - leo1["pvt"].time - duration).to_value(u.s)) < 1e-6
+        assert np.isfinite(actual.position_vector.to_value(u.m)).all()
+        assert np.isfinite(actual.velocity_vector.to_value(u.m / u.s)).all()
+        drag_effect = np.linalg.norm(
+            (actual.position_vector - no_drag.position_vector).to_value(u.m)
+        )
+        assert drag_effect > 100
+
+        if state_type == "osculating":
+            reference = propagate(with_drag, "numerical", "osculating")
+            position_error = np.linalg.norm(
+                (actual.position_vector - reference.position_vector).to_value(u.m)
+            )
+            assert position_error < 200
+
+    @pytest.mark.propagation_fast
+    def test_dsst_drag_legacy_environment(self, leo1):
+        from tellurion.ork import force
+
+        typed = tell.dragforce(tell.setgravity(2, 0), "hp", 2.2, 20.0)
+        legacy = force._resolve_environment(typed).to_legacy()
+        results = []
+        for environment in (typed, legacy):
+            gen = tell.prepare(leo1["pvt"], 10 * u.min, forceenv=environment,
+                               propagator="dsst", state_type="osculating")
+            results.append(
+                tell.propagate(gen, 10 * u.min, include_init=False, output="pvt")
+            )
+        np.testing.assert_allclose(
+            results[0].position_vector.to_value(u.m),
+            results[1].position_vector.to_value(u.m),
+            rtol=0, atol=1e-3,
+        )
 
     def test_dsst_leo1_pvt(self, leo1):
         """Propagate LEO orbit with DSST (PVT)."""

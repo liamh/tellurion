@@ -15,9 +15,26 @@
 # %% [markdown]
 # # Lambert transfer tutorial
 #
+# [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/lambert1.ipynb)
+#
 # This notebook demonstrates practical use of `tell.lambert` for a single-revolution transfer,
 # validation against a propagated endpoint, and short-way versus long-way solutions.
+# Run the cells in order. In Colab, use **File → Save a copy in Drive** to
+# save changes; elsewhere, install Tellurion using the
+# [installation guide](https://tellurion.readthedocs.io/en/production/installation.html).
 #
+
+# %% tags=["remove-cell"]
+#@title Install Tellurion in Colab { display-mode: "form" }
+import os
+import sys
+import subprocess
+
+if "google.colab" in sys.modules or "COLAB_RELEASE_TAG" in os.environ:
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
+        check=True,
+    )
 
 # %% [markdown]
 # ## Setup

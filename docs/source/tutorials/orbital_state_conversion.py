@@ -11,34 +11,26 @@
 # ---
 
 # %% [markdown]
-# # Run this tutorial in Colab
+# # Representation and conversion of orbital state
 #
-# [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](
-# https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state_conversion.ipynb
-# )
+# [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state_conversion.ipynb)
 #
-# If you want to edit and save, use **File → Save a copy in Drive**.
+# Run all cells in order. In Colab, use **File → Save a copy in Drive** to
+# save changes; the first cell installs Tellurion.
 
-# %%
+# %% tags=["remove-cell"]
+#@title Install Tellurion in Colab { display-mode: "form" }
+import os
 import sys
 import subprocess
 
-if "google.colab" in sys.modules:
+if "google.colab" in sys.modules or "COLAB_RELEASE_TAG" in os.environ:
     subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-q",
-            "tellurion",
-        ],
+        [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
         check=True,
     )
 
 # %% [markdown]
-# # Representation and conversion of orbital state
-#
 # This tutorial shows how to create a {py:class}`~tellurion.PositionVelocityT`
 # in Cartesian or spherical form and convert it to {py:class}`~tellurion.ElementSetT`,
 # and vice versa.

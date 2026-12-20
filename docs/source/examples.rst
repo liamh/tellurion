@@ -1,14 +1,38 @@
 Tutorials
-======================
+=========
 
-This section contains interactive Jupyter notebook examples demonstrating
-the capabilities of the package.
+Follow these notebooks in the documentation, open them in Google Colab, or
+download them to run locally. Each is independent; for local setup, see
+:doc:`installation`.
+
+Orbital State
+-------------
+
+:doc:`tutorials/orbital_state_conversion`
+   Create orbital states and convert between state representations and elements.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state_conversion.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbital_state_conversion.ipynb>`__
+
+Propagation
+-----------
+
+:doc:`tutorials/stm1`
+   Compute an STM, check a sensitivity prediction, and transport a covariance.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/stm1.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/stm1.ipynb>`__
+
+Trajectory design
+-----------------
+
+:doc:`tutorials/lambert1`
+   Solve a Lambert transfer and check its propagated endpoint.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/lambert1.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/lambert1.ipynb>`__
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
+   :hidden:
 
    tutorials/orbital_state_conversion
-
-.. image:: https://colab.research.google.com/assets/colab-badge.svg
-   :target: https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state_conversion.ipynb
-   :alt: Open In Colab
+   tutorials/stm1
+   tutorials/lambert1

@@ -221,6 +221,13 @@ ephemeris mode retains both physical and mean trajectories.
 Requesting Derivatives
 ----------------------
 
+For the Cartesian state :math:`x = [r, v]`, the state-transition matrix
+is :math:`\Phi(t,t_0) = \partial x(t)/\partial x(t_0)`. It estimates the
+effect of a small change in the initial state:
+:math:`\delta x(t) \approx \Phi(t,t_0)\,\delta x(t_0)`. Orekit starts the
+matrix at the identity and computes it along the nominal trajectory. Every
+sampled matrix is relative to the initial epoch, not the previous sample.
+
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
 matrices for Keplerian, numerical, Brouwer-Lyddane, or multibody propagation.
 To request a drag-parameter Jacobian in a numerical run, select the parameter
@@ -247,6 +254,55 @@ the fixed stop epoch; they do not include event-time sensitivity. If neither
 STM nor parameter derivatives are requested, these values are ``None``; if
 only one is selected, the other matrix field is ``None``.
 
+The following table applies to **one-step** propagation. Parameter-Jacobian
+support, where available, applies to all three modes.
+
+.. list-table:: One-step derivative support
+   :header-rows: 1
+   :widths: 23 14 14 14 35
+
+   * - Propagator
+     - Direct STM
+     - Callback STM
+     - Ephemeris STM
+     - Parameter Jacobian
+   * - Keplerian
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - Numerical
+     - Yes
+     - Yes
+     - Yes
+     - Selected drag parameters
+   * - Brouwer-Lyddane
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - Multibody
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - DSST
+     - No
+     - No
+     - No
+     - No
+   * - SGP4
+     - No
+     - No
+     - No
+     - No
+
+In direct mode, derivatives are returned for reached samples; callback mode
+delivers them to the callback without retaining the series. Ephemeris mode
+returns derivatives for reached samples and permits later bounded queries.
+The two-step workflow instead exposes final derivatives on the prepared
+generator; see :ref:`prop-two-step-stm`.
+
 One-step DSST and SGP4 reject STM and selected drag-parameter Jacobian
 requests. DSST's currently exposed matrices have not produced reliable
 osculating Cartesian sensitivities in finite-difference checks, and SGP4's
@@ -266,8 +322,34 @@ their units are the state component's SI unit divided by the parameter's
 unit. Only selected drag parameters are supported by this one-step interface.
 These are osculating-state derivatives.
 
+See :doc:`tutorials/stm1` for an STM sensitivity check, a covariance
+transport example, and a drag-parameter Jacobian example.
+
 Two-Step Propagation
 --------------------
+
+Why use two steps?
+~~~~~~~~~~~~~~~~~~
+
+The two-step API separates preparing a trajectory from sampling it. Call
+:func:`tellurion.prepare` once to configure and propagate over a fixed time
+span, then call :func:`tellurion.propagate` on the returned generator to
+sample that prepared trajectory at one or more sets of times. This is useful
+when the propagation setup is reused for different sample requests, and
+preserves Tellurion's original prepare-then-propagate workflow.
+
+For new code, the one-step API is often simpler: pass an initial state and
+requested times to :func:`tellurion.propagate`. Choose ``mode='direct'`` when
+the requested samples are known and no later trajectory queries are needed,
+``mode='callback'`` to process samples without retaining the series, or
+``mode='ephemeris'`` when you need to query the trajectory later. One-step
+ephemeris mode offers reusable bounded queries without a separate preparation
+call. The two-step API remains useful when you want to prepare once and sample
+the resulting trajectory repeatedly.
+
+The two-step API also has different defaults: it includes the initial state
+when propagating, even for scalar time requests. See
+:ref:`propagation` for the one-step ``include_init`` rules.
 
 Basic Usage
 -----------
@@ -1013,6 +1095,8 @@ assumed to be in Orekit's terrestrial frame; no datum or epoch transformation
 is performed. These location types and conversions also apply to Orekit-backed
 station and observation calculations.
 
+.. _prop-two-step-stm:
+
 State Transition Matrix (STM)
 -----------------------------
 
@@ -1028,14 +1112,15 @@ setting ``'stm': True`` in the ``events`` dictionary::
     gen = tell.prepare(initstate, proptime, events=events,
                        forceenv=tell.setgravity(20, 20),
                        propagator='numerical')
-    _ = tell.propagate(gen, [proptime], output='pvt')
 
-After propagation, the final STM is available in ``gen['final']``:
+``prepare`` performs propagation, and the final STM is available immediately
+in ``gen['final']``. It describes the actual final state, including an
+altitude stop:
 
 .. code-block:: python
 
     phi = gen['final']['stm']
-    print(phi.shape)  # Typically (6, 6)
+    print(phi.shape)  # (6, 6)
 
 If drag-parameter partial derivatives are enabled in the force model, the
 final parameter Jacobian is also stored in:
@@ -1045,9 +1130,11 @@ final parameter Jacobian is also stored in:
     pjac = gen['final']['parameters jacobian']
 
 Use the STM to estimate sensitivity of final Cartesian state to small changes
-in the initial Cartesian state. The two-step output shown here provides final
-derivatives only; for derivatives at requested times in the one-step
-workflows, see :ref:`prop-one-step-derivatives`.
+in the initial Cartesian state. Later calls to ``propagate(gen, ...)`` sample
+the prepared trajectory; they do not replace this matrix with sampled STMs.
+The two-step output shown here provides final derivatives only; for derivatives
+at requested times in the one-step workflows, see
+:ref:`prop-one-step-derivatives`.
 
 See :doc:`tutorials/stm1` for a step-by-step STM workflow.
 

@@ -15,11 +15,16 @@ Tellurion is a package for astrodynamics and space navigation. Input and results
    prop
    spacetrack
    lambert
-   examples
    installation
    structured_quantities
    astropy_extensions
    hdf5_serialization
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Learn
+
+   examples
 
 .. toctree::
    :maxdepth: 1

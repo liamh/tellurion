@@ -20,16 +20,61 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
 
-      - name: Install Jupytext and Dependencies
+      - name: Install Tellurion and notebook dependencies
         run: |
-          pip install jupytext jupyter_client ipykernel
+          pip install . jupytext jupyter_client ipykernel nbclient
           python -m ipykernel install --user --name python3 --display-name "Python 3"
 
       - name: Convert percent-scripts to ipynb
         run: |
           jupytext --to ipynb --set-kernel python3 docs/source/tutorials/*.py
+
+      - name: Execute catalog tutorials
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+          from unittest.mock import patch
+          import nbformat
+          from nbclient import NotebookClient
+
+          for name in ("orbital_state_conversion", "stm1", "lambert1"):
+              path = Path("docs/source/tutorials") / f"{name}.ipynb"
+              print(f"Executing {path}", flush=True)
+              notebook = nbformat.read(path, as_version=4)
+              setup = [
+                  cell for cell in notebook.cells
+                  if cell.cell_type == "code"
+                  and cell.source.startswith("#@title Install Tellurion in Colab")
+              ]
+              if len(setup) != 1 or "remove-cell" not in setup[0].metadata.get("tags", []):
+                  raise ValueError(f"{path} must have one hidden Colab setup cell")
+              with patch.dict(sys.modules), patch.dict(os.environ), patch.object(subprocess, "run") as run:
+                  sys.modules.pop("google.colab", None)
+                  os.environ["COLAB_RELEASE_TAG"] = "test"
+                  exec(setup[0].source, {})
+                  run.assert_called_once_with(
+                      [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
+                      check=True,
+                  )
+              with patch.dict(sys.modules, {"google.colab": object()}), patch.dict(os.environ), patch.object(subprocess, "run") as run:
+                  os.environ.pop("COLAB_RELEASE_TAG", None)
+                  exec(setup[0].source, {})
+                  run.assert_called_once_with(
+                      [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
+                      check=True,
+                  )
+              with patch.dict(sys.modules), patch.dict(os.environ), patch.object(subprocess, "run") as run:
+                  sys.modules.pop("google.colab", None)
+                  os.environ.pop("COLAB_RELEASE_TAG", None)
+                  exec(setup[0].source, {})
+                  run.assert_not_called()
+              NotebookClient(notebook, timeout=300, kernel_name="python3").execute()
+          PY
 
       - name: Convert Sphinx roles to Read the Docs links
         run: python tools/rtd_links.py docs/source/tutorials/*.ipynb

@@ -90,6 +90,7 @@ source_suffix = {
 }
 
 myst_heading_anchors = 3  # Automatically creates anchors for h1, h2, and h3 headers
+myst_enable_extensions = ["dollarmath"]
 
 jupytext_custom_formats = {
     ".py": "jupytext.reads(RST_TEXT, format_name='percent')",
