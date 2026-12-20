@@ -20,16 +20,30 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
 
-      - name: Install Jupytext and Dependencies
+      - name: Install Tellurion and notebook dependencies
         run: |
-          pip install jupytext jupyter_client ipykernel
+          pip install . jupytext jupyter_client ipykernel nbclient
           python -m ipykernel install --user --name python3 --display-name "Python 3"
 
       - name: Convert percent-scripts to ipynb
         run: |
           jupytext --to ipynb --set-kernel python3 docs/source/tutorials/*.py
+
+      - name: Execute catalog tutorials
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import nbformat
+          from nbclient import NotebookClient
+
+          for name in ("orbital_state_conversion", "stm1", "lambert1"):
+              path = Path("docs/source/tutorials") / f"{name}.ipynb"
+              print(f"Executing {path}", flush=True)
+              notebook = nbformat.read(path, as_version=4)
+              NotebookClient(notebook, timeout=300, kernel_name="python3").execute()
+          PY
 
       - name: Convert Sphinx roles to Read the Docs links
         run: python tools/rtd_links.py docs/source/tutorials/*.ipynb

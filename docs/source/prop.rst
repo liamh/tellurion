@@ -221,6 +221,13 @@ ephemeris mode retains both physical and mean trajectories.
 Requesting Derivatives
 ----------------------
 
+For the Cartesian state :math:`x = [r, v]`, the state-transition matrix
+is :math:`\Phi(t,t_0) = \partial x(t)/\partial x(t_0)`. It estimates the
+effect of a small change in the initial state:
+:math:`\delta x(t) \approx \Phi(t,t_0)\,\delta x(t_0)`. Orekit starts the
+matrix at the identity and computes it along the nominal trajectory. Every
+sampled matrix is relative to the initial epoch, not the previous sample.
+
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
 matrices for Keplerian, numerical, Brouwer-Lyddane, or multibody propagation.
 To request a drag-parameter Jacobian in a numerical run, select the parameter
@@ -265,6 +272,9 @@ columns follow ``parameter_names`` (Orekit's selected parameter names);
 their units are the state component's SI unit divided by the parameter's
 unit. Only selected drag parameters are supported by this one-step interface.
 These are osculating-state derivatives.
+
+See :doc:`tutorials/stm1` for an STM sensitivity check, a covariance
+transport example, and a drag-parameter Jacobian example.
 
 Two-Step Propagation
 --------------------
@@ -1018,14 +1028,15 @@ setting ``'stm': True`` in the ``events`` dictionary::
     gen = tell.prepare(initstate, proptime, events=events,
                        forceenv=tell.setgravity(20, 20),
                        propagator='numerical')
-    _ = tell.propagate(gen, [proptime], output='pvt')
 
-After propagation, the final STM is available in ``gen['final']``:
+``prepare`` performs propagation, and the final STM is available immediately
+in ``gen['final']``. It describes the actual final state, including an
+altitude stop:
 
 .. code-block:: python
 
     phi = gen['final']['stm']
-    print(phi.shape)  # Typically (6, 6)
+    print(phi.shape)  # (6, 6)
 
 If drag-parameter partial derivatives are enabled in the force model, the
 final parameter Jacobian is also stored in:
@@ -1035,9 +1046,11 @@ final parameter Jacobian is also stored in:
     pjac = gen['final']['parameters jacobian']
 
 Use the STM to estimate sensitivity of final Cartesian state to small changes
-in the initial Cartesian state. The two-step output shown here provides final
-derivatives only; for derivatives at requested times in the one-step
-workflows, see :ref:`prop-one-step-derivatives`.
+in the initial Cartesian state. Later calls to ``propagate(gen, ...)`` sample
+the prepared trajectory; they do not replace this matrix with sampled STMs.
+The two-step output shown here provides final derivatives only; for derivatives
+at requested times in the one-step workflows, see
+:ref:`prop-one-step-derivatives`.
 
 See :doc:`tutorials/stm1` for a step-by-step STM workflow.
 
