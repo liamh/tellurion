@@ -328,6 +328,29 @@ transport example, and a drag-parameter Jacobian example.
 Two-Step Propagation
 --------------------
 
+Why use two steps?
+~~~~~~~~~~~~~~~~~~
+
+The two-step API separates preparing a trajectory from sampling it. Call
+:func:`tellurion.prepare` once to configure and propagate over a fixed time
+span, then call :func:`tellurion.propagate` on the returned generator to
+sample that prepared trajectory at one or more sets of times. This is useful
+when the propagation setup is reused for different sample requests, and
+preserves Tellurion's original prepare-then-propagate workflow.
+
+For new code, the one-step API is often simpler: pass an initial state and
+requested times to :func:`tellurion.propagate`. Choose ``mode='direct'`` when
+the requested samples are known and no later trajectory queries are needed,
+``mode='callback'`` to process samples without retaining the series, or
+``mode='ephemeris'`` when you need to query the trajectory later. One-step
+ephemeris mode offers reusable bounded queries without a separate preparation
+call. The two-step API remains useful when you want to prepare once and sample
+the resulting trajectory repeatedly.
+
+The two-step API also has different defaults: it includes the initial state
+when propagating, even for scalar time requests. See
+:ref:`propagation` for the one-step ``include_init`` rules.
+
 Basic Usage
 -----------
 
