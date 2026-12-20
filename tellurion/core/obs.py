@@ -9,10 +9,14 @@ obsdict1 = {"azim": "angle", "elev": "angle", "range": "length", "rangerate": "s
 EarthObservationT = collections.namedtuple("EarthObservationT", "loc obs time")
 
 def azelrange(azim, elev, rnge, obsloc, obstime, unitlookup=units.prefunits, convunits=units.prefunits):
-    """Create an azimuth, elevation, and range observation; the values
-    for azim, elev, rnge must be u.Quantity."""
-    issc = obstime.isscalar and azim.isscalar and elev.isscalar
-    if rnge == None:
+    """Create an Earth observation from angular quantities and optional range.
+
+    ``obsloc`` is an Earth location and ``obstime`` an Astropy Time. The
+    result's ``loc``, ``obs`` and ``time`` fields hold the location,
+    structured quantity, and epoch(s). Range may be ``None``, but is
+    required for conversion to a position.
+    """
+    if rnge is None:
         sq = quant.make_quantity({"azim" : azim, "elev" : elev}, obsdict1, True, unitlookup)
     else:
         sq = quant.make_quantity({"azim" : azim, "elev" : elev, "range" : rnge}, obsdict1, True, unitlookup)

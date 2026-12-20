@@ -104,7 +104,8 @@ def _pvt_from_coordinates(obj, time, frame):
         Position, velocity, and time data
     """
 
-    if isinstance(time, collections.abc.Iterable):
+    if (isinstance(time, collections.abc.Iterable)
+            and not (isinstance(time, astropy.time.Time) and time.isscalar)):
         pv_list = [obj.getPVCoordinates(_abstime_to_okad(tm), frame) for tm in time]
         return _pvt(pv_list, additional=time)
     else:

@@ -69,6 +69,106 @@ def test_location_validation():
         tell.EarthLocationInput(coord.EarthLocation.from_geocentric(np.nan, 0, 0, unit=u.m))
 
 
+def test_observation_roundtrip_and_units():
+    location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg, 13 * u.m)
+    observation = tell.azelrange(255 * u.deg, 80 * u.deg, 1455 * u.km,
+                                location, newyear)
+    position = tell.eciaer(observation, unitlookup=tell.siunits)
+    assert position.frame == tell.FrameDescriptor("Earth", "EME2000")
+    assert position.cartesian.unit == u.m
+    recovered = tell.aereci(position, location)
+    for field in ("azim", "elev", "range"):
+        np.testing.assert_allclose(recovered.obs[field], observation.obs[field],
+                                   rtol=0, atol=1e-8 * observation.obs[field].unit)
+
+    km_position = tell.PositionT(time=position.time, cartesian=position.cartesian.to(u.km))
+    km_observation = tell.aereci(km_position, location)
+    np.testing.assert_allclose(km_observation.obs["range"], observation.obs["range"],
+                               rtol=0, atol=1e-8 * u.km)
+
+
+def test_observation_uses_declared_frame():
+    location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg)
+    eci = tell.FrameDescriptor("Earth", "EME2000")
+    initial = tell.pvtcart([7000, 2000, 1000, 0, 7, 1], newyear, frame=eci)
+    expected = tell.aereci(initial.position, location)
+    for target in (tell.FrameDescriptor("Earth", "GCRF"),
+                   tell.FrameDescriptor("Solar System Barycenter", "ICRF")):
+        converted = tell.transform_pvt(initial, target)
+        actual = tell.aereci(converted.position, location)
+        for field in ("azim", "elev", "range"):
+            np.testing.assert_allclose(actual.obs[field], expected.obs[field],
+                                       rtol=0, atol=1e-6 * expected.obs[field].unit)
+    initial.frame = tell.FrameDescriptor("reference", "LVLH",
+                                         kind=tell.FrameKind.LOCAL_ORBITAL)
+    with pytest.raises(ValueError, match="resolution"):
+        tell.aereci(initial.position, location)
+
+
+def test_observation_geometry_east_and_zenith():
+    from org.hipparchus.geometry.euclidean.threed import Vector3D
+    from tellurion.ork import force
+
+    env = force._view_environment(force.deffe)
+    earth = env.earth
+    location = tell.GeodeticLocation(0 * u.deg, 0 * u.deg)
+    site_x = earth.getEquatorialRadius()
+    transform = earth.getBodyFrame().getTransformTo(env.celestial_frame, tellurion_date())
+    frame = tell.FrameDescriptor("Earth", "EME2000")
+    for xyz, az, el in (([site_x, 1e6, 0], 90, 0),
+                        ([site_x + 1e6, 0, 0], None, 90)):
+        inertial = transform.transformPosition(Vector3D(*xyz))
+        position = tell.PositionT(time=newyear, cartesian=np.array(inertial.toArray()) * u.m,
+                                  frame=frame)
+        observation = tell.aereci(position, location)
+        assert observation.obs["range"].to_value(u.km) == pytest.approx(1000, abs=1e-8)
+        assert observation.obs["elev"].to_value(u.deg) == pytest.approx(el, abs=1e-8)
+        if az is not None:
+            assert observation.obs["azim"].to_value(u.deg) == pytest.approx(az, abs=1e-8)
+
+
+def test_observation_series_and_site_vector():
+    location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg)
+    times = newyear + [0, 60] * u.s
+    observation = tell.azelrange([10, 250] * u.deg, [30, -10] * u.deg,
+                                [1000, 2000] * u.km, location, times)
+    positions = tell.eciaer(observation)
+    assert positions.frame == tell.FrameDescriptor("Earth", "EME2000")
+    recovered = tell.aereci(positions, location)
+    for field in ("azim", "elev", "range"):
+        np.testing.assert_allclose(recovered.obs[field], observation.obs[field],
+                                   rtol=0, atol=1e-8 * observation.obs[field].unit)
+    site = tell.sitevec(location, times, unitlookup=tell.siunits)
+    assert site.frame == positions.frame
+    assert site.position_vector.unit == u.m
+    assert site.velocity_vector.unit == u.m / u.s
+    scalar_site = tell.sitevec(location, newyear)
+    assert scalar_site.isscalar
+    assert scalar_site.frame == positions.frame
+    np.testing.assert_allclose(scalar_site.position_vector, site[0].position_vector,
+                               rtol=0, atol=1e-8 * u.m)
+
+    broadcast = tell.azelrange(10 * u.deg, 30 * u.deg, [1000, 2000] * u.km,
+                               location, times)
+    broadcast_result = tell.aereci(tell.eciaer(broadcast), location)
+    np.testing.assert_allclose(broadcast_result.obs["azim"].to_value(u.deg),
+                               [10, 10], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(broadcast_result.obs["range"], broadcast.obs["range"],
+                               rtol=0, atol=1e-8 * u.km)
+
+
+def test_observation_inverse_requires_range_and_matching_epochs():
+    location = tell.GeodeticLocation(0 * u.deg, 0 * u.deg)
+    no_range = tell.azelrange(10 * u.deg, 20 * u.deg, None, location, newyear)
+    with pytest.raises(ValueError, match="range is required"):
+        tell.eciaer(no_range)
+    mismatched = tell.azelrange([10, 20, 30] * u.deg, [20, 30, 40] * u.deg,
+                                [100, 200, 300] * u.km, location,
+                                newyear + [0, 60] * u.s)
+    with pytest.raises(ValueError, match="match the observation times"):
+        tell.eciaer(mismatched)
+
+
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])
 def test_location_geometry_shared_with_multibody_environment(model):
     from tellurion.ork import force, geog

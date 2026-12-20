@@ -15,14 +15,24 @@ ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.bodies import GeodeticPoint
-from org.orekit.frames import TopocentricFrame
+from org.orekit.frames import FramesFactory, TopocentricFrame
 from org.orekit.time import AbsoluteDate
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
 from tellurion.core import obs
+from tellurion.core.frame import FrameDescriptor
 from tellurion.core.geog import EarthLocationInput, GeodeticLocation
-from tellurion.ork import convert, force
+from tellurion.core.posvel import PositionT
+from tellurion.ork import convert, force, frame
+
+
+def _celestial_descriptor(celestial_frame):
+    for axes, orekit_frame in (("EME2000", FramesFactory.getEME2000()),
+                               ("GCRF", FramesFactory.getGCRF())):
+        if celestial_frame.equals(orekit_frame):
+            return FrameDescriptor("Earth", axes)
+    return None
 
 
 def siderealtime(time=None, location=None, forceenv=force.deffe):
@@ -76,48 +86,82 @@ def _topoframe(loc, name="", forceenv=force.deffe):
 def sitevec(
     loc, times, name="sitevec", unitlookup=units.prefunits, forceenv=force.deffe
 ):
-    """The site vector for an earth location at the specified times."""
+    """Return the Earth site's position and velocity at the specified times.
+
+    The `~tellurion.PositionVelocityT` is expressed in the environment's
+    celestial frame; its velocity is the Earth-fixed site's inertial
+    velocity. ``unitlookup`` selects output position and velocity units.
+    """
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(loc, name, forceenv)
     ret = convert._pvt_from_coordinates(tf, times, forceenv.celestial_frame)
+    ret.cartesian = quant.change_units(ret.cartesian, unitlookup)
+    ret.frame = _celestial_descriptor(forceenv.celestial_frame)
     if name:
         ret.name = name
     return ret
 
 
 def eciaer(observation, name="", unitlookup=units.prefunits, forceenv=force.deffe):
-    """Find the ECI position and time of the az-el-range observations
-    made from the location. If observation is a Time or multiple
-    times, find the site vector(s). Uses Orekit.
+    """Convert azimuth, elevation and range observations to positions.
+
+    The result is a scalar or series `~tellurion.PositionT` in the
+    environment's celestial frame. Range is required. Observations must
+    have a scalar epoch or a one-dimensional series of matching epochs;
+    scalar angles and range may be broadcast across a series.
     """
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(observation.loc, name, forceenv)
     aerork = quant.change_units(observation.obs, units.orkunits)
-    tf = TopocentricFrame(
-        forceenv.earth,
-        tf.pointAtDistance(
-            float(aerork["azim"].value),
-            float(aerork["elev"].value),
-            float(aerork["range"].value),
-        ),
-        name,
+    if "range" not in aerork.dtype.names:
+        raise ValueError("range is required to compute a position")
+    azimuth, elevation, distance = np.broadcast_arrays(
+        aerork["azim"].to_value(u.rad), aerork["elev"].to_value(u.rad),
+        aerork["range"].to_value(u.m),
     )
-    tspvc = tf.getPVCoordinates(
-        convert._abstime_to_okad(observation.time), forceenv.celestial_frame
-    )
-    pvt = convert._pvt(tspvc)
-    return pvt.position
+    shape = () if observation.time.isscalar else observation.time.shape
+    if len(shape) > 1 or (shape and shape[0] == 0):
+        raise ValueError("observation times must be scalar or a nonempty one-dimensional series")
+    try:
+        azimuth, elevation, distance = (
+            np.broadcast_to(value, shape) for value in (azimuth, elevation, distance)
+        )
+    except ValueError as exc:
+        raise ValueError("observation values must match the observation times") from exc
+
+    def position(az, el, rng, time):
+        horizontal = rng * np.cos(el)
+        local = Vector3D(float(horizontal * np.sin(az)),
+                         float(horizontal * np.cos(az)), float(rng * np.sin(el)))
+        transform = tf.getTransformTo(forceenv.celestial_frame,
+                                      convert._abstime_to_okad(time))
+        return np.array(transform.transformPosition(local).toArray())
+
+    if observation.time.isscalar:
+        xyz = position(azimuth, elevation, distance, observation.time)
+    else:
+        xyz = np.array([position(az, el, rng, time) for az, el, rng, time in
+                        zip(azimuth, elevation, distance, observation.time)])
+    return PositionT(time=observation.time,
+                     cartesian=quant.change_units(xyz * u.m, unitlookup),
+                     frame=_celestial_descriptor(forceenv.celestial_frame))
 
 
 def aereci(postime, location, forceenv=force.deffe):
-    """The EarthObservation (az-el-range) for a PositionT from an observer location"""
+    """Find azimuth, elevation and range of a position from an Earth location.
+
+    A declared frame is resolved by Orekit. An untagged position is assumed
+    to use the environment's celestial frame, for backward compatibility.
+    Azimuth is clockwise from north and elevation is above the local horizon.
+    """
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(location, "local frame", forceenv)
-    cf = forceenv.celestial_frame
+    cf = (frame.resolve_orekit_frame(postime.frame) if postime.frame is not None
+          else forceenv.celestial_frame)
 
     def aer(postime):
         if postime.isscalar:
-            pt = Vector3D(postime.cartesian.value.tolist())
+            pt = Vector3D(postime.position_vector.to_value(u.m).tolist())
             oktime = convert._abstime_to_okad(postime.time)
             azm = tf.getAzimuth(pt, cf, oktime)
             elv = tf.getElevation(pt, cf, oktime)

@@ -33,10 +33,10 @@ eobs = Munch()
 
 # A simulated observation from carbarn
 eobs.ob = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, eloc.carbarn, newyear)
-eobs.obpt = tell.eciaer(eobs.ob)
-eobs.obret = tell.aereci(eobs.obpt, eloc.carbarn) # This is the same as eobs.ob
+eobs.obpt = tell.eciaer(eobs.ob) # PositionT tagged Earth/EME2000
+eobs.obret = tell.aereci(eobs.obpt, eloc.carbarn) # Same azimuth, elevation and range
 
-# Simulated observations from Carbarn of demoa, they are all below the horizon
+# Simulated observations from Carbarn of demoa; position.frame is respected.
 demoa.propn.obs_carbarn = tell.aereci(demoa.propn.pvt.position, eloc.carbarn)
 
 ############### Satellite visibility from ground observers

@@ -37,6 +37,15 @@ Propagation and Force Models
 * :func:`tellurion.setgravity`
 * :func:`tellurion.dragforce`
 
+Earth Observations
+==================
+
+* :func:`tellurion.azelrange`
+* :func:`tellurion.aereci`
+* :func:`tellurion.eciaer`
+* :func:`tellurion.sitevec`
+* :func:`tellurion.observer_location`
+
 Lambert and Transfer Analysis
 =============================
 
