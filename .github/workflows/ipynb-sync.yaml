@@ -34,7 +34,11 @@ jobs:
       - name: Execute catalog tutorials
         run: |
           python - <<'PY'
+          import os
+          import subprocess
+          import sys
           from pathlib import Path
+          from unittest.mock import patch
           import nbformat
           from nbclient import NotebookClient
 
@@ -42,6 +46,33 @@ jobs:
               path = Path("docs/source/tutorials") / f"{name}.ipynb"
               print(f"Executing {path}", flush=True)
               notebook = nbformat.read(path, as_version=4)
+              setup = [
+                  cell for cell in notebook.cells
+                  if cell.cell_type == "code"
+                  and cell.source.startswith("#@title Install Tellurion in Colab")
+              ]
+              if len(setup) != 1 or "remove-cell" not in setup[0].metadata.get("tags", []):
+                  raise ValueError(f"{path} must have one hidden Colab setup cell")
+              with patch.dict(sys.modules), patch.dict(os.environ), patch.object(subprocess, "run") as run:
+                  sys.modules.pop("google.colab", None)
+                  os.environ["COLAB_RELEASE_TAG"] = "test"
+                  exec(setup[0].source, {})
+                  run.assert_called_once_with(
+                      [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
+                      check=True,
+                  )
+              with patch.dict(sys.modules, {"google.colab": object()}), patch.dict(os.environ), patch.object(subprocess, "run") as run:
+                  os.environ.pop("COLAB_RELEASE_TAG", None)
+                  exec(setup[0].source, {})
+                  run.assert_called_once_with(
+                      [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
+                      check=True,
+                  )
+              with patch.dict(sys.modules), patch.dict(os.environ), patch.object(subprocess, "run") as run:
+                  sys.modules.pop("google.colab", None)
+                  os.environ.pop("COLAB_RELEASE_TAG", None)
+                  exec(setup[0].source, {})
+                  run.assert_not_called()
               NotebookClient(notebook, timeout=300, kernel_name="python3").execute()
           PY
 

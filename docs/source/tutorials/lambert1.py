@@ -24,11 +24,13 @@
 # [installation guide](https://tellurion.readthedocs.io/en/production/installation.html).
 #
 
-# %%
+# %% tags=["remove-cell"]
+#@title Install Tellurion in Colab { display-mode: "form" }
+import os
 import sys
 import subprocess
 
-if "google.colab" in sys.modules:
+if "google.colab" in sys.modules or "COLAB_RELEASE_TAG" in os.environ:
     subprocess.run(
         [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
         check=True,
