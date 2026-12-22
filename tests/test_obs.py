@@ -21,7 +21,7 @@ def test_siderealtime():
 
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])
-def test_earth_location_conversion_modes_and_geodetic_input(model):
+def test_earth_location_cartesian_and_geodetic_input(model):
     from tellurion.ork import force, geog
 
     earth = force._resolve_environment(tell.ForceEnvironment(earth_model=model)).earth
@@ -31,16 +31,17 @@ def test_earth_location_conversion_modes_and_geodetic_input(model):
     actual_xyz = earth.transform(cartesian).toArray()
     np.testing.assert_allclose(actual_xyz, expected_xyz, rtol=0, atol=1e-8)
 
-    legacy = geog.geodpt(tell.EarthLocationInput(location, conversion="geodetic"), earth)
     astropy_geo = location.geodetic
-    assert legacy.getLatitude() == pytest.approx(astropy_geo.lat.radian)
-    assert legacy.getAltitude() == pytest.approx(astropy_geo.height.to_value(u.m))
+    coordinates = tell.lla(astropy_geo.lat, astropy_geo.lon, astropy_geo.height)
+    geodetic = geog.geodpt(coordinates, earth)
+    assert geodetic.getLatitude() == pytest.approx(astropy_geo.lat.radian)
+    assert geodetic.getAltitude() == pytest.approx(astropy_geo.height.to_value(u.m))
     direct = tell.GeodeticLocation(astropy_geo.lat, astropy_geo.lon, astropy_geo.height)
     direct_point = geog.geodpt(direct, earth)
     np.testing.assert_allclose(earth.transform(direct_point).toArray(),
-                               earth.transform(legacy).toArray(), atol=1e-8, rtol=0)
+                               earth.transform(geodetic).toArray(), atol=1e-8, rtol=0)
     if model == "iers2010":
-        assert np.linalg.norm(np.array(earth.transform(legacy).toArray()) - expected_xyz) > 0.1
+        assert np.linalg.norm(np.array(earth.transform(geodetic).toArray()) - expected_xyz) > 0.1
     assert tell.siderealtime(newyear, direct).degree == pytest.approx(
         tell.siderealtime(newyear, location).degree
     )
@@ -62,11 +63,11 @@ def test_location_validation():
     with pytest.raises(ValueError):
         tell.GeodeticLocation([0, 1] * u.deg, 0 * u.deg)
     with pytest.raises(ValueError):
-        tell.EarthLocationInput(kickapoo, conversion="unknown")
+        tell.earthloc(coord.EarthLocation.from_geocentric(0, 0, 0, unit=u.m))
     with pytest.raises(ValueError):
-        tell.EarthLocationInput(coord.EarthLocation.from_geocentric(0, 0, 0, unit=u.m))
+        tell.earthloc(coord.EarthLocation.from_geocentric(np.nan, 0, 0, unit=u.m))
     with pytest.raises(ValueError):
-        tell.EarthLocationInput(coord.EarthLocation.from_geocentric(np.nan, 0, 0, unit=u.m))
+        tell.earthloc(coord.EarthLocation.from_geocentric([1, 2], [1, 2], [1, 2], unit=u.m))
 
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])

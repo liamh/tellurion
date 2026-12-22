@@ -47,27 +47,6 @@ class GeodeticLocation:
         object.__setattr__(self, "height", height)
 
 
-@dataclass(frozen=True)
-class EarthLocationInput:
-    """Astropy EarthLocation and its interpretation by Orekit.
-
-    ``cartesian`` preserves Earth-fixed Cartesian coordinates. ``geodetic``
-    preserves the latitude, longitude and height from Astropy's ellipsoid.
-    """
-
-    location: coord.EarthLocation
-    conversion: str = "cartesian"
-
-    def __post_init__(self):
-        if not isinstance(self.location, coord.EarthLocation) or not self.location.isscalar:
-            raise ValueError("location must be a scalar Astropy EarthLocation")
-        if self.conversion not in ("cartesian", "geodetic"):
-            raise ValueError("conversion must be 'cartesian' or 'geodetic'")
-        xyz = np.array([q.to_value(u.m) for q in self.location.to_geocentric()])
-        if not np.all(np.isfinite(xyz)) or not np.any(xyz):
-            raise ValueError("EarthLocation must have finite, nonzero Cartesian coordinates")
-
-
 def observer_location(location, name="Unnamed", minimum_elevation=coord.Angle(10.0, u.deg)):
     """Create a named visibility configuration for an Earth location.
 
@@ -86,15 +65,11 @@ def observer_location(location, name="Unnamed", minimum_elevation=coord.Angle(10
 
 def _location_coordinates(location):
     """Normalize a fixed location to a scalar LLA or Cartesian quantity."""
-    if isinstance(location, EarthLocationInput):
-        if location.conversion == "geodetic":
-            geo = location.location.geodetic
-            return lla(geo.lat, geo.lon, geo.height)
-        location = location.location
     if isinstance(location, GeodeticLocation):
         return lla(location.latitude, location.longitude, location.height)
     if isinstance(location, coord.EarthLocation):
-        location = EarthLocationInput(location).location
+        if not location.isscalar:
+            raise ValueError("EarthLocation must be scalar")
         location = u.Quantity(location.to_geocentric())
     if isinstance(location, PositionT):
         descriptor = location.frame

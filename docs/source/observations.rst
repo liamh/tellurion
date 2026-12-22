@@ -82,9 +82,16 @@ Direct LLA values are interpreted using the selected force environment's
 ellipsoid; an ``earthloc`` position instead preserves the Cartesian
 coordinates fixed at construction. The environment defaults to IERS 2010;
 ``tell.ForceEnvironment(earth_model="wgs84")`` selects WGS84. The legacy
-``GeodeticLocation`` and ``EarthLocationInput`` types remain accepted.
+``GeodeticLocation`` type remains accepted.
 For visibility events, wrap a location using ``observer_location`` to add
 its name and elevation threshold; see :ref:`event`.
+
+To interpret an Astropy location's latitude, longitude and height on the
+environment's ellipsoid instead of preserving its Cartesian position,
+construct an LLA quantity explicitly::
+
+    geo = astropy_location.geodetic
+    site_lla = tell.lla(geo.lat, geo.lon, geo.height)
 
 .. autofunction:: tellurion.earthloc
 

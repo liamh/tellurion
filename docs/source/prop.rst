@@ -1598,8 +1598,6 @@ API Reference
 
 .. autoclass:: tellurion.GeodeticLocation
 
-.. autoclass:: tellurion.EarthLocationInput
-
 .. autofunction:: tellurion.setgravity
 
 .. autofunction:: tellurion.dragforce
