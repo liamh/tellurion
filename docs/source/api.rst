@@ -17,6 +17,9 @@ Core State and Time
 * :func:`tellurion.pvtcart`
 * :class:`tellurion.PositionT`
 * :class:`tellurion.PositionVelocityT`
+* :func:`tellurion.lla`
+* :func:`tellurion.lla_to_cartesian`
+* :func:`tellurion.cartesian_to_lla`
   
       
 Orbital Elements

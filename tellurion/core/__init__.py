@@ -29,6 +29,7 @@ from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
 from tellurion.core.geog import EarthLocationInput, GeodeticLocation, earthloc, nullisland, observer_location
+from tellurion.core.geodetic import cartesian_to_lla, lla, lla_to_cartesian
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
 from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
@@ -71,6 +72,7 @@ __all__ = [
     "PropagationResult",
     "PropagationSample",
     "azelrange",
+    "cartesian_to_lla",
     "circular",
     "circeltma_names",
     "circeltta_names",
@@ -90,6 +92,8 @@ __all__ = [
     "kepeltta_names",
     "kepler",
     "location",
+    "lla",
+    "lla_to_cartesian",
     "magdiff",
     "nullisland",
     "oempvt",
