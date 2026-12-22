@@ -46,6 +46,21 @@ def test_lla_multidimensional_broadcast():
                                rtol=0, atol=1e-8)
 
 
+@pytest.mark.parametrize("series", [False, True])
+def test_cartesian_to_lla_accepts_structured_position_velocity(series):
+    states = np.array([[7000, 1000, 500, 1, 7, 0],
+                       [6500, -2000, 900, -2, 6, 1]])
+    times = tell.abstime("2025-01-01") + [0, 60]*u.s
+    state = tell.pvtcart(states if series else states[0],
+                         times if series else times[0])
+    actual = tell.cartesian_to_lla(state.cartesian)
+    expected = tell.cartesian_to_lla(state.position_vector)
+    assert actual.shape == ((2,) if series else ())
+    for field in ("latitude", "longitude", "altitude"):
+        np.testing.assert_allclose(actual[field], expected[field], rtol=0,
+                                   atol=1e-9 * expected[field].unit)
+
+
 def test_explicit_ellipsoid_changes_interpretation():
     coordinates = tell.lla(45 * u.deg, 30 * u.deg, 100 * u.m)
     xyz = tell.lla_to_cartesian(coordinates, ellipsoid="WGS84")
@@ -136,3 +151,5 @@ def test_lla_invalid_coordinates():
         tell.cartesian_to_lla([1, 2] * u.m, ellipsoid="WGS84")
     with pytest.raises(ValueError, match="nonzero"):
         tell.cartesian_to_lla([0, 0, 0] * u.m, ellipsoid="WGS84")
+    with pytest.raises(ValueError, match="position field"):
+        tell.cartesian_to_lla(tell.lla(0*u.deg, 0*u.deg, 0*u.m))

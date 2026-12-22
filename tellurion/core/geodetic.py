@@ -74,13 +74,19 @@ def lla_to_cartesian(coordinates, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
 def cartesian_to_lla(position, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
     """Convert Earth-fixed Cartesian positions to LLA using an ellipsoid.
 
-    ``position`` is a length Quantity with shape ``(..., 3)`` and
-    ``ellipsoid`` is ``"iers2010"`` (default) or ``"wgs84"``. The result is a structured
-    Quantity as returned by `lla`. No frame or datum transformation is
-    performed; the caller must supply coordinates in the appropriate
-    Earth-fixed frame.
+    ``position`` is a length Quantity with shape ``(..., 3)``, or a
+    structured Cartesian position-velocity Quantity with a ``position``
+    field. Velocity is ignored. ``ellipsoid`` is ``"iers2010"`` (default)
+    or ``"wgs84"``. The result is a structured Quantity as returned by
+    `lla`. No frame or datum transformation is performed; the caller must
+    supply coordinates in the appropriate Earth-fixed frame.
     """
-    xyz = u.Quantity(position).to_value(u.m)
+    position = u.Quantity(position)
+    if position.dtype.names is not None:
+        if "position" not in position.dtype.names:
+            raise ValueError("structured Cartesian input must have a position field")
+        position = position["position"]
+    xyz = position.to_value(u.m)
     if xyz.ndim == 0 or xyz.shape[-1] != 3:
         raise ValueError("position must have shape (..., 3)")
     if not np.all(np.isfinite(xyz)) or np.any(np.all(xyz == 0, axis=-1)):

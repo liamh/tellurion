@@ -239,6 +239,13 @@ The same functions work with a position series. Given ``earth_fixed`` as a
     ephemeris["lla"] = tell.cartesian_to_lla(
         earth_fixed.position_vector, ellipsoid="iers2010")
 
+For an Earth-fixed ``PositionVelocityT``, its structured ``cartesian`` can
+also be passed directly; the velocity field is ignored. Inertial propagated
+coordinates (such as EME2000) must first be transformed to an Earth-fixed
+frame at each epoch. Passing their raw vectors does not perform that
+transformation; ``transform_pvt`` does not currently resolve Earth-fixed
+ITRF frames.
+
 Choosing a different ellipsoid changes the resulting geodetic coordinates.
 The default is not inferred from the position or its frame. The shared
 default is exposed as ``tell.DEFAULT_EARTH_ELLIPSOID``.
