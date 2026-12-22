@@ -8,6 +8,8 @@ import numbers
 
 import astropy.units as u
 
+from tellurion.core.geodetic import DEFAULT_EARTH_ELLIPSOID
+
 
 def _number(value, name, unit, *, positive=False):
     if isinstance(value, u.Quantity):
@@ -83,7 +85,7 @@ class ForceEnvironment(Mapping):
     mass: float = 100.0
     drag: DragOptions | None = None
     point_mass_bodies: tuple[str, ...] | None = None
-    earth_model: str = "iers2010"
+    earth_model: str = DEFAULT_EARTH_ELLIPSOID
     central_body: str = "Earth"
     gravity_model: str | None = None
 

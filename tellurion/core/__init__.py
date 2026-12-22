@@ -29,7 +29,7 @@ from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
 from tellurion.core.geog import GeodeticLocation, earthloc, nullisland, observer_location
-from tellurion.core.geodetic import cartesian_to_lla, lla, lla_to_cartesian
+from tellurion.core.geodetic import DEFAULT_EARTH_ELLIPSOID, cartesian_to_lla, lla, lla_to_cartesian
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
 from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
@@ -53,6 +53,7 @@ from tellurion.core.util import magdiff
 
 __all__ = [
     "ElementSetT",
+    "DEFAULT_EARTH_ELLIPSOID",
     "EarthObservationT",
     "GeodeticLocation",
     "DragOptions",

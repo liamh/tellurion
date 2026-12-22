@@ -13,7 +13,7 @@ import numpy as np
 from tellurion.astro import units
 from tellurion.core import geonames
 from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.geodetic import lla, lla_to_cartesian
+from tellurion.core.geodetic import DEFAULT_EARTH_ELLIPSOID, lla, lla_to_cartesian
 from tellurion.core.posvel import PositionT
 
 
@@ -100,14 +100,14 @@ def _location_coordinates(location):
 def earthloc(lon=None, lat=None, elevation=None, *, ellipsoid=None, location=None):
     """Create a fixed Earth location as a time-free Cartesian `~tellurion.PositionT`.
 
-    Pass an LLA structured quantity as the first argument or ``location=`` and
-    specify ``ellipsoid="iers2010"`` or ``"wgs84"``. A Cartesian length
+    Pass an LLA structured quantity as the first argument or ``location=``;
+    ``ellipsoid`` defaults to ``"iers2010"`` and may be ``"wgs84"``. A Cartesian length
     3-vector, fixed PositionT, or Astropy EarthLocation may be passed instead;
     its Earth-fixed Cartesian coordinates are preserved. No frame or datum
     transformation is performed.
 
     The legacy form ``earthloc(lon, lat, elevation=...)`` accepts angles
-    and uses WGS84 unless ``ellipsoid`` is supplied. Its elevation defaults
+    and uses the same default ellipsoid. Its elevation defaults
     to zero ellipsoidal height; ``elevation="Lookup"`` explicitly requests
     the online terrain-elevation service. A lookup is not a conversion from
     terrain elevation to ellipsoidal height.
@@ -126,15 +126,13 @@ def earthloc(lon=None, lat=None, elevation=None, *, ellipsoid=None, location=Non
                 raise RuntimeError("terrain elevation lookup failed")
             elevation = elevation * u.m
         coordinates = lla(latitude, longitude, elevation)
-        if ellipsoid is None:
-            ellipsoid = "wgs84"
     else:
         if elevation is not None:
             raise ValueError("elevation requires longitude and latitude")
         coordinates = _location_coordinates(lon)
     if coordinates.dtype.names is not None:
         if ellipsoid is None:
-            raise ValueError("ellipsoid is required for an LLA Earth location")
+            ellipsoid = DEFAULT_EARTH_ELLIPSOID
         xyz = lla_to_cartesian(coordinates, ellipsoid=ellipsoid)
     else:
         if ellipsoid is not None:

@@ -54,12 +54,27 @@ def test_explicit_ellipsoid_changes_interpretation():
     np.testing.assert_allclose(xyz.value, expected)
     other = tell.cartesian_to_lla(xyz, ellipsoid="iers2010")
     assert abs((other["altitude"] - coordinates["altitude"]).to_value(u.m)) > 0.1
-    with pytest.raises(TypeError):
-        tell.lla_to_cartesian(coordinates)
     with pytest.raises(ValueError, match="ellipsoid"):
         tell.cartesian_to_lla(xyz, ellipsoid="unknown")
     with pytest.raises(ValueError, match="ellipsoid"):
         tell.lla_to_cartesian(coordinates, ellipsoid="GRS80")
+
+
+def test_default_ellipsoid_is_consistent_across_apis():
+    coordinates = tell.lla(45*u.deg, 30*u.deg, 100*u.m)
+    xyz = tell.lla_to_cartesian(coordinates)
+    expected = tell.lla_to_cartesian(coordinates, ellipsoid="iers2010")
+    np.testing.assert_allclose(xyz.to_value(u.m), expected.to_value(u.m), rtol=0, atol=1e-9)
+    result = tell.cartesian_to_lla(xyz)
+    np.testing.assert_allclose(result["altitude"].to_value(u.m), 100, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(tell.earthloc(coordinates).position_vector.to_value(u.m),
+                               expected.to_value(u.m), rtol=0, atol=1e-9)
+    np.testing.assert_allclose(tell.earthloc(30*u.deg, 45*u.deg, 100*u.m)
+                               .position_vector.to_value(u.m), expected.to_value(u.m),
+                               rtol=0, atol=1e-9)
+    assert tell.ForceEnvironment().earth_model == tell.DEFAULT_EARTH_ELLIPSOID
+    assert tell.setgravity(0, 0).earth_model == tell.DEFAULT_EARTH_ELLIPSOID
+    assert tell.kepleranalytic().earth_model == tell.DEFAULT_EARTH_ELLIPSOID
 
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])

@@ -221,8 +221,8 @@ The quantity does not contain a frame, epoch or ellipsoid. It is not a
 spherical radius or height above mean sea level. Values must have angular
 and length units and may be scalars or broadcastable arrays.
 
-Conversion requires an explicitly selected Earth model: ``"iers2010"``
-(the default ``ForceEnvironment`` model) or ``"wgs84"``. The ellipsoid
+Conversion defaults to ``"iers2010"``, the same model as ``ForceEnvironment``;
+pass ``ellipsoid="wgs84"`` to select WGS84. The ellipsoid
 parameters are shared with Tellurion's Orekit Earth geometry. Cartesian
 values must be in an appropriate Earth-fixed frame; these functions do not
 transform frames or datums::
@@ -240,6 +240,8 @@ The same functions work with a position series. Given ``earth_fixed`` as a
         earth_fixed.position_vector, ellipsoid="iers2010")
 
 Choosing a different ellipsoid changes the resulting geodetic coordinates.
+The default is not inferred from the position or its frame. The shared
+default is exposed as ``tell.DEFAULT_EARTH_ELLIPSOID``.
 ERFA performs the conversion without starting the Orekit JVM, using the
 equatorial radius and flattening shared with Tellurion's Orekit environment.
 LLA is currently a standalone representation rather than a ``PositionT``

@@ -4,6 +4,8 @@ import astropy.units as u
 import erfa
 import numpy as np
 
+DEFAULT_EARTH_ELLIPSOID = "iers2010"
+
 # Equatorial radius (m) and flattening, matching Orekit Constants.
 EARTH_ELLIPSOIDS = {
     "iers2010": (6378136.6, 0.003352819697896193),
@@ -46,11 +48,11 @@ def lla(latitude, longitude, altitude):
     return u.Quantity(values, unit=u.StructuredUnit((u.deg, u.deg, u.m), names=names))
 
 
-def lla_to_cartesian(coordinates, *, ellipsoid):
+def lla_to_cartesian(coordinates, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
     """Convert LLA to Earth-fixed Cartesian positions using an ellipsoid.
 
     ``coordinates`` is a structured quantity as returned by `lla`.
-    ``ellipsoid`` is ``"iers2010"`` or ``"wgs84"``. Returns a length
+    ``ellipsoid`` is ``"iers2010"`` (default) or ``"wgs84"``. Returns a length
     Quantity with shape ``(..., 3)``. No frame or datum transformation is
     performed.
     """
@@ -69,11 +71,11 @@ def lla_to_cartesian(coordinates, *, ellipsoid):
     return xyz * u.m
 
 
-def cartesian_to_lla(position, *, ellipsoid):
+def cartesian_to_lla(position, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
     """Convert Earth-fixed Cartesian positions to LLA using an ellipsoid.
 
     ``position`` is a length Quantity with shape ``(..., 3)`` and
-    ``ellipsoid`` is ``"iers2010"`` or ``"wgs84"``. The result is a structured
+    ``ellipsoid`` is ``"iers2010"`` (default) or ``"wgs84"``. The result is a structured
     Quantity as returned by `lla`. No frame or datum transformation is
     performed; the caller must supply coordinates in the appropriate
     Earth-fixed frame.

@@ -53,7 +53,7 @@ output frame metadata is supplied for recognized EME2000 and GCRF frames.
 
 ``earthloc`` returns a time-free :class:`~tellurion.PositionT` with Cartesian
 coordinates and an Earth/ITRF body-fixed frame descriptor. Create one from
-an LLA quantity with an explicit ellipsoid or from an Earth-fixed Cartesian
+an LLA quantity or from an Earth-fixed Cartesian
 length 3-vector. An Astropy ``EarthLocation`` is also accepted and its
 Earth-fixed Cartesian coordinates are preserved::
 
@@ -69,7 +69,8 @@ It is not currently supported by ``transform_pvt``; observation functions
 use the location with Orekit's terrestrial frame directly.
 
 The legacy ``earthloc(lon, lat, elevation=...)`` form still accepts angular
-quantities or angle strings and defaults to WGS84. It now returns a
+quantities or angle strings and now defaults to IERS 2010 instead of WGS84.
+Pass ``ellipsoid="wgs84"`` to retain the previous coordinates. It now returns a
 ``PositionT`` rather than an Astropy ``EarthLocation``. Its elevation is zero
 when omitted; ``elevation="Lookup"`` explicitly requests the online terrain
 elevation service and raises an error if lookup fails. A terrain elevation is

@@ -83,15 +83,14 @@ def test_earthloc_lla_and_cartesian(model):
         np.testing.assert_allclose(location.position_vector.to_value(u.m),
                                    xyz.to_value(u.m), rtol=0, atol=1e-8)
     with pytest.raises(ValueError, match="ellipsoid"):
-        tell.earthloc(coordinates)
-    with pytest.raises(ValueError, match="ellipsoid"):
         tell.earthloc(xyz, ellipsoid=model)
 
 
 def test_earthloc_legacy_and_astropy_preserve_wgs84_xyz():
     location = coord.EarthLocation.from_geodetic(-77*u.deg, 38*u.deg, 13*u.m)
     xyz = np.array([q.to_value(u.m) for q in location.to_geocentric()])
-    for fixed in (tell.earthloc(-77*u.deg, 38*u.deg, 13*u.m), tell.earthloc(location)):
+    for fixed in (tell.earthloc(-77*u.deg, 38*u.deg, 13*u.m, ellipsoid="wgs84"),
+                  tell.earthloc(location)):
         np.testing.assert_allclose(fixed.position_vector.to_value(u.m), xyz,
                                    rtol=0, atol=1e-8)
     tagged = tell.PositionT(time=None, cartesian=xyz*u.m,
@@ -109,11 +108,11 @@ def test_earthloc_elevation_lookup_is_explicit(monkeypatch):
     monkeypatch.setattr(geonames, "elev", lookup)
     default = tell.earthloc(-77*u.deg, 38*u.deg)
     assert not calls
-    assert tell.cartesian_to_lla(default.position_vector, ellipsoid="wgs84")[
+    assert tell.cartesian_to_lla(default.position_vector)[
         "altitude"].to_value(u.m) == pytest.approx(0, abs=1e-8)
     looked_up = tell.earthloc(-77*u.deg, 38*u.deg, elevation="Lookup")
     assert calls == [(38, -77)]
-    assert tell.cartesian_to_lla(looked_up.position_vector, ellipsoid="wgs84")[
+    assert tell.cartesian_to_lla(looked_up.position_vector)[
         "altitude"].to_value(u.m) == pytest.approx(42, abs=1e-8)
     monkeypatch.setattr(geonames, "elev", lambda *_: None)
     with pytest.raises(RuntimeError, match="lookup failed"):

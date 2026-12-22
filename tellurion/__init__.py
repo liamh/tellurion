@@ -41,6 +41,7 @@ from tellurion.astro import (
     vstack,
 )
 from tellurion.core import (
+    DEFAULT_EARTH_ELLIPSOID,
     FrameDescriptor,
     FrameKind,
     ForceEnvironment,
@@ -262,6 +263,7 @@ def __getattr__(name):
 
 __all__ = [
     "__version__",
+    "DEFAULT_EARTH_ELLIPSOID",
     "ElementSetT",
     "EarthObservationT",
     "GeodeticLocation",
