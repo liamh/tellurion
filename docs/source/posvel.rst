@@ -243,7 +243,9 @@ Choosing a different ellipsoid changes the resulting geodetic coordinates.
 ERFA performs the conversion without starting the Orekit JVM, using the
 equatorial radius and flattening shared with Tellurion's Orekit environment.
 LLA is currently a standalone representation rather than a ``PositionT``
-constructor or property, and these functions do not change station APIs.
+constructor or property. For a fixed station, ``tell.earthloc(coordinates,
+ellipsoid="iers2010")`` converts it to a time-free ``PositionT``; see
+:doc:`observations`.
 
 Cartesian Coordinates
 ---------------------

@@ -14,7 +14,8 @@ An observation is an :class:`~tellurion.EarthObservationT` with ``loc``,
     import astropy.units as u
     import tellurion as tell
 
-    station = tell.GeodeticLocation(38.87206*u.deg, -77.01748*u.deg, 13*u.m)
+    site_lla = tell.lla(38.87206*u.deg, -77.01748*u.deg, 13*u.m)
+    station = tell.earthloc(site_lla, ellipsoid="iers2010")
     epoch = tell.abstime("2025-01-01T00:00:00")
     observation = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km,
                                  station, epoch)
@@ -50,13 +51,44 @@ The velocity is the station's inertial velocity, not a satellite velocity.
 ``sitevec`` and ``eciaer`` accept ``forceenv`` to select the Earth ellipsoid;
 output frame metadata is supplied for recognized EME2000 and GCRF frames.
 
-Locations may be :class:`~tellurion.GeodeticLocation`,
-:class:`~tellurion.EarthLocationInput` or Astropy ``EarthLocation``.
-The default ellipsoid is IERS 2010; ``tell.ForceEnvironment(earth_model="wgs84")``
-selects WGS84. Astropy locations preserve Earth-fixed Cartesian coordinates
-by default; ``EarthLocationInput(location, conversion="geodetic")`` instead
-preserves Astropy's geodetic coordinates. No datum transformation is
-performed. See :ref:`event` for elevation-threshold visibility events.
+``earthloc`` returns a time-free :class:`~tellurion.PositionT` with Cartesian
+coordinates and an Earth/ITRF body-fixed frame descriptor. Create one from
+an LLA quantity with an explicit ellipsoid or from an Earth-fixed Cartesian
+length 3-vector. An Astropy ``EarthLocation`` is also accepted and its
+Earth-fixed Cartesian coordinates are preserved::
+
+    station = tell.earthloc(site_lla, ellipsoid="iers2010")
+    xyz = station.position_vector
+    same_station = tell.earthloc(xyz)
+
+No datum or frame transformation is performed. Untagged Cartesian coordinates
+are assumed to use the terrestrial frame used by Orekit. A supplied
+``PositionT`` must have no time and, if tagged, an Earth-fixed ITRF or ITRS
+frame. The generic ITRF tag does not specify a particular ITRF realization.
+It is not currently supported by ``transform_pvt``; observation functions
+use the location with Orekit's terrestrial frame directly.
+
+The legacy ``earthloc(lon, lat, elevation=...)`` form still accepts angular
+quantities or angle strings and defaults to WGS84. It now returns a
+``PositionT`` rather than an Astropy ``EarthLocation``. Its elevation is zero
+when omitted; ``elevation="Lookup"`` explicitly requests the online terrain
+elevation service and raises an error if lookup fails. A terrain elevation is
+not necessarily an ellipsoidal height; check its vertical reference before
+using it as one.
+
+For observation and site-vector calculations, a scalar LLA quantity, a
+Cartesian 3-vector or a fixed ``PositionT`` can also be supplied directly.
+Direct LLA values are interpreted using the selected force environment's
+ellipsoid; an ``earthloc`` position instead preserves the Cartesian
+coordinates fixed at construction. The environment defaults to IERS 2010;
+``tell.ForceEnvironment(earth_model="wgs84")`` selects WGS84. The legacy
+``GeodeticLocation`` and ``EarthLocationInput`` types remain accepted.
+For visibility events, wrap a location using ``observer_location`` to add
+its name and elevation threshold; see :ref:`event`.
+
+.. autofunction:: tellurion.earthloc
+
+.. autofunction:: tellurion.observer_location
 
 .. autofunction:: tellurion.azelrange
 

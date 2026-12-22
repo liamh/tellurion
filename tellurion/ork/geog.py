@@ -22,7 +22,7 @@ import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
 from tellurion.core import obs
 from tellurion.core.frame import FrameDescriptor
-from tellurion.core.geog import EarthLocationInput, GeodeticLocation
+from tellurion.core.geog import _location_coordinates
 from tellurion.core.posvel import PositionT
 from tellurion.ork import convert, force, frame
 
@@ -61,20 +61,12 @@ def geodpt(location, earth=None):
     """Resolve a location using the selected Orekit Earth ellipsoid."""
     if earth is None:
         earth = force._view_environment(force.deffe).earth
-    if isinstance(location, GeodeticLocation):
-        return GeodeticPoint(float(location.latitude.radian),
-                             float(location.longitude.radian),
-                             float(location.height.to_value(u.m)))
-    if isinstance(location, coord.EarthLocation):
-        location = EarthLocationInput(location)
-    if not isinstance(location, EarthLocationInput):
-        raise TypeError("location must be an EarthLocation, EarthLocationInput or GeodeticLocation")
-    if location.conversion == "geodetic":
-        geod = location.location.geodetic
-        return GeodeticPoint(float(geod.lat.radian), float(geod.lon.radian),
-                             float(geod.height.to_value(u.m)))
-    coordinates = location.location.to_geocentric()
-    xyz = [float(component.to_value(u.m)) for component in coordinates]
+    coordinates = _location_coordinates(location)
+    if coordinates.dtype.names is not None:
+        return GeodeticPoint(float(coordinates["latitude"].to_value(u.rad)),
+                             float(coordinates["longitude"].to_value(u.rad)),
+                             float(coordinates["altitude"].to_value(u.m)))
+    xyz = coordinates.to_value(u.m).tolist()
     return earth.transform(Vector3D(*xyz), earth.getBodyFrame(), AbsoluteDate.ARBITRARY_EPOCH)
 
 

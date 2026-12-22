@@ -1061,13 +1061,12 @@ Ground Station Visibility
 
 Detect visibility from one or more Earth locations::
 
-    from astropy.coordinates import EarthLocation
     import astropy.units as u
 
     # Define ground stations
     stations = [
-        tell.observer_location(tell.GeodeticLocation(45*u.deg, 0*u.deg), "Station 1"),
-        tell.observer_location(tell.GeodeticLocation(-45*u.deg, 180*u.deg), "Station 2"),
+        tell.observer_location(tell.lla(45*u.deg, 0*u.deg, 0*u.m), "Station 1"),
+        tell.observer_location(tell.lla(-45*u.deg, 180*u.deg, 0*u.m), "Station 2"),
     ]
 
     events = {
@@ -1077,23 +1076,13 @@ Detect visibility from one or more Earth locations::
     }
     gen = tell.prepare(initstate, proptime, events=events)
 
-``GeodeticLocation`` supplies latitude, longitude and ellipsoidal height
-directly. The values are interpreted on the selected Orekit Earth ellipsoid;
-height is not height above mean sea level. For an Astropy ``EarthLocation``,
-the default conversion preserves its Earth-fixed Cartesian coordinates and
-uses Orekit's ellipsoid to determine the geodetic point. To retain the earlier
-behavior, explicitly preserve Astropy's geodetic latitude, longitude and
-height instead::
-
-    astropy_location = EarthLocation.from_geodetic(-104*u.deg, 30*u.deg)
-    legacy_location = tell.EarthLocationInput(astropy_location, conversion="geodetic")
-    station = tell.observer_location(legacy_location, "Station")
-
-The two interpretations can give different physical station positions when
-Astropy and Orekit use different ellipsoids. Cartesian coordinates are
-assumed to be in Orekit's terrestrial frame; no datum or epoch transformation
-is performed. These location types and conversions also apply to Orekit-backed
-station and observation calculations.
+An LLA quantity is interpreted using the selected environment's Earth
+ellipsoid; altitude is ellipsoidal height, not height above mean sea level.
+Alternatively, pass an Earth-fixed Cartesian 3-vector, a fixed ``PositionT``
+created with ``tell.earthloc``, or an Astropy ``EarthLocation``. Cartesian
+coordinates are preserved and assumed to be in Orekit's terrestrial frame;
+no datum or epoch transformation is performed. See :doc:`observations` for
+constructing locations and compatibility with earlier location types.
 
 .. _prop-two-step-stm:
 

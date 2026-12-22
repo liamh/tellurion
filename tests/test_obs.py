@@ -69,6 +69,110 @@ def test_location_validation():
         tell.EarthLocationInput(coord.EarthLocation.from_geocentric(np.nan, 0, 0, unit=u.m))
 
 
+@pytest.mark.parametrize("model", ["iers2010", "wgs84"])
+def test_earthloc_lla_and_cartesian(model):
+    coordinates = tell.lla(38 * u.deg, -77 * u.deg, 13 * u.m)
+    xyz = tell.lla_to_cartesian(coordinates, ellipsoid=model)
+    expected_frame = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    for location in (tell.earthloc(coordinates, ellipsoid=model),
+                     tell.earthloc(location=xyz),
+                     tell.earthloc(-77*u.deg, 38*u.deg, 13*u.m, ellipsoid=model)):
+        assert location.time is None
+        assert location.frame == expected_frame
+        np.testing.assert_allclose(location.position_vector.to_value(u.m),
+                                   xyz.to_value(u.m), rtol=0, atol=1e-8)
+    with pytest.raises(ValueError, match="ellipsoid"):
+        tell.earthloc(coordinates)
+    with pytest.raises(ValueError, match="ellipsoid"):
+        tell.earthloc(xyz, ellipsoid=model)
+
+
+def test_earthloc_legacy_and_astropy_preserve_wgs84_xyz():
+    location = coord.EarthLocation.from_geodetic(-77*u.deg, 38*u.deg, 13*u.m)
+    xyz = np.array([q.to_value(u.m) for q in location.to_geocentric()])
+    for fixed in (tell.earthloc(-77*u.deg, 38*u.deg, 13*u.m), tell.earthloc(location)):
+        np.testing.assert_allclose(fixed.position_vector.to_value(u.m), xyz,
+                                   rtol=0, atol=1e-8)
+    tagged = tell.PositionT(time=None, cartesian=xyz*u.m,
+                            frame=tell.FrameDescriptor("Earth", "ITRS", tell.FrameKind.BODY_FIXED))
+    assert tell.earthloc(tagged).frame == tagged.frame
+
+
+def test_earthloc_elevation_lookup_is_explicit(monkeypatch):
+    from tellurion.core import geonames
+
+    calls = []
+    def lookup(latitude, longitude):
+        calls.append((latitude, longitude))
+        return 42
+    monkeypatch.setattr(geonames, "elev", lookup)
+    default = tell.earthloc(-77*u.deg, 38*u.deg)
+    assert not calls
+    assert tell.cartesian_to_lla(default.position_vector, ellipsoid="wgs84")[
+        "altitude"].to_value(u.m) == pytest.approx(0, abs=1e-8)
+    looked_up = tell.earthloc(-77*u.deg, 38*u.deg, elevation="Lookup")
+    assert calls == [(38, -77)]
+    assert tell.cartesian_to_lla(looked_up.position_vector, ellipsoid="wgs84")[
+        "altitude"].to_value(u.m) == pytest.approx(42, abs=1e-8)
+    monkeypatch.setattr(geonames, "elev", lambda *_: None)
+    with pytest.raises(RuntimeError, match="lookup failed"):
+        tell.earthloc(-77*u.deg, 38*u.deg, elevation="Lookup")
+
+
+def test_earthloc_rejects_invalid_fixed_coordinates():
+    with pytest.raises(ValueError, match="nonzero"):
+        tell.earthloc([0, 0, 0] * u.m)
+    with pytest.raises(ValueError, match="scalar"):
+        tell.earthloc(tell.lla([0, 1]*u.deg, 0*u.deg, 0*u.m), ellipsoid="wgs84")
+    with pytest.raises(ValueError, match="time"):
+        tell.earthloc(tell.PositionT(time=newyear, cartesian=[1, 2, 3]*u.m))
+    with pytest.raises(ValueError, match="frame"):
+        tell.earthloc(tell.PositionT(time=None, cartesian=[1, 2, 3]*u.m,
+                                     frame=tell.FrameDescriptor("Earth", "EME2000")))
+    with pytest.raises(ValueError, match="elevation"):
+        tell.earthloc([1, 2, 3]*u.m, elevation=10*u.m)
+
+
+@pytest.mark.parametrize("model", ["iers2010", "wgs84"])
+def test_new_location_forms_work_in_observations_and_visibility(model, leo1):
+    coordinates = tell.lla(38*u.deg, -77*u.deg, 13*u.m)
+    position = tell.earthloc(coordinates, ellipsoid=model)
+    xyz = position.position_vector
+    env = tell.ForceEnvironment(earth_model=model)
+    locations = [coordinates, xyz, position]
+    reference = tell.sitevec(position, newyear, forceenv=env)
+    target = leo1["pvt"]
+    expected_obs = tell.aereci(target.position, position, forceenv=env)
+    inverse = tell.eciaer(expected_obs, forceenv=env)
+    for location in locations:
+        actual = tell.sitevec(location, newyear, forceenv=env)
+        np.testing.assert_allclose(actual.position_vector.to_value(u.m),
+                                   reference.position_vector.to_value(u.m), rtol=0, atol=1e-7)
+        observation = tell.aereci(target.position, location, forceenv=env)
+        recovered = tell.eciaer(observation, forceenv=env)
+        np.testing.assert_allclose(recovered.position_vector.to_value(u.m),
+                                   inverse.position_vector.to_value(u.m), rtol=0, atol=1e-7)
+        for field in ("azim", "elev", "range"):
+            np.testing.assert_allclose(observation.obs[field], expected_obs.obs[field],
+                                       rtol=0, atol=1e-8 * expected_obs.obs[field].unit)
+    stations = [tell.observer_location(location, f"station{i}")
+                for i, location in enumerate(locations)]
+    result = tell.propagate(target, [5, 10] * u.min, output="pvt", forceenv=env,
+                            propagator="keplerian",
+                            events={"altitude": 125*u.km, "eclipse": [], "visibility": stations})
+    assert result.states.aux["station0 visibility"] == result.states.aux["station1 visibility"]
+    assert result.states.aux["station1 visibility"] == result.states.aux["station2 visibility"]
+
+
+def test_lla_is_resolved_by_environment_but_fixed_position_is_preserved():
+    coordinates = tell.lla(45*u.deg, 30*u.deg, 100*u.m)
+    fixed = tell.earthloc(coordinates, ellipsoid="wgs84")
+    iers = tell.ForceEnvironment(earth_model="iers2010")
+    direct = tell.sitevec(coordinates, newyear, forceenv=iers)
+    preserved = tell.sitevec(fixed, newyear, forceenv=iers)
+    assert np.linalg.norm((direct.position_vector - preserved.position_vector).to_value(u.m)) > 0.1
+
+
 def test_observation_roundtrip_and_units():
     location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg, 13 * u.m)
     observation = tell.azelrange(255 * u.deg, 80 * u.deg, 1455 * u.km,
