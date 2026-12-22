@@ -27,6 +27,11 @@ carbarn_lla = tell.lla(38.87206*u.deg, -77.01748*u.deg, 13.0*u.m)
 eloc.carbarn = tell.earthloc(carbarn_lla, ellipsoid="iers2010")
 eloc.carbarn_lst_newyear = tell.siderealtime(newyear, eloc.carbarn)
 
+# A location is not a visibility station until it has a name and threshold.
+eloc.mcd_station = tell.observer_location(eloc.mcd, "McDonald")
+eloc.kickapoo_station = tell.observer_location(eloc.kickapoo, "Kickapoo", 30*u.deg)
+eloc.carbarn_station = tell.observer_location(eloc.carbarn, "Carbarn", 30*u.deg)
+
 ############### Earth observations
 
 eobs = Munch()
@@ -45,8 +50,7 @@ demod = Munch() # Example with SGP4 propagation
 demod.sentinel3A = load(_MODULE_DIR / 'sentinel3a.h5')
 demod.mcd_cb_vis = Munch() # Visibility from McDonald and Carbarn
 demod.mcd_cb_vis.ev = {'altitude': 125.0*u.km, 'eclipse': [], \
-                       'visibility': [tell.observer_location(eloc.mcd, "McDonald"), \
-                                      tell.observer_location(eloc.carbarn, "Carbarn", 30.0)]}
+                       'visibility': [eloc.mcd_station, eloc.carbarn_station]}
 demod.mcd_cb_vis.prep = tell.prepare(demod.sentinel3A, 1*u.day, demod.mcd_cb_vis.ev)
 demod.mcd_cb_vis.mcdonald = demod.mcd_cb_vis.prep['visibility']['McDonald'] # McDonald visibility transitions
 demod.mcd_cb_vis.carbarn = demod.mcd_cb_vis.prep['visibility']['Carbarn'] # Carbarn visibility transitions
@@ -54,7 +58,7 @@ demod.mcd_cb_vis.ephempvt = tell.propagate(demod.mcd_cb_vis.prep, np.linspace(0.
 demod.mcd_cb_vis.ephem = tell.propagate(demod.mcd_cb_vis.prep, np.linspace(0.25*u.hour, 8*u.hour, 32))
 demod.mcd_ecl = Munch()  # Visibility from McDonald and eclipses
 demod.mcd_ecl.ev = {'altitude': 125.0*u.km, 'eclipse': [True, True], \
-                    'visibility': [tell.observer_location(eloc.mcd, "McDonald")]}
+                    'visibility': [eloc.mcd_station]}
 demod.mcd_ecl.prep = tell.prepare(demod.sentinel3A, 1*u.day, demod.mcd_ecl.ev)
 demod.mcd_ecl.mcdonald = demod.mcd_ecl.prep['visibility']['McDonald'] # McDonald visibility transitions
 demod.mcd_ecl.suntrans = demod.mcd_ecl.prep['sun transition']
@@ -64,7 +68,7 @@ demod.mcd_ecl.ephem = tell.propagate(demod.mcd_ecl.prep, np.linspace(0.25*u.hour
 
 demoa.propn.vis = Munch() # Example with numerical propagation defined in demoa
 demoa.propn.vis.events = {'altitude': 125.0*u.km, 'eclipse': [], \
-                         'visibility': [tell.observer_location(eloc.mcd, "McDonald")]}
+                         'visibility': [eloc.mcd_station]}
 demoa.propn.vis.result = tell.propagate(
     demoa.init.pvt, np.linspace(0.25*u.hour, 8*u.hour, 32),
     events=demoa.propn.vis.events, propagator='numerical', output='pvt')

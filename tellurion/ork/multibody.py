@@ -27,6 +27,7 @@ from tellurion.core import (
     PropagationResult,
     PropagationSample,
 )
+from tellurion.core.geog import is_station
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert, force, jacobian
 from tellurion.ork.event import prop as event
@@ -93,9 +94,8 @@ def _event_options(events):
         visibility = []
     if not isinstance(visibility, (list, tuple)):
         raise ValueError("visibility must be a sequence of observer locations")
-    if any(not isinstance(location, dict) or not {"name", "location", "minelev"} <= location.keys()
-           for location in visibility):
-        raise ValueError("visibility entries must be observer locations")
+    if any(not is_station(location) for location in visibility):
+        raise ValueError("visibility entries must be valid observer_location stations")
     names = [location["name"] for location in visibility]
     if len(set(names)) != len(names):
         raise ValueError("visibility observer names must be unique")

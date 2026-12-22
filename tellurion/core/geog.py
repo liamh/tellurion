@@ -48,18 +48,28 @@ class GeodeticLocation:
 
 
 def observer_location(location, name="Unnamed", minimum_elevation=coord.Angle(10.0, u.deg)):
-    """Create a named visibility configuration for an Earth location.
+    """Create a named station configuration for visibility calculations.
 
     ``location`` may be a fixed `~tellurion.PositionT`, a Cartesian length
     3-vector, an LLA quantity, or a supported legacy location. LLA is
     interpreted using the propagation environment's ellipsoid. A numeric
     ``minimum_elevation`` uses preferred angle units.
+
+    Returns a dictionary with ``location``, ``name`` and ``minelev`` keys.
+    Use this configuration in ``events["visibility"]``; a location by itself
+    is not a station configuration.
     """
     if type(minimum_elevation) is coord.Angle:
         me = minimum_elevation
     else:
         me = coord.Angle(minimum_elevation, units.prefunits["angle"])
-    return {"location": location, "name": name, "minelev": me}
+    station = {"location": location, "name": name, "minelev": me}
+    if not is_station(station):
+        raise ValueError(
+            "station requires a valid Earth location, a nonempty name, and "
+            "a finite scalar minimum elevation between -90 and 90 degrees"
+        )
+    return station
 
 # List of sites: astropy.coordinates.EarthLocation.get_site_names()
 
@@ -95,6 +105,31 @@ def _location_coordinates(location):
     if xyz.shape != (3,) or not np.all(np.isfinite(xyz.value)) or not np.any(xyz.value):
         raise ValueError("Earth location must be a finite, nonzero Cartesian 3-vector")
     return xyz
+
+
+def is_station(value):
+    """Return whether ``value`` is a valid ``observer_location`` result.
+
+    A station is a mapping with ``location``, ``name`` and ``minelev``
+    fields. The location must be a supported fixed Earth location, the name
+    a nonempty string, and the minimum elevation a finite scalar angle in
+    the range -90 to 90 degrees.
+    """
+    if not isinstance(value, dict) or set(value) != {"location", "name", "minelev"}:
+        return False
+    if not isinstance(value["name"], str) or not value["name"].strip():
+        return False
+    minimum_elevation = value["minelev"]
+    if not isinstance(minimum_elevation, coord.Angle) or not minimum_elevation.isscalar:
+        return False
+    elevation = minimum_elevation.to_value(u.deg)
+    if not np.isfinite(elevation) or not -90 <= elevation <= 90:
+        return False
+    try:
+        _location_coordinates(value["location"])
+    except (TypeError, ValueError, u.UnitConversionError):
+        return False
+    return True
 
 
 def earthloc(lon=None, lat=None, elevation=None, *, ellipsoid=None, location=None):

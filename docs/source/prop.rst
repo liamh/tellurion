@@ -1061,12 +1061,16 @@ Ground Station Visibility
 
 Detect visibility from one or more Earth locations::
 
+    from astropy.coordinates import EarthLocation
     import astropy.units as u
 
-    # Define ground stations
+    # Define locations, then wrap them as named station configurations.
+    mcdonald = EarthLocation.of_site("McDonald Observatory")
+    kickapoo = tell.earthloc(
+        lon="98°45′49.82″W", lat="33°33′08.50″N")
     stations = [
-        tell.observer_location(tell.lla(45*u.deg, 0*u.deg, 0*u.m), "Station 1"),
-        tell.observer_location(tell.lla(-45*u.deg, 180*u.deg, 0*u.m), "Station 2"),
+        tell.observer_location(mcdonald, "McDonald"),
+        tell.observer_location(kickapoo, "Kickapoo", 30*u.deg),
     ]
 
     events = {
@@ -1083,6 +1087,14 @@ created with ``tell.earthloc``, or an Astropy ``EarthLocation``. Cartesian
 coordinates are preserved and assumed to be in Orekit's terrestrial frame;
 no datum or epoch transformation is performed. See :doc:`observations` for
 constructing locations and compatibility with earlier location types.
+
+``events["visibility"]`` takes a sequence of station configurations returned
+by ``observer_location``; a raw ``EarthLocation`` or the ``PositionT``
+returned by ``earthloc`` is a location, not a station configuration. Each
+station has a valid fixed ``location``, a unique nonempty ``name``, and a
+finite scalar ``minelev`` angle. ``tell.is_station(value)`` checks this
+structure. The transition results are indexed by station name, for example
+``gen["visibility"]["McDonald"]``.
 
 .. _prop-two-step-stm:
 

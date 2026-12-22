@@ -1,123 +1,206 @@
 Earth Observations
 ==================
 
-Tellurion converts between states and geometric azimuth, elevation, range
-and range rate as seen from a fixed Earth location. Azimuth is measured clockwise from
-north; elevation is measured above the local horizon. Negative elevations
-are allowed. These are instantaneous geometric quantities, without light
-time, atmospheric refraction or an occultation/visibility filter.
+An **Earth observation** is a measurement made from a fixed point on Earth.
+It has an observing location and an epoch, and may contain any subset of:
 
-An observation is an :class:`~tellurion.EarthObservationT` with ``loc``,
-``obs`` and ``time`` fields. ``obs`` is a structured Astropy quantity with
-the supplied ``azim``, ``elev``, ``range`` and ``rangerate`` fields::
+* **Azimuth** (``azim``): angle around the local horizon, measured clockwise
+  from north.
+* **Elevation** (``elev``): angle above the local horizon. Negative
+  elevations are allowed.
+* **Range** (``range``): straight-line distance from the observing location
+  to the object.
+* **Range rate** (``rangerate``): rate of change of range, positive when the
+  object is moving away (increasing range).
+
+These are instantaneous geometric quantities: they do not include light
+time, atmospheric refraction, or a visibility/occultation test. A range rate
+is only the line-of-sight component of relative velocity; it is not a full
+velocity vector.
+
+An :class:`~tellurion.EarthObservationT` stores the location in ``loc``, the
+available measurements as a structured quantity in ``obs``, and their epoch
+or epochs in ``time``. Supply ``None`` for measurements that are not present.
+For example, a range-rate-only Doppler observation can be recorded as::
 
     import astropy.units as u
     import tellurion as tell
 
-    site_lla = tell.lla(38.87206*u.deg, -77.01748*u.deg, 13*u.m)
-    station = tell.earthloc(site_lla, ellipsoid="iers2010")
     epoch = tell.abstime("2025-01-01T00:00:00")
-    observation = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km,
-                                 station, epoch)
-    position = tell.observation_to_position(observation)
-    print(position.frame)          # Earth / EME2000
-    recovered = tell.state_to_observation(position, station)
-    print(recovered.obs["range"])
+    carbarn = tell.earthloc(
+        lon="77°01′02.9″W", lat="38°52′19.4″N", elevation=13*u.m
+    )
+    doppler = tell.azelrange(
+        None, None, None, carbarn, epoch,
+        rangerate=-320*u.m/u.s,
+    )
 
-``observation_to_position`` requires azimuth, elevation and range; any
-observable can be omitted by passing ``None``. It returns a
-:class:`~tellurion.PositionT`, not a velocity estimate. A sequence of epochs
-and matching observation values produces a position series; scalar values may
-be broadcast over the epochs. ``unitlookup=tell.siunits`` selects meters
-instead of the default kilometers.
+Position recovery requires **all three** of azimuth, elevation and range.
+Range rate alone cannot recover a position or full velocity.
 
-``state_to_observation`` accepts a scalar or series :class:`~tellurion.PositionT`
-or :class:`~tellurion.PositionVelocityT`. It resolves a declared frame,
-including origin translations for supported barycentric or lunar frames. If
-``frame`` is ``None``, it assumes the environment's celestial frame for
-backward compatibility; tag the position before calling if that is not its
-actual frame. Unsupported frame descriptors raise an error. For a known
-untagged EME2000 state, for example::
+Defining an observing location
+------------------------------
 
-    state = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], epoch,
-                         frame=tell.FrameDescriptor("Earth", "EME2000"))
-    geometric = tell.state_to_observation(state, station)
-    print(geometric.obs["azim"], geometric.obs["elev"])
-    print(geometric.obs["rangerate"])
+An observing location is a fixed point on Earth. It is not yet a station
+configuration: to use it for visibility detection, wrap it with
+``observer_location`` as described below.
 
-A PVT produces ``rangerate``, positive for increasing range, in addition to
-azimuth, elevation and range. It accounts for the station's motion and the
-rotating local frame; it is a geometric instantaneous rate, not a modeled
-Doppler frequency. A position-only input does not produce a rate.
+**Astropy site lookup.** ``EarthLocation.of_site`` finds a named location from
+Astropy's site registry. The returned ``EarthLocation`` is accepted directly
+by Tellurion::
 
-An observation can contain only a range-rate measurement::
+    from astropy.coordinates import EarthLocation
 
-    doppler = tell.azelrange(None, None, None, station, epoch,
-                             rangerate=-320*u.m/u.s)
+    mcdonald = EarthLocation.of_site("McDonald Observatory")
+    site_pvt = tell.site_state(mcdonald, times, name="McDonald")
 
-Range rate constrains only the line-of-sight component of relative velocity,
-not the full velocity. ``observation_to_position`` ignores it; the synonymous
-``observation_to_state`` also returns a position-only ``PositionT``. Neither
-infers missing angles or range. Azimuth and elevation rates are not currently
-computed; use another model for telescope slew-rate comparisons.
+Astropy's site registry may need to be downloaded or cached, depending on the
+installation. ``site_state`` gives the fixed site's time-varying position and
+velocity in the selected celestial frame; it is not the station object used
+in a visibility event.
 
-The original ``eciaer`` and ``aereci`` names remain available as compatibility
-aliases for ``observation_to_position`` and ``state_to_observation``.
+**Explicit location.** ``earthloc`` accepts longitude and latitude, a
+geodetic LLA quantity, an Earth-fixed Cartesian vector, or an Astropy
+``EarthLocation``. It returns a time-free ``PositionT`` tagged Earth/ITRF::
 
-``site_state(station, times)`` returns the Earth-fixed station's position and
-velocity in the environment's celestial frame, tagged Earth/EME2000 by default.
-The velocity is the station's inertial velocity, not a satellite velocity.
-``unitlookup=tell.siunits`` requests meters and meters per second. Both
-``site_state`` and ``observation_to_position`` accept ``forceenv`` to select the Earth ellipsoid;
-output frame metadata is supplied for recognized EME2000 and GCRF frames.
-The original ``sitevec`` name remains available as a compatibility alias.
+    kickapoo = tell.earthloc(
+        lon="98°45′49.82″W", lat="33°33′08.50″N"
+    )
+    carbarn_lla = tell.lla(38.87206*u.deg, -77.01748*u.deg, 13*u.m)
+    carbarn = tell.earthloc(carbarn_lla, ellipsoid="iers2010")
 
-``earthloc`` returns a time-free :class:`~tellurion.PositionT` with Cartesian
-coordinates and an Earth/ITRF body-fixed frame descriptor. Create one from
-an LLA quantity or from an Earth-fixed Cartesian
-length 3-vector. An Astropy ``EarthLocation`` is also accepted and its
-Earth-fixed Cartesian coordinates are preserved::
+The LLA altitude is ellipsoidal height, not height above mean sea level.
+The default ellipsoid is IERS 2010. Passing an Astropy ``EarthLocation``
+preserves its Earth-fixed Cartesian coordinates; it does not reinterpret its
+latitude and height using Tellurion's selected ellipsoid. No datum or frame
+transformation is performed by ``earthloc``.
 
-    station = tell.earthloc(site_lla, ellipsoid="iers2010")
-    xyz = station.position_vector
-    same_station = tell.earthloc(xyz)
+``GeodeticLocation`` is also accepted as a legacy scalar latitude, longitude
+and height form. Direct LLA, Cartesian, ``PositionT`` and
+``EarthLocation`` inputs are accepted by observation and site-state functions.
+The location must be fixed (no epoch), and Cartesian coordinates must already
+be Earth-fixed.
 
-No datum or frame transformation is performed. Untagged Cartesian coordinates
-are assumed to use the terrestrial frame used by Orekit. A supplied
-``PositionT`` must have no time and, if tagged, an Earth-fixed ITRF or ITRS
-frame. The generic ITRF tag does not specify a particular ITRF realization.
-It is not currently supported by ``transform_pvt``; observation functions
-use the location with Orekit's terrestrial frame directly.
+Direct LLA quantities are interpreted using the selected propagation
+environment's ellipsoid. An ``earthloc`` result or Astropy
+``EarthLocation`` instead preserves its Cartesian position. Select the
+environment with ``forceenv=`` when using another ellipsoid; for example,
+``tell.ForceEnvironment(earth_model="wgs84")``. No inertial-to-Earth-fixed
+transformation is performed on a supplied location. Tellurion's generic
+``transform_state`` currently does not resolve Earth-fixed ITRF/ITRS frames.
 
-The legacy ``earthloc(lon, lat, elevation=...)`` form still accepts angular
-quantities or angle strings and now defaults to IERS 2010 instead of WGS84.
-Pass ``ellipsoid="wgs84"`` to retain the previous coordinates. It now returns a
-``PositionT`` rather than an Astropy ``EarthLocation``. Its elevation is zero
-when omitted; ``elevation="Lookup"`` explicitly requests the online terrain
-elevation service and raises an error if lookup fails. A terrain elevation is
-not necessarily an ellipsoidal height; check its vertical reference before
-using it as one.
+Station configurations and visibility events
+---------------------------------------------
 
-For observation and site-vector calculations, a scalar LLA quantity, a
-Cartesian 3-vector or a fixed ``PositionT`` can also be supplied directly.
-Direct LLA values are interpreted using the selected force environment's
-ellipsoid; an ``earthloc`` position instead preserves the Cartesian
-coordinates fixed at construction. The environment defaults to IERS 2010;
-``tell.ForceEnvironment(earth_model="wgs84")`` selects WGS84. The legacy
-``GeodeticLocation`` type remains accepted.
-For visibility events, wrap a location using ``observer_location`` to add
-its name and elevation threshold; see :ref:`event`.
+A **station configuration** is the named dictionary returned by
+``observer_location(location, name, minimum_elevation)``. It associates a
+fixed location with the name used in outputs and the minimum elevation for a
+visibility pass. A raw ``EarthLocation`` or ``PositionT`` is only a location;
+wrap it to create the configuration::
 
-To interpret an Astropy location's latitude, longitude and height on the
-environment's ellipsoid instead of preserving its Cartesian position,
-construct an LLA quantity explicitly::
+    mcdonald_station = tell.observer_location(mcdonald, "McDonald")
+    carbarn_station = tell.observer_location(
+        carbarn, "Carbarn", minimum_elevation=30*u.deg
+    )
+    assert tell.is_station(mcdonald_station)
 
-    geo = astropy_location.geodetic
-    site_lla = tell.lla(geo.lat, geo.lon, geo.height)
+The result has exactly three keys: ``location`` (the fixed Earth location),
+``name`` (a nonempty string), and ``minelev`` (a finite scalar angle from
+-90 to +90 degrees). ``is_station(value)`` checks this structure and the
+validity of its values. It returns ``False`` for raw locations or malformed
+dictionaries; visibility event processing rejects malformed entries.
+
+Pass a **sequence of station configurations** in ``events["visibility"]``.
+Each name must be unique in the sequence::
+
+    events = {
+        "altitude": 125*u.km,
+        "eclipse": [],
+        "visibility": [mcdonald_station, carbarn_station],
+    }
+    result = tell.propagate(
+        initial_state, times, events=events,
+        propagator="numerical", output="pvt",
+    )
+    print(result.events["visibility"]["McDonald"])
+
+The returned transition records are keyed by station name. Samples also
+include visibility labels. See :ref:`event` for event behavior and
+:func:`tellurion.observer_location` for the configuration API.
+
+Converting measurements and states
+----------------------------------
+
+``azelrange`` creates an observation. Any measurement may be omitted by
+passing ``None``; scalar values can be broadcast over a sequence of epochs::
+
+    epoch = tell.abstime("2025-01-01T00:00:00")
+    measured = tell.azelrange(
+        255*u.deg, 80*u.deg, 1455*u.km, carbarn, epoch
+    )
+
+``observation_to_position`` requires azimuth, elevation and range. It returns
+a :class:`~tellurion.PositionT` tagged with the environment's celestial
+frame. It ignores any supplied range rate because a scalar line-of-sight rate
+does not determine the full velocity::
+
+    position = tell.observation_to_position(measured)
+    print(position.frame)
+
+The result uses preferred position units by default;
+``unitlookup=tell.siunits`` requests meters. Scalar measurements may be
+broadcast across an observation time series, and otherwise their shapes must
+match the time series.
+
+``observation_to_state`` is an alias with a state-oriented name, but also
+returns a position-only ``PositionT``; it does not invent velocity.
+
+``state_to_observation`` accepts a scalar or series
+:class:`~tellurion.PositionT` or :class:`~tellurion.PositionVelocityT`.
+Azimuth, elevation and range are computed for either input. If velocity is
+present, it also computes range rate while accounting for the observing
+site's motion and the rotating local frame::
+
+    pvt = tell.pvtcart(
+        [7000, 0, 0, 0, 7.5, 0], epoch,
+        frame=tell.FrameDescriptor("Earth", "EME2000"),
+    )
+    computed = tell.state_to_observation(pvt, carbarn)
+    print(computed.obs["range"], computed.obs["rangerate"])
+
+When the input has a frame descriptor, Tellurion resolves and uses that
+frame, including supported barycentric and lunar origins. For backward
+compatibility, an untagged state is assumed to be in the selected
+environment's celestial frame; tag states explicitly if they use another
+frame. Unsupported frame descriptors raise an error.
+
+This is geometric range rate, not a modeled Doppler frequency. Azimuth and
+elevation rates are not currently returned, so telescope slew-rate
+comparisons require a separate calculation.
+
+The former ``eciaer`` and ``aereci`` names remain as compatibility aliases
+for ``observation_to_position`` and ``state_to_observation``.
+
+Site position and velocity
+--------------------------
+
+``site_state(location, times)`` returns a :class:`~tellurion.PositionVelocityT`
+series for a fixed site. Its velocity is the inertial velocity of the
+Earth-fixed site, not the velocity of an orbiting object. Output frame and
+units follow the selected force environment and ``unitlookup``::
+
+    site = tell.site_state(mcdonald, times, name="McDonald",
+                           unitlookup=tell.siunits)
+    print(site.position_vector)  # m
+    print(site.velocity_vector)  # m/s
+
+The original ``sitevec`` name remains as a compatibility alias.
 
 .. autofunction:: tellurion.earthloc
 
 .. autofunction:: tellurion.observer_location
+
+.. autofunction:: tellurion.is_station
 
 .. autofunction:: tellurion.azelrange
 

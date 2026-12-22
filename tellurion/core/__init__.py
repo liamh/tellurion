@@ -28,7 +28,9 @@ from tellurion.core.integrator import IntegratorOptions, MultibodyIntegratorOpti
 from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
-from tellurion.core.geog import GeodeticLocation, earthloc, nullisland, observer_location
+from tellurion.core.geog import (
+    GeodeticLocation, earthloc, is_station, nullisland, observer_location,
+)
 from tellurion.core.geodetic import (
     DEFAULT_EARTH_ELLIPSOID, cartesian_to_lla, earth_fixed_to_geodetic,
     geodetic_to_earth_fixed, lla, lla_to_cartesian,
@@ -91,6 +93,7 @@ __all__ = [
     "geodetic_to_earth_fixed",
     "horizons",
     "iscircels",
+    "is_station",
     "isequels",
     "iskepels",
     "kepeltma_names",

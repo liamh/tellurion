@@ -50,6 +50,7 @@ Earth Observations
 * :func:`tellurion.observation_to_state`
 * :func:`tellurion.site_state`
 * :func:`tellurion.observer_location`
+* :func:`tellurion.is_station`
 
 Lambert and Transfer Analysis
 =============================

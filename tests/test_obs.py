@@ -70,6 +70,38 @@ def test_location_validation():
         tell.earthloc(coord.EarthLocation.from_geocentric([1, 2], [1, 2], [1, 2], unit=u.m))
 
 
+def test_observer_location_station_contract():
+    location = coord.EarthLocation.from_geodetic(-104*u.deg, 30*u.deg)
+    station = tell.observer_location(location, "McDonald", 12*u.deg)
+    assert tell.is_station(station)
+    assert station["location"] is location
+    assert station["name"] == "McDonald"
+    assert station["minelev"] == 12*u.deg
+    assert not tell.is_station(location)
+    for malformed in (
+        {"location": location, "name": " ", "minelev": 10*u.deg},
+        {"location": location, "name": "Site", "minelev": 91*u.deg},
+        {"location": object(), "name": "Site", "minelev": 10*u.deg},
+        {"location": location, "name": "Site", "minelev": 10*u.m},
+        {"location": location, "minelev": 10*u.deg},
+        {"location": location, "name": "Site", "minelev": 10*u.deg,
+         "other": "unexpected"},
+    ):
+        assert not tell.is_station(malformed)
+    with pytest.raises(ValueError, match="station requires"):
+        tell.observer_location(location, "", 10*u.deg)
+    with pytest.raises(ValueError, match="station requires"):
+        tell.observer_location(location, "Site", 91*u.deg)
+
+
+def test_visibility_rejects_location_without_station_configuration(leo1):
+    location = coord.EarthLocation.from_geodetic(-104*u.deg, 30*u.deg)
+    with pytest.raises(ValueError, match="valid observer_location stations"):
+        tell.prepare(leo1["pvt"], 1*u.s, propagator="keplerian",
+                     events={"altitude": 125*u.km, "eclipse": [],
+                             "visibility": [location]})
+
+
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])
 def test_earthloc_lla_and_cartesian(model):
     coordinates = tell.lla(38 * u.deg, -77 * u.deg, 13 * u.m)

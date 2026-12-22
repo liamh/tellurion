@@ -16,6 +16,7 @@ from org.orekit.frames import TopocentricFrame
 from org.orekit.propagation.events import ElevationDetector
 
 from tellurion.ork import geog
+from tellurion.core.geog import is_station
 
 from . import util
 
@@ -33,16 +34,23 @@ def _mkdetlog(events, propagator, forceenv):
         `'name'`    : The name of the observing location (a string)
 
     """
+    locations = events[_column_label]
+    if any(not is_station(location) for location in locations):
+        raise ValueError("visibility entries must be valid observer_location stations")
+    names = [location["name"] for location in locations]
+    if len(set(names)) != len(names):
+        raise ValueError("visibility observer names must be unique")
 
     def single(obsloc, observer_body="earth"):
         """Make a visibility detector and logger for a single location
         and add it to the `propagator`."""
+        if not is_station(obsloc):
+            raise ValueError("visibility entries must be valid observer_location stations")
         earth = forceenv.body(observer_body)
         tf = TopocentricFrame(earth, geog.geodpt(obsloc["location"], earth), obsloc["name"])
         detector = ElevationDetector(tf).withConstantElevation(obsloc["minelev"].radian)
         return (detector, util._make_evdet(propagator, detector, True))
 
-    locations = events[_column_label]
     return [single(ol) for ol in locations] # Add detectors and loggers for all locations
 
 def _gentrans(detlogs, events, generator, reftime, output="et"):
