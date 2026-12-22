@@ -221,13 +221,15 @@ The quantity does not contain a frame, epoch or ellipsoid. It is not a
 spherical radius or height above mean sea level. Values must have angular
 and length units and may be scalars or broadcastable arrays.
 
-Conversion requires an explicitly selected Astropy ellipsoid: ``"WGS84"``,
-``"GRS80"``, or ``"WGS72"``. Cartesian values must be in an appropriate
-Earth-fixed frame; these functions do not transform frames or datums::
+Conversion requires an explicitly selected Earth model: ``"iers2010"``
+(the default ``ForceEnvironment`` model) or ``"wgs84"``. The ellipsoid
+parameters are shared with Tellurion's Orekit Earth geometry. Cartesian
+values must be in an appropriate Earth-fixed frame; these functions do not
+transform frames or datums::
 
     coordinates = tell.lla(38*u.deg, -77*u.deg, 13*u.m)
-    xyz = tell.lla_to_cartesian(coordinates, ellipsoid="WGS84")
-    recovered = tell.cartesian_to_lla(xyz, ellipsoid="WGS84")
+    xyz = tell.lla_to_cartesian(coordinates, ellipsoid="wgs84")
+    recovered = tell.cartesian_to_lla(xyz, ellipsoid="wgs84")
 
 The same functions work with a position series. Given ``earth_fixed`` as a
 ``PositionT`` whose Cartesian coordinates are already Earth-fixed::
@@ -235,11 +237,11 @@ The same functions work with a position series. Given ``earth_fixed`` as a
     from astropy.timeseries import TimeSeries
     ephemeris = TimeSeries(time=earth_fixed.time)
     ephemeris["lla"] = tell.cartesian_to_lla(
-        earth_fixed.position_vector, ellipsoid="WGS84")
+        earth_fixed.position_vector, ellipsoid="iers2010")
 
 Choosing a different ellipsoid changes the resulting geodetic coordinates.
-Astropy's ellipsoids are independent of the Orekit Earth model configured in
-``ForceEnvironment``; choose a compatible model for the application.
+ERFA performs the conversion without starting the Orekit JVM, using the
+equatorial radius and flattening shared with Tellurion's Orekit environment.
 LLA is currently a standalone representation rather than a ``PositionT``
 constructor or property, and these functions do not change station APIs.
 

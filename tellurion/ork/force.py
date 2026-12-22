@@ -30,6 +30,8 @@ from org.orekit.time import TimeScalarFunction, TimeScalesFactory
 # from .
 from org.orekit.utils import Constants, IERSConventions
 
+from tellurion.core.geodetic import earth_ellipsoid_parameters
+
 MOON_FLATTENING = 0.0012
 
 OneAxisEllipsoid.__repr__ = lambda self: (
@@ -174,12 +176,7 @@ def _build_environment(environment):
         0 if degree is None else degree, 0 if order is None else order
     )
     earth_frame = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
-    if environment.earth_model == "iers2010":
-        radius = Constants.IERS2010_EARTH_EQUATORIAL_RADIUS
-        flattening = Constants.IERS2010_EARTH_FLATTENING
-    else:
-        radius = Constants.WGS84_EARTH_EQUATORIAL_RADIUS
-        flattening = Constants.WGS84_EARTH_FLATTENING
+    radius, flattening = earth_ellipsoid_parameters(environment.earth_model)
     values = _ResolvedEnvironment(
         earth_frame=earth_frame,
         celestial_frame=FramesFactory.getEME2000(),

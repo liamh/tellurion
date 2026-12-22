@@ -1,8 +1,24 @@
 """Frame-independent geodetic coordinate quantities."""
 
 import astropy.units as u
+import erfa
 import numpy as np
-from astropy.coordinates import EarthLocation
+
+# Equatorial radius (m) and flattening, matching Orekit Constants.
+EARTH_ELLIPSOIDS = {
+    "iers2010": (6378136.6, 0.003352819697896193),
+    "wgs84": (6378137.0, 0.0033528106647474805),
+}
+
+
+def earth_ellipsoid_parameters(ellipsoid):
+    """Return equatorial radius and flattening for a Tellurion Earth model."""
+    try:
+        return EARTH_ELLIPSOIDS[ellipsoid.casefold()]
+    except (AttributeError, KeyError) as exc:
+        choices = ", ".join(EARTH_ELLIPSOIDS)
+        raise ValueError(f"ellipsoid must be one of: {choices}") from exc
+
 
 def lla(latitude, longitude, altitude):
     """Create geodetic latitude, longitude and ellipsoidal-height quantities.
@@ -34,28 +50,30 @@ def lla_to_cartesian(coordinates, *, ellipsoid):
     """Convert LLA to Earth-fixed Cartesian positions using an ellipsoid.
 
     ``coordinates`` is a structured quantity as returned by `lla`.
-    ``ellipsoid`` is an Astropy ellipsoid name (``"WGS84"``, ``"GRS80"``
-    or ``"WGS72"``). Returns a length Quantity with shape ``(..., 3)``.
-    No frame or datum transformation is performed.
+    ``ellipsoid`` is ``"iers2010"`` or ``"wgs84"``. Returns a length
+    Quantity with shape ``(..., 3)``. No frame or datum transformation is
+    performed.
     """
     if (not isinstance(coordinates, u.Quantity) or coordinates.dtype.names is None
             or set(coordinates.dtype.names) != {"latitude", "longitude", "altitude"}):
         raise ValueError("coordinates must be an LLA structured quantity")
     coordinates = lla(coordinates["latitude"], coordinates["longitude"],
                       coordinates["altitude"])
-    location = EarthLocation.from_geodetic(
-        lon=coordinates["longitude"], lat=coordinates["latitude"],
-        height=coordinates["altitude"], ellipsoid=ellipsoid,
+    radius, flattening = earth_ellipsoid_parameters(ellipsoid)
+    xyz = erfa.gd2gce(
+        radius, flattening,
+        coordinates["longitude"].to_value(u.rad),
+        coordinates["latitude"].to_value(u.rad),
+        coordinates["altitude"].to_value(u.m),
     )
-    xyz = location.to_geocentric()
-    return np.stack([component.to_value(u.m) for component in xyz], axis=-1) * u.m
+    return xyz * u.m
 
 
 def cartesian_to_lla(position, *, ellipsoid):
     """Convert Earth-fixed Cartesian positions to LLA using an ellipsoid.
 
     ``position`` is a length Quantity with shape ``(..., 3)`` and
-    ``ellipsoid`` is an Astropy ellipsoid name. The result is a structured
+    ``ellipsoid`` is ``"iers2010"`` or ``"wgs84"``. The result is a structured
     Quantity as returned by `lla`. No frame or datum transformation is
     performed; the caller must supply coordinates in the appropriate
     Earth-fixed frame.
@@ -65,8 +83,8 @@ def cartesian_to_lla(position, *, ellipsoid):
         raise ValueError("position must have shape (..., 3)")
     if not np.all(np.isfinite(xyz)) or np.any(np.all(xyz == 0, axis=-1)):
         raise ValueError("position must contain finite, nonzero vectors")
-    location = EarthLocation.from_geocentric(
-        xyz[..., 0] * u.m, xyz[..., 1] * u.m, xyz[..., 2] * u.m
+    radius, flattening = earth_ellipsoid_parameters(ellipsoid)
+    longitude, latitude, altitude = erfa.gc2gde(
+        radius, flattening, xyz
     )
-    geodetic = location.to_geodetic(ellipsoid=ellipsoid)
-    return lla(geodetic.lat, geodetic.lon, geodetic.height)
+    return lla(latitude * u.rad, longitude * u.rad, altitude * u.m)

@@ -1,7 +1,7 @@
 import astropy.units as u
+import erfa
 import numpy as np
 import pytest
-from astropy.coordinates import EarthLocation
 from astropy.timeseries import TimeSeries
 
 import tellurion as tell
@@ -49,15 +49,59 @@ def test_lla_multidimensional_broadcast():
 def test_explicit_ellipsoid_changes_interpretation():
     coordinates = tell.lla(45 * u.deg, 30 * u.deg, 100 * u.m)
     xyz = tell.lla_to_cartesian(coordinates, ellipsoid="WGS84")
-    expected = EarthLocation.from_geodetic(30*u.deg, 45*u.deg, 100*u.m,
-                                           ellipsoid="WGS84")
-    np.testing.assert_allclose(xyz.value, [v.to_value(u.m) for v in expected.to_geocentric()])
-    other = tell.cartesian_to_lla(xyz, ellipsoid="WGS72")
-    assert abs((other["altitude"] - coordinates["altitude"]).to_value(u.m)) > 1
+    expected = erfa.gd2gce(6378137.0, 0.0033528106647474805,
+                           np.deg2rad(30), np.deg2rad(45), 100)
+    np.testing.assert_allclose(xyz.value, expected)
+    other = tell.cartesian_to_lla(xyz, ellipsoid="iers2010")
+    assert abs((other["altitude"] - coordinates["altitude"]).to_value(u.m)) > 0.1
     with pytest.raises(TypeError):
         tell.lla_to_cartesian(coordinates)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="ellipsoid"):
         tell.cartesian_to_lla(xyz, ellipsoid="unknown")
+    with pytest.raises(ValueError, match="ellipsoid"):
+        tell.lla_to_cartesian(coordinates, ellipsoid="GRS80")
+
+
+@pytest.mark.parametrize("model", ["iers2010", "wgs84"])
+def test_geodetic_conversions_match_orekit(model):
+    from org.hipparchus.geometry.euclidean.threed import Vector3D
+    from org.orekit.bodies import GeodeticPoint
+    from org.orekit.time import AbsoluteDate
+    from tellurion.ork import force
+
+    earth = force._view_environment(tell.ForceEnvironment(earth_model=model)).earth
+    coordinates = tell.lla(
+        [0, 38.87206, -65, 45] * u.deg,
+        [0, -77.01748, 27, 120] * u.deg,
+        [0, 13, 200, 400000] * u.m,
+    )
+    xyz = tell.lla_to_cartesian(coordinates, ellipsoid=model)
+    for index in range(len(coordinates)):
+        latitude = coordinates["latitude"][index].to_value(u.rad)
+        longitude = coordinates["longitude"][index].to_value(u.rad)
+        altitude = coordinates["altitude"][index].to_value(u.m)
+        orekit = earth.transform(
+            GeodeticPoint(latitude, longitude, altitude)
+        ).toArray()
+        np.testing.assert_allclose(xyz[index].to_value(u.m), orekit, rtol=0, atol=1e-8)
+
+        recovered_orekit = earth.transform(
+            Vector3D(*xyz[index].to_value(u.m)),
+            earth.getBodyFrame(),
+            AbsoluteDate.ARBITRARY_EPOCH,
+        )
+        recovered = tell.cartesian_to_lla(
+            xyz[index], ellipsoid=model
+        )
+        np.testing.assert_allclose(
+            [recovered["latitude"].to_value(u.rad),
+             recovered["longitude"].to_value(u.rad),
+             recovered["altitude"].to_value(u.m)],
+            [recovered_orekit.getLatitude(),
+             recovered_orekit.getLongitude(),
+             recovered_orekit.getAltitude()],
+            rtol=0, atol=1e-8,
+        )
 
 
 def test_lla_invalid_coordinates():
