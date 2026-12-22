@@ -18,6 +18,16 @@ def test_lla_scalar_and_known_wgs84_points():
                                [0, 0, 6356752.314245179], atol=1e-8)
 
 
+def test_named_geodetic_conversions_preserve_legacy_behavior():
+    coordinates = tell.lla([10, -20]*u.deg, [30, 40]*u.deg, 100*u.m)
+    xyz = tell.geodetic_to_earth_fixed(coordinates)
+    np.testing.assert_array_equal(xyz, tell.lla_to_cartesian(coordinates))
+    result = tell.earth_fixed_to_geodetic(xyz)
+    legacy = tell.cartesian_to_lla(xyz)
+    for field in ("latitude", "longitude", "altitude"):
+        np.testing.assert_array_equal(result[field], legacy[field])
+
+
 def test_lla_series_roundtrip_and_broadcast():
     coordinates = tell.lla([0, 35, -70] * u.deg, [10, -70, 179] * u.deg, 400 * u.km)
     assert coordinates.shape == (3,)

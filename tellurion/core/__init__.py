@@ -29,7 +29,10 @@ from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
 from tellurion.core.geog import GeodeticLocation, earthloc, nullisland, observer_location
-from tellurion.core.geodetic import DEFAULT_EARTH_ELLIPSOID, cartesian_to_lla, lla, lla_to_cartesian
+from tellurion.core.geodetic import (
+    DEFAULT_EARTH_ELLIPSOID, cartesian_to_lla, earth_fixed_to_geodetic,
+    geodetic_to_earth_fixed, lla, lla_to_cartesian,
+)
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
 from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
@@ -78,12 +81,14 @@ __all__ = [
     "circeltta_names",
     "circtimeelements",
     "earthloc",
+    "earth_fixed_to_geodetic",
     "elev",
     "equeltma_names",
     "equeltta_names",
     "equinoctial",
     "equtimeelements",
     "gnuserid",
+    "geodetic_to_earth_fixed",
     "horizons",
     "iscircels",
     "isequels",

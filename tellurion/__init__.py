@@ -67,12 +67,14 @@ from tellurion.core import (
     circeltta_names,
     circtimeelements,
     earthloc,
+    earth_fixed_to_geodetic,
     elev,
     equeltma_names,
     equeltta_names,
     equinoctial,
     equtimeelements,
     gnuserid,
+    geodetic_to_earth_fixed,
     horizons,
     iscircels,
     isequels,
@@ -214,6 +216,26 @@ def transform_pvt(*args, **kwargs):
     """Transform a PVT state or series to a supported inertial frame."""
     return _ork_attr("transform_pvt")(*args, **kwargs)
 
+def transform_state(*args, **kwargs):
+    """Transform a position or position-velocity state to a supported frame."""
+    return _ork_attr("transform_state")(*args, **kwargs)
+
+def state_to_observation(*args, **kwargs):
+    """Compute an Earth observation from a position or state."""
+    return _ork_attr("state_to_observation")(*args, **kwargs)
+
+def site_state(*args, **kwargs):
+    """Compute an Earth site's position and velocity in a celestial frame."""
+    return _ork_attr("site_state")(*args, **kwargs)
+
+def observation_to_position(*args, **kwargs):
+    """Compute a position from an Earth observation with range."""
+    return _ork_attr("observation_to_position")(*args, **kwargs)
+
+def observation_to_state(*args, **kwargs):
+    """Compute a position-only state from an Earth observation with range."""
+    return _ork_attr("observation_to_state")(*args, **kwargs)
+
 
 def elementval(*args, **kwargs):
     """Compute orbital element values from a state representation."""
@@ -293,6 +315,7 @@ __all__ = [
     "circtimeelements",
     "dragforce",
     "earthloc",
+    "earth_fixed_to_geodetic",
     "elev",
     "elementval",
     "equeltma_names",
@@ -302,6 +325,7 @@ __all__ = [
     "from_array",
     "fromtime",
     "gnuserid",
+    "geodetic_to_earth_fixed",
     "horizons",
     "gravconstunits",
     "hcat",
@@ -326,6 +350,8 @@ __all__ = [
     "nullisland",
     "oempvt",
     "observer_location",
+    "observation_to_position",
+    "observation_to_state",
     "orekit_available",
     "prefnumabstime",
     "prepare",
@@ -348,6 +374,8 @@ __all__ = [
     "spacetrack_latest",
     "spacetrack_query",
     "statefnval",
+    "state_to_observation",
+    "site_state",
     "stscdata",
     "striptime",
     "tc",
@@ -355,6 +383,7 @@ __all__ = [
     "time_concat",
     "timesec",
     "transform_pvt",
+    "transform_state",
     "to_array",
     "tselements",
     "tq",

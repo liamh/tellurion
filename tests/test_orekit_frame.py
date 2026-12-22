@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 import astropy.units as u
+from astropy.time import Time
 
 import tellurion as tell
 
@@ -168,6 +169,38 @@ def test_transform_requires_frame_and_epoch():
     )
     with pytest.raises(ValueError, match="epoch"):
         tell.transform_pvt(no_epoch, SSB_ICRF)
+    with pytest.raises(ValueError, match="epoch"):
+        no_epoch.position.transform_to(SSB_ICRF)
+    with pytest.raises(ValueError, match="frame descriptor"):
+        pvt.position.transform_to(SSB_ICRF)
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_transform_state_position_and_pvt_series(count):
+    times = Time(["2025-01-01T00:00:00", "2025-01-01T00:10:00"][:count])
+    states = np.array([[7000, -1200, 500, 1, 7, -0.5],
+                       [7010, -1150, 470, 0.9, 7.1, -0.4]])[:count]
+    pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
+    pvt.aux = {"label": " ".join(["sample"] * count)}
+    pvt.name = "satellite"
+    transformed = tell.transform_state(state=pvt, target_frame=SSB_ICRF)
+    position = pvt.position
+    position.name = pvt.name
+    transformed_position = position.transform_to(SSB_ICRF)
+    assert not transformed.isscalar
+    assert not transformed_position.isscalar
+    assert transformed_position.frame == SSB_ICRF
+    assert transformed_position.aux == pvt.aux
+    assert transformed_position.name == "satellite"
+    np.testing.assert_allclose(transformed_position.position_vector.to_value(u.m),
+                               transformed.position_vector.to_value(u.m), rtol=0, atol=1e-4)
+    restored = transformed_position.transform_to(EARTH_EME2000)
+    np.testing.assert_allclose(restored.position_vector.to_value(u.m),
+                               position.position_vector.to_value(u.m), rtol=0, atol=1e-2)
+    one = position[0].transform_to(SSB_ICRF)
+    assert one.isscalar
+    np.testing.assert_allclose(one.position_vector.to_value(u.m),
+                               transformed_position[0].position_vector.to_value(u.m))
 
 
 @pytest.mark.parametrize("epoch", ["2025-01-01", "2026-04-02"])

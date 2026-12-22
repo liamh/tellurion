@@ -174,8 +174,12 @@ coordinates::
         "ICRF",
     )
     earth_state = tell.pvtcart(state, time, frame=earth_eme2000)
-    barycentric_state = tell.transform_pvt(earth_state, barycentric_icrf)
-    earth_state_again = tell.transform_pvt(barycentric_state, earth_eme2000)
+    barycentric_state = earth_state.transform_to(barycentric_icrf)
+    earth_state_again = tell.transform_state(barycentric_state, earth_eme2000)
+
+Both interfaces also accept a ``PositionT`` and return a position without
+inventing a velocity. For a ``PositionVelocityT``, the full state is
+transformed. ``transform_pvt`` remains available for PVTs.
 
 The Moon-centered frames are::
 
@@ -228,15 +232,15 @@ values must be in an appropriate Earth-fixed frame; these functions do not
 transform frames or datums::
 
     coordinates = tell.lla(38*u.deg, -77*u.deg, 13*u.m)
-    xyz = tell.lla_to_cartesian(coordinates, ellipsoid="wgs84")
-    recovered = tell.cartesian_to_lla(xyz, ellipsoid="wgs84")
+    xyz = tell.geodetic_to_earth_fixed(coordinates, ellipsoid="wgs84")
+    recovered = tell.earth_fixed_to_geodetic(xyz, ellipsoid="wgs84")
 
 The same functions work with a position series. Given ``earth_fixed`` as a
 ``PositionT`` whose Cartesian coordinates are already Earth-fixed::
 
     from astropy.timeseries import TimeSeries
     ephemeris = TimeSeries(time=earth_fixed.time)
-    ephemeris["lla"] = tell.cartesian_to_lla(
+    ephemeris["lla"] = tell.earth_fixed_to_geodetic(
         earth_fixed.position_vector, ellipsoid="iers2010")
 
 For an Earth-fixed ``PositionVelocityT``, its structured ``cartesian`` can
@@ -249,6 +253,8 @@ ITRF frames.
 Choosing a different ellipsoid changes the resulting geodetic coordinates.
 The default is not inferred from the position or its frame. The shared
 default is exposed as ``tell.DEFAULT_EARTH_ELLIPSOID``.
+The former names ``lla_to_cartesian`` and ``cartesian_to_lla`` remain
+available as aliases.
 ERFA performs the conversion without starting the Orekit JVM, using the
 equatorial radius and flattening shared with Tellurion's Orekit environment.
 LLA is currently a standalone representation rather than a ``PositionT``

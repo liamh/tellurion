@@ -48,7 +48,7 @@ def lla(latitude, longitude, altitude):
     return u.Quantity(values, unit=u.StructuredUnit((u.deg, u.deg, u.m), names=names))
 
 
-def lla_to_cartesian(coordinates, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
+def geodetic_to_earth_fixed(coordinates, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
     """Convert LLA to Earth-fixed Cartesian positions using an ellipsoid.
 
     ``coordinates`` is a structured quantity as returned by `lla`.
@@ -71,7 +71,7 @@ def lla_to_cartesian(coordinates, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
     return xyz * u.m
 
 
-def cartesian_to_lla(position, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
+def earth_fixed_to_geodetic(position, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
     """Convert Earth-fixed Cartesian positions to LLA using an ellipsoid.
 
     ``position`` is a length Quantity with shape ``(..., 3)``, or a
@@ -96,3 +96,8 @@ def cartesian_to_lla(position, *, ellipsoid=DEFAULT_EARTH_ELLIPSOID):
         radius, flattening, xyz
     )
     return lla(latitude * u.rad, longitude * u.rad, altitude * u.m)
+
+
+# Backward-compatible names.
+lla_to_cartesian = geodetic_to_earth_fixed
+cartesian_to_lla = earth_fixed_to_geodetic

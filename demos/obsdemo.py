@@ -18,7 +18,7 @@ _MODULE_DIR = pathlib.Path(__file__).parent # To find pre-recorded file sentinel
 eloc = Munch()
 
 eloc.mcd = coord.EarthLocation.of_site('McDonald Observatory')
-eloc.mcdsv = tell.sitevec(eloc.mcd, demoa.propn.ephem.time, "McDonald")
+eloc.mcdsv = tell.site_state(eloc.mcd, demoa.propn.ephem.time, "McDonald")
 eloc.mcdsvts = eloc.mcdsv.ephemeris(False, None)   # Time series of site vectors for McDonald
 eloc.cmcd = tell.hcat(demoa.propn.ephem, eloc.mcdsvts) # Ephemeris table with additional columns for McDonald site vector
 
@@ -33,11 +33,11 @@ eobs = Munch()
 
 # A simulated observation from carbarn
 eobs.ob = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, eloc.carbarn, newyear)
-eobs.obpt = tell.eciaer(eobs.ob) # PositionT tagged Earth/EME2000
-eobs.obret = tell.aereci(eobs.obpt, eloc.carbarn) # Same azimuth, elevation and range
+eobs.obpt = tell.observation_to_position(eobs.ob) # PositionT tagged Earth/EME2000
+eobs.obret = tell.state_to_observation(eobs.obpt, eloc.carbarn)
 
-# Simulated observations from Carbarn of demoa; position.frame is respected.
-demoa.propn.obs_carbarn = tell.aereci(demoa.propn.pvt.position, eloc.carbarn)
+# A full state also yields range rate; its frame is respected.
+demoa.propn.obs_carbarn = tell.state_to_observation(demoa.propn.pvt, eloc.carbarn)
 
 ############### Satellite visibility from ground observers
 

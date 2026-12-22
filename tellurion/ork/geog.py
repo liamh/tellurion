@@ -17,6 +17,7 @@ from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.bodies import GeodeticPoint
 from org.orekit.frames import FramesFactory, TopocentricFrame
 from org.orekit.time import AbsoluteDate
+from org.orekit.utils import PVCoordinates
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
@@ -75,7 +76,7 @@ def _topoframe(loc, name="", forceenv=force.deffe):
     return TopocentricFrame(forceenv.earth, geodpt(loc, forceenv.earth), name)
 
 
-def sitevec(
+def site_state(
     loc, times, name="sitevec", unitlookup=units.prefunits, forceenv=force.deffe
 ):
     """Return the Earth site's position and velocity at the specified times.
@@ -94,19 +95,28 @@ def sitevec(
     return ret
 
 
-def eciaer(observation, name="", unitlookup=units.prefunits, forceenv=force.deffe):
+def sitevec(loc, times, name="sitevec", unitlookup=units.prefunits,
+            forceenv=force.deffe):
+    """Compatibility alias for `site_state`."""
+    return site_state(loc, times, name, unitlookup, forceenv)
+
+
+def observation_to_position(observation, name="", unitlookup=units.prefunits, forceenv=force.deffe):
     """Convert azimuth, elevation and range observations to positions.
 
     The result is a scalar or series `~tellurion.PositionT` in the
     environment's celestial frame. Range is required. Observations must
     have a scalar epoch or a one-dimensional series of matching epochs;
-    scalar angles and range may be broadcast across a series.
+    scalar angles and range may be broadcast across a series. Any range
+    rate is not used: it does not determine the full velocity.
     """
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(observation.loc, name, forceenv)
     aerork = quant.change_units(observation.obs, units.orkunits)
     if "range" not in aerork.dtype.names:
         raise ValueError("range is required to compute a position")
+    if not {"azim", "elev"}.issubset(aerork.dtype.names):
+        raise ValueError("azimuth and elevation are required to compute a position")
     azimuth, elevation, distance = np.broadcast_arrays(
         aerork["azim"].to_value(u.rad), aerork["elev"].to_value(u.rad),
         aerork["range"].to_value(u.m),
@@ -139,16 +149,18 @@ def eciaer(observation, name="", unitlookup=units.prefunits, forceenv=force.deff
                      frame=_celestial_descriptor(forceenv.celestial_frame))
 
 
-def aereci(postime, location, forceenv=force.deffe):
-    """Find azimuth, elevation and range of a position from an Earth location.
+def state_to_observation(state, location, forceenv=force.deffe):
+    """Find geometric azimuth, elevation, range and optional range rate.
 
     A declared frame is resolved by Orekit. An untagged position is assumed
     to use the environment's celestial frame, for backward compatibility.
     Azimuth is clockwise from north and elevation is above the local horizon.
+    A position-velocity input adds ``rangerate``, positive for increasing
+    range; observer motion and Earth rotation are included.
     """
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(location, "local frame", forceenv)
-    cf = (frame.resolve_orekit_frame(postime.frame) if postime.frame is not None
+    cf = (frame.resolve_orekit_frame(state.frame) if state.frame is not None
           else forceenv.celestial_frame)
 
     def aer(postime):
@@ -158,11 +170,20 @@ def aereci(postime, location, forceenv=force.deffe):
             azm = tf.getAzimuth(pt, cf, oktime)
             elv = tf.getElevation(pt, cf, oktime)
             rng = tf.getRange(pt, cf, oktime)
-            return [azm, elv, rng]
+            if not postime.has_velocity:
+                return [azm, elv, rng]
+            if rng == 0:
+                raise ValueError("range rate is undefined at zero range")
+            vel = Vector3D(*postime.velocity_vector.to_value(u.m / u.s))
+            local = cf.getTransformTo(tf, oktime).transformPVCoordinates(
+                PVCoordinates(pt, vel)
+            )
+            rate = Vector3D.dotProduct(local.getPosition(), local.getVelocity()) / rng
+            return [azm, elv, rng, rate]
         else:
             return [aer(pt) for pt in postime]
 
-    data = np.array(aer(postime))
+    data = np.array(aer(state))
     if data.ndim == 1:
         azm = coord.Angle(data[0], u.radian)
         elv = coord.Angle(data[1], u.radian)
@@ -171,4 +192,24 @@ def aereci(postime, location, forceenv=force.deffe):
         azm = coord.Angle(data[:, 0], u.radian)
         elv = coord.Angle(data[:, 1], u.radian)
         rng = data[:, 2] * u.m
-    return obs.azelrange(azm, elv, rng, location, postime.time)
+    rangerate = (data[..., 3] * u.m / u.s) if state.has_velocity else None
+    return obs.azelrange(azm, elv, rng, location, state.time, rangerate=rangerate)
+
+
+def observation_to_state(observation, name="", unitlookup=units.prefunits,
+                         forceenv=force.deffe):
+    """Recover a position-only state from an AER observation.
+
+    The result is a PositionT, not a PositionVelocityT. Range rate alone
+    cannot determine velocity and is not included in the returned position.
+    """
+    return observation_to_position(observation, name, unitlookup, forceenv)
+
+
+# Compatibility with the original, frame-specific names.
+eciaer = observation_to_position
+
+
+def aereci(postime, location, forceenv=force.deffe):
+    """Compatibility alias for `state_to_observation`."""
+    return state_to_observation(postime, location, forceenv)

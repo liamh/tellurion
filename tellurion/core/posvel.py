@@ -300,6 +300,12 @@ class PositionBase(abc.ABC):
             return self.cartesian[pvhelper._eph_vel]
         return None
 
+    def transform_to(self, target_frame):
+        """Transform this position or state to a supported frame at its epoch."""
+        from tellurion.ork.frame import transform_state
+
+        return transform_state(self, target_frame)
+
     @abc.abstractmethod
     def _cartesian_to_spherical(self, cartesian):
         """

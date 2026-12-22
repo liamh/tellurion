@@ -18,8 +18,9 @@ Core State and Time
 * :class:`tellurion.PositionT`
 * :class:`tellurion.PositionVelocityT`
 * :func:`tellurion.lla`
-* :func:`tellurion.lla_to_cartesian`
-* :func:`tellurion.cartesian_to_lla`
+* :func:`tellurion.geodetic_to_earth_fixed`
+* :func:`tellurion.earth_fixed_to_geodetic`
+* :func:`tellurion.transform_state`
   
       
 Orbital Elements
@@ -44,9 +45,10 @@ Earth Observations
 ==================
 
 * :func:`tellurion.azelrange`
-* :func:`tellurion.aereci`
-* :func:`tellurion.eciaer`
-* :func:`tellurion.sitevec`
+* :func:`tellurion.state_to_observation`
+* :func:`tellurion.observation_to_position`
+* :func:`tellurion.observation_to_state`
+* :func:`tellurion.site_state`
 * :func:`tellurion.observer_location`
 
 Lambert and Transfer Analysis

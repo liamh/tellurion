@@ -242,7 +242,7 @@ def test_observation_series_and_site_vector():
     for field in ("azim", "elev", "range"):
         np.testing.assert_allclose(recovered.obs[field], observation.obs[field],
                                    rtol=0, atol=1e-8 * observation.obs[field].unit)
-    site = tell.sitevec(location, times, unitlookup=tell.siunits)
+    site = tell.site_state(location, times, unitlookup=tell.siunits)
     assert site.frame == positions.frame
     assert site.position_vector.unit == u.m
     assert site.velocity_vector.unit == u.m / u.s
@@ -271,6 +271,77 @@ def test_observation_inverse_requires_range_and_matching_epochs():
                                 newyear + [0, 60] * u.s)
     with pytest.raises(ValueError, match="match the observation times"):
         tell.eciaer(mismatched)
+
+
+def test_observation_range_rate_is_optional_and_partial():
+    location = tell.GeodeticLocation(38*u.deg, -77*u.deg)
+    observation = tell.azelrange(10*u.deg, 20*u.deg, None, location, newyear,
+                                 rangerate=-320*u.m/u.s)
+    assert observation.obs["rangerate"].to_value(u.m/u.s) == pytest.approx(-320)
+    assert "range" not in observation.obs.dtype.names
+    with pytest.raises(ValueError, match="range is required"):
+        tell.observation_to_position(observation)
+    doppler = tell.azelrange(None, None, None, location, newyear,
+                             rangerate=-320*u.m/u.s)
+    assert doppler.obs.dtype.names == ("rangerate",)
+    mixed = tell.azelrange(10*u.deg, 20*u.deg, [1000, 1100]*u.km,
+                           location, newyear + [0, 10]*u.s, rangerate=30*u.m/u.s)
+    np.testing.assert_allclose(mixed.obs["rangerate"].to_value(u.m/u.s), [30, 30])
+    with pytest.raises(ValueError, match="azimuth and elevation"):
+        tell.observation_to_position(tell.azelrange(None, None, 1000*u.km,
+                                                    location, newyear))
+    with pytest.raises(ValueError, match="at least one"):
+        tell.azelrange(None, None, None, location, newyear)
+    with pytest.raises(u.UnitConversionError):
+        tell.azelrange(None, None, None, location, newyear, rangerate=10*u.km)
+
+    observation = tell.azelrange(10*u.deg, 20*u.deg, 1000*u.km, location, newyear,
+                                 rangerate=-320*u.m/u.s)
+    position = tell.observation_to_position(observation)
+    assert isinstance(position, tell.PositionT)
+    assert not position.has_velocity
+    position_from_state = tell.observation_to_state(observation)
+    np.testing.assert_allclose(position.position_vector, position_from_state.position_vector)
+    assert "rangerate" not in tell.state_to_observation(position, location).obs.dtype.names
+
+
+def test_state_observation_range_rate_and_frame_invariance():
+    location = tell.GeodeticLocation(38*u.deg, -77*u.deg)
+    eci = tell.FrameDescriptor("Earth", "EME2000")
+    bary = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
+    state = tell.pvtcart([7000, 2000, 1000, -1, 7, 2], newyear, frame=eci)
+    observation = tell.state_to_observation(state=state, location=location)
+    rate = observation.obs["rangerate"].to_value(u.m/u.s)
+
+    # A centered range difference also exercises the moving station.
+    h = 0.1*u.s
+    distances = []
+    for sign in (-1, 1):
+        position = tell.PositionT(
+            time=newyear + sign*h,
+            cartesian=state.position_vector + sign*h*state.velocity_vector,
+            frame=eci,
+        )
+        distances.append(tell.state_to_observation(position, location).obs["range"].to_value(u.m))
+    assert rate == pytest.approx((distances[1] - distances[0]) / (2*h.to_value(u.s)),
+                                 abs=1e-4)
+    bary_obs = tell.state_to_observation(state.transform_to(bary), location)
+    assert bary_obs.obs["rangerate"].to_value(u.m/u.s) == pytest.approx(rate, abs=1e-6)
+    legacy = tell.aereci(postime=state, location=location)
+    assert legacy.obs["rangerate"].to_value(u.m/u.s) == pytest.approx(rate)
+
+
+def test_state_observation_range_rate_series():
+    location = tell.GeodeticLocation(38*u.deg, -77*u.deg)
+    state = tell.pvtcart([7000, 2000, 1000, -1, 7, 2], newyear,
+                         frame=tell.FrameDescriptor("Earth", "EME2000"))
+    series = tell.propagate(state, [0, 60]*u.s, propagator="keplerian",
+                            output="pvt").pvt()
+    observations = tell.state_to_observation(series, location)
+    rates = observations.obs["rangerate"].to_value(u.m/u.s)
+    expected = [tell.state_to_observation(item, location).obs["rangerate"].to_value(u.m/u.s)
+                for item in series]
+    np.testing.assert_allclose(rates, expected, rtol=0, atol=1e-9)
 
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])

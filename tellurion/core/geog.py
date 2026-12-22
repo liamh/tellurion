@@ -13,7 +13,7 @@ import numpy as np
 from tellurion.astro import units
 from tellurion.core import geonames
 from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.geodetic import DEFAULT_EARTH_ELLIPSOID, lla, lla_to_cartesian
+from tellurion.core.geodetic import DEFAULT_EARTH_ELLIPSOID, geodetic_to_earth_fixed, lla
 from tellurion.core.posvel import PositionT
 
 
@@ -133,7 +133,7 @@ def earthloc(lon=None, lat=None, elevation=None, *, ellipsoid=None, location=Non
     if coordinates.dtype.names is not None:
         if ellipsoid is None:
             ellipsoid = DEFAULT_EARTH_ELLIPSOID
-        xyz = lla_to_cartesian(coordinates, ellipsoid=ellipsoid)
+        xyz = geodetic_to_earth_fixed(coordinates, ellipsoid=ellipsoid)
     else:
         if ellipsoid is not None:
             raise ValueError("ellipsoid applies only to geodetic coordinates")

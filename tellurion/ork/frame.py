@@ -3,12 +3,15 @@
 from functools import lru_cache
 
 import jpype
+import astropy.units as u
+import numpy as np
 
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
 from org.orekit.bodies import CelestialBodyFactory
+from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.frames import (
     FieldTransform,
     Frame,
@@ -19,7 +22,7 @@ from org.orekit.frames import (
 from org.orekit.time import FieldAbsoluteDate
 
 from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.posvel import PositionVelocityT
+from tellurion.core.posvel import PositionT, PositionVelocityT
 
 from . import convert
 
@@ -87,46 +90,71 @@ def resolve_orekit_frame(descriptor):
     )
 
 
-def transform_pvt(pvt, target_frame):
-    """Transform a PVT state or series to a supported frame.
+def transform_state(state, target_frame):
+    """Transform a position or PVT state or series to a supported frame.
 
-    Orekit's date-dependent frame transform is applied to the full position
-    and velocity state, including origin translation and transport velocity.
-    The input PVT must have a frame descriptor and an epoch.
+    Orekit's date-dependent frame transform includes origin translation and,
+    when velocity is present, transport velocity. The input must have a
+    frame descriptor and an epoch.
     """
-    if not isinstance(pvt, PositionVelocityT):
-        raise TypeError("pvt must be a PositionVelocityT")
-    if pvt.frame is None:
-        raise ValueError("pvt must have a frame descriptor")
-    if pvt.time is None:
-        raise ValueError("pvt must have an epoch")
+    if not isinstance(state, (PositionT, PositionVelocityT)):
+        raise TypeError("state must be a PositionT or PositionVelocityT")
+    if state.frame is None:
+        raise ValueError("state must have a frame descriptor")
+    if state.time is None:
+        raise ValueError("state must have an epoch")
     if not isinstance(target_frame, FrameDescriptor):
         raise TypeError("target_frame must be a FrameDescriptor")
 
-    source = resolve_orekit_frame(pvt.frame)
+    source = resolve_orekit_frame(state.frame)
     target = resolve_orekit_frame(target_frame)
 
     def transform_one(state):
         date = convert._abstime_to_okad(state.time)
         transform = source.getTransformTo(target, date)
-        transformed = transform.transformPVCoordinates(convert._tspvc(state))
-        result = convert._pvt(transformed)
+        if isinstance(state, PositionVelocityT):
+            transformed = transform.transformPVCoordinates(convert._tspvc(state))
+            result = convert._pvt(transformed)
+        else:
+            vector = Vector3D(*state.position_vector.to_value(u.m))
+            transformed = transform.transformPosition(vector)
+            result = PositionT(time=state.time,
+                               cartesian=np.array(transformed.toArray()) * u.m)
         result.frame = target_frame
         result.aux = state.aux.copy()
         if hasattr(state, "name"):
             result.name = state.name
         return result
-    if pvt.isscalar:
-        return transform_one(pvt)
-    if len(pvt) == 0:
-        raise ValueError("Cannot transform an empty PVT series")
+    if state.isscalar:
+        return transform_one(state)
+    if len(state) == 0:
+        raise ValueError("Cannot transform an empty state series")
 
-    result = transform_one(pvt[0])
-    for index in range(1, len(pvt)):
-        result.concatenate(transform_one(pvt[index]))
-    if hasattr(pvt, "name"):
-        result.name = pvt.name
+    if isinstance(state, PositionT):
+        positions = [transform_one(state[index]).position_vector.to_value(u.m)
+                     for index in range(len(state))]
+        result = PositionT(time=state.time, cartesian=np.stack(positions) * u.m,
+                           frame=target_frame, aux=state.aux.copy())
+        if hasattr(state, "name"):
+            result.name = state.name
+        return result
+
+    result = transform_one(state[0])
+    for index in range(1, len(state)):
+        result.concatenate(transform_one(state[index]))
+    if len(state) == 1:
+        result = PositionVelocityT(time=state.time, cartesian=result.cartesian.tovector(),
+                                   frame=target_frame, aux=state.aux.copy())
+    if hasattr(state, "name"):
+        result.name = state.name
     return result
+
+
+def transform_pvt(pvt, target_frame):
+    """Transform a PVT state or series to a supported frame."""
+    if not isinstance(pvt, PositionVelocityT):
+        raise TypeError("pvt must be a PositionVelocityT")
+    return transform_state(pvt, target_frame)
 
 
 def _validate_pvt_frame(pvt, expected):
