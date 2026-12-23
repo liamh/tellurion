@@ -69,6 +69,11 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- Concatenating or merging a long list of states no longer hits the
+  recursion limit (e.g. `lvlh` over more than about 1,000 epochs). All rows
+  are joined in one pass, so the cost is linear rather than quadratic (#21).
+- `concatenate` keeps full time precision when the times have different
+  formats or scales, and merges `aux` even for states without times.
 - `state_to_observation` uses the state's frame instead of always assuming
   the force environment's inertial frame.
 - `state_to_observation` converts position units; positions in km were

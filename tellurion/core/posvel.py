@@ -422,25 +422,29 @@ class PositionBase(abc.ABC):
         if len(sorted_list) == 1:
             return sorted_list[0]
 
-        # Concatenate all items
-        result = sorted_list[0].copy()
-        for item in sorted_list[1:]:
-            result = result.concatenate(item)
-        return result
+        return sorted_list[0].copy().concatenate(list(sorted_list[1:]))
 
     def concatenate(self, other):
         """
-        Concatenate rows from another object onto the end of this object.
+        Concatenate rows from other objects onto the end of this object.
+
+        All rows are joined in one pass, so the cost is linear in the total
+        number of rows however many objects are given.
 
         Parameters
         ----------
         other : PositionBase or list of PositionBase
-        Another instance of the same type, or a list of instances
+            Another instance of the same type, or a list of instances
 
         Returns
         -------
         PositionBase
-        self (modified in place)
+            self (modified in place)
+
+        Raises
+        ------
+        ValueError
+            If any object has a different frame from this one
 
         Examples
         --------
@@ -450,32 +454,27 @@ class PositionBase(abc.ABC):
         >>> len(pvt1)
         10
         """
-        if type(other) is list:
-            if other:
-                return self.concatenate(other[0]).concatenate(other[1:])
-            else:
-                return self
-        if self.frame != other.frame:
+        others = list(other) if isinstance(other, list) else [other]
+        if not others:
+            return self
+        if any(item.frame != self.frame for item in others):
             raise ValueError("Cannot concatenate states with different frames")
+        parts = [self, *others]
 
-        # Concatenate cartesian coordinates
-        self._cartesian = np.concatenate((self.cartesian.tovector(),
-                                          other.cartesian.tovector()))
+        self._cartesian = np.concatenate([item.cartesian.tovector() for item in parts])
         self._spherical = None  # Clear cached spherical coordinates
 
-        # Concatenate time
-        if self.time is None and other.time is None:
-            self.time = None
-        elif self.time is None:
-            self.time = other.time
-        elif other.time is None:
-            pass  # Keep self.time
-        else:
-            # Use atime.abstime which handles Time concatenation properly
-            self.time = atime.abstime([self.time, other.time])
-            # Merge aux attributes
-            self.aux = funcy.merge_with(" ".join, self.aux, other.aux)
-            self.isscalar = False
+        times = [item.time for item in parts if item.time is not None]
+        if len(times) == 1:
+            self.time = times[0]
+        elif times:
+            # np.concatenate keeps each Time's full two-part precision and
+            # converts to the first one's scale.
+            self.time = np.concatenate([t.reshape(1) if t.isscalar else t for t in times])
+        if self.time is not None:
+            self.isscalar = self.time.isscalar
+
+        self.aux = funcy.merge_with(" ".join, *(item.aux for item in parts))
         return self
 
     def merge(self, other):

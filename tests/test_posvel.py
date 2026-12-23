@@ -719,3 +719,68 @@ class TestQuantityExtension:
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
+
+
+# -----------------------------------------------------------------------
+# Long concatenation (issue #21)
+# -----------------------------------------------------------------------
+
+def _scalar_states(n):
+    """``n`` single-epoch states, one minute apart, cycling the test data."""
+    rows = np.resize(SATELLITE_STATES, (n, 7)).copy()
+    rows[:, 6] = 60676.0 + np.arange(n) / 1440.0
+    series = posvel.pvtcart(rows, None)
+    return [series[i] for i in range(n)]
+
+
+def test_concatenate_long_list_is_not_recursive():
+    """A list far beyond the recursion limit concatenates in linear time."""
+    import sys
+    import time
+
+    n = 10_000
+    assert n > sys.getrecursionlimit()
+    states = _scalar_states(n)
+    start = time.perf_counter()
+    combined = states[0].copy().concatenate(states[1:])
+    elapsed = time.perf_counter() - start
+    assert len(combined) == n
+    assert combined.isscalar is False
+    assert_allclose(combined.time.mjd, 60676.0 + np.arange(n) / 1440.0, rtol=0, atol=1e-9)
+    assert_allclose(combined.cartesian["position"].to_value(u.km),
+                    np.resize(SATELLITE_STATES, (n, 7))[:, :3], rtol=1e-12)
+    assert elapsed < 5.0  # the recursive version failed; a quadratic one takes minutes
+
+
+def test_merge_long_list_sorts():
+    states = _scalar_states(3000)
+    merged = states[-1].merge(states[-2::-1])
+    assert len(merged) == 3000
+    assert np.all(np.diff(merged.time.mjd) > 0)
+
+
+def test_concatenate_does_not_modify_the_list_or_its_items():
+    states = _scalar_states(4)
+    others = states[1:]
+    states[0].copy().concatenate(others)
+    assert len(others) == 3 and all(item.isscalar for item in others)
+
+
+def test_concatenate_keeps_time_precision_and_scale():
+    first = posvel.pvtcart(SATELLITE_STATES[0], None)
+    second = posvel.pvtcart(SATELLITE_STATES[1], None)
+    second.time = astropy.time.Time(second.time.jd1, second.time.jd2 + 1e-12,
+                                    format="jd", scale="tt")
+    combined = first.copy().concatenate(second)
+    assert combined.time.scale == first.time.scale
+    assert abs((combined.time[1] - second.time).to_value(u.ns)) < 1e-3
+
+
+def test_concatenate_merges_aux_without_times():
+    first = posvel.pvtcart(SATELLITE_STATES[0], None)
+    second = posvel.pvtcart(SATELLITE_STATES[1], None)
+    first.time = second.time = None
+    first.aux, second.aux = {"name": "a"}, {"name": "b"}
+    combined = first.concatenate(second)
+    assert combined.aux == {"name": "a b"}
+    assert len(combined.cartesian) == 2

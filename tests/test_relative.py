@@ -144,3 +144,20 @@ def test_time_series_roundtrip(leo1, fwd, inv, frame):
     assert back[0].frame == ref.frame
     assert np.allclose(_pos(back), _pos(sec), atol=1e-6)
     assert np.allclose(_vel(back), _vel(sec), atol=1e-9)
+
+def test_long_series_beyond_recursion_limit(leo1):
+    """Issue #21: a series longer than the recursion limit (25 hours at 1 min)."""
+    import sys
+
+    n = 1500
+    assert n > sys.getrecursionlimit()
+    times = np.arange(1, n + 1) * u.min
+    ref = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt").pvt()
+    sec = tell.propagate(_offset(leo1["pvt"], np.array([1.0, 0.0, 0.0])), times,
+                         include_init=False, output="pvt").pvt()
+    rel = tell.lvlh(sec, ref, tell.siunits)
+    assert len(rel) == n
+    assert np.all(np.diff(rel.time.mjd) > 0)
+    back = tell.inv_lvlh(rel, ref)
+    assert len(back) == n
+    assert np.allclose(_pos(back), _pos(sec), atol=1e-6)
