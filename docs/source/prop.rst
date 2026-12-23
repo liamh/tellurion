@@ -1056,6 +1056,8 @@ altitude above the selected Earth ellipsoid. This replaces the earlier
 spherical-Earth altitude threshold and can change event times, especially
 away from the equator.
 
+.. _ground-station-visibility:
+
 Ground Station Visibility
 --------------------------
 

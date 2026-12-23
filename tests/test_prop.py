@@ -913,7 +913,7 @@ class TestEclipseDetection:
         )
 
 
-class TestDSSSTPropagator:
+class TestDSSTPropagator:
     """Test DSST (Draper Semi-analytical Satellite Theory) propagator."""
 
     @pytest.mark.propagation_fast

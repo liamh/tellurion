@@ -18,10 +18,12 @@ time, atmospheric refraction, or a visibility/occultation test. A range rate
 is only the line-of-sight component of relative velocity; it is not a full
 velocity vector.
 
-An :class:`~tellurion.EarthObservationT` stores the location in ``loc``, the
-available measurements as a structured quantity in ``obs``, and their epoch
-or epochs in ``time``. Supply ``None`` for measurements that are not present.
-For example, a range-rate-only Doppler observation can be recorded as::
+An :class:`~tellurion.EarthObservationT` stores the location in
+``loc`` (see :ref:`defining-observing-location`), the available
+measurements as a structured quantity in ``obs``, and their epoch or
+epochs in ``time``. Supply ``None`` for measurements that are not
+present.  For example, a range-rate-only Doppler observation can be
+recorded as::
 
     import astropy.units as u
     import tellurion as tell
@@ -35,15 +37,18 @@ For example, a range-rate-only Doppler observation can be recorded as::
         rangerate=-320*u.m/u.s,
     )
 
-Position recovery requires **all three** of azimuth, elevation and range.
+Position recovery requires all three of azimuth, elevation and range.
 Range rate alone cannot recover a position or full velocity.
+
+.. _defining-observing-location:
 
 Defining an observing location
 ------------------------------
 
-An observing location is a fixed point on Earth. It is not yet a station
-configuration: to use it for visibility detection, wrap it with
-``observer_location`` as described below.
+An observing location is a fixed point on Earth. It is not yet a
+station configuration: to use it for visibility detection (see
+:ref:`ground-station-visibility`), wrap it with ``observer_location``
+as described below.
 
 **Astropy site lookup.** ``EarthLocation.of_site`` finds a named location from
 Astropy's site registry. The returned ``EarthLocation`` is accepted directly
