@@ -64,6 +64,21 @@ def _event_options(events, default_altitude=None):
             "visibility": list(stations), "stm": bool(events.get("stm"))}
 
 
+def _check_initial_altitude(events, state, earth):
+    """Raise if ``state`` (osculating) is already below the altitude limit.
+
+    The limit stops propagation on crossing it; a run that starts below it
+    would not stop, so it is refused instead.
+    """
+    if events["altitude"] is None:
+        return
+    detector = AltitudeDetector(float(events["altitude"].to_value(u.m)), earth)
+    if detector.g(state) < 0:
+        raise ValueError(
+            f"initial state is below the altitude threshold of {events['altitude']}; "
+            "set events['altitude'] to None to propagate without a limit")
+
+
 def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     """Add detectors and loggers for all events."""
     altitude_logger = None

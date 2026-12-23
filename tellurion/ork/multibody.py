@@ -104,14 +104,7 @@ def _configure_events(engine, start, events, backward, frame, env):
             or events["visibility"]):
         return context, None
     environment = force._resolve_environment(env)
-    if events["altitude"] is not None:
-        from org.orekit.propagation.events import AltitudeDetector
-
-        altitude = AltitudeDetector(
-            events["altitude"].to_value(u.m), environment.earth
-        )
-        if altitude.g(start) < 0:
-            raise ValueError("initial state is below the altitude threshold")
+    event._check_initial_altitude(events, start, environment.earth)
     logs = event._add_pre(events, engine, environment, log_altitude=True,
                           backward=backward)
     event._register_detectors(logs, events, context)

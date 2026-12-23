@@ -494,6 +494,12 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
     default calls ``source.propagate``.
     """
     span = float(atime.timesec(proptime))
+    # Brouwer-Lyddane stores its initial state as mean elements
+    initial = (propagator.propagate(generator["epoch"])
+               if isinstance(propagator, BrouwerLyddanePropagator)
+               else propagator.getInitialState())
+    event._check_initial_altitude(events, initial,
+                                  force._view_environment(forceenv).earth)
     ephgen = (propagator.getEphemerisGenerator()
               if isinstance(propagator, AbstractAnalyticalPropagator) else None)
     configuration = _configure_propagation(events, propagator, forceenv,
@@ -742,6 +748,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     event._register_detectors(detlogs, events, generator)
     initial = (engine.propagate(orbit.getDate()) if propagator == "brouwer-lyddane"
                else engine.getInitialState())
+    event._check_initial_altitude(events, initial, forceenv.earth)
     mean_initial = None
     if mean_engine is not None:
         from .dsst import DSSTPropagator

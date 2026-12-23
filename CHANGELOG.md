@@ -84,6 +84,10 @@ that heading to the version and date and start a new empty
   (#57).
 - Event conditions are checked at least every 10 s for visibility and every
   60 s for eclipse and altitude, instead of Orekit's default 600 s (#57).
+- **Breaking:** Earth propagation, like multibody, raises `ValueError` when
+  the initial state is already below the altitude limit (125 km by default),
+  since the run would never stop there. Set `events["altitude"]` to `None` to
+  propagate without the limit (#57).
 
 ### Removed
 - **Breaking:** `earthloc`, `observer_location`, `is_station`, `nullisland`,
@@ -158,6 +162,7 @@ that heading to the version and date and start a new empty
 | `allplane(elements)["altper"]` | `kepler(elements)["altper"]` |
 | `state.to_array()` (m, m/s) | `state.to_array(specunits=tell.siunits)` |
 | `pvtcart(state.to_array(), None, tell.siunits)` | `pvtcart(state.to_array(), None)` |
+| Propagating a state that starts below 125 km | `events={"altitude": None}` |
 
 ## [0.1.2] - 2026-12-01
 

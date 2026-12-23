@@ -128,3 +128,28 @@ def test_invalid_events_are_rejected(events, error):
         tell.prepare(LEO, 10 * u.min, events, propagator="keplerian")
     with pytest.raises(exception, match=error):
         tell.propagate(LEO, [5, 10] * u.min, propagator="keplerian", events=events)
+
+
+BELOW_LIMIT = tell.kepler({"altper": 100 * u.km, "altapo": 2000 * u.km,
+                           "inc": 51.6 * u.deg, "raan": 0 * u.deg, "argper": 0 * u.deg,
+                           "ma": 0 * u.deg}, T0)  # at perigee, 100 km
+
+
+@pytest.mark.parametrize("propagator, forceenv", [
+    ("keplerian", None),
+    ("brouwer-lyddane", tell.ForceEnvironment(gravity_degree=5, gravity_order=0)),
+    ("numerical", tell.setgravity(4, 4)),
+    ("dsst", tell.setgravity(4, 4)),
+])
+def test_initial_state_below_the_altitude_limit_is_rejected(propagator, forceenv):
+    """As for multibody runs: a run starting below the limit would never stop."""
+    options = {} if forceenv is None else {"forceenv": forceenv}
+    with pytest.raises(ValueError, match="below the altitude threshold"):
+        tell.prepare(BELOW_LIMIT, 10 * u.min, propagator=propagator, **options)
+    with pytest.raises(ValueError, match="below the altitude threshold"):
+        tell.propagate(BELOW_LIMIT, [5, 10] * u.min, propagator=propagator, **options)
+    tell.prepare(BELOW_LIMIT, 10 * u.min, {"altitude": None}, propagator=propagator,
+                 **options)
+    result = tell.propagate(BELOW_LIMIT, [5, 10] * u.min, propagator=propagator,
+                            events={"altitude": None}, **options)
+    assert result.termination_reason == "completed"

@@ -1122,8 +1122,9 @@ Propagation will terminate when the satellite reaches the specified geodetic
 altitude above the force environment's :ref:`Earth model <earth-model>`. This replaces the earlier
 spherical-Earth altitude threshold and can change event times, especially
 away from the equator. For a negative ``proptime``, propagation backward in
-time stops at the same limit. Set ``'altitude'`` to ``None`` (or ``False``) to
-propagate without a limit.
+time stops at the same limit. An initial state already below the limit raises
+``ValueError``, since the run would never cross it. Set ``'altitude'`` to
+``None`` (or ``False``) to propagate without a limit.
 
 If ``prepare`` stopped at the limit, the generator covers only the time up to
 the stop: :func:`~tellurion.propagate` raises ``ValueError`` for later times
