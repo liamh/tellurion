@@ -29,7 +29,7 @@ def _mkdetlog(events, propagator, forceenv):
     for an observer at the requested locations.
 
     `locations`: A list of dicts with the following keys
-        `'location'`: An LLA, Earth-fixed Cartesian position or legacy location
+        `'location'`: An LLA, Earth-fixed Cartesian position or fixed location
         `'minelev'` : The minimum elevation (a u.Angle)
         `'name'`    : The name of the observing location (a string)
 

@@ -216,8 +216,74 @@ Coordinate Systems
 The module supports automatic conversion between Cartesian and spherical
 coordinates. Conversions are performed lazily - only when accessed.
 
+.. _geodetic-coordinates:
+.. _defining-observing-location:
+
 Geodetic Coordinates
 --------------------
+
+:ref:`Earth observations <observations>` use a fixed observing location.
+Create that location separately from any station name or visibility
+threshold. The supported inputs are:
+
+* An Astropy ``EarthLocation``, including one returned by
+  ``EarthLocation.of_site(name)``.
+* A geodetic structured quantity created by ``tell.lla(latitude, longitude,
+  altitude)``.
+* An Earth-fixed Cartesian length 3-vector.
+* A time-free, Earth-fixed ``PositionT``.
+
+``tell.earthloc(location)`` normalizes any of these to a time-free
+``PositionT`` tagged with Earth/ITRF. It does not transform frames or datums.
+For geodetic coordinates, altitude is ellipsoidal height, and the IERS 2010
+ellipsoid is used by default; pass ``ellipsoid="wgs84"`` to select WGS84.
+Astropy ``EarthLocation`` and Cartesian inputs preserve their Earth-fixed
+Cartesian coordinates instead of being reinterpreted on Tellurion's
+ellipsoid::
+
+    from astropy.coordinates import EarthLocation
+    import astropy.units as u
+    import tellurion as tell
+
+    # Named site from Astropy's site registry.
+    mcdonald = EarthLocation.of_site("McDonald Observatory")
+    mcdonald_fixed = tell.earthloc(mcdonald)
+
+    # Explicit geodetic coordinates (latitude, longitude, ellipsoidal height).
+    kickapoo_lla = tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m)
+    kickapoo = tell.earthloc(kickapoo_lla)
+
+    # Or provide an Earth-fixed Cartesian vector in meters.
+    xyz = tell.geodetic_to_earth_fixed(kickapoo_lla)
+    same_kickapoo = tell.earthloc(xyz)
+
+.. autofunction:: tellurion.earthloc
+
+The location is then used directly for observation calculations, or wrapped
+with :func:`tellurion.observer_location` to add a name and minimum elevation
+for visibility events. The wrapper's output is a **station configuration**,
+not another coordinate representation::
+
+    station = tell.observer_location(mcdonald_fixed, "McDonald",
+                                     minimum_elevation=10*u.deg)
+    assert tell.is_station(station)
+
+For visibility events, pass a sequence of these station configurations in
+``events["visibility"]``. See :doc:`observations` for the station contract and
+observation examples.
+
+To get a time series for the site's position and inertial velocity, use
+``site_state``. The location remains fixed in Earth coordinates; its returned
+celestial-frame position changes with time::
+
+    site = tell.site_state(mcdonald_fixed, times, name="McDonald",
+                           unitlookup=tell.siunits)
+    print(site.position_vector)  # m
+    print(site.velocity_vector)  # m/s
+
+The original ``sitevec`` name remains as a compatibility alias.
+
+.. autofunction:: tellurion.site_state
 
 :func:`tellurion.lla` creates a structured quantity containing geodetic
 ``latitude``, ``longitude`` and ``altitude`` (height above an ellipsoid).
@@ -253,14 +319,10 @@ ITRF frames.
 Choosing a different ellipsoid changes the resulting geodetic coordinates.
 The default is not inferred from the position or its frame. The shared
 default is exposed as ``tell.DEFAULT_EARTH_ELLIPSOID``.
-The former names ``lla_to_cartesian`` and ``cartesian_to_lla`` remain
-available as aliases.
 ERFA performs the conversion without starting the Orekit JVM, using the
 equatorial radius and flattening shared with Tellurion's Orekit environment.
 LLA is currently a standalone representation rather than a ``PositionT``
-constructor or property. For a fixed station, ``tell.earthloc(coordinates,
-ellipsoid="iers2010")`` converts it to a time-free ``PositionT``; see
-:doc:`observations`.
+constructor or property.
 
 Cartesian Coordinates
 ---------------------

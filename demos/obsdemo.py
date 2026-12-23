@@ -22,7 +22,9 @@ eloc.mcdsv = tell.site_state(eloc.mcd, demoa.propn.ephem.time, "McDonald")
 eloc.mcdsvts = eloc.mcdsv.ephemeris(False, None)   # Time series of site vectors for McDonald
 eloc.cmcd = tell.hcat(demoa.propn.ephem, eloc.mcdsvts) # Ephemeris table with additional columns for McDonald site vector
 
-eloc.kickapoo = tell.earthloc(lon='98°45′49.82″W', lat='33°33′08.50″N')
+eloc.kickapoo = tell.earthloc(
+    tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m)
+)
 carbarn_lla = tell.lla(38.87206*u.deg, -77.01748*u.deg, 13.0*u.m)
 eloc.carbarn = tell.earthloc(carbarn_lla, ellipsoid="iers2010")
 eloc.carbarn_lst_newyear = tell.siderealtime(newyear, eloc.carbarn)

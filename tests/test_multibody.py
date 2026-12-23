@@ -517,7 +517,7 @@ def test_altitude_stop_uses_selected_ellipsoid(model, propagator):
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])
 def test_geodetic_location_visibility_on_both_propagators(leo_eci, model):
     station = tell.observer_location(
-        tell.GeodeticLocation(30 * u.deg, -60 * u.deg, 300 * u.m), "Station"
+        tell.lla(30 * u.deg, -60 * u.deg, 300 * u.m), "Station"
     )
     events = {"altitude": 125 * u.km, "eclipse": [], "visibility": [station]}
     results = []

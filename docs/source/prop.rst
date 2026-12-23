@@ -1069,7 +1069,7 @@ Detect visibility from one or more Earth locations::
     # Define locations, then wrap them as named station configurations.
     mcdonald = EarthLocation.of_site("McDonald Observatory")
     kickapoo = tell.earthloc(
-        lon="98°45′49.82″W", lat="33°33′08.50″N")
+        tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m))
     stations = [
         tell.observer_location(mcdonald, "McDonald"),
         tell.observer_location(kickapoo, "Kickapoo", 30*u.deg),
@@ -1088,7 +1088,8 @@ Alternatively, pass an Earth-fixed Cartesian 3-vector, a fixed ``PositionT``
 created with ``tell.earthloc``, or an Astropy ``EarthLocation``. Cartesian
 coordinates are preserved and assumed to be in Orekit's terrestrial frame;
 no datum or epoch transformation is performed. See :doc:`observations` for
-constructing locations and compatibility with earlier location types.
+the station-configuration and observation workflow; see
+:ref:`geodetic-coordinates` for constructing Earth-fixed locations.
 
 ``events["visibility"]`` takes a sequence of station configurations returned
 by ``observer_location``; a raw ``EarthLocation`` or the ``PositionT``
@@ -1609,8 +1610,6 @@ API Reference
 .. autoclass:: tellurion.ForceEnvironment
 
 .. autoclass:: tellurion.DragOptions
-
-.. autoclass:: tellurion.GeodeticLocation
 
 .. autofunction:: tellurion.setgravity
 

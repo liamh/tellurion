@@ -94,8 +94,9 @@ def test_default_ellipsoid_is_consistent_across_apis():
     np.testing.assert_allclose(result["altitude"].to_value(u.m), 100, rtol=0, atol=1e-8)
     np.testing.assert_allclose(tell.earthloc(coordinates).position_vector.to_value(u.m),
                                expected.to_value(u.m), rtol=0, atol=1e-9)
-    np.testing.assert_allclose(tell.earthloc(30*u.deg, 45*u.deg, 100*u.m)
-                               .position_vector.to_value(u.m), expected.to_value(u.m),
+    np.testing.assert_allclose(tell.earthloc(coordinates)
+                               .position_vector.to_value(u.m),
+                               tell.geodetic_to_earth_fixed(coordinates).to_value(u.m),
                                rtol=0, atol=1e-9)
     assert tell.ForceEnvironment().earth_model == tell.DEFAULT_EARTH_ELLIPSOID
     assert tell.setgravity(0, 0).earth_model == tell.DEFAULT_EARTH_ELLIPSOID

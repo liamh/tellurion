@@ -6,7 +6,7 @@ import pytest
 
 newyear = tell.abstime('2025-01-01T00:00:00')
 prop5m1h = np.linspace(5.0*u.minute, 60.0*u.minute, 12) # Step every 5 minutes for an hour
-kickapoo = tell.earthloc(lon='98°45′49.82″W', lat='33°33′08.50″N')
+kickapoo = tell.earthloc(tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m))
 
 def test_siderealtime():
     np.testing.assert_allclose(tell.siderealtime(newyear), coord.Longitude(100.89974637, u.deg))
@@ -36,7 +36,7 @@ def test_earth_location_cartesian_and_geodetic_input(model):
     geodetic = geog.geodpt(coordinates, earth)
     assert geodetic.getLatitude() == pytest.approx(astropy_geo.lat.radian)
     assert geodetic.getAltitude() == pytest.approx(astropy_geo.height.to_value(u.m))
-    direct = tell.GeodeticLocation(astropy_geo.lat, astropy_geo.lon, astropy_geo.height)
+    direct = tell.lla(astropy_geo.lat, astropy_geo.lon, astropy_geo.height)
     direct_point = geog.geodpt(direct, earth)
     np.testing.assert_allclose(earth.transform(direct_point).toArray(),
                                earth.transform(geodetic).toArray(), atol=1e-8, rtol=0)
@@ -57,11 +57,12 @@ def test_earth_location_cartesian_and_geodetic_input(model):
 
 def test_location_validation():
     with pytest.raises(ValueError):
-        tell.GeodeticLocation(91 * u.deg, 0 * u.deg)
+        tell.lla(91 * u.deg, 0 * u.deg, 0*u.m)
     with pytest.raises(ValueError):
-        tell.GeodeticLocation(0 * u.deg, 0 * u.deg, np.nan * u.m)
-    with pytest.raises(ValueError):
-        tell.GeodeticLocation([0, 1] * u.deg, 0 * u.deg)
+        tell.lla(0 * u.deg, 0 * u.deg, np.nan * u.m)
+    array_lla = tell.lla([0, 1] * u.deg, 0 * u.deg, 0*u.m)
+    with pytest.raises(ValueError, match="scalar"):
+        tell.earthloc(array_lla)
     with pytest.raises(ValueError):
         tell.earthloc(coord.EarthLocation.from_geocentric(0, 0, 0, unit=u.m))
     with pytest.raises(ValueError):
@@ -108,8 +109,7 @@ def test_earthloc_lla_and_cartesian(model):
     xyz = tell.lla_to_cartesian(coordinates, ellipsoid=model)
     expected_frame = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     for location in (tell.earthloc(coordinates, ellipsoid=model),
-                     tell.earthloc(location=xyz),
-                     tell.earthloc(-77*u.deg, 38*u.deg, 13*u.m, ellipsoid=model)):
+                     tell.earthloc(xyz)):
         assert location.time is None
         assert location.frame == expected_frame
         np.testing.assert_allclose(location.position_vector.to_value(u.m),
@@ -118,37 +118,17 @@ def test_earthloc_lla_and_cartesian(model):
         tell.earthloc(xyz, ellipsoid=model)
 
 
-def test_earthloc_legacy_and_astropy_preserve_wgs84_xyz():
+def test_earthloc_geodetic_and_astropy_preserve_wgs84_xyz():
     location = coord.EarthLocation.from_geodetic(-77*u.deg, 38*u.deg, 13*u.m)
     xyz = np.array([q.to_value(u.m) for q in location.to_geocentric()])
-    for fixed in (tell.earthloc(-77*u.deg, 38*u.deg, 13*u.m, ellipsoid="wgs84"),
+    for fixed in (tell.earthloc(tell.lla(38*u.deg, -77*u.deg, 13*u.m),
+                                ellipsoid="wgs84"),
                   tell.earthloc(location)):
         np.testing.assert_allclose(fixed.position_vector.to_value(u.m), xyz,
                                    rtol=0, atol=1e-8)
     tagged = tell.PositionT(time=None, cartesian=xyz*u.m,
                             frame=tell.FrameDescriptor("Earth", "ITRS", tell.FrameKind.BODY_FIXED))
     assert tell.earthloc(tagged).frame == tagged.frame
-
-
-def test_earthloc_elevation_lookup_is_explicit(monkeypatch):
-    from tellurion.core import geonames
-
-    calls = []
-    def lookup(latitude, longitude):
-        calls.append((latitude, longitude))
-        return 42
-    monkeypatch.setattr(geonames, "elev", lookup)
-    default = tell.earthloc(-77*u.deg, 38*u.deg)
-    assert not calls
-    assert tell.cartesian_to_lla(default.position_vector)[
-        "altitude"].to_value(u.m) == pytest.approx(0, abs=1e-8)
-    looked_up = tell.earthloc(-77*u.deg, 38*u.deg, elevation="Lookup")
-    assert calls == [(38, -77)]
-    assert tell.cartesian_to_lla(looked_up.position_vector)[
-        "altitude"].to_value(u.m) == pytest.approx(42, abs=1e-8)
-    monkeypatch.setattr(geonames, "elev", lambda *_: None)
-    with pytest.raises(RuntimeError, match="lookup failed"):
-        tell.earthloc(-77*u.deg, 38*u.deg, elevation="Lookup")
 
 
 def test_earthloc_rejects_invalid_fixed_coordinates():
@@ -161,8 +141,8 @@ def test_earthloc_rejects_invalid_fixed_coordinates():
     with pytest.raises(ValueError, match="frame"):
         tell.earthloc(tell.PositionT(time=None, cartesian=[1, 2, 3]*u.m,
                                      frame=tell.FrameDescriptor("Earth", "EME2000")))
-    with pytest.raises(ValueError, match="elevation"):
-        tell.earthloc([1, 2, 3]*u.m, elevation=10*u.m)
+    with pytest.raises(TypeError, match="location"):
+        tell.earthloc()
 
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])
@@ -206,7 +186,7 @@ def test_lla_is_resolved_by_environment_but_fixed_position_is_preserved():
 
 
 def test_observation_roundtrip_and_units():
-    location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg, 13 * u.m)
+    location = tell.lla(38 * u.deg, -77 * u.deg, 13 * u.m)
     observation = tell.azelrange(255 * u.deg, 80 * u.deg, 1455 * u.km,
                                 location, newyear)
     position = tell.eciaer(observation, unitlookup=tell.siunits)
@@ -224,7 +204,7 @@ def test_observation_roundtrip_and_units():
 
 
 def test_observation_uses_declared_frame():
-    location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg)
+    location = tell.lla(38 * u.deg, -77 * u.deg, 0*u.m)
     eci = tell.FrameDescriptor("Earth", "EME2000")
     initial = tell.pvtcart([7000, 2000, 1000, 0, 7, 1], newyear, frame=eci)
     expected = tell.aereci(initial.position, location)
@@ -247,7 +227,7 @@ def test_observation_geometry_east_and_zenith():
 
     env = force._view_environment(force.deffe)
     earth = env.earth
-    location = tell.GeodeticLocation(0 * u.deg, 0 * u.deg)
+    location = tell.lla(0 * u.deg, 0 * u.deg, 0*u.m)
     site_x = earth.getEquatorialRadius()
     transform = earth.getBodyFrame().getTransformTo(env.celestial_frame, tellurion_date())
     frame = tell.FrameDescriptor("Earth", "EME2000")
@@ -264,7 +244,7 @@ def test_observation_geometry_east_and_zenith():
 
 
 def test_observation_series_and_site_vector():
-    location = tell.GeodeticLocation(38 * u.deg, -77 * u.deg)
+    location = tell.lla(38 * u.deg, -77 * u.deg, 0*u.m)
     times = newyear + [0, 60] * u.s
     observation = tell.azelrange([10, 250] * u.deg, [30, -10] * u.deg,
                                 [1000, 2000] * u.km, location, times)
@@ -294,7 +274,7 @@ def test_observation_series_and_site_vector():
 
 
 def test_observation_inverse_requires_range_and_matching_epochs():
-    location = tell.GeodeticLocation(0 * u.deg, 0 * u.deg)
+    location = tell.lla(0 * u.deg, 0 * u.deg, 0*u.m)
     no_range = tell.azelrange(10 * u.deg, 20 * u.deg, None, location, newyear)
     with pytest.raises(ValueError, match="range is required"):
         tell.eciaer(no_range)
@@ -306,7 +286,7 @@ def test_observation_inverse_requires_range_and_matching_epochs():
 
 
 def test_observation_range_rate_is_optional_and_partial():
-    location = tell.GeodeticLocation(38*u.deg, -77*u.deg)
+    location = tell.lla(38*u.deg, -77*u.deg, 0*u.m)
     observation = tell.azelrange(10*u.deg, 20*u.deg, None, location, newyear,
                                  rangerate=-320*u.m/u.s)
     assert observation.obs["rangerate"].to_value(u.m/u.s) == pytest.approx(-320)
@@ -338,7 +318,7 @@ def test_observation_range_rate_is_optional_and_partial():
 
 
 def test_state_observation_range_rate_and_frame_invariance():
-    location = tell.GeodeticLocation(38*u.deg, -77*u.deg)
+    location = tell.lla(38*u.deg, -77*u.deg, 0*u.m)
     eci = tell.FrameDescriptor("Earth", "EME2000")
     bary = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
     state = tell.pvtcart([7000, 2000, 1000, -1, 7, 2], newyear, frame=eci)
@@ -364,7 +344,7 @@ def test_state_observation_range_rate_and_frame_invariance():
 
 
 def test_state_observation_range_rate_series():
-    location = tell.GeodeticLocation(38*u.deg, -77*u.deg)
+    location = tell.lla(38*u.deg, -77*u.deg, 0*u.m)
     state = tell.pvtcart([7000, 2000, 1000, -1, 7, 2], newyear,
                          frame=tell.FrameDescriptor("Earth", "EME2000"))
     series = tell.propagate(state, [0, 60]*u.s, propagator="keplerian",
@@ -383,7 +363,7 @@ def test_location_geometry_shared_with_multibody_environment(model):
     earth_env = tell.ForceEnvironment(earth_model=model)
     mb_env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"),
                                    earth_model=model)
-    location = tell.GeodeticLocation(65 * u.deg, -30 * u.deg, 120 * u.m)
+    location = tell.lla(65 * u.deg, -30 * u.deg, 120 * u.m)
     earth_frame = geog._topoframe(location, forceenv=earth_env)
     mb_frame = geog._topoframe(location, forceenv=mb_env)
     earth_body = force._view_environment(earth_env).earth

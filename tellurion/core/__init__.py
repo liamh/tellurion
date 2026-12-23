@@ -29,7 +29,7 @@ from tellurion.core.propagation import (
     PropagationDerivatives, PropagationEphemeris, PropagationResult, PropagationSample,
 )
 from tellurion.core.geog import (
-    GeodeticLocation, earthloc, is_station, nullisland, observer_location,
+    earthloc, is_station, nullisland, observer_location,
 )
 from tellurion.core.geodetic import (
     DEFAULT_EARTH_ELLIPSOID, cartesian_to_lla, earth_fixed_to_geodetic,
@@ -60,7 +60,6 @@ __all__ = [
     "ElementSetT",
     "DEFAULT_EARTH_ELLIPSOID",
     "EarthObservationT",
-    "GeodeticLocation",
     "DragOptions",
     "ForceEnvironment",
     "FrameDescriptor",
