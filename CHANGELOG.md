@@ -78,6 +78,9 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- `siderealtime` with a station subtracted the longitude instead of adding
+  it, giving the wrong local sidereal time everywhere except Greenwich. It now
+  matches Astropy's local mean sidereal time (#63).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the

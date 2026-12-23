@@ -14,10 +14,25 @@ def test_siderealtime():
                                coord.Longitude([102.15316876, 103.40659114, 104.66001353, 105.91343592, \
                                                 107.16685831, 108.4202807 , 109.67370309, 110.92712548, \
                                                 112.18054787, 113.43397026, 114.68739264, 115.94081503], u.deg))
+    # Local sidereal time = Greenwich sidereal time + east longitude (-98.763839 deg).
     np.testing.assert_allclose(tell.siderealtime(newyear + prop5m1h, kickapoo), \
-                               coord.Longitude([200.91700764, 202.17043003, 203.42385242, 204.67727481, \
-                                                205.9306972 , 207.18411959, 208.43754198, 209.69096437, \
-                                                210.94438676, 212.19780914, 213.45123153, 214.70465392], u.deg))
+                               coord.Longitude([3.38932961, 4.642752, 5.89617439, 7.14959678, \
+                                                8.40301917, 9.65644156, 10.90986395, 12.16328634, \
+                                                13.41670873, 14.67013112, 15.92355351, 17.1769759], u.deg))
+
+
+@pytest.mark.parametrize("longitude", [-98.763839, 0.0, 9.5, 139.7, -179.9])
+def test_local_sidereal_time_matches_astropy(longitude):
+    """Issue #63: LST adds the east longitude, as Astropy's local mean sidereal time does."""
+    times = newyear + prop5m1h
+    station = tell.Station(tell.lla(33.5*u.deg, longitude*u.deg, 0*u.m))
+    mine = tell.siderealtime(times, station)
+    expected = times.sidereal_time("mean", longitude=longitude*u.deg)
+    difference = ((mine - expected + 180*u.deg) % (360*u.deg)) - 180*u.deg
+    assert np.max(np.abs(difference)).to_value(u.arcsec) < 1e-3
+    gst = tell.siderealtime(times)
+    np.testing.assert_allclose(((mine - gst) % (360*u.deg)).to_value(u.deg),
+                               longitude % 360, atol=1e-9)
 
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84"])

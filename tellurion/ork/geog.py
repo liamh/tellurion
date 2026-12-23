@@ -107,8 +107,9 @@ def siderealtime(time=None, station=None, forceenv=force.deffe):
     """The Greenwich or local sidereal time(s).
 
     Default ``time`` is the current time. Without a `~tellurion.Station`
-    the result is Greenwich sidereal time; with one, it is the local
-    sidereal time at the station's longitude.
+    the result is Greenwich mean sidereal time; with one, it is the local
+    mean sidereal time at the station: Greenwich sidereal time plus the
+    station's east longitude.
     """
     forceenv = force._view_environment(forceenv)
     if not time:
@@ -124,7 +125,7 @@ def siderealtime(time=None, station=None, forceenv=force.deffe):
     if station is None:
         return gst(time)
     longitude = _geodetic_point(station, forceenv.earth).getLongitude() * u.rad
-    return coord.Longitude(gst(time) - longitude)
+    return coord.Longitude(gst(time) + longitude)
 
 
 def _geodetic_point(station, earth):

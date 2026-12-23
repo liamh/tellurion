@@ -134,8 +134,10 @@ rotates and its velocity is the rotation velocity::
     print(site.position_vector)  # m
     print(site.velocity_vector)  # m/s
 
-:func:`~tellurion.siderealtime` gives Greenwich sidereal time, or local
-sidereal time when a station is given::
+:func:`~tellurion.siderealtime` gives Greenwich mean sidereal time, or local
+mean sidereal time when a station is given. Local sidereal time is Greenwich
+sidereal time plus the station's east longitude (negative to the west), as in
+Astropy's ``Time.sidereal_time("mean", longitude=...)``::
 
     gst = tell.siderealtime(times)
     lst = tell.siderealtime(times, antenna)
