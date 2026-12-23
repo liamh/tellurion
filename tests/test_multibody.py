@@ -242,9 +242,9 @@ def test_one_step_initial_scalar_and_zero_ephemeris(leo_eci):
     ],
 )
 def test_unsupported_multibody_events_are_rejected(leo_eci, events):
-    with pytest.raises(ValueError, match="multibody"):
+    with pytest.raises(ValueError, match="unsupported event option"):
         tell.prepare(leo_eci, 1 * u.min, forceenv=ENV, events=events)
-    with pytest.raises(ValueError, match="multibody"):
+    with pytest.raises(ValueError, match="unsupported event option"):
         tell.propagate(leo_eci, 1 * u.min, forceenv=ENV, events=events)
 
 

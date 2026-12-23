@@ -27,7 +27,6 @@ from tellurion.core import (
     PropagationResult,
     PropagationSample,
 )
-from tellurion.core.geog import Station
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert, force, jacobian
 from tellurion.ork.event import prop as event
@@ -54,53 +53,12 @@ def _validate(env, events, state_type, options):
         )
     if state_type not in (None, "osculating"):
         raise ValueError("multibody supports only osculating states")
-    if events is not None and not isinstance(events, dict):
-        raise TypeError("events must be a dictionary")
-    supplied = events or {}
-    for key in supplied:
-        if key not in ("altitude", "eclipse", "visibility", "stm"):
-            raise ValueError(f"unsupported multibody event option {key!r}")
+    event._event_options(events)
     if options is None:
         return MultibodyIntegratorOptions()
     if not isinstance(options, MultibodyIntegratorOptions):
         raise TypeError("multibody requires MultibodyIntegratorOptions")
     return options
-
-
-def _event_options(events):
-    supplied = events or {}
-    altitude = supplied.get("altitude")
-    if altitude is False:
-        altitude = None
-    if altitude is not None:
-        if not isinstance(altitude, u.Quantity) or not altitude.isscalar:
-            raise ValueError("altitude must be a scalar length quantity")
-        try:
-            value = altitude.to_value(u.m)
-        except u.UnitConversionError as exc:
-            raise ValueError("altitude must be a scalar length quantity") from exc
-        if not np.isfinite(value) or value < 0:
-            raise ValueError("altitude must be finite and nonnegative")
-    eclipse = supplied.get("eclipse", [])
-    if eclipse is None or eclipse is False:
-        eclipse = []
-    if not isinstance(eclipse, (list, tuple)) or (
-        len(eclipse) not in (0, 2)
-        or any(not isinstance(value, (bool, np.bool_)) for value in eclipse)
-    ):
-        raise ValueError("eclipse must be empty or a pair of booleans")
-    visibility = supplied.get("visibility", [])
-    if visibility is None or visibility is False:
-        visibility = []
-    if not isinstance(visibility, (list, tuple)):
-        raise ValueError("visibility must be a sequence of tell.Station objects")
-    if any(not isinstance(station, Station) for station in visibility):
-        raise ValueError("visibility entries must be tell.Station objects")
-    names = [station.name for station in visibility]
-    if len(set(names)) != len(names):
-        raise ValueError("visibility observer names must be unique")
-    return {"altitude": altitude, "eclipse": eclipse, "visibility": visibility,
-            "stm": bool(supplied.get("stm"))}
 
 
 def _frame_jacobian(source, target, date):
@@ -244,7 +202,7 @@ def _output(pvt, output):
 
 def _prepare(initial, duration, env, events, state_type, options, output, reftime):
     options = _validate(env, events, state_type, options)
-    events = _event_options(events)
+    events = event._event_options(events)
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     engine, start = _build(initial, env, options)
@@ -345,7 +303,7 @@ def _one_step(
     frame,
 ):
     options = _validate(env, events, state_type, options)
-    events = _event_options(events)
+    events = event._event_options(events)
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     target_frame = SSB_ICRF if frame is None else frame

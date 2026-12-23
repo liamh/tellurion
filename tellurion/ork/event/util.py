@@ -11,6 +11,17 @@ from org.orekit.utils import TimeStampedPVCoordinates
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert
 
+# Largest intervals (s) between checks of an event's switching function.
+# Orekit's default, 600 s, lets a state shorter than that (a LEO pass at a
+# high minimum elevation lasts a minute or two) fall between two checks and
+# go undetected. A state shorter than the interval may still be missed.
+# Visibility needs a short interval; eclipses and dips below the altitude
+# limit last minutes, and a short interval is costly for DSST, whose
+# switching-function evaluations are expensive.
+_VISIBILITY_MAX_CHECK = 10.0
+_ECLIPSE_MAX_CHECK = 60.0
+_ALTITUDE_MAX_CHECK = 60.0
+
 
 def _make_evdet(propagator, detector, continue_prop=True):
     """Make an event detector and add it to the propagator"""
@@ -62,14 +73,16 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
                                    for ev in loggedevents])}
             return pvt
 
+    # Absent loggers (e.g. umbra when only penumbra is detected) have no
+    # transition pair in `state_labels`; drop them before pairing.
+    loggers = [lg for lg in (loggers or []) if lg is not None]
     if loggers:
         trprs = transition_pairs(state_labels)
         pvtlist = []
-        for (lg, idl) in zip(loggers, trprs):
-            if lg is not None:
-                pvtl = _pvt_from_logger(lg, column_label, idl)
-                if pvtl is not None:
-                    pvtlist.append(pvtl)
+        for (lg, idl) in zip(loggers, trprs, strict=True):
+            pvtl = _pvt_from_logger(lg, column_label, idl)
+            if pvtl is not None:
+                pvtlist.append(pvtl)
         if pvtlist:
             return _as_series(pvtlist[0].merge(pvtlist[1:]))
 

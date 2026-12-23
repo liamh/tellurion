@@ -44,7 +44,9 @@ def _mkdetlog(events, propagator, forceenv):
         and add it to the `propagator`."""
         earth = forceenv.body(observer_body)
         tf = TopocentricFrame(earth, geog._geodetic_point(obsloc, earth), obsloc.name)
-        detector = ElevationDetector(tf).withConstantElevation(obsloc.minimum_elevation.radian)
+        detector = (ElevationDetector(tf)
+                    .withConstantElevation(obsloc.minimum_elevation.radian)
+                    .withMaxCheck(util._VISIBILITY_MAX_CHECK))
         return (detector, util._make_evdet(propagator, detector, True))
 
     return [single(ol) for ol in locations] # Add detectors and loggers for all locations

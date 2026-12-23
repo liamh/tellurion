@@ -1069,6 +1069,17 @@ An *event* is a transition of some *discrete state* from one value to another. F
 To detect and record states and events during propagation, using the ``events`` dictionary when calling
 :func:`~tellurion.prepare`.
 
+The dictionary takes the keys ``'altitude'``, ``'eclipse'``, ``'visibility'``
+and ``'stm'``; any other key raises ``ValueError``. Missing keys take their
+defaults: for Earth propagation an altitude limit of 125 km, no eclipse or
+visibility events, and no STM. So ``{'eclipse': [True, True]}`` is enough to
+add eclipse detection to the defaults, and ``{}`` is the same as no
+dictionary.
+
+Events are found by checking each condition at least every 10 s for
+visibility and every 60 s for eclipse and altitude. A state that lasts less
+than that, such as a visibility pass of a few seconds, can be missed.
+
 Eclipse Detection
 -----------------
 
@@ -1110,7 +1121,15 @@ Stop propagation if altitude drops below a threshold::
 Propagation will terminate when the satellite reaches the specified geodetic
 altitude above the force environment's :ref:`Earth model <earth-model>`. This replaces the earlier
 spherical-Earth altitude threshold and can change event times, especially
-away from the equator.
+away from the equator. For a negative ``proptime``, propagation backward in
+time stops at the same limit. Set ``'altitude'`` to ``None`` (or ``False``) to
+propagate without a limit.
+
+If ``prepare`` stopped at the limit, the generator covers only the time up to
+the stop: :func:`~tellurion.propagate` raises ``ValueError`` for later times
+(earlier times, for a backward run). Analytical propagators (Keplerian,
+Brouwer-Lyddane, SGP4) still give states beyond ``proptime`` when there was
+no stop; numerical and DSST generators cover only the prepared span.
 
 .. _ground-station-visibility:
 

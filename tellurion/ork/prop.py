@@ -69,6 +69,7 @@ from org.orekit.frames import FramesFactory
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import PropagationType, SpacecraftState
 from org.orekit.propagation.analytical import (
+    AbstractAnalyticalPropagator,
     BrouwerLyddanePropagator,
     KeplerianPropagator,
 )
@@ -118,8 +119,10 @@ def prepare(
         Initial state, must be in a form acceptable to the propagator chosen.
     proptime : Time or Quantity
         Time of propagation.
-    events : dict or list, optional
-        Definitions for discrete state transitions. See :ref:`event` for details.
+    events : dict, optional
+        Definitions for discrete state transitions. See :ref:`event` for
+        details. Missing entries take their defaults: an altitude limit of
+        125 km, no eclipse or visibility events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -166,7 +169,7 @@ def prepare(
 
         return multibody._prepare(initstate, proptime, forceenv, events,
                                   state_type, integrator_options, output, reftime)
-    events = defev if events is None else events
+    events = event._event_options(events, defev["altitude"])
     forceenv = force._resolve_environment(forceenv)
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
@@ -247,7 +250,11 @@ def SGP4prep(meanels, proptime, events, forceenv, reftime, output):
         ),
     )
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
-    _additional(events, propagator, generator, proptime, forceenv, reftime, output)
+
+    def query(source):
+        return lambda propto: source.getPVCoordinates(propto, forceenv.celestial_frame)
+    _additional(events, propagator, generator, proptime, forceenv, reftime, output,
+                query)
     return generator
 
 
@@ -446,13 +453,12 @@ def _make_generator(getdatefrom, propfn):
     return generator
 
 
-def _configure_propagation(events, propagator, forceenv, log_altitude=False):
+def _configure_propagation(events, propagator, forceenv, log_altitude=False,
+                           backward=False):
     """Attach event detectors and matrix harvesting without propagating."""
     forceenv = force._view_environment(forceenv)
-    if log_altitude:
-        detlogs = event._add_pre(events, propagator, forceenv, log_altitude=True)
-    else:
-        detlogs = event._add_pre(events, propagator, forceenv)
+    detlogs = event._add_pre(events, propagator, forceenv, log_altitude=log_altitude,
+                             backward=backward)
     compute_pjac = force.compute_drag_pjac(forceenv)
     harvester = None
     if events.get("stm") or compute_pjac:
@@ -475,10 +481,48 @@ def _execute_propagation(generator, proptime, events, configuration, reftime, ou
         )
 
 
-def _additional(events, propagator, generator, proptime, forceenv, reftime, output):
-    """Configure and execute the existing prepare workflow."""
-    configuration = _configure_propagation(events, propagator, forceenv)
+def _additional(events, propagator, generator, proptime, forceenv, reftime, output,
+                query=None):
+    """Configure and execute the prepare workflow.
+
+    An analytical propagator is run once with the event detectors. Later
+    queries use Orekit's detector-free view of the same model, so they
+    neither log events again nor stop at the altitude limit, which made
+    them return the stop state for any later time. If the run stopped at
+    the altitude limit, queries past the stop raise `ValueError`.
+    ``query(source)`` returns the query function for a propagator; the
+    default calls ``source.propagate``.
+    """
+    span = float(atime.timesec(proptime))
+    ephgen = (propagator.getEphemerisGenerator()
+              if isinstance(propagator, AbstractAnalyticalPropagator) else None)
+    configuration = _configure_propagation(events, propagator, forceenv,
+                                           backward=span < 0)
     _execute_propagation(generator, proptime, events, configuration, reftime, output)
+    if ephgen is not None:
+        view = ephgen.getGeneratedEphemeris()
+        if query is None:
+            def query(source):
+                return lambda date: source.propagate(date)
+        generator["propfn"] = _stop_bounded(query(view), generator, span)
+
+
+def _stop_bounded(propfn, generator, span):
+    """Wrap ``propfn`` to refuse dates past an altitude stop of the prepared run."""
+    stop = generator["final"]["state"].getDate()
+    if abs(stop.durationFrom(generator["epoch"].shiftedBy(span))) <= 1e-6:
+        return propfn
+    direction = 1.0 if span >= 0 else -1.0
+    stop_time = convert._abstime_from_okad(stop).isot
+    side = "after" if direction > 0 else "before"
+
+    def bounded(date):
+        if direction * date.durationFrom(stop) > 1e-6:
+            raise ValueError(
+                f"the prepared propagation stopped at the altitude limit at "
+                f"{stop_time}; no states are available {side} it")
+        return propfn(date)
+    return bounded
 
 
 def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch", output="et",
@@ -606,7 +650,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     forceenv = force._resolve_environment(force.deffe if forceenv is None else forceenv)
-    events = defev if events is None else events
+    events = event._event_options(events, defev["altitude"])
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
     if propagator not in ("keplerian", "numerical", "brouwer-lyddane", "dsst", "sgp4"):
@@ -766,7 +810,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
                 sample_derivatives = derivatives([final], sample_time, True)
                 callback(sample if output == "pvt" else sample.ephemeris(),
                          sample_derivatives)
-        if detlogs["altitude"].getLoggedEvents():
+        if detlogs["altitude"] and detlogs["altitude"].getLoggedEvents():
             terminated = True
             stop_index = index + int(reached_target)
             break
@@ -802,7 +846,7 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
     final = engine.propagate(target)
-    terminated = bool(detlogs["altitude"].getLoggedEvents())
+    terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
     if not terminated and abs(final.getDate().durationFrom(target)) > 1e-6:
         raise RuntimeError("propagator stopped before the requested time without an altitude event")
     end_date = final.getDate()

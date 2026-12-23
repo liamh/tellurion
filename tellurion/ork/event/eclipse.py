@@ -26,12 +26,9 @@ def _mkdetlog(events, propagator, forceenv, occluder="earth"):
     def mkdet(propagator, forceenv, umbra, occluder="earth"):
         """Make an eclipse detector for either umbra (`umbra=True`) or
         penumbra (`umbra=False`) and add it to the `propagator`."""
-        if umbra:
-            detector = EclipseDetector(forceenv.sun, forceenv.sun_radius.si.value, \
-                                               forceenv.body(occluder)).withUmbra()
-        else:
-            detector = EclipseDetector(forceenv.sun, forceenv.sun_radius.si.value, \
-                                               forceenv.body(occluder)).withPenumbra()
+        detector = EclipseDetector(forceenv.sun, forceenv.sun_radius.si.value,
+                                   forceenv.body(occluder)).withMaxCheck(util._ECLIPSE_MAX_CHECK)
+        detector = detector.withUmbra() if umbra else detector.withPenumbra()
         return (detector, util._make_evdet(propagator, detector, True))
 
     umbra_penumbra = events[_column_label]

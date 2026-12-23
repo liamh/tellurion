@@ -76,6 +76,14 @@ that heading to the version and date and start a new empty
   chooses another, and `pvtcart` takes the same `time_format` and
   `time_scale` keywords to read them (#56).
 - `from_array` and `to_array`/`Time.to_array` take a `scale` argument.
+- The `events` dictionary for Earth propagation is validated as for
+  multibody runs: missing keys take their defaults (altitude limit 125 km, no
+  eclipse or visibility events, no STM), `"altitude": None` or `False` turns
+  the limit off, and unknown keys or malformed values raise `ValueError`. The
+  multibody message for an unknown key is now "unsupported event option"
+  (#57).
+- Event conditions are checked at least every 10 s for visibility and every
+  60 s for eclipse and altitude, instead of Orekit's default 600 s (#57).
 
 ### Removed
 - **Breaking:** `earthloc`, `observer_location`, `is_station`, `nullisland`,
@@ -105,6 +113,20 @@ that heading to the version and date and start a new empty
   position component; a list of 7-element rows lost its time column; and
   input of an unsupported width (5, more than 7, 0-d) raised
   `UnboundLocalError`. Unsupported shapes now raise `ValueError` (#56).
+- Station visibility missed passes shorter than Orekit's default 600 s check
+  interval: over 3 days of a 350 km orbit it found 10 of 20 transitions at a
+  10° minimum elevation and none of 2 at 60° (#57).
+- Penumbra-only eclipse detection (`"eclipse": [False, True]`) recorded no
+  transitions (#57).
+- `prepare` with a negative `proptime` ignored the altitude limit (#57).
+- After `prepare` stopped at the altitude limit, Keplerian, Brouwer-Lyddane
+  and SGP4 generators returned the stop state for any later requested time,
+  and each query logged events again. Queries now use a view of the
+  propagator without event detectors, and times past the stop raise
+  `ValueError` (#57).
+- An `events` dictionary missing `"altitude"`, `"eclipse"` or `"visibility"`
+  raised `KeyError`, and `"altitude": None` crashed one-step propagation
+  (#57).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the

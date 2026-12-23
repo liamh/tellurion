@@ -1,7 +1,10 @@
 """Add events to propagator and generate ephemeris"""
 
+import astropy.units as u
 import funcy
+import numpy as np
 
+from tellurion.core.geog import Station
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
@@ -10,7 +13,55 @@ from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import AltitudeDetector, EventsLogger
 from org.orekit.propagation.events.handlers import StopOnIncreasing
 
-from . import eclipse, visibility
+from . import eclipse, util, visibility
+
+
+def _event_options(events, default_altitude=None):
+    """Validate an ``events`` dict and fill in missing entries.
+
+    A missing ``"altitude"`` takes ``default_altitude``; ``None`` or
+    ``False`` turns the altitude limit off. Missing ``"eclipse"`` and
+    ``"visibility"`` mean none, and a missing ``"stm"`` means False.
+    """
+    if events is None:
+        events = {}
+    if not isinstance(events, dict):
+        raise TypeError("events must be a dictionary")
+    for key in events:
+        if key not in ("altitude", "eclipse", "visibility", "stm"):
+            raise ValueError(f"unsupported event option {key!r}")
+    altitude = events.get("altitude", default_altitude)
+    if altitude is False:
+        altitude = None
+    if altitude is not None:
+        if not isinstance(altitude, u.Quantity) or not altitude.isscalar:
+            raise ValueError("altitude must be a scalar length quantity")
+        try:
+            value = altitude.to_value(u.m)
+        except u.UnitConversionError as exc:
+            raise ValueError("altitude must be a scalar length quantity") from exc
+        if not np.isfinite(value) or value < 0:
+            raise ValueError("altitude must be finite and nonnegative")
+    eclipse_flags = events.get("eclipse", [])
+    if eclipse_flags is None or eclipse_flags is False:
+        eclipse_flags = []
+    if not isinstance(eclipse_flags, (list, tuple)) or (
+        len(eclipse_flags) not in (0, 2)
+        or any(not isinstance(value, (bool, np.bool_)) for value in eclipse_flags)
+    ):
+        raise ValueError("eclipse must be empty or a pair of booleans")
+    stations = events.get("visibility", [])
+    if stations is None or stations is False:
+        stations = []
+    if not isinstance(stations, (list, tuple)):
+        raise ValueError("visibility must be a sequence of tell.Station objects")
+    if any(not isinstance(station, Station) for station in stations):
+        raise ValueError("visibility entries must be tell.Station objects")
+    names = [station.name for station in stations]
+    if len(set(names)) != len(names):
+        raise ValueError("visibility observer names must be unique")
+    return {"altitude": altitude, "eclipse": list(eclipse_flags),
+            "visibility": list(stations), "stm": bool(events.get("stm"))}
 
 
 def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
@@ -18,6 +69,7 @@ def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     altitude_logger = None
     if events["altitude"] is not None:
         altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.earth)
+        altitude = altitude.withMaxCheck(util._ALTITUDE_MAX_CHECK)
         if backward:
             altitude = altitude.withHandler(StopOnIncreasing())
         altitude_logger = EventsLogger() if log_altitude else None
