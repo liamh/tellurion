@@ -574,29 +574,39 @@ class PositionBase(abc.ABC):
         """
         return self.copy().concatenate(other).timeorder()
 
-    def to_array(self, time_format=atime.prefnumabstime):
-        """Convert to a NumPy array using SI units. The resulting
-        array can be read back in with `pvtcart()`.
+    def to_array(self, time_format=atime.prefnumabstime, *,
+                 specunits=units.prefunits, time_scale="utc"):
+        """Convert to a NumPy array. The resulting array can be read back
+        with `pvtcart()`, whose defaults match these.
 
         Parameters
         ----------
         time_format : str, optional
-            Format for time column (default: 'mjd'). If array will
-            be saved in printed form, set to full precision for
-            accurate times: `np.set_printoptions(precision=17,
-            suppress=True)`.
+            Format for the time column (default: 'mjd'). A float64 MJD
+            resolves about 1 µs at current epochs. If the array will be
+            saved in printed form, print it at full precision:
+            ``np.set_printoptions(precision=17, suppress=True)``.
+        specunits : dict, optional
+            Units for the position and velocity columns, looked up by
+            physical type ("length", "speed"). Default is `prefunits`
+            (km and km/s), the same default `pvtcart` assumes. Use
+            ``tell.siunits`` for m and m/s.
+        time_scale : str, optional
+            Time scale of the time column (default: 'utc'). The array does
+            not record it; pass the same ``time_scale`` to `pvtcart`.
 
         Returns
         -------
         ndarray
-            For `PositionT`: shape (N, 4) with columns [px, py, pz, time]
+            For `PositionT`: shape (N, 4) with columns [px, py, pz, time].
             For `PositionVelocityT`: shape (N, 7) with columns
-            [px, py, pz, vx, vy, vz, time]
-            All physical quantities are in SI units (meters, meters/second).
+            [px, py, pz, vx, vy, vz, time].
+            Without a time, the time column is omitted and a single state
+            is one-dimensional.
 
         Notes
         -----
-        Auxiliary attributes are not included in the array output.
+        Auxiliary attributes and the frame are not included in the array.
 
         Examples
         --------
@@ -604,44 +614,27 @@ class PositionBase(abc.ABC):
         >>> arr = pvt.to_array()
         >>> arr.shape
         (1, 7)
-        >>> arr[0, :3]  # position in meters
-        array([5740132683.5, 3314067150. ,          0. ])
+        >>> arr[0, :3]  # position in km
+        array([5740.1326835, 3314.06715  ,    0.       ])
 
-        >>> np.save('arr.npy', arr) # Save to a file
-        >>> pvt_reload = tell.pvtcart(np.load('arr.npy', arr), None) # Reload in new Python
+        >>> np.save('arr.npy', arr)  # Save to a file
+        >>> pvt_reload = tell.pvtcart(np.load('arr.npy'), None)  # Reload
+
+        In SI units:
+
+        >>> arr = pvt.to_array(specunits=tell.siunits)
+        >>> pvt_reload = tell.pvtcart(arr, None, tell.siunits)
         """
-        pos = self.position_vector
-        has_velocity = self.has_velocity
-
+        columns = [np.asarray(self.position_vector.to_value(specunits["length"]))]
+        if self.has_velocity:
+            columns.append(np.asarray(
+                self.cartesian[pvhelper._eph_vel].to_value(specunits["speed"])))
         if self.time is None:
-            # No time information - return as-is without reshaping
-            if has_velocity:
-                vel = self.cartesian[pvhelper._eph_vel]
-                return np.hstack((pos.si.value, vel.si.value))
-            else:
-                # Just return the position values directly
-                return pos.si.value
-        else:
-            # Has time - ensure 2D output
-            if self.time.shape == ():
-                time_array = np.array([[self.time.to_value(time_format)]])
-                # Reshape position to 2D
-                pos_vals = pos.si.value.reshape(1, -1)
-            else:
-                time_array = self.time.to_value(time_format).reshape(-1, 1)
-                pos_vals = pos.si.value.reshape(-1, 3) if pos.si.value.ndim == 1 \
-                    else pos.si.value
-
-            if has_velocity:
-                vel = self.cartesian[pvhelper._eph_vel]
-                if self.time.shape == ():
-                    vel_vals = vel.si.value.reshape(1, -1)
-                else:
-                    vel_vals = vel.si.value.reshape(-1, 3) if vel.si.value.ndim == 1 \
-                        else vel.si.value
-                return np.hstack((pos_vals, vel_vals, time_array))
-            else:
-                return np.hstack((pos_vals, time_array))
+            return np.hstack(columns)
+        columns = [np.atleast_2d(column) for column in columns]
+        times = atime.to_array(self.time, time_format, time_scale)
+        columns.append(times.reshape(-1, 1))
+        return np.hstack(columns)
 
     def ephemeris(self, elapsed=True, reftime="epoch", coordinate_type="cartesian",
                   columnnames=None, components=None,
@@ -1023,8 +1016,8 @@ class PositionVelocityT(PositionBase):
 
     >>> import numpy as np
     >>> import astropy.time as atime
-    >>> state = np.array([5740132.6835, 3314067.15, 0.0,
-    ...                   -2750.8268, 4764.5718, 5501.6537])
+    >>> state = np.array([5740.1326835, 3314.06715, 0.0,
+    ...                   -2.7508268, 4.7645718, 5.5016537])  # km, km/s
     >>> time = atime.Time(60676.0, format='mjd')
     >>> pvt = pvtcart(state, time)
     >>> print(pvt.cartesian)
@@ -1034,9 +1027,9 @@ class PositionVelocityT(PositionBase):
     >>> states = np.array([
     ...     [5740132.6835, 3314067.15, 0.0, -2750.8268, 4764.5718, 5501.6537, 60676.0],
     ...     [4581815.8086, 4512263.1753, 1616826.6336, -4891.449, 3141.5916, 5166.4227,
-    60676.0035]
+    ...      60676.0035]
     ... ])
-    >>> pvt_series = pvtcart(states, None)
+    >>> pvt_series = pvtcart(states, None, siunits)  # m, m/s, MJD (UTC)
     >>> ephemeris = pvt_series.ephemeris()
 
     Extract position only:
@@ -1266,7 +1259,8 @@ class PositionVelocityT(PositionBase):
 ####    Make PositionT,  PositionVelocityT    ####
 ##################################################
 
-def pvtcart(pv, time, specunits=units.prefunits, frame=None):
+def pvtcart(pv, time, specunits=units.prefunits, frame=None, *,
+            time_format=atime.prefnumabstime, time_scale="utc"):
     """
     Define a PositionVelocityT or PositionT by its Cartesian components.
 
@@ -1281,16 +1275,31 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
         - N×6 array: multiple states → returns `PositionVelocityT`
         - N×4 array: positions with time as last column → returns `PositionT`
         - N×7 array: states with time as last column → returns `PositionVelocityT`
-        - list of arrays: each element is processed as above
+        - list of numbers, or list of equal-length lists: as the array above
+        - `~astropy.units.Quantity` with length units, of width 3 (N×3),
+          or a list of 3 length Quantities, or of 3 length and 3 speed
+          Quantities: units are converted
+        - tuple ``(position, velocity)`` or ``(position,)`` of arrays or
+          Quantities, or a list of such tuples, one per state
+
+        A Quantity array can't mix position and velocity units; pass a
+        ``(position, velocity)`` tuple instead.
 
     time : `~astropy.time.Time` or None
-        Time(s) associated with the state(s). If None and `pv` has 4 or 7 columns,
-        the last column is interpreted as time in MJD format.
+        Time(s) associated with the state(s). If `pv` has 4 or 7 columns,
+        the last column is the time, read with ``time_format`` and
+        ``time_scale``.
     specunits : dict, optional
-        The units to be assigned to the numbers in `pv`. Default is `prefunits`
-        which expects km and km/s.
+        The units to be assigned to plain numbers in `pv`. Default is
+        `prefunits`, which expects km and km/s. Quantities keep their own
+        units.
     frame : FrameDescriptor, optional
         Coordinate-frame metadata. If omitted, the frame is unspecified.
+    time_format : str, optional
+        Format of a time column (default: 'mjd').
+    time_scale : str, optional
+        Time scale of a time column (default: 'utc'). `to_array` uses the
+        same defaults, so its output reads back unchanged.
 
     Returns
     -------
@@ -1302,8 +1311,8 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
     Single state with explicit time:
 
     >>> import tellurion as tell
-    >>> state = np.array([5740132.6835, 3314067.15, 0.0,
-    ...                   -2750.8268, 4764.5718, 5501.6537])
+    >>> state = np.array([5740.1326835, 3314.06715, 0.0,
+    ...                   -2.7508268, 4.7645718, 5.5016537])  # km, km/s
     >>> time = tell.abstime('2025-01-01T00:00:00')
     >>> pvt = tell.pvtcart(state, time)
 
@@ -1312,13 +1321,13 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
     >>> states = np.array([
     ...     [5740132.6835, 3314067.15, 0.0, -2750.8268, 4764.5718, 5501.6537, 60676.0],
     ...     [4581815.8086, 4512263.1753, 1616826.6336, -4891.449, 3141.5916, 5166.4227,
-             60676.0035]
+    ...      60676.0035]
     ... ])
-    >>> pvt = tell.pvtcart(states, None)
+    >>> pvt = tell.pvtcart(states, None, tell.siunits)  # m, m/s, MJD (UTC)
 
-    Position only:
+    Position only, as a Quantity:
 
-    >>> pos = np.array([5740132.6835, 3314067.15, 0.0])
+    >>> pos = np.array([5740132.6835, 3314067.15, 0.0]) * u.m
     >>> pt = tell.pvtcart(pos, time)
     >>> pt.has_velocity
     False
@@ -1327,7 +1336,7 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
 
     >>> prop = tell.propagate(demoa.propa.gen, prop5m1h, include_init=True,
                output='pvt')
-    >>> new = tell.pvtcart(prop.to_array(), None, tell.siunits)
+    >>> new = tell.pvtcart(prop.to_array(), None)
 
     With one-step propagation, use the result's PVT directly. A time
     sequence includes the initial state by default:
@@ -1340,33 +1349,31 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
     PositionT : Position without velocity
     PositionVelocityT : Position with velocity
     """
-    if isinstance(pv, list):
-        # Check if it's a list of lists/arrays (multiple states)
-        # or a flat list (single state)
-        if pv and hasattr(pv[0], "__len__") and not isinstance(pv[0], str):
-            # List of states - recursively process each
-            cart = quant.vstack([pvhelper._cartesianpv(pv1, True, specunits,
-                                                       units.prefunits) \
-                                 for pv1 in pv])
-            is_single_state = False
-        else:
-            # Flat list of numbers - treat as single state vector
-            cart = pvhelper._cartesianpv(pv, True, specunits, units.prefunits)
-            is_single_state = True
-    else:
-        is_single_state = False
-        if isinstance(pv, np.ndarray):
-            width = pv.shape[pv.ndim-1]
-            if width==4 or width==7:
-                # Handle both 1D and 2D cases
-                if pv.ndim == 1:
-                    # Single state (1D array with time)
-                    is_single_state = True
-                    time = atime.from_array(np.array([pv[width-1]]))
-                else:
-                    # Multiple states with time as last column
-                    time = atime.from_array(pv[:,width-1])
-        cart = pvhelper._cartesianpv(pv, None, specunits, units.prefunits)
+    if isinstance(pv, list) and pv and all(
+            isinstance(x, tuple) or (isinstance(x, u.Quantity) and x.ndim > 0)
+            for x in pv):
+        # One state per element, e.g. (position, velocity) tuples
+        cart = quant.vstack([
+            pvhelper._cartesianpv(pv1, True, specunits, units.prefunits)
+            for pv1 in pv])
+        has_velocity = pvhelper._eph_vel in (cart.dtype.names or ())
+        result_class = PositionVelocityT if has_velocity else PositionT
+        return result_class(time=atime.abstime(time), cartesian=cart, frame=frame)
+    pv = pvhelper._normalize_cartesian_input(pv)
+    is_single_state = False
+    if isinstance(pv, np.ndarray):
+        width = pv.shape[-1]
+        if width in (4, 7):
+            times = atime.from_array(np.atleast_1d(pv[..., width - 1]),
+                                     time_format, time_scale)
+            if pv.ndim == 1:
+                is_single_state = True
+                time = times[0]
+            else:
+                time = times
+    elif isinstance(pv, tuple):
+        is_single_state = np.ndim(pv[0]) == 1
+    cart = pvhelper._cartesianpv(pv, None, specunits, units.prefunits)
 
     # Create the appropriate object
     if cart.dtype.names and pvhelper._eph_vel in cart.dtype.names:

@@ -68,6 +68,14 @@ that heading to the version and date and start a new empty
   may be given if they agree; conflicting values raise `ValueError`. Element
   sets from `PositionVelocityT.kepler()` include them too. `kepler` takes a
   `forceenv` keyword for the Earth model used by altitudes.
+- **Breaking:** `PositionT.to_array` and `PositionVelocityT.to_array` write
+  km and km/s by default, the units `pvtcart` assumes, so
+  `pvtcart(state.to_array(), None)` reads the state back unchanged. A new
+  `specunits` keyword chooses the units (`tell.siunits` for the previous m
+  and m/s). Times are written in UTC by default; a `time_scale` keyword
+  chooses another, and `pvtcart` takes the same `time_format` and
+  `time_scale` keywords to read them (#56).
+- `from_array` and `to_array`/`Time.to_array` take a `scale` argument.
 
 ### Removed
 - **Breaking:** `earthloc`, `observer_location`, `is_station`, `nullisland`,
@@ -81,6 +89,22 @@ that heading to the version and date and start a new empty
 - `siderealtime` with a station subtracted the longitude instead of adding
   it, giving the wrong local sidereal time everywhere except Greenwich. It now
   matches Astropy's local mean sidereal time (#63).
+- `pvtcart(state.to_array(), None)` returned positions and velocities 1000
+  times too large, because `to_array` wrote meters and `pvtcart` read
+  kilometers (#56).
+- `from_array`, used by `pvtcart` for time columns, rounded times to the
+  millisecond (430 µs lost on MJD 60310.123456789) and read them as UTC
+  whatever scale they were written in, so a TT state came back 69.184 s off.
+  It now keeps the values as given (#56).
+- `pvtcart` ignored the units of `Quantity` input (7000 km given in meters
+  became 7,000,000 km); they are now converted. A list of `Quantity` scalars
+  no longer raises `UnboundLocalError`. A `Quantity` mixing position and
+  velocity raises `ValueError` pointing to the `(position, velocity)` tuple
+  form (#56).
+- `pvtcart` with N×4 input (position and time) kept the time as a fourth
+  position component; a list of 7-element rows lost its time column; and
+  input of an unsupported width (5, more than 7, 0-d) raised
+  `UnboundLocalError`. Unsupported shapes now raise `ValueError` (#56).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the
@@ -110,6 +134,8 @@ that heading to the version and date and start a new empty
 | `observation.loc` | `observation.station` |
 | `kepler(allplane({...}), time)` | `kepler({...}, time)` |
 | `allplane(elements)["altper"]` | `kepler(elements)["altper"]` |
+| `state.to_array()` (m, m/s) | `state.to_array(specunits=tell.siunits)` |
+| `pvtcart(state.to_array(), None, tell.siunits)` | `pvtcart(state.to_array(), None)` |
 
 ## [0.1.2] - 2026-12-01
 

@@ -436,15 +436,22 @@ Sort ephemerides by time::
 Array Conversion
 ================
 
-Convert to/from numpy arrays::
+Convert to/from numpy arrays. ``to_array`` and ``pvtcart`` have matching
+defaults (km, km/s, and the time as a UTC MJD), so an array reads back
+unchanged::
 
-    # To array (SI units: meters, m/s, MJD)
     arr = pvt.to_array()
     # Shape: (N, 7) for position+velocity+time
     # Or: (N, 4) for position+time only
-
-    # From array
     pvt_new = tell.pvtcart(arr, None)
+
+The array records neither its units nor its time scale. To use others,
+pass the same choices both ways::
+
+    arr = pvt.to_array(specunits=tell.siunits, time_scale="tt")   # m, m/s, TT
+    pvt_new = tell.pvtcart(arr, None, tell.siunits, time_scale="tt")
+
+The frame and auxiliary attributes are not stored in the array.
 
 Example creating and plotting states
 ====================================

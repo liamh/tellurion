@@ -193,9 +193,10 @@ def tq(compstr):
 ## Time
 ################################################################################
 
-astropy.time.Time.to_array = lambda self, format=prefnumabstime: to_array(self, format)
+astropy.time.Time.to_array = lambda self, format=prefnumabstime, scale=None: to_array(
+    self, format, scale)
 
-def to_array(tms, format=prefnumabstime):
+def to_array(tms, format=prefnumabstime, scale=None):
     """Convert the absolute time(s) to a Numpy array using the
     specified format to convert absolute times to a float.
 
@@ -211,6 +212,10 @@ def to_array(tms, format=prefnumabstime):
         `astropy.time.Time formats documentation
         <https://docs.astropy.org/en/stable/time/index.html#time-format>`_
         for a complete list.  Default is ``'mjd'``.
+    scale : str, optional
+        The time scale to write the values in, such as ``'utc'`` or
+        ``'tt'``. Default is the time's own scale. The array does not record
+        the scale, so read it back with the same ``scale`` in `from_array`.
 
     Returns
     -------
@@ -227,20 +232,18 @@ def to_array(tms, format=prefnumabstime):
     >>> tell.to_array(t, format='jd')
     array([2460310.5])
     """
-    if tms.shape == ():
-        mjds = np.array([tms.to_value(format=format)])
-    else:
-        mjds = tms.to_value(format)
-    return mjds
+    if scale is not None:
+        tms = getattr(tms, scale)
+    return np.atleast_1d(tms.to_value(format))
 
-def from_array(array, format=prefnumabstime):
+def from_array(array, format=prefnumabstime, scale="utc"):
     """Convert the absolute time(s) from a Numpy array using the
     specified format to convert absolute times from a float.
 
     Parameters
     ----------
-    tms :  astropy.time.Time
-        The time or times to convert.
+    array : numpy.ndarray
+        The numerical time value(s).
     format : str, optional
         The time format for conversion. Common formats include ``'mjd'``
         (Modified Julian Date), ``'jd'`` (Julian Date), ``'unix'`` (Unix
@@ -249,11 +252,17 @@ def from_array(array, format=prefnumabstime):
         `astropy.time.Time formats documentation
         <https://docs.astropy.org/en/stable/time/index.html#time-format>`_
         for a complete list.  Default is ``'mjd'``.
+    scale : str, optional
+        The time scale the values are in, and of the result. Default is
+        ``'utc'``. For formats counted from a fixed epoch, such as
+        ``'gps'`` or ``'unix'``, the values keep their meaning and only the
+        result is expressed in ``scale``.
 
     Returns
     -------
     astropy.time.Time
-        The time(s)
+        The time(s), in ``scale``, shown in ISO format. The values are
+        used as given, with no rounding.
 
     Examples
     --------
@@ -264,7 +273,9 @@ def from_array(array, format=prefnumabstime):
     >>> tell.from_array(np.array([2460310.5]), format='jd')
     <Time object: scale='utc' format='isot' value=['2024-01-01T00:00:00.000']>
     """
-    return astropy.time.Time(astropy.time.Time(array, format=format).to_value('isot'))
+    times = astropy.time.Time(array, format=format, scale=scale)
+    times.format = "isot"
+    return times
 
 ################################################################################
 ## Time series and Tables

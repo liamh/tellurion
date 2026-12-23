@@ -15,6 +15,7 @@ from numpy.testing import assert_allclose
 
 # Import the module to test
 from tellurion.core import FrameDescriptor, FrameKind, posvel
+from tellurion.astro import units as tell_units
 
 
 # Test data: satellite states (km, km/s, MJD)
@@ -148,7 +149,7 @@ class TestPositionT:
         arr = pt.to_array()
 
         assert arr.shape == (1, 4)  # [x, y, z, time]
-        assert_allclose(arr[0, :3], pos.to(u.m).value, rtol=1e-10)
+        assert_allclose(arr[0, :3], pos.to(u.km).value, rtol=1e-10)
         assert_allclose(arr[0, 3], 60676.0, rtol=1e-10)
 
     def test_to_array_without_time(self):
@@ -159,7 +160,9 @@ class TestPositionT:
         arr = pt.to_array()
 
         assert arr.shape == (3,)  # [x, y, z]
-        assert_allclose(arr, pos.to(u.m).value, rtol=1e-10)
+        assert_allclose(arr, pos.to(u.km).value, rtol=1e-10)
+        assert_allclose(pt.to_array(specunits=tell_units.siunits), pos.to(u.m).value,
+                        rtol=1e-10)
 
     def test_ephemeris(self):
         """Test creating ephemeris TimeSeries."""
@@ -314,10 +317,10 @@ class TestPositionVelocityT:
         arr = pvt.to_array()
 
         assert arr.shape == (1, 7)  # [x, y, z, vx, vy, vz, time]
-        # Position in meters
-        assert_allclose(arr[0, :3], state[:3] * 1000, rtol=1e-10)
-        # Velocity in m/s
-        assert_allclose(arr[0, 3:6], state[3:6] * 1000, rtol=1e-10)
+        # Position and velocity in km and km/s, as pvtcart assumes
+        assert_allclose(arr[0, :6], state[:6], rtol=1e-10)
+        si = pvt.to_array(specunits=tell_units.siunits)
+        assert_allclose(si[0, :6], state[:6] * 1000, rtol=1e-10)
         # Time
         assert_allclose(arr[0, 6], state[6], rtol=1e-10)
 
@@ -328,8 +331,7 @@ class TestPositionVelocityT:
 
         assert arr.shape == (len(SATELLITE_STATES), 7)
         # Verify first state
-        assert_allclose(arr[0, :3], SATELLITE_STATES[0, :3] * 1000, rtol=1e-10)
-        assert_allclose(arr[0, 3:6], SATELLITE_STATES[0, 3:6] * 1000, rtol=1e-10)
+        assert_allclose(arr[:, :6], SATELLITE_STATES[:, :6], rtol=1e-10)
 
     def test_ephemeris(self):
         """Test creating ephemeris TimeSeries."""
@@ -655,11 +657,8 @@ class TestIntegration:
         """Test converting to array and back."""
         pvt1 = posvel.pvtcart(SATELLITE_STATES[:3], None)
 
-        # Convert to array (SI units)
-        arr = pvt1.to_array()
-
-        # Create new from array using SI units
-        from tellurion.astro import units as tell_units
+        # Convert to array in SI units, and read back in SI units
+        arr = pvt1.to_array(specunits=tell_units.siunits)
         pvt2 = posvel.pvtcart(arr, None, specunits=tell_units.siunits)
 
         # Should match
@@ -933,3 +932,98 @@ def test_untimed_series_and_scalar(data):
     pos = PositionT(time=None, cartesian=data)
     assert pos.isscalar is (data.ndim == 1)
     _close_cartesian(PositionT(time=None, spherical=pos.spherical), pos)
+
+
+class TestArrayInputAndRoundTrip:
+    """Issue #56: to_array and pvtcart agree on units and time; input parsing."""
+
+    STATE = [7000.0, 0.0, 0.0, 0.0, 7.5, 0.0]  # km, km/s
+
+    def test_default_round_trip_keeps_units(self):
+        pvt = posvel.pvtcart(self.STATE, astropy.time.Time("2025-01-01T00:00:00"))
+        back = posvel.pvtcart(pvt.to_array(), None)
+        assert_allclose(back.position_vector.to_value(u.km), [[7000.0, 0.0, 0.0]])
+        assert_allclose(back.velocity_vector.to_value(u.km / u.s), [[0.0, 7.5, 0.0]])
+
+    def test_si_round_trip(self):
+        pvt = posvel.pvtcart(self.STATE, astropy.time.Time("2025-01-01T00:00:00"))
+        arr = pvt.to_array(specunits=tell_units.siunits)
+        assert_allclose(arr[0, :6], np.array(self.STATE) * 1000)
+        back = posvel.pvtcart(arr, None, tell_units.siunits)
+        assert_allclose(back.position_vector.to_value(u.km), [[7000.0, 0.0, 0.0]])
+
+    def test_position_only_round_trip(self):
+        pt = posvel.pvtcart(self.STATE[:3], astropy.time.Time("2025-01-01T00:00:00"))
+        back = posvel.pvtcart(pt.to_array(), None)
+        assert not back.has_velocity
+        assert_allclose(back.position_vector.to_value(u.km), [[7000.0, 0.0, 0.0]])
+
+    @pytest.mark.parametrize("scale", ["utc", "tt", "tdb", "tai", "tcg"])
+    def test_round_trip_keeps_the_instant(self, scale):
+        """Times in any scale come back as the same instant (float64 MJD precision)."""
+        utc = astropy.time.Time(60310.123456789, format="mjd", scale="utc")
+        time = getattr(utc, scale)
+        back = posvel.pvtcart(posvel.pvtcart(self.STATE, time).to_array(), None)
+        assert abs((back.time[0] - time).to_value(u.us)) < 2.0
+
+    def test_round_trip_in_a_chosen_scale(self):
+        time = astropy.time.Time(60310.123456789, format="mjd", scale="tt")
+        arr = posvel.pvtcart(self.STATE, time).to_array(time_scale="tt")
+        assert arr[0, 6] == time.mjd
+        back = posvel.pvtcart(arr, None, time_scale="tt")
+        assert back.time.scale == "tt"
+        assert abs((back.time[0] - time).to_value(u.us)) < 2.0
+
+    def test_round_trip_through_a_leap_second(self):
+        time = astropy.time.Time("2016-12-31T23:59:60.5", scale="utc")
+        back = posvel.pvtcart(posvel.pvtcart(self.STATE, time).to_array(), None)
+        assert abs((back.time[0] - time).to_value(u.us)) < 2.0
+
+    def test_quantity_position_keeps_units(self):
+        pt = posvel.pvtcart(np.array([7000e3, 0, 0]) * u.m, None)
+        assert_allclose(pt.position_vector.to_value(u.km), [7000.0, 0.0, 0.0])
+        pts = posvel.pvtcart(np.array([[7000e3, 0, 0], [0, 7000e3, 0]]) * u.m, None)
+        assert_allclose(pts.position_vector.to_value(u.km),
+                        [[7000, 0, 0], [0, 7000, 0]])
+
+    def test_quantity_mixing_position_and_velocity_raises(self):
+        with pytest.raises(ValueError, match="tuple"):
+            posvel.pvtcart(np.array([7000e3, 0, 0, 0, 7500, 0]) * u.m, None)
+
+    def test_list_of_quantity_scalars(self):
+        pt = posvel.pvtcart([7000e3 * u.m, 0 * u.m, 0 * u.km], None)
+        assert_allclose(pt.position_vector.to_value(u.km), [7000.0, 0.0, 0.0])
+        pvt = posvel.pvtcart([7000 * u.km, 0 * u.km, 0 * u.km,
+                              0 * u.m / u.s, 7500 * u.m / u.s, 0 * u.m / u.s], None)
+        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s), [0.0, 7.5, 0.0])
+
+    def test_position_and_time_columns(self):
+        rows = np.array([[7000, 0, 0, 60676.0], [7001, 0, 0, 60676.5]])
+        pt = posvel.pvtcart(rows, None)
+        assert not pt.has_velocity
+        assert pt.position_vector.shape == (2, 3)
+        assert_allclose(pt.time.mjd, [60676.0, 60676.5])
+
+    def test_list_of_rows_with_time_keeps_the_time(self):
+        pvt = posvel.pvtcart([[7000, 0, 0, 0, 7.5, 0, 60676.0],
+                              [7001, 0, 0, 0, 7.5, 0, 60676.5]], None)
+        assert_allclose(pvt.time.mjd, [60676.0, 60676.5])
+        assert_allclose(pvt.position_vector.to_value(u.km)[:, 0], [7000.0, 7001.0])
+
+    @pytest.mark.parametrize("bad", [np.ones(5), np.array(3.0), np.ones((2, 8)),
+                                     np.ones((2, 2, 3)), [1.0, 2.0]])
+    def test_unsupported_shapes_raise(self, bad):
+        with pytest.raises(ValueError, match="columns"):
+            posvel.pvtcart(bad, None)
+
+    def test_list_of_position_velocity_tuples(self):
+        """The form Orekit conversions use: one (position, velocity) tuple per state."""
+        states = [(np.array([7000e3, 0, 0]) * u.m, np.array([0, 7500, 0]) * u.m / u.s),
+                  (np.array([0, 7000e3, 0]) * u.m, np.array([-7500, 0, 0]) * u.m / u.s)]
+        times = astropy.time.Time(["2025-01-01T00:00:00", "2025-01-01T00:01:00"])
+        pvt = posvel.pvtcart(states, times)
+        assert isinstance(pvt, posvel.PositionVelocityT)
+        assert_allclose(pvt.position_vector.to_value(u.km),
+                        [[7000, 0, 0], [0, 7000, 0]])
+        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s),
+                        [[0, 7.5, 0], [-7.5, 0, 0]])

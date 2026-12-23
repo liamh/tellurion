@@ -528,3 +528,27 @@ def test_abstime():
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
+
+
+class TestArrayTimePrecisionAndScale:
+    """Issue #56: from_array keeps the values exactly and honours the scale."""
+
+    def test_from_array_is_not_rounded(self):
+        result = atime.from_array(np.array([60310.123456789]))
+        expected = astropy.time.Time(60310.123456789, format="mjd", scale="utc")
+        assert abs((result[0] - expected).to_value(u.us)) < 0.01
+
+    def test_from_array_scale(self):
+        result = atime.from_array(np.array([60310.5]), scale="tt")
+        assert result.scale == "tt"
+        assert result.tt.mjd[0] == 60310.5
+
+    def test_from_array_epoch_format_keeps_the_instant(self):
+        result = atime.from_array(np.array([1.4e9]), format="gps")
+        assert (result[0] - astropy.time.Time(1.4e9, format="gps")).sec == 0.0
+        assert result.scale == "utc"
+
+    def test_to_array_scale(self):
+        t = astropy.time.Time(60310.5, format="mjd", scale="utc")
+        assert_allclose(atime.to_array(t, scale="tt"), [t.tt.mjd], rtol=0, atol=0)
+        assert_allclose(t.to_array(scale="tt"), [t.tt.mjd], rtol=0, atol=0)
