@@ -268,3 +268,18 @@ def test_lla_invalid_coordinates():
         tell.earth_fixed_to_geodetic([0, 0, 0] * u.m, earth_model="WGS84")
     with pytest.raises(ValueError, match="Cartesian"):
         tell.earth_fixed_to_geodetic(tell.lla(0*u.deg, 0*u.deg, 0*u.m))
+
+
+def test_spherical_lon_lat_are_geocentric_not_geodetic():
+    """Issue #35: an Earth-fixed state's spherical lon/lat differ from LLA."""
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    coordinates = tell.lla(45*u.deg, -100*u.deg, 400*u.km)
+    xyz = tell.geodetic_to_earth_fixed(coordinates)
+    pos = tell.PositionT(time=tell.abstime("2026-01-01"), cartesian=xyz, frame=itrf)
+    sph = pos.spherical
+    geo = tell.earth_fixed_to_geodetic(pos)
+    assert sph.dtype.names == ("lon", "lat", "distance")
+    assert geo.dtype.names == ("latitude", "longitude", "altitude")
+    assert sph["lon"].to_value(u.deg) == pytest.approx(geo["longitude"].to_value(u.deg) % 360)
+    difference = (geo["latitude"] - sph["lat"]).to_value(u.deg)
+    assert 0.15 < difference < 0.2

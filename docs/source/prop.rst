@@ -1290,6 +1290,11 @@ only needed when you want the Earth-fixed Cartesian state itself::
     track = tell.earth_fixed_to_geodetic(result.pvt())
     print(track["latitude"], track["longitude"], track["altitude"])
 
+These are geodetic angles. ``earth_fixed.spherical`` gives different ones:
+geocentric spherical ``lon`` and ``lat``, measured from the Earth's center
+(see :ref:`spherical-coordinates`). Longitudes agree, apart from the range
+(spherical ``lon`` is in [0°, 360°)), but latitudes differ by up to 0.19°.
+
 The states must carry a frame descriptor, as propagation results do; an
 untagged state is rejected rather than guessed, because treating inertial
 coordinates as Earth-fixed would give a wrong longitude. Altitude is above

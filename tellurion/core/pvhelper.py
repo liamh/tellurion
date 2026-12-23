@@ -72,7 +72,7 @@ def _sphericalpv(sph_position, sph_velocity=None, labels=["rtasc","decl","distan
     Returns:
         Structured quantity with spherical coordinates.
     """
-    isscalar = not(hasattr(sph_position[0], "__getitem__"))
+    isscalar = np.ndim(sph_position[0]) == 0
     posdict = dict(zip(labels, sph_position))
     if sph_velocity:
         # Include velocity components

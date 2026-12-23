@@ -44,6 +44,7 @@ from tellurion.core.posvel import (
     PositionT,
     PositionVelocityT,
     pvtcart,
+    spherical_angle_names,
 )
 from tellurion.core.spacetrack import (
     MeanElementSetT,
@@ -103,6 +104,7 @@ __all__ = [
     "oempvt",
     "obsdict1",
     "pvtcart",
+    "spherical_angle_names",
     "satdata",
     "sfdict",
     "spacetrack_history",

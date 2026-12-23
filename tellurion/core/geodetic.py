@@ -43,6 +43,11 @@ def lla(latitude, longitude, altitude):
     Quantity with ``latitude``, ``longitude`` and ``altitude`` fields. It
     carries no epoch, frame or ellipsoid; altitude is ellipsoidal height, not
     height above mean sea level.
+
+    The long names ``latitude`` and ``longitude`` are reserved for geodetic
+    angles, measured from the reference ellipsoid. The spherical angles
+    ``lat`` and ``lon`` of an Earth-fixed state's ``.spherical`` are
+    geocentric and differ from these; see `~tellurion.spherical_angle_names`.
     """
     lat = u.Quantity(latitude).to(u.deg)
     lon = u.Quantity(longitude).to(u.deg)
@@ -115,7 +120,9 @@ def earth_fixed_to_geodetic(position, *, earth_model=DEFAULT_EARTH_MODEL):
     or ``"wgs84"``, as for `~tellurion.ForceEnvironment`. It is not taken
     from any force environment: to match the altitude used by propagation
     events, pass ``earth_model=forceenv.earth_model``. The result is a
-    structured Quantity as returned by `lla`.
+    structured Quantity as returned by `lla`, whose geodetic ``latitude`` and
+    ``longitude`` differ from the geocentric spherical ``lat`` and ``lon`` of
+    the Earth-fixed state.
     """
     from tellurion.core.posvel import PositionBase
 

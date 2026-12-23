@@ -255,3 +255,22 @@ def test_default_position_only_and_spherical_names_remain_unchanged(
         "decl_r",
         "distance_r",
     ]
+
+
+@pytest.mark.parametrize("kind, angles", [
+    (None, ("rtasc", "decl")),
+    ("inertial", ("rtasc", "decl")),
+    ("body", ("lon", "lat")),
+])
+def test_spherical_ephemeris_names_follow_frame(times, kind, angles):
+    from tellurion.core import FrameDescriptor, FrameKind
+
+    frames = {"inertial": FrameDescriptor("Earth", "EME2000", FrameKind.INERTIAL),
+              "body": FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)}
+    states = np.array([[7000, 2, 3, 4, 5, 6], [7, 8000, 9, 10, 11, 12]])
+    pvt = posvel.pvtcart(states, times, frame=frames.get(kind))
+    ts = pvt.ephemeris(coordinate_type="spherical", elapsed=False, reftime=None)
+    expected = [*angles, "distance", *(a + "_r" for a in angles), "distance_r"]
+    assert ts.colnames == ["time", *expected]
+    assert ts[angles[0]].unit == u.deg and ts["distance"].unit == u.km
+    assert ts[angles[0] + "_r"].unit == u.rad / u.s

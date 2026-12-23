@@ -18,11 +18,52 @@ from astropy.timeseries import TimeSeries
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
-from tellurion.core.frame import FrameDescriptor
+from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core import pvhelper
 
 # Make the scalar structured quantity a singleton vector
 u.Quantity.tovector = lambda self: u.Quantity([self]) if self.isscalar else self
+
+INERTIAL_ANGLE_NAMES = ("rtasc", "decl")
+"""Spherical angle names in an inertial or untagged frame: right ascension
+and declination."""
+
+FRAME_ANGLE_NAMES = ("lon", "lat")
+"""Spherical angle names in any other frame (Earth-fixed, local orbital,
+custom): spherical longitude and latitude. In the Earth-fixed frame these are
+geocentric, unlike the geodetic ``longitude`` and ``latitude`` of `lla`."""
+
+
+def spherical_angle_names(frame):
+    """The names of the two spherical angles for states in ``frame``.
+
+    Right ascension and declination (``rtasc``, ``decl``) apply to inertial
+    frames, and to untagged states (``frame`` is None). Every other frame
+    uses spherical longitude and latitude (``lon``, ``lat``). The distance
+    is always ``distance``, and time derivatives add the suffix ``_r``.
+    """
+    if frame is None or frame.kind is FrameKind.INERTIAL:
+        return INERTIAL_ANGLE_NAMES
+    return FRAME_ANGLE_NAMES
+
+
+def _present_angle_names(spherical):
+    """The angle names used by an existing spherical quantity."""
+    names = spherical.dtype.names or ()
+    for angles in (INERTIAL_ANGLE_NAMES, FRAME_ANGLE_NAMES):
+        if set(angles) <= set(names):
+            return angles
+    raise ValueError(
+        "spherical coordinates need the angles ('rtasc', 'decl') or ('lon', 'lat') "
+        f"and 'distance'; got fields {names}")
+
+
+def _is_scalar_data(data):
+    """Whether Cartesian or spherical coordinates hold a single state."""
+    if data.dtype.names:
+        return data.shape == ()
+    return data.ndim == 1
+
 
 ##################################################
 ####  Base class for position-bearing objects ####
@@ -46,7 +87,8 @@ class PositionBase(abc.ABC):
     cartesian : `~astropy.units.Quantity`, optional
         Cartesian coordinates (either position only or position+velocity)
     spherical : `~astropy.units.Quantity`, optional
-        Spherical coordinates (right ascension, declination, distance)
+        Spherical coordinates: two angles and distance, named by the frame
+        (see `spherical_angle_names`)
     pv : `~astropy.units.Quantity`, optional
         Legacy parameter name for cartesian (for backwards compatibility)
 
@@ -109,8 +151,6 @@ class PositionBase(abc.ABC):
         if frame is not None and not isinstance(frame, FrameDescriptor):
             raise TypeError("frame must be a FrameDescriptor or None")
         self.frame = frame
-        # Handle None time
-        self.isscalar = self.time.isscalar if self.time is not None else True
         self.aux = aux if aux is not None else {}
 
         # Handle legacy pv parameter
@@ -123,8 +163,30 @@ class PositionBase(abc.ABC):
         if cartesian is None and spherical is None:
             raise ValueError("Must specify either cartesian or spherical coordinates")
 
+        if spherical is not None:
+            self._check_spherical(spherical)
         self._cartesian = cartesian
         self._spherical = spherical
+        # A single state has a scalar time; without a time, look at the data.
+        if self.time is not None:
+            self.isscalar = self.time.isscalar
+        else:
+            self.isscalar = _is_scalar_data(cartesian if cartesian is not None else spherical)
+
+    def _check_spherical(self, spherical):
+        """Reject spherical coordinates whose names do not suit the frame."""
+        expected = spherical_angle_names(self.frame)
+        names = (*expected, "distance")
+        if self._spherical_has_velocity:
+            names += tuple(name + "_r" for name in names)
+        if set(spherical.dtype.names or ()) != set(names):
+            kind = "untagged" if self.frame is None else self.frame.kind.name.lower().replace("_", "-")
+            raise ValueError(
+                f"spherical coordinates for a state in a{'n' if kind[0] in 'aeiou' else ''} "
+                f"{kind} frame must have the fields {names}; got {spherical.dtype.names}. "
+                "Right ascension and declination ('rtasc', 'decl') apply only to "
+                "inertial and untagged states; other frames use spherical longitude "
+                "and latitude ('lon', 'lat').")
 
     def __len__(self):
         """
@@ -214,13 +276,26 @@ class PositionBase(abc.ABC):
         """
         Spherical coordinates (lazily evaluated from Cartesian if needed).
 
+        The angles are ``rtasc`` and ``decl`` (right ascension and
+        declination) for an inertial or untagged state, and ``lon`` and
+        ``lat`` (spherical, so geocentric in the Earth-fixed frame, unlike the
+        geodetic ``longitude`` and ``latitude`` of `~tellurion.lla`) in any
+        other frame; see `spherical_angle_names`. Then ``distance``, and with
+        velocity the time derivatives with suffix ``_r``.
+
         Returns
         -------
         `~astropy.units.Quantity`
             Spherical coordinates with structured dtype
         """
+        if (self._spherical is not None
+                and _present_angle_names(self._spherical) != spherical_angle_names(self.frame)):
+            # The frame tag changed since these were computed; rename by recomputing.
+            if self._cartesian is None:
+                self._cartesian = self._spherical_to_cartesian(self._spherical)
+            self._spherical = None
         if self._spherical is None:
-            self._spherical = self._cartesian_to_spherical(self._cartesian)
+            self._spherical = self._cartesian_to_spherical(self.cartesian)
         return self._spherical
 
     @spherical.setter
@@ -231,8 +306,10 @@ class PositionBase(abc.ABC):
         Parameters
         ----------
         value : `~astropy.units.Quantity`
-            Spherical coordinates to set
+            Spherical coordinates to set; the angle names must suit the
+            frame (see `spherical_angle_names`)
         """
+        self._check_spherical(value)
         self._spherical = value
         self._cartesian = None
 
@@ -615,7 +692,7 @@ class PositionBase(abc.ABC):
         >>> ts = pvt.ephemeris()
         >>> print(ts)
 
-        Ephemeris in spherical coordinates (right ascension, declination, etc.)
+        Ephemeris in spherical coordinates (angle names follow the frame; see `spherical_angle_names`)
 
         >>> pvt.ephemeris(coordinate_type='spherical')
 
@@ -752,7 +829,8 @@ class PositionT(PositionBase):
     cartesian : `~astropy.units.Quantity`, optional
         Cartesian position as a 3-vector or N×3 array
     spherical : `~astropy.units.Quantity`, optional
-        Spherical position (right ascension, declination, distance)
+        Spherical position: two angles and distance, named by the frame
+        (see `spherical_angle_names`)
     pv : `~astropy.units.Quantity`, optional
         Legacy parameter name for cartesian (for backwards compatibility)
 
@@ -804,75 +882,49 @@ class PositionT(PositionBase):
         """Initialize PositionT, passing pv parameter to parent."""
         super().__init__(time, aux, cartesian, spherical, pv, frame)
 
+    _spherical_has_velocity = False
+
     def _cartesian_to_spherical(self, cartesian):
         """
-        Convert Cartesian state vector to spherical coordinates.
+        Convert a Cartesian position to spherical coordinates.
 
         Parameters
         ----------
         cartesian : `~astropy.units.Quantity`
-            Cartesian position vector(s)
+            Cartesian position vector(s), shape ``(3,)`` or ``(N, 3)``, or the
+            structured equivalent with a ``position`` field
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Spherical state vector using sph() format with structured dtype
+            Structured quantity with the frame's angle names and ``distance``
         """
-        from astropy.coordinates import SphericalRepresentation
-
-        pos = cartesian
-        if self.isscalar:
-            # Create CartesianRepresentation with position
-            cart_repr = CartesianRepresentation(x=pos[0], y=pos[1], z=pos[2])
-        else:
-            # Create CartesianRepresentation with position
-            cart_repr = CartesianRepresentation(x=pos[:, 0], y=pos[:, 1], z=pos[:, 2])
-
-        # Convert to spherical representation
-        sph_repr = cart_repr.represent_as(SphericalRepresentation)
-
-        # Convert to the format expected by sph() function
-        # SphericalRepresentation uses (lon, lat, distance) format
-        # which corresponds to (right ascension, declination, distance)
-        sphrepr = [sph_repr.lon, sph_repr.lat, sph_repr.distance]
-        ret = pvhelper._sphericalpv(sphrepr, None, labels=["rtasc", "decl", "distance"])
+        if cartesian.dtype.names:
+            cartesian = cartesian[pvhelper._eph_pos]
+        sph = CartesianRepresentation(cartesian, xyz_axis=-1).represent_as(
+            SphericalRepresentation)
+        ret = pvhelper._sphericalpv([sph.lon, sph.lat, sph.distance], None,
+                                    labels=[*spherical_angle_names(self.frame), "distance"])
         return quant.change_units(ret, unit_lookup=units.prefunits)
-
 
     def _spherical_to_cartesian(self, spherical):
         """
-        Convert spherical coordinates to Cartesian state vector.
+        Convert spherical coordinates to a Cartesian position.
 
         Parameters
         ----------
         spherical : `~astropy.units.Quantity`
-            Spherical state vector in sph() format
+            Structured quantity with two angles and ``distance``
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Cartesian position vector(s)
+            Cartesian position, shape ``(3,)`` for one state or ``(N, 3)``
         """
-
-        # Extract spherical position and velocity from the structured quantity
-        rtasc = spherical["rtasc"]          # right ascension (longitude)
-        decl = spherical["decl"]            # declination (latitude)
-        distance = spherical["distance"]    # radial distance
-
-        # Create SphericalRepresentation with position
-        # Note: SphericalRepresentation expects (lon, lat, distance)
-        sph_repr = SphericalRepresentation(
-            lon=rtasc,
-            lat=decl,
-            distance=distance
-        )
-
-        # Convert to Cartesian representation (this handles both position and velocity)
-        # cart_repr = sph_repr.represent_as(CartesianRepresentation)
-        raise ValueError("This has never been tested")
-        # sq = pvhelper._cartesianpv(cart_repr.xyz, unit_lookup=units.prefunits)
-        # Create the structured quantity
-        # return sq
+        lon, lat = _present_angle_names(spherical)
+        sph = SphericalRepresentation(lon=spherical[lon], lat=spherical[lat],
+                                      distance=spherical["distance"])
+        return sph.to_cartesian().get_xyz(xyz_axis=-1).to(units.prefunits["length"])
 
     def copy(self):
         """
@@ -1048,126 +1100,64 @@ class PositionVelocityT(PositionBase):
         return PositionT(time=self.time, aux=self.aux.copy(),
                          cartesian=self.position_vector, frame=self.frame)
 
+    _spherical_has_velocity = True
+
     def _cartesian_to_spherical(self, cartesian):
         """
-        Convert Cartesian state vector to spherical coordinates.
+        Convert a Cartesian state to spherical coordinates and their rates.
 
         Parameters
         ----------
         cartesian : `~astropy.units.Quantity`
-            Cartesian state vector with position and velocity components
+            Structured Cartesian state with position and velocity fields
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Spherical state vector using sph() format
+            Structured quantity with the frame's angle names, ``distance``, and
+            their time derivatives (suffix ``_r``)
         """
-        from astropy.coordinates import (
-            CartesianDifferential,
-            SphericalDifferential,
-            SphericalRepresentation,
-        )
+        from astropy.coordinates import CartesianDifferential, SphericalDifferential
 
-        # Extract position and velocity from the structured quantity
-        pos = cartesian[pvhelper._eph_pos]  # position 3-vector
-        vel = cartesian[pvhelper._eph_vel]  # velocity 3-vector
-
-        # Check actual dimensionality of pos, not just isscalar flag
-        if pos.ndim == 1 and pos.shape[0] == 3:
-            # 1D array with 3 elements - single position vector
-            cart_repr = CartesianRepresentation(x=pos[0], y=pos[1], z=pos[2])
-            cart_diff = CartesianDifferential(d_x=vel[0], d_y=vel[1], d_z=vel[2])
-        elif pos.ndim == 2:
-            # 2D array - multiple positions
-            cart_repr = CartesianRepresentation(x=pos[:, 0], y=pos[:, 1], z=pos[:, 2])
-            cart_diff = CartesianDifferential(d_x=vel[:, 0], d_y=vel[:, 1],
-                                              d_z=vel[:, 2])
-        else:
-            # Fallback - assume scalar
-            cart_repr = CartesianRepresentation(x=pos[0], y=pos[1], z=pos[2])
-            cart_diff = CartesianDifferential(d_x=vel[0], d_y=vel[1], d_z=vel[2])
-
-        # Add the differential to the representation
-        cart_repr = cart_repr.with_differentials(cart_diff)
-
-        # Convert to spherical representation (this handles both position and velocity)
-        sph_repr = cart_repr.represent_as(SphericalRepresentation,
-                                          differential_class=SphericalDifferential)
-
-        # Extract the spherical differential
-        sph_diff = sph_repr.differentials["s"]  # 's' is the time unit key
-
-        # Convert to the format expected by sph() function
-        # SphericalRepresentation uses (lon, lat, distance) format
-        # which corresponds to (right ascension, declination, distance)
-        sphrepr = [sph_repr.lon, sph_repr.lat, sph_repr.distance]
-        sphrate = [sph_diff.d_lon, sph_diff.d_lat, sph_diff.d_distance]
-        ret = pvhelper._sphericalpv(sphrepr, sphrate,
-                                    labels=["rtasc", "decl", "distance"])
+        position = CartesianRepresentation(cartesian[pvhelper._eph_pos], xyz_axis=-1)
+        velocity = CartesianDifferential(cartesian[pvhelper._eph_vel], xyz_axis=-1)
+        sph = position.with_differentials(velocity).represent_as(
+            SphericalRepresentation, differential_class=SphericalDifferential)
+        rates = sph.differentials["s"]
+        ret = pvhelper._sphericalpv([sph.lon, sph.lat, sph.distance],
+                                    [rates.d_lon, rates.d_lat, rates.d_distance],
+                                    labels=[*spherical_angle_names(self.frame), "distance"])
         return quant.change_units(ret, unit_lookup=units.prefunits)
-
 
     def _spherical_to_cartesian(self, spherical):
         """
-        Convert spherical coordinates to Cartesian state vector.
+        Convert spherical coordinates and their rates to a Cartesian state.
 
         Parameters
         ----------
         spherical : `~astropy.units.Quantity`
-            Spherical state vector in sph() format
+            Structured quantity with two angles, ``distance`` and their time
+            derivatives (suffix ``_r``)
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Cartesian state vector with position and velocity components
+            Structured Cartesian state with position and velocity fields
         """
-        from astropy.coordinates import (
-            CartesianDifferential,
-            SphericalDifferential,
-            SphericalRepresentation,
-        )
+        from astropy.coordinates import CartesianDifferential, SphericalDifferential
 
-        # Extract spherical position and velocity from the structured quantity
-        rtasc = spherical["rtasc"]          # right ascension (longitude)
-        decl = spherical["decl"]            # declination (latitude)
-        distance = spherical["distance"]    # radial distance
-        rtasc_r = spherical["rtasc_r"]      # d(right ascension)/dt
-        decl_r = spherical["decl_r"]        # d(declination)/dt
-        distance_r = spherical["distance_r"] # d(distance)/dt
-
-        # Create SphericalRepresentation with position
-        # Note: SphericalRepresentation expects (lon, lat, distance)
-        sph_repr = SphericalRepresentation(
-            lon=rtasc,
-            lat=decl,
-            distance=distance
-        )
-
-        # Create SphericalDifferential with velocity
-        sph_diff = SphericalDifferential(
-            d_lon=rtasc_r,
-            d_lat=decl_r,
-            d_distance=distance_r
-        )
-
-        # Add the differential to the representation
-        sph_repr = sph_repr.with_differentials(sph_diff)
-
-        # Convert to Cartesian representation (this handles both position and velocity)
-        cart_repr = sph_repr.represent_as(CartesianRepresentation,
-                                          differential_class=CartesianDifferential)
-
-        # Extract the Cartesian differential
-        cart_diff = cart_repr.differentials["s"]  # 's' is the time unit key
-
-        raise ValueError("This has never been tested")
-
-        # Extract position and velocity as 3-vectors
-        posvel = [cart_repr.x, cart_repr.y, cart_repr.z, \
-                  cart_diff.d_x, cart_diff.d_y, cart_diff.d_z]
-
-        # Create the structured quantity
-        return pvhelper._cartesianpv(np.array(posvel), None, units.prefunits)
+        lon, lat = _present_angle_names(spherical)
+        rates = SphericalDifferential(d_lon=spherical[lon + "_r"],
+                                      d_lat=spherical[lat + "_r"],
+                                      d_distance=spherical["distance_r"])
+        sph = SphericalRepresentation(lon=spherical[lon], lat=spherical[lat],
+                                      distance=spherical["distance"],
+                                      differentials=rates)
+        cart = sph.represent_as(CartesianRepresentation,
+                                differential_class=CartesianDifferential)
+        position = cart.get_xyz(xyz_axis=-1).to(units.prefunits["length"])
+        velocity = cart.differentials["s"].get_d_xyz(xyz_axis=-1).to(units.prefunits["speed"])
+        return pvhelper._cartesianpv((position, velocity), None)
 
     def copy(self):
         """

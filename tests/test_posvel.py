@@ -784,3 +784,152 @@ def test_concatenate_merges_aux_without_times():
     combined = first.concatenate(second)
     assert combined.aux == {"name": "a b"}
     assert len(combined.cartesian) == 2
+
+
+# -----------------------------------------------------------------------
+# Spherical <-> Cartesian conversions (issue #35)
+# -----------------------------------------------------------------------
+
+from tellurion.core.posvel import PositionT, PositionVelocityT, spherical_angle_names
+
+TIMES2 = astropy.time.Time([60676.0, 60676.01], format="mjd")
+EME2000 = FrameDescriptor("Earth", "EME2000", FrameKind.INERTIAL)
+ITRF = FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)
+LVLH = FrameDescriptor("Earth", "LVLH", FrameKind.LOCAL_ORBITAL)
+STATES2 = np.array([[7000.0, 100.0, 200.0, 0.1, 7.5, 1.0],
+                    [-3000.0, -5000.0, 4000.0, -6.0, 2.0, 3.5]])
+
+
+def _pvt(frame=None, series=True, aux=None):
+    rows = STATES2 if series else STATES2[0]
+    time = TIMES2 if series else TIMES2[0]
+    pvt = posvel.pvtcart(rows, time, frame=frame)
+    pvt.aux = aux or {}
+    return pvt
+
+
+def _close_cartesian(a, b, atol_km=1e-9, atol_kms=1e-12):
+    assert_allclose(a.position_vector.to_value(u.km), b.position_vector.to_value(u.km),
+                    rtol=0, atol=atol_km)
+    if b.has_velocity:
+        assert_allclose(a.velocity_vector.to_value(u.km / u.s),
+                        b.velocity_vector.to_value(u.km / u.s), rtol=0, atol=atol_kms)
+
+
+@pytest.mark.parametrize("frame, angles", [
+    (None, ("rtasc", "decl")), (EME2000, ("rtasc", "decl")),
+    (ITRF, ("lon", "lat")), (LVLH, ("lon", "lat")),
+])
+def test_spherical_angle_names_follow_frame(frame, angles):
+    assert spherical_angle_names(frame) == angles
+    pvt = _pvt(frame)
+    assert pvt.spherical.dtype.names == (*angles, "distance",
+                                         *(a + "_r" for a in angles), "distance_r")
+    assert pvt.position.spherical.dtype.names == (*angles, "distance")
+
+
+@pytest.mark.parametrize("frame", [None, EME2000, ITRF, LVLH])
+@pytest.mark.parametrize("series", [True, False])
+def test_pvt_cartesian_spherical_cartesian(frame, series):
+    pvt = _pvt(frame, series, aux={"label": "a b" if series else "a"})
+    back = PositionVelocityT(time=pvt.time, spherical=pvt.spherical, frame=pvt.frame,
+                             aux=pvt.aux)
+    _close_cartesian(back, pvt)
+    assert type(back) is PositionVelocityT
+    assert back.isscalar is pvt.isscalar
+    assert back.frame == pvt.frame and back.aux == pvt.aux
+    assert back.cartesian.dtype.names == pvt.cartesian.dtype.names
+    assert back.cartesian.unit == pvt.cartesian.unit
+
+
+@pytest.mark.parametrize("frame", [None, ITRF])
+@pytest.mark.parametrize("series", [True, False])
+def test_position_cartesian_spherical_cartesian(frame, series):
+    pos = _pvt(frame, series).position
+    back = PositionT(time=pos.time, spherical=pos.spherical, frame=pos.frame)
+    _close_cartesian(back, pos)
+    assert type(back) is PositionT
+    assert back.cartesian.shape == ((2, 3) if series else (3,))
+    assert back.cartesian.unit == u.km
+    assert back.isscalar is pos.isscalar
+
+
+def test_spherical_cartesian_spherical_in_si_units():
+    angles = spherical_angle_names(None)
+    sph = posvel.pvhelper._sphericalpv(
+        [[0.3, 4.0] * u.rad, [-0.2, 1.1] * u.rad, [7.0e6, 4.2e7] * u.m],
+        [[1e-3, -2e-5] * u.rad / u.s, [5e-4, 0.0] * u.rad / u.s, [12.0, -3.0] * u.m / u.s],
+        labels=[*angles, "distance"], unitlookup=posvel.units.siunits)
+    pvt = PositionVelocityT(time=TIMES2, spherical=sph)
+    again = PositionVelocityT(time=TIMES2, cartesian=pvt.cartesian).spherical
+    for name in sph.dtype.names:
+        assert_allclose(again[name].si.value, sph[name].si.value, rtol=1e-12, atol=1e-15)
+    assert again["rtasc"].unit == u.deg and again["distance"].unit == u.km
+
+
+def test_spherical_indexing_copy_and_slicing():
+    pvt = PositionVelocityT(time=TIMES2, spherical=_pvt().spherical, aux={"k": "x y"})
+    assert pvt[1].isscalar and pvt[1].aux == {"k": "y"}
+    _close_cartesian(pvt[1], _pvt()[1])
+    _close_cartesian(pvt[0:1], _pvt()[0:1])
+    copied = pvt.copy()
+    _close_cartesian(copied, pvt)
+    pos = PositionT(time=TIMES2, spherical=_pvt().position.spherical)
+    _close_cartesian(pos.copy(), _pvt().position)
+
+
+@pytest.mark.parametrize("xyz, expected", [
+    ([0.0, 0.0, 0.0], (0.0, 0.0, 0.0)),            # zero distance
+    ([0.0, 0.0, 7000.0], (0.0, 90.0, 7000.0)),      # north pole
+    ([0.0, 0.0, -7000.0], (0.0, -90.0, 7000.0)),    # south pole
+    ([-7000.0, -1e-9, 0.0], (180.0, 0.0, 7000.0)),  # just past the anti-meridian
+    ([0.0, -7000.0, 0.0], (270.0, 0.0, 7000.0)),    # negative y axis
+])
+def test_spherical_position_edge_cases(xyz, expected):
+    pos = PositionT(time=TIMES2[0], cartesian=np.array(xyz) * u.km)
+    sph = pos.spherical
+    # Right ascension is returned in [0, 360) degrees.
+    assert_allclose([sph["rtasc"].to_value(u.deg), sph["decl"].to_value(u.deg),
+                     sph["distance"].to_value(u.km)], expected, atol=1e-9)
+    _close_cartesian(PositionT(time=pos.time, spherical=sph), pos)
+
+
+def test_signed_longitude_input_is_accepted():
+    angles = spherical_angle_names(None)
+    sph = posvel.pvhelper._sphericalpv([-170 * u.deg, 10 * u.deg, 7000 * u.km], None,
+                                       labels=[*angles, "distance"])
+    pos = PositionT(time=TIMES2[0], spherical=sph)
+    again = PositionT(time=pos.time, cartesian=pos.cartesian).spherical
+    assert again["rtasc"].to_value(u.deg) == pytest.approx(190.0)
+
+
+def test_spherical_names_must_suit_frame():
+    inertial = _pvt().spherical
+    with pytest.raises(ValueError, match="apply only to inertial and untagged"):
+        PositionVelocityT(time=TIMES2, spherical=inertial, frame=ITRF)
+    body = _pvt(ITRF).spherical
+    with pytest.raises(ValueError, match="must have the fields"):
+        PositionVelocityT(time=TIMES2, spherical=body)
+    pvt = _pvt(ITRF)
+    with pytest.raises(ValueError, match="must have the fields"):
+        pvt.spherical = inertial
+    with pytest.raises(ValueError, match="must have the fields"):
+        PositionT(time=TIMES2, spherical=inertial)  # has velocity fields
+
+
+def test_retagging_frame_renames_spherical():
+    pvt = _pvt()
+    assert pvt.spherical.dtype.names[:2] == ("rtasc", "decl")
+    pvt.frame = ITRF
+    assert pvt.spherical.dtype.names[:2] == ("lon", "lat")
+    only_spherical = PositionVelocityT(time=TIMES2, spherical=_pvt().spherical)
+    only_spherical.frame = LVLH
+    assert only_spherical.spherical.dtype.names[:2] == ("lon", "lat")
+    _close_cartesian(only_spherical, _pvt())
+
+
+@pytest.mark.parametrize("data", [STATES2[:, :3] * u.km, STATES2[0, :3] * u.km])
+def test_untimed_series_and_scalar(data):
+    pos = PositionT(time=None, cartesian=data)
+    assert pos.isscalar is (data.ndim == 1)
+    _close_cartesian(PositionT(time=None, spherical=pos.spherical), pos)

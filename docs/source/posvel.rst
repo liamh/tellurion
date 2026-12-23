@@ -250,6 +250,13 @@ orthometric height by default; see :ref:`station-height` and
 have angular and length units and may be scalars or broadcastable arrays.
 The quantity has no frame, epoch or ellipsoid of its own.
 
+Geodetic ``latitude`` and ``longitude`` are not the same as the spherical
+angles ``lat`` and ``lon`` of an Earth-fixed state's ``.spherical``
+coordinates. Those are geocentric, measured from the Earth's center; geodetic
+latitude is the angle of the ellipsoid normal, and differs from geocentric
+latitude by up to 0.19° at mid-latitudes. The longer names are reserved for
+geodetic coordinates. See :ref:`spherical-coordinates`.
+
 :func:`tellurion.geodetic_to_earth_fixed` and
 :func:`tellurion.earth_fixed_to_geodetic` convert between LLA and Earth-fixed
 Cartesian coordinates::
@@ -290,21 +297,66 @@ Position: :math:`(x, y, z)` in meters
 
 Velocity: :math:`(v_x, v_y, v_z)` in meters/second
 
+.. _spherical-coordinates:
+
 Spherical Coordinates
 ---------------------
 
-Position uses right ascension, declination, and distance:
+``state.spherical`` gives a state's position as two angles and a distance in
+its own frame, and for a ``PositionVelocityT`` also their time derivatives.
+It is a coordinate representation only: no frame is changed or inferred. The
+angles' names depend on the kind of frame the state is tagged with, because
+right ascension and declination only make sense in an inertial frame:
 
-* **Right ascension** (rtasc): :math:`\alpha`
-* **Declination** (decl): :math:`\delta`
-* **Distance**: :math:`r`
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 45
 
-Velocity uses time derivatives of spherical coordinates.
+   * - Frame
+     - Angle fields
+     - Meaning
+   * - Inertial (EME2000, GCRF, ICRF), or untagged
+     - ``rtasc``, ``decl``
+     - Right ascension :math:`\alpha` and declination :math:`\delta`
+   * - Earth-fixed (ITRF), local orbital (LVLH, NTW), custom
+     - ``lon``, ``lat``
+     - Spherical longitude and latitude, measured from the frame's origin
 
-.. warning::
-   Spherical coordinate conversion is currently experimental. The round-trip
-   conversion (Cartesian → Spherical → Cartesian) may have numerical precision
-   limitations.
+The distance is always ``distance`` (:math:`r`). With velocity, the time
+derivatives add the suffix ``_r``: ``rtasc_r``, ``decl_r`` and ``distance_r``
+in an inertial frame, or ``lon_r``, ``lat_r`` and ``distance_r`` otherwise.
+The angular rates are rates of change of the angles, not velocity components;
+``distance_r`` is the radial speed. :func:`tellurion.spherical_angle_names`
+returns the angle names for a frame.
+
+.. important::
+   In the Earth-fixed frame, ``lon`` and ``lat`` are **geocentric** spherical
+   angles, measured at the Earth's center. They are not the geodetic
+   ``longitude`` and ``latitude`` given by :func:`tellurion.lla` and
+   :func:`tellurion.earth_fixed_to_geodetic`, which are measured from the
+   reference ellipsoid (geodetic latitude is the angle of the ellipsoid normal,
+   and differs from geocentric latitude by up to 0.19° at mid-latitudes). The
+   short names are always spherical and the long names always geodetic. See
+   :ref:`geodetic-coordinates`.
+
+Angles are returned in degrees, with ``rtasc``/``lon`` in [0°, 360°) and
+``decl``/``lat`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
+radial speed in km/s (see :ref:`units`). A state can also be created from
+spherical coordinates in any units, and its ``.cartesian`` is computed when
+first used::
+
+    pvt = tell.pvtcart(states, None)          # untagged: rtasc, decl
+    sph = pvt.spherical
+    same = tell.PositionVelocityT(time=pvt.time, spherical=sph)
+    same.cartesian                            # agrees with pvt.cartesian
+
+The field names given must suit the frame passed with them, or
+:class:`ValueError` is raised. If a state's ``frame`` is changed afterwards,
+``.spherical`` is recomputed with the new names. At zero distance the angles
+are zero, and at the poles longitude and its rate are undefined; positions
+there still convert correctly.
+
+.. autofunction:: tellurion.spherical_angle_names
 
 .. _ephemeris:
 

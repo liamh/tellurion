@@ -35,10 +35,19 @@ that heading to the version and date and start a new empty
 - `DEFAULT_EARTH_MODEL` constant.
 - `DEFAULT_EARTH_MU` constant and `plane_names`, the element names
   describing an orbit's size and shape.
+- States can be created from spherical coordinates: `PositionT` and
+  `PositionVelocityT` with `spherical=` now convert to Cartesian, for single
+  states and series, in any units (#35).
+- `spherical_angle_names(frame)`, the spherical angle field names for a frame.
 - "Ground Stations and Observations" documentation page, Earth-fixed state
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- **Breaking:** spherical angle fields are named by frame kind. Inertial
+  and untagged states keep `rtasc` and `decl`; Earth-fixed, local orbital
+  and custom frames use `lon` and `lat` (with `lon_r`, `lat_r`), which are
+  geocentric spherical angles, distinct from the geodetic `longitude` and
+  `latitude` of `lla`. Ephemeris columns follow (#35).
 - **Breaking:** observation functions take a `Station`, and are renamed:
   `state_to_observation` (was `aereci`), `observation_to_position` (was
   `eciaer`) and `site_state` (was `sitevec`). See [Migration](#migration).
@@ -69,6 +78,8 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- A state series without times was treated as a single state, so
+  `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the
   recursion limit (e.g. `lvlh` over more than about 1,000 epochs). All rows
   are joined in one pass, so the cost is linear rather than quadratic (#21).
