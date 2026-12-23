@@ -60,7 +60,7 @@ def keppvt(dictels, time):
     elements (sma, ecc, inc, argper, raan, and ma or ta), the PVT
     transformation of those elements, and the spherical coordinates."""
     d = {'els': dictels}
-    d['kep'] = tell.kepler(tell.allplane(d['els']), time)
+    d['kep'] = tell.kepler(d['els'], time)
     d['pvt'] = d['kep'].pvt()
     d['pvt'].spherical
     return d

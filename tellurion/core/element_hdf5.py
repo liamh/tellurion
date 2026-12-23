@@ -96,15 +96,8 @@ class _ElementSetTDeserializer:
         # using make_quantity so that units and angle normalisation are applied.
         from tellurion.astro import quantity_utils as quant, units as tunits
 
-        # keppt maps each field name to its physical type.  We infer the
-        # phystype from the reconstructed unit so no extra lookup table is needed.
-        keppt = {
-            "inc": "angle", "argper": "angle", "raan": "angle",
-            "ma":  "angle", "ta":     "angle",
-            "ecc": "dimensionless", "sma": "length", "memo": "angular speed",
-            "radper": "length", "radapo": "length",
-            "altper": "length", "altapo": "length",
-        }
+        # The physical type of each Kepler field, as kepler() uses it.
+        from tellurion.core.element import _keppt as keppt
         phystype_map = {name: keppt[name] for name in field_names if name in keppt}
 
         isscalar = t.isscalar

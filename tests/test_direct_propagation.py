@@ -167,9 +167,9 @@ def test_direct_stm_predicts_cartesian_perturbation(leo1, kind):
 @pytest.mark.parametrize("kind", ["keplerian", "numerical"])
 def test_direct_stops_at_altitude_between_samples(kind):
     initial = tell.kepler(
-        tell.allplane({"altper": 160*u.km, "altapo": 20250*u.km,
-                       "inc": 28.5*u.deg, "argper": 0*u.deg,
-                       "raan": 0*u.deg, "ma": 180*u.deg}),
+        {"altper": 160*u.km, "altapo": 20250*u.km,
+         "inc": 28.5*u.deg, "argper": 0*u.deg,
+         "raan": 0*u.deg, "ma": 180*u.deg},
         tell.abstime("2026-01-01 08:05:00"),
     ).pvt()
     events = {"altitude": 5000*u.km, "eclipse": [], "visibility": []}
@@ -340,9 +340,9 @@ def test_callback_visibility_labels_and_transitions(leo1):
 @pytest.mark.parametrize("kind", ["keplerian", "numerical"])
 def test_callback_early_altitude_termination(kind):
     initial = tell.kepler(
-        tell.allplane({"altper": 160*u.km, "altapo": 20250*u.km,
-                       "inc": 28.5*u.deg, "argper": 0*u.deg,
-                       "raan": 0*u.deg, "ma": 180*u.deg}),
+        {"altper": 160*u.km, "altapo": 20250*u.km,
+         "inc": 28.5*u.deg, "argper": 0*u.deg,
+         "raan": 0*u.deg, "ma": 180*u.deg},
         tell.abstime("2026-01-01 08:05:00"),
     ).pvt()
     options = dict(events={"altitude": 5000*u.km, "eclipse": [], "visibility": []},

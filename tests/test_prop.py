@@ -921,16 +921,16 @@ class TestDSSTPropagator:
         from tellurion.ork import convert
 
         descending = tell.kepler(
-                tell.allplane(
-                    {
-                        "altper": 160 * u.km,
-                        "altapo": 20250 * u.km,
-                        "inc": 28.5 * u.deg,
-                        "argper": 0 * u.deg,
-                        "raan": 0 * u.deg,
-                        "ma": 180 * u.deg,
-                    }
-                ),
+                
+      {
+          "altper": 160 * u.km,
+          "altapo": 20250 * u.km,
+          "inc": 28.5 * u.deg,
+          "argper": 0 * u.deg,
+          "raan": 0 * u.deg,
+          "ma": 180 * u.deg,
+      }
+  ,
                 tell.abstime("2026-01-01 08:05:00"),
         ).pvt()
         proptime = 4 * u.hour

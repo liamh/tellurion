@@ -64,9 +64,9 @@ Orbital Elements
 .. code-block:: python
 
    est = tell.kepler(
-       tell.allplane({"altper": 400*u.km, "altapo": 400*u.km,
-                      "inc": 51.6*u.deg, "argper": 0*u.deg,
-                      "raan": 0*u.deg, "ma": 0*u.deg}),
+       {"altper": 400*u.km, "altapo": 400*u.km,
+        "inc": 51.6*u.deg, "argper": 0*u.deg,
+        "raan": 0*u.deg, "ma": 0*u.deg},
        tell.abstime('2026-01-01 00:00:00'))
 
    save(est, 'elements.hdf5')

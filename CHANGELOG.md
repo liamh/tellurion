@@ -33,6 +33,8 @@ that heading to the version and date and start a new empty
 - Range-rate-only and other partial observations in `azelrange`.
 - `observation_to_position` for series of observations.
 - `DEFAULT_EARTH_MODEL` constant.
+- `DEFAULT_EARTH_MU` constant and `plane_names`, the element names
+  describing an orbit's size and shape.
 - "Ground Stations and Observations" documentation page, Earth-fixed state
   and ground-track section, and an Earth-model section.
 
@@ -51,6 +53,12 @@ that heading to the version and date and start a new empty
   lowercase.
 - `observation_to_position` returns a `PositionT` tagged with the force
   environment's celestial frame.
+- `kepler` accepts any two independent quantities for the orbit's size and
+  shape (`sma`, `memo` or `period`; `ecc`; `radper` or `altper`; `radapo` or
+  `altapo`), computes all of them, and stores them in the element set. More
+  may be given if they agree; conflicting values raise `ValueError`. Element
+  sets from `PositionVelocityT.kepler()` include them too. `kepler` takes a
+  `forceenv` keyword for the Earth model used by altitudes.
 
 ### Removed
 - **Breaking:** `earthloc`, `observer_location`, `is_station`, `nullisland`,
@@ -58,6 +66,7 @@ that heading to the version and date and start a new empty
 - **Breaking:** the aliases `sitevec`, `eciaer`, `aereci`,
   `observation_to_state`, `lla_to_cartesian` and `cartesian_to_lla`.
 - The unused `tellurion.ork.obs` module.
+- **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
 - `state_to_observation` uses the state's frame instead of always assuming
@@ -80,6 +89,8 @@ that heading to the version and date and start a new empty
 | `eciaer(observation)` | `observation_to_position(observation)` |
 | `azelrange(az, el, rng, loc, time)` | `azelrange(az, el, rng, station, time)` |
 | `observation.loc` | `observation.station` |
+| `kepler(allplane({...}), time)` | `kepler({...}, time)` |
+| `allplane(elements)["altper"]` | `kepler(elements)["altper"]` |
 
 ## [0.1.2] - 2026-12-01
 

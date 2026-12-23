@@ -1512,9 +1512,9 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity::
     t0 = tell.abstime("2026-04-02T02:00:00")
 
     kep = tell.kepler(
-        tell.allplane({"altper": 200*u.km, "altapo": 400000*u.km,
-                       "inc": 28.5*u.deg, "argper": 0*u.deg,
-                       "raan": 0*u.deg, "ma": 0*u.deg}),
+        {"altper": 200*u.km, "altapo": 400000*u.km,
+         "inc": 28.5*u.deg, "argper": 0*u.deg,
+         "raan": 0*u.deg, "ma": 0*u.deg},
         t0)
     init = tell.pvt(kep)
     init.frame = eci                      # tag the initial state

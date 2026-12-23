@@ -55,32 +55,65 @@ returns the structured :class:`~astropy.units.Quantity` alone::
 Defining Orbits by Altitude
 ----------------------------
 
-The :func:`~tellurion.allplane` utility creates the other two pairs
-from one pair of the following: ``(sma, ecc)``, ``(radper, radapo)``,
-and ``(altper, altapo)``, so that you can define an orbit in whatever
-form is most natural::
+The orbit's size and shape can be given by any two independent quantities
+from this table, so that you can define an orbit in whatever form is most
+natural. :func:`~tellurion.kepler` computes the rest and stores all of them
+(the names are in ``tell.plane_names``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Quantity
+     - Names
+   * - Size
+     - ``sma`` (semimajor axis), ``memo`` (mean motion) or ``period``
+   * - Shape
+     - ``ecc`` (eccentricity)
+   * - Perigee
+     - ``radper`` (radius) or ``altper`` (altitude)
+   * - Apogee
+     - ``radapo`` (radius) or ``altapo`` (altitude)
+
+Two names for the same row, such as ``sma`` and ``memo``, are not
+independent. More than two quantities may be given, for example a complete
+set copied from another element set, as long as they agree to a relative
+tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
+:class:`ValueError` naming the quantity that disagrees::
 
     # GEO transfer orbit defined by perigee and apogee altitudes
     gto = tell.kepler(
-        tell.allplane({"altper": 350*u.km, "altapo": tell.sma(1.0, altitude=True),
-                       "inc": 0.0*u.deg, "argper": 120.0*u.deg,
-                       "raan": 0.0*u.deg, "ma": 90.0*u.deg}),
+        {"altper": 350*u.km, "altapo": tell.sma(1.0, altitude=True),
+         "inc": 0.0*u.deg, "argper": 120.0*u.deg,
+         "raan": 0.0*u.deg, "ma": 90.0*u.deg},
         tell.abstime('2026-01-01T05:55:00'))
+    gto.elements["ecc"]      # <Quantity 0.72477...>
 
     # Geosynchronous orbit defined by mean motion
     geo = tell.kepler(
-        tell.allplane({"memo": 1.0*u.rev/u.sday, "ecc": 0.0,
-                       "inc": 0.0*u.deg, "argper": 120.0*u.deg,
-                       "raan": 0.0*u.deg, "ma": 0.0*u.deg}),
+        {"memo": 1.0*u.rev/u.sday, "ecc": 0.0,
+         "inc": 0.0*u.deg, "argper": 120.0*u.deg,
+         "raan": 0.0*u.deg, "ma": 0.0*u.deg},
         tell.abstime('2026-01-01T20:30:00'))
+    geo.elements["sma"]      # <Quantity 42164.16962 km>
 
-See :func:`~tellurion.allplane` and :func:`~tellurion.sma`
-for the full list of accepted inputs.
+    # Low orbit by perigee altitude and eccentricity
+    leo = tell.kepler({"altper": 400*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
+                       "argper": 0*u.deg, "raan": 0*u.deg, "ma": 0*u.deg})
+
+A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
+``altapo`` and ``period``. See also :func:`~tellurion.sma`, which converts
+mean motion, period, specific energy or altitude to a semimajor axis.
+
+Mean motion and period use Earth's gravitational parameter,
+``tell.DEFAULT_EARTH_MU`` (the value in Orekit's gravity field), so
+:func:`~tellurion.kepler` does not start the JVM.
 
 For these orbital element conversions, altitude is orbital radius minus the
 equatorial radius of the force environment's :ref:`Earth model <earth-model>`;
 it is not the geodetic altitude of a specific position. Pass the same
-``forceenv`` to element functions when using a non-default Earth model.
+``forceenv`` to element functions, including :func:`~tellurion.kepler`,
+when using a non-default Earth model.
 
 Element Set Container
 =====================
@@ -431,9 +464,9 @@ GPS-like semisynchronous orbit::
 
     # Define a semisynchronous orbit (GPS-like)
     kep = tell.kepler(
-        tell.allplane({"sma": tell.sma(2.0), "ecc": 0.0,
-                       "inc": 55.0*u.deg, "argper": 0.0*u.deg,
-                       "raan": 120.0*u.deg, "ma": 77.0*u.deg}),
+        {"sma": tell.sma(2.0), "ecc": 0.0,
+         "inc": 55.0*u.deg, "argper": 0.0*u.deg,
+         "raan": 120.0*u.deg, "ma": 77.0*u.deg},
         tell.abstime('2026-01-01T12:20:00'))
 
     # Convert to Cartesian and then to the other element types
@@ -504,8 +537,6 @@ Helpers
 
 .. autofunction:: tellurion.abstime
    :no-index:
-
-.. autofunction:: tellurion.allplane
 
 .. autofunction:: tellurion.elementval
 

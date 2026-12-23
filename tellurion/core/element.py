@@ -110,18 +110,157 @@ class ElementSetT:
         ork_element = importlib.import_module("tellurion.ork.element")
         return ork_element.pvt(self)
 
-# kep1 = kepler({"ecc":0.1, "sma":8000.0, "inc":42.0, "argper":66.0, "raan":217.4, "ma":7.25})
-# kep2 = kepler({"zper":250.0, "zapo":350.0, "inc":22.0, "argper":66.0, "raan":68.0, "ma":7.25})
-def kepler(oes, time=None, unitlookup=tunits.prefunits):
-    """Make a Kepler orbital element set with either mean or true
-    anomaly as the time element. Units not specified default to those
-    given in unitlookup."""
+DEFAULT_EARTH_MU = 3.986004415e14 * u.m**3 / u.s**2
+"""Earth's gravitational parameter, as in Orekit's EIGEN-6S gravity field."""
 
-    keppt = {"inc":"angle", "argper":"angle", "raan":"angle", "ma":"angle", "ta":"angle", \
-             "ecc":"dimensionless", "sma":"length", "memo":"angular speed", \
-             "radper":"length", "radapo":"length", "altper":"length", "altapo":"length"}
+_keppt = {"inc": "angle", "argper": "angle", "raan": "angle", "ma": "angle", "ta": "angle",
+          "ecc": "dimensionless", "sma": "length", "memo": "angular speed", "period": "time",
+          "radper": "length", "radapo": "length", "altper": "length", "altapo": "length"}
+
+plane_names = ["sma", "ecc", "radper", "radapo", "altper", "altapo", "memo", "period"]
+"""Element names describing an orbit's size and shape; `kepler` computes them all."""
+
+_PLANE_SI = {"sma": u.m, "ecc": u.dimensionless_unscaled, "radper": u.m, "radapo": u.m,
+             "altper": u.m, "altapo": u.m, "memo": u.rad / u.s, "period": u.s}
+_PLANE_RTOL = 1e-9
+
+
+def _plane_constants(forceenv):
+    """Gravitational parameter and equatorial radius, in SI, for ``forceenv``."""
+    from tellurion.core.force import ForceEnvironment
+    from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
+
+    if forceenv is None:
+        return DEFAULT_EARTH_MU.si.value, earth_model_parameters(DEFAULT_EARTH_MODEL)[0]
+    if isinstance(forceenv, ForceEnvironment):
+        if forceenv.central_body != "Earth":
+            raise ValueError("orbit size and shape can only be computed for Earth orbits")
+        return DEFAULT_EARTH_MU.si.value, earth_model_parameters(forceenv.earth_model)[0]
+    if not (hasattr(forceenv, "earth_mu") and hasattr(forceenv, "earth_radius")):
+        forceenv = importlib.import_module("tellurion.ork.force")._view_environment(forceenv)
+    return forceenv.earth_mu.si.value, forceenv.earth_radius.si.value
+
+
+def _plane(given, mu, radius):
+    """Complete an orbit's size and shape from any two independent quantities.
+
+    ``given`` maps names in `plane_names` to SI values. Returns SI values
+    for all of them, after checking that every given value agrees.
+    """
+    angles = u.dimensionless_angles()
+    a = e = rp = ra = None
+    a_from = None
+    for name in ("sma", "memo", "period"):
+        if name in given:
+            a_from = name
+            break
+    if "ecc" in given:
+        e = given["ecc"]
+    rp = given.get("radper", given["altper"] + radius if "altper" in given else None)
+    ra = given.get("radapo", given["altapo"] + radius if "altapo" in given else None)
+    if a_from == "sma":
+        a = given["sma"]
+    elif a_from == "memo":
+        a = np.cbrt(mu / given["memo"] ** 2)
+        if e is not None:
+            a = np.where(e > 1, -a, a)
+    elif a_from == "period":
+        a = np.cbrt(mu * (given["period"] / (2 * np.pi)) ** 2)
+
+    known = [q for q, v in (("a", a), ("e", e), ("rp", rp), ("ra", ra)) if v is not None]
+    if len(known) < 2:
+        raise ValueError(
+            "an orbit's size and shape need two independent quantities from: "
+            "sma (or memo or period), ecc, radper (or altper), radapo (or altapo); "
+            f"got {sorted(given) or 'none'}")
+    if a is not None and e is not None:
+        pass
+    elif rp is not None and ra is not None:
+        a, e = (rp + ra) / 2, (ra - rp) / (ra + rp)
+    elif rp is not None and e is not None:
+        a = rp / (1 - e)
+    elif a is not None and rp is not None:
+        e = 1 - rp / a
+    elif a is not None and ra is not None:
+        e = ra / a - 1
+    else:
+        a = ra / (1 + e)
+
+    a, e = np.asarray(a, dtype=float), np.asarray(e, dtype=float)
+    if np.any(e < 0):
+        raise ValueError("eccentricity is negative; is perigee above apogee?")
+    if np.any(e == 1) or not np.all(np.isfinite(a)):
+        raise ValueError("parabolic orbits are not supported")
+    hyperbolic = e > 1
+    if np.any(hyperbolic) and a_from == "period":
+        raise ValueError("a hyperbolic orbit has no period")
+    if np.any(hyperbolic & (a > 0)) or np.any(~hyperbolic & (a < 0)):
+        raise ValueError("sma must be positive for an ellipse and negative for a hyperbola")
+
+    out = {"sma": a, "ecc": e, "radper": a * (1 - e)}
+    out["radapo"] = np.where(hyperbolic, np.inf, a * (1 + e))
+    out["altper"] = out["radper"] - radius
+    out["altapo"] = out["radapo"] - radius
+    out["memo"] = np.sqrt(mu / np.abs(a) ** 3)
+    out["period"] = np.where(hyperbolic, np.inf, 2 * np.pi / out["memo"])
+
+    for name, value in given.items():
+        computed = out[name]
+        if name in ("altper", "altapo"):
+            value, computed = value + radius, computed + radius
+        atol = _PLANE_RTOL if name == "ecc" else 0.0
+        if not np.all(np.isclose(value, computed, rtol=_PLANE_RTOL, atol=atol)):
+            unit = _PLANE_SI[name]
+            shown = (value - (radius if name.startswith("alt") else 0)) * unit
+            implied = (computed - (radius if name.startswith("alt") else 0)) * unit
+            if unit is u.m:
+                shown, implied = shown.to(u.km), implied.to(u.km)
+            raise ValueError(
+                f"inconsistent orbit size and shape: {name} = {shown} but "
+                f"the other values given imply {implied}")
+    return out
+
+
+def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
+    """Make a Kepler orbital element set with either mean (``ma``) or true
+    (``ta``) anomaly as the time element. Units not specified default to
+    those given in unitlookup.
+
+    The orbit's size and shape may be given by any two independent
+    quantities from: semimajor axis ``sma`` (or mean motion ``memo``, or
+    ``period``), eccentricity ``ecc``, perigee radius ``radper`` (or altitude
+    ``altper``), and apogee radius ``radapo`` (or altitude ``altapo``). All
+    of them are computed and stored in the result. More may be given, such
+    as a complete set from another element set, if they agree to a relative
+    tolerance of 1e-9; otherwise ValueError is raised.
+
+    Altitudes are measured from the equatorial radius of the Earth model;
+    mean motion and period use Earth's gravitational parameter. Both are
+    taken from ``forceenv`` when given, and are otherwise the defaults
+    (`DEFAULT_EARTH_MU` and the IERS 2010 ellipsoid). The JVM is started only
+    if ``forceenv`` is a resolved or legacy environment.
+    A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
+    ``altapo`` and ``period``.
+    """
     isscalar = not(hasattr(time, "isscalar")) or time.isscalar
-    kepsq = quant.make_quantity(oes, keppt, isscalar, unitlookup)
+    if isinstance(oes, u.Quantity) and oes.dtype.names is not None:
+        oes = {name: oes[name] for name in oes.dtype.names}
+    kepsq = quant.make_quantity(oes, _keppt, isscalar, unitlookup)
+    names = kepsq.dtype.names
+    given = {name: kepsq[name].to_value(_PLANE_SI[name], equivalencies=u.dimensionless_angles())
+             for name in plane_names if name in names}
+    mu, radius = _plane_constants(forceenv)
+    plane = _plane(given, mu, radius)
+    values = {name: kepsq[name] if name in given else
+              (plane[name] * _PLANE_SI[name]).to(
+                  unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles())
+              for name in ("sma", "ecc")}
+    values |= {name: kepsq[name] for name in names if name not in plane_names}
+    values |= {name: kepsq[name] if name in given else
+               (plane[name] * _PLANE_SI[name]).to(
+                   unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles())
+               for name in plane_names[2:]}
+    kepsq = quant.make_quantity(values, _keppt, isscalar, unitlookup)
     # Possibly check kepsq['inc'] is in upper halfplane with
     # .is_within_bounds('0d', '180d') on Angle instances
     #    raise ValueError('Inclination must be between 0 and 180 degrees, inclusive')

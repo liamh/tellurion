@@ -63,10 +63,10 @@ demoa.init.kep = demoa.init.pvt.kepler()  # Convert PVT to Kepler elements
 demoa.init.kep.elements.to_dict()
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
-# It is often more useful to know the altitudes of perigee and apogee than just the semimajor axis and inclination; this is accomplished with the function `allplane()`, which includes other useful information such as the mean motion
+# Besides the six classical elements, the element set includes other descriptions of the orbit's size and shape: the radii and altitudes of perigee and apogee, the mean motion and the period
 
 # %% editable=true slideshow={"slide_type": ""}
-tell.allplane(demoa.init.kep.elements.to_dict())
+{name: demoa.init.kep.elements[name] for name in tell.plane_names}
 
 # %% [markdown] editable=true slideshow={"slide_type": ""}
 # ## Propagation

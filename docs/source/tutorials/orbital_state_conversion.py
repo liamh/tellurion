@@ -160,17 +160,16 @@ kep.elements.to_dict()
 kep.time
 
 # %% [markdown]
-# Convenience helpers can simplify common setups.
-#
-# Here:
-# - {py:func}`~tellurion.allplane` converts perigee/apogee altitudes into
-#   semimajor axis and eccentricity,
-# - {py:func}`~tellurion.sma` converts a period-like input into orbital size
+# The orbit's size and shape can be given by any two independent quantities,
+# not only `sma` and `ecc`. Here:
+# - perigee and apogee altitudes are given, and
+#   {py:func}`~tellurion.kepler` computes `sma`, `ecc` and the rest,
+# - {py:func}`~tellurion.sma` converts a mean motion into an altitude
 #   (here used with `altitude=True`).
 
 # %%
 ell1 = Munch()
-ell1.els = tell.allplane(
+ell1.els = (
     {
         "altper": 350 * u.km,
         "altapo": tell.sma(1.0, altitude=True),

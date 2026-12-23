@@ -30,37 +30,37 @@ import astropy_hdf5io
 def _leo1_est():
     """ISS-like LEO circular orbit element set."""
     return tell.kepler(
-        tell.allplane({"altper": 350*u.km, "altapo": 350*u.km,
-                       "inc": 55.0*u.deg, "argper": 120.0*u.deg,
-                       "raan": 20.0*u.deg, "ma": 30.0*u.deg}),
+        {"altper": 350*u.km, "altapo": 350*u.km,
+         "inc": 55.0*u.deg, "argper": 120.0*u.deg,
+         "raan": 20.0*u.deg, "ma": 30.0*u.deg},
         tell.abstime('2026-01-01 05:55:00'))
 
 
 def _geo1_est():
     """GEO orbit element set (uses memo instead of sma)."""
     return tell.kepler(
-        tell.allplane({"memo": 1.0*u.rev/u.sday,
-                       "ecc": 0.0,
-                       "inc": 0.0*u.deg, "argper": 120.0*u.deg,
-                       "raan": 0.0*u.deg, "ma": 0.0*u.deg}),
+        {"memo": 1.0*u.rev/u.sday,
+         "ecc": 0.0,
+         "inc": 0.0*u.deg, "argper": 120.0*u.deg,
+         "raan": 0.0*u.deg, "ma": 0.0*u.deg},
         tell.abstime('2026-01-01 20:30:00'))
 
 
 def _vang1_est():
     """Vanguard-1-like highly elliptical orbit element set."""
     return tell.kepler(
-        tell.allplane({"altper": 600.0*u.km, "altapo": 12000.0*u.km,
-                       "inc": 36.0*u.deg, "argper": 140.0*u.deg,
-                       "raan": 0.0*u.deg, "ma": 100.0*u.deg}),
+        {"altper": 600.0*u.km, "altapo": 12000.0*u.km,
+         "inc": 36.0*u.deg, "argper": 140.0*u.deg,
+         "raan": 0.0*u.deg, "ma": 100.0*u.deg},
         tell.abstime('2026-01-01 14:45:00'))
 
 
 def _gps1_est():
     """GPS semisynchronous orbit element set (sma given directly)."""
     return tell.kepler(
-        tell.allplane({"sma": tell.sma(2.0), "ecc": 0.0*u.dimensionless_unscaled,
-                       "inc": 55.0*u.deg, "argper": 0.0*u.deg,
-                       "raan": 120.0*u.deg, "ma": 77.0*u.deg}),
+        {"sma": tell.sma(2.0), "ecc": 0.0*u.dimensionless_unscaled,
+         "inc": 55.0*u.deg, "argper": 0.0*u.deg,
+         "raan": 120.0*u.deg, "ma": 77.0*u.deg},
         tell.abstime('2026-01-01 12:20:00'))
 
 

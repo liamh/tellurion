@@ -42,6 +42,7 @@ from tellurion.astro import (
 )
 from tellurion.core import (
     DEFAULT_EARTH_MODEL,
+    DEFAULT_EARTH_MU,
     FrameDescriptor,
     FrameKind,
     ForceEnvironment,
@@ -80,6 +81,7 @@ from tellurion.core import (
     kepeltma_names,
     kepeltta_names,
     kepler,
+    plane_names,
     location,
     lla,
     magdiff,
@@ -242,10 +244,6 @@ def pvt(*args, **kwargs):
     return _ork_attr("pvt")(*args, **kwargs)
 
 
-def allplane(*args, **kwargs):
-    return _ork_attr("allplane")(*args, **kwargs)
-
-
 def sma(*args, **kwargs):
     """Compute semimajor axis from related orbit parameters."""
     return _ork_attr("sma")(*args, **kwargs)
@@ -281,6 +279,7 @@ def __getattr__(name):
 __all__ = [
     "__version__",
     "DEFAULT_EARTH_MODEL",
+    "DEFAULT_EARTH_MU",
     "ElementSetT",
     "Station",
     "EarthObservationT",
@@ -300,7 +299,6 @@ __all__ = [
     "PropagationResult",
     "PropagationSample",
     "abstime",
-    "allplane",
     "azelrange",
     "change_units",
     "circular",
@@ -331,6 +329,7 @@ __all__ = [
     "kepeltma_names",
     "kepeltta_names",
     "kepler",
+    "plane_names",
     "kepleranalytic",
     "location",
     "lla",

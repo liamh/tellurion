@@ -128,9 +128,9 @@ class TestElementSetT:
     def test_inequality(self, leo1):
         est1 = leo1['kep']
         est2 = tell.kepler(
-            tell.allplane({"altper": 400*u.km, "altapo": 400*u.km,
-                           "inc":55.0*u.deg, "argper": 120.0*u.deg,
-                           "raan": 20.0*u.deg, "ma": 30.0*u.deg}),
+            {"altper": 400*u.km, "altapo": 400*u.km,
+             "inc":55.0*u.deg, "argper": 120.0*u.deg,
+             "raan": 20.0*u.deg, "ma": 30.0*u.deg},
             tell.abstime('2026-01-01 05:55:00'))
         assert est1 != est2
 
@@ -141,27 +141,92 @@ class TestElementSetT:
 
 
 # -----------------------------------------------------------------------
-# allplane / sma conversion tests
+# Orbit size and shape (kepler plane completion) / sma conversion tests
 # -----------------------------------------------------------------------
 
-def test_allplane(geo1, ell1):
-    """Add fixtures as parameters"""
-    smaecc = tell.allplane({"altper":160*u.km, "altapo":20250*u.km,
-                            "inc":28.5*u.deg, "argper": 0.0*u.deg,
-                            "raan": 0.0*u.deg, "ma": 0.0*u.deg})
-    alts = tell.allplane({"sma":8000*u.km, "ecc":0.1*u.dimensionless_unscaled,
-                          "inc":45*u.deg, "argper": 120.0*u.deg,
-                          "raan": 80.0*u.deg, "ma": 0.0*u.deg})
+ANGLES = {"inc": 28.5*u.deg, "argper": 0.0*u.deg, "raan": 0.0*u.deg, "ma": 0.0*u.deg}
+
+
+def test_kepler_completes_plane(geo1, ell1):
+    smaecc = tell.kepler({"altper": 160*u.km, "altapo": 20250*u.km} | ANGLES)
+    alts = tell.kepler({"sma": 8000*u.km, "ecc": 0.1*u.dimensionless_unscaled} | ANGLES)
 
     np.testing.assert_allclose(smaecc['sma'], 16583.1366*u.km)
     np.testing.assert_allclose(smaecc['ecc'], 0.60573583*u.dimensionless_unscaled)
     np.testing.assert_allclose(alts['altper'], 821.8634*u.km)
     np.testing.assert_allclose(alts['altapo'], 2421.8634*u.km)
+    assert set(tell.plane_names) <= set(smaecc.dtype.names)
+    assert smaecc.dtype.names[:6] == ("sma", "ecc", "inc", "argper", "raan", "ma")
     np.testing.assert_allclose(geo1['kep'].elements['sma'], 42164.1696233*u.km)
+    np.testing.assert_allclose(geo1['kep'].elements['period'], 1*u.sday)
     # Test conversion to semimajor axis
     np.testing.assert_allclose(tell.sma(1e4*u.s), 10032.11910363*u.km)
     np.testing.assert_allclose(tell.sma(-20*(u.km/u.s)**2), 9965.0110375*u.km)
     np.testing.assert_allclose(ell1['kep'].elements['sma'], 24446.15304165*u.km)
+
+
+@pytest.mark.parametrize("pair", [
+    {"sma": 8000*u.km, "ecc": 0.1},
+    {"memo": 0.00088245*u.rad/u.s, "ecc": 0.1},
+    {"period": 7121.7*u.s, "ecc": 0.1},
+    {"radper": 7200*u.km, "radapo": 8800*u.km},
+    {"altper": 821.8634*u.km, "altapo": 2421.8634*u.km},
+    {"altper": 821.8634*u.km, "ecc": 0.1},
+    {"radapo": 8800*u.km, "ecc": 0.1},
+    {"sma": 8000*u.km, "radper": 7200*u.km},
+    {"sma": 8000*u.km, "altapo": 2421.8634*u.km},
+])
+def test_kepler_accepts_any_two_independent_quantities(pair):
+    kep = tell.kepler(pair | ANGLES)
+    rtol = 1e-4 if {"memo", "period"} & set(pair) else 1e-12
+    np.testing.assert_allclose(kep["sma"], 8000*u.km, rtol=rtol)
+    np.testing.assert_allclose(kep["ecc"], 0.1, rtol=rtol * 10)
+    np.testing.assert_allclose(kep["radper"], kep["sma"] * (1 - kep["ecc"]), rtol=1e-12)
+    np.testing.assert_allclose(kep["period"] * kep["memo"], 2*np.pi*u.rad, rtol=1e-12)
+
+
+def test_kepler_round_trips_complete_sets_and_pvt():
+    t = tell.abstime("2026-01-01 08:05:00")
+    kep = tell.kepler({"altper": 160*u.km, "altapo": 20250*u.km} | ANGLES, t)
+    again = tell.kepler(kep.elements, t)
+    assert again == kep
+    back = kep.pvt().kepler()
+    for name in tell.plane_names:
+        np.testing.assert_allclose(back.elements[name], kep.elements[name], rtol=1e-9)
+
+
+def test_kepler_vector_elements():
+    t = tell.abstime(["2026-01-01", "2026-01-02"])
+    kep = tell.kepler({"altper": [160, 400]*u.km, "altapo": [20250, 400]*u.km,
+                       "inc": [28.5, 51.6]*u.deg, "argper": [0, 0]*u.deg,
+                       "raan": [0, 0]*u.deg, "ma": [0, 0]*u.deg}, t)
+    np.testing.assert_allclose(kep.elements["ecc"], [0.60573583, 0], atol=1e-8)
+
+
+def test_kepler_hyperbolic():
+    kep = tell.kepler({"radper": 7000*u.km, "ecc": 1.5, "inc": 0*u.deg,
+                       "argper": 0*u.deg, "raan": 0*u.deg, "ta": 0*u.deg})
+    assert kep["sma"] == -14000*u.km
+    assert np.isinf(kep["radapo"]) and np.isinf(kep["altapo"]) and np.isinf(kep["period"])
+
+
+@pytest.mark.parametrize("plane, message", [
+    ({"altper": 350, "altapo": 35786, "ecc": 0.0}, "inconsistent orbit size and shape: ecc"),
+    ({"sma": 7000, "memo": 0.001*u.rad/u.s}, "two independent quantities"),
+    ({"altper": 400}, "two independent quantities"),
+    ({"altper": 500, "altapo": 400}, "eccentricity is negative"),
+    ({"sma": 7000, "ecc": 1.0}, "parabolic"),
+    ({"sma": 7000, "ecc": 1.5}, "negative for a hyperbola"),
+    ({"period": 7000*u.s, "ecc": 1.5}, "hyperbolic orbit has no period"),
+])
+def test_kepler_rejects_bad_planes(plane, message):
+    with pytest.raises(ValueError, match=message):
+        tell.kepler(plane | ANGLES)
+
+
+def test_kepler_without_forceenv_does_not_need_orekit_mu():
+    from tellurion.ork import force
+    assert tell.DEFAULT_EARTH_MU == force._view_environment(force.deffe).earth_mu
 
 
 def test_element_altitude_uses_selected_earth_model():
@@ -172,7 +237,7 @@ def test_element_altitude_uses_selected_earth_model():
     kep = tell.kepler(elements, tell.abstime("2025-01-01"))
     for env in (iers, wgs):
         alt = tell.elementval(kep, "altper", forceenv=env)
-        computed = tell.allplane(elements, forceenv=env)["altper"]
+        computed = tell.kepler(elements, forceenv=env)["altper"]
         np.testing.assert_allclose(alt.to_value(u.m), computed.to_value(u.m),
                                    rtol=0, atol=1e-6)
     assert (tell.elementval(kep, "altper", forceenv=iers) -

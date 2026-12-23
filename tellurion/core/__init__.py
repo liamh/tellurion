@@ -3,6 +3,7 @@
 from importlib import import_module
 
 from tellurion.core.element import (
+    DEFAULT_EARTH_MU,
     ElementSetT,
     circeltma_names,
     circeltta_names,
@@ -18,6 +19,7 @@ from tellurion.core.element import (
     kepeltma_names,
     kepeltta_names,
     kepler,
+    plane_names,
     sfdict,
     statefnval,
     timeelements,
@@ -57,6 +59,7 @@ __all__ = [
     "ElementSetT",
     "Station",
     "DEFAULT_EARTH_MODEL",
+    "DEFAULT_EARTH_MU",
     "EarthObservationT",
     "DragOptions",
     "ForceEnvironment",
@@ -93,6 +96,7 @@ __all__ = [
     "kepeltma_names",
     "kepeltta_names",
     "kepler",
+    "plane_names",
     "location",
     "lla",
     "magdiff",
