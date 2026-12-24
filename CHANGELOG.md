@@ -13,6 +13,14 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Every published tutorial runs in the tests (`tests/test_tutorials.py`),
+  which also check its Colab setup cell and its `examples.rst` entry, and
+  the docs build fails if a tutorial raises. `tools/tutorials.py` builds the
+  Colab notebooks from every published tutorial instead of a fixed list, and
+  pins their install to the released version. Colab notebooks are now synced
+  from `production` only, and the unmaintained `cartprop1` tutorial is no
+  longer published (#87).
+
 - Astropy-style ruff configuration: Astropy's rule families and permanent
   exceptions in `pyproject.toml`, rules still to fix in `.ruff.toml`, and
   code formatted with `ruff format`. A pre-commit hook and a CI job run

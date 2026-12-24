@@ -32,7 +32,7 @@ import subprocess
 
 if "google.colab" in sys.modules or "COLAB_RELEASE_TAG" in os.environ:
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
+        [sys.executable, "-m", "pip", "install", "-q", "tellurion"],
         check=True,
     )
 

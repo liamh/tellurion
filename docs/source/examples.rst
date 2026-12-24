@@ -5,6 +5,10 @@ Follow these notebooks in the documentation, open them in Google Colab, or
 download them to run locally. Each is independent; for local setup, see
 :doc:`installation`.
 
+The Colab and download links are built from the latest release, and install
+that release in Colab. The development documentation may show tutorials that
+use newer features.
+
 Orbital State
 -------------
 

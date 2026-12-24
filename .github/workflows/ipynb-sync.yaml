@@ -1,10 +1,12 @@
 name: Convert and Sync Colab Notebooks
 
+# The Colab notebooks install the released package, so they are built from
+# production only. A manual run on another branch builds and executes the
+# notebooks without deploying them.
 on:
   push:
     branches:
       - production
-      - develop
   workflow_dispatch: # Allows manual triggering from GitHub's Actions tab
 
 permissions:
@@ -27,63 +29,19 @@ jobs:
           pip install . jupytext jupyter_client ipykernel nbclient
           python -m ipykernel install --user --name python3 --display-name "Python 3"
 
-      - name: Convert percent-scripts to ipynb
-        run: |
-          jupytext --to ipynb --set-kernel python3 docs/source/tutorials/*.py
-
-      - name: Execute catalog tutorials
-        run: |
-          python - <<'PY'
-          import os
-          import subprocess
-          import sys
-          from pathlib import Path
-          from unittest.mock import patch
-          import nbformat
-          from nbclient import NotebookClient
-
-          for name in ("orbital_state_conversion", "stm1", "lambert1"):
-              path = Path("docs/source/tutorials") / f"{name}.ipynb"
-              print(f"Executing {path}", flush=True)
-              notebook = nbformat.read(path, as_version=4)
-              setup = [
-                  cell for cell in notebook.cells
-                  if cell.cell_type == "code"
-                  and cell.source.startswith("#@title Install Tellurion in Colab")
-              ]
-              if len(setup) != 1 or "remove-cell" not in setup[0].metadata.get("tags", []):
-                  raise ValueError(f"{path} must have one hidden Colab setup cell")
-              with patch.dict(sys.modules), patch.dict(os.environ), patch.object(subprocess, "run") as run:
-                  sys.modules.pop("google.colab", None)
-                  os.environ["COLAB_RELEASE_TAG"] = "test"
-                  exec(setup[0].source, {})
-                  run.assert_called_once_with(
-                      [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
-                      check=True,
-                  )
-              with patch.dict(sys.modules, {"google.colab": object()}), patch.dict(os.environ), patch.object(subprocess, "run") as run:
-                  os.environ.pop("COLAB_RELEASE_TAG", None)
-                  exec(setup[0].source, {})
-                  run.assert_called_once_with(
-                      [sys.executable, "-m", "pip", "install", "-q", "tellurion==0.1.2"],
-                      check=True,
-                  )
-              with patch.dict(sys.modules), patch.dict(os.environ), patch.object(subprocess, "run") as run:
-                  sys.modules.pop("google.colab", None)
-                  os.environ.pop("COLAB_RELEASE_TAG", None)
-                  exec(setup[0].source, {})
-                  run.assert_not_called()
-              NotebookClient(notebook, timeout=300, kernel_name="python3").execute()
-          PY
+      # Converts every published tutorial (see tools/tutorials.py), pins its
+      # Colab setup cell to the released version, and executes it
+      - name: Build and execute the notebooks
+        run: python tools/tutorials.py build build/colab
 
       - name: Convert Sphinx roles to Read the Docs links
-        run: python tools/rtd_links.py docs/source/tutorials/*.ipynb
+        run: python tools/rtd_links.py build/colab/*.ipynb
 
       - name: Deploy converted notebooks to colab-notebooks branch
+        if: github.ref == 'refs/heads/production'
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs/source/tutorials
+          publish_dir: ./build/colab
           destination_dir: .
           publish_branch: colab-notebooks
-          exclude_assets: '*.py'

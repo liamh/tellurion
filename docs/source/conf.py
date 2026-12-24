@@ -104,6 +104,8 @@ nb_custom_formats = {
 nb_kernel_args = ["--transport=ipc"]
 nb_execution_mode = 'auto'
 nb_execution_timeout = 180
+# Fail the build when a tutorial raises (#87)
+nb_execution_raise_on_error = True
 
 # Napoleon settings for numpy-style docstrings
 napoleon_google_docstring = False
@@ -115,7 +117,11 @@ napoleon_use_ivar = True
 numpydoc_show_class_members = False
 
 templates_path = ['_templates']
+# Tutorials listed here are not published: not built, not synced to Colab and
+# not run by tests/test_tutorials.py (see tools/tutorials.py). They are kept
+# until they are rewritten or merged into other tutorials (#89).
 exclude_patterns = [
+    "tutorials/cartprop1.py",
     "tutorials/cartprop2.py",
 ]
 

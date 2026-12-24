@@ -10,7 +10,8 @@ import urllib.error
 import urllib.request
 import zlib
 
-DOCS_BASE = "https://tellurion.readthedocs.io/en/latest"
+# The Colab notebooks are built from production, so link to its docs
+DOCS_BASE = "https://tellurion.readthedocs.io/en/production"
 ROLE_RE = re.compile(r"\{(?:py:)?(class|meth|func|attr|mod|exc|data)\}`(~?)([^`]+)`")
 INV_LINE = re.compile(r"(.+?)\s+(\S+)\s+(-?\d+)\s+(\S*)\s+(.*)")
 HEADERS = {
