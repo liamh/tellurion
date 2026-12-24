@@ -153,6 +153,15 @@ that heading to the version and date and start a new empty
   `ValueError` (#55).
 - Horizons epochs were read from a single float64 Julian date, about 40 µs
   off; they now come from the calendar date Horizons prints (#55).
+- `import tellurion` started the JVM and loaded Orekit data (downloading it
+  if none was present), because copying docstrings and signatures onto the
+  top-level functions imported their Orekit implementations. They are now
+  read from source, so the JVM starts at the first Orekit call. Import takes
+  about 0.5 s instead of 1.7 s, and Astropy-only work, including unpickling
+  Tellurion objects, needs no Java. Initialization errors are no longer
+  hidden at import (#27).
+- The signature shown for `propagate` gave `forceenv=force.deffe`; its
+  default is `None` (#27).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the
