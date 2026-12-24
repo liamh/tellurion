@@ -194,6 +194,11 @@ that heading to the version and date and start a new empty
   `observation_to_state`, `lla_to_cartesian` and `cartesian_to_lla`.
 - The unused `tellurion.ork.obs` module.
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
+- The broken example notebooks in `tellurion/examples/` (their content
+  moves into the docs tutorials, #89), the `docs/docexample.rst` and
+  `docs/layout.text` templates, and the unused `application/unusedasp.py`
+  and `application/oemdata.py`. The debugging helper
+  `application/find_orekit.py` moved to `tools/` (#88).
 
 ### Fixed
 - Pairing sequences of different lengths raises instead of silently

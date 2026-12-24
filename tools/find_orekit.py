@@ -1,3 +1,9 @@
+"""Find Orekit objects and other values that cannot be saved to HDF5.
+
+A debugging helper: walk nested dicts, munches, lists and tuples, and print
+the key path of each Java object or function found, or strip them out.
+"""
+
 import types
 import jpype
 from collections.abc import Mapping, Sequence

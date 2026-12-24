@@ -126,7 +126,6 @@ markers = [
 # extends this file; remove them there as they are fixed (#53).
 line-length = 88
 extend-exclude = [
-    "tellurion/examples",  # example notebooks, being reorganized (#49)
     "tellurion/ork/_orekit_data",  # vendored orekitdata package
 ]
 lint.extend-select = [
