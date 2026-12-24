@@ -795,3 +795,30 @@ def test_prepared_include_initial_default_unchanged(leo1):
     states = tell.propagate(gen, 5 * u.min, output="pvt")
     assert states.time.size == 2
     assert abs((states.time[0] - leo1["pvt"].time).to_value(u.s)) < 1e-6
+
+
+def test_result_tables_keep_frame(leo1):
+    """Propagation tables carry the frame, and rows restore it (#102)."""
+    times = [10, 20] * u.min
+    result = tell.propagate(leo1["kep"], times, propagator="keplerian", output="pvt")
+    table = result.ephemeris()
+    assert table.meta["frame"] == result.frame
+    assert table[1].pvt().frame == result.frame
+    table_result = tell.propagate(leo1["kep"], times, propagator="keplerian")
+    assert table_result.states[1].pvt().frame == table_result.frame
+
+
+def test_earth_fixed_table_row_is_not_propagated_as_inertial(leo1):
+    """An Earth-fixed state taken from a table keeps its frame, so propagate
+    rejects it instead of treating its coordinates as inertial (#102).
+    """
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    states = tell.propagate(
+        leo1["kep"], [10, 20] * u.min, propagator="keplerian", output="pvt"
+    ).pvt()
+    row = states.transform_to(itrf).ephemeris()[1].pvt()
+    assert row.frame == itrf
+    with pytest.raises(ValueError, match="frame"):
+        tell.propagate(row, 1 * u.min, propagator="keplerian")
+    geodetic = tell.earth_fixed_to_geodetic(row)
+    assert np.isfinite(geodetic["altitude"].to_value(u.km))

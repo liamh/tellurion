@@ -887,7 +887,9 @@ class PositionBase(abc.ABC):
         Returns
         -------
         `~astropy.timeseries.TimeSeries`
-            AstroPy time series with the data
+            AstroPy time series with the data. Its ``meta["frame"]`` is the
+            states' frame descriptor, or ``None``; ``.pvt()`` on the table
+            or one of its rows restores it.
 
         Examples
         --------
@@ -955,6 +957,7 @@ class PositionBase(abc.ABC):
         data_names = [prefix_column(name) for name in columnnames]
 
         ts = TimeSeries(time=self.time)
+        ts.meta["frame"] = self.frame
         if coordinate_type == "cartesian":
             pos = self.position_vector
             vel = self.velocity_vector
@@ -1654,7 +1657,9 @@ def _pvtattr(object, isscalar):
     Returns
     -------
     PositionVelocityT or PositionT
-        Appropriate object based on whether velocity is present
+        Appropriate object based on whether velocity is present. Its frame
+        is the table's ``meta["frame"]`` (a row's table's), as written by
+        `PositionBase.ephemeris`, or ``None`` if there is none.
 
     Raises
     ------
@@ -1673,14 +1678,20 @@ def _pvtattr(object, isscalar):
         )
 
     if hasthing(object, pvhelper._eph_time) and hasthing(object, pvhelper._eph_pos):
+        table = getattr(object, "table", object)  # a Row's table
+        frame = getattr(table, "meta", {}).get("frame")
         if hasthing(object, pvhelper._eph_vel):
             cart = pvhelper._cartesianpv(
                 (object[pvhelper._eph_pos], object[pvhelper._eph_vel]), isscalar
             )
-            return PositionVelocityT(time=object[pvhelper._eph_time], cartesian=cart)
+            return PositionVelocityT(
+                time=object[pvhelper._eph_time], cartesian=cart, frame=frame
+            )
         else:
             return PositionT(
-                time=object[pvhelper._eph_time], cartesian=object[pvhelper._eph_pos]
+                time=object[pvhelper._eph_time],
+                cartesian=object[pvhelper._eph_pos],
+                frame=frame,
             )
     else:
         raise ValueError(

@@ -14,7 +14,7 @@ import pytest
 from astropy.timeseries import TimeSeries
 from numpy.testing import assert_allclose
 
-from tellurion.astro import units as tell_units
+from tellurion.astro import time as atime, units as tell_units
 
 # Import the module to test
 from tellurion.core import FrameDescriptor, FrameKind, posvel
@@ -1212,3 +1212,66 @@ class TestArrayInputAndRoundTrip:
         assert_allclose(
             pvt.velocity_vector.to_value(u.km / u.s), [[0, 7.5, 0], [-7.5, 0, 0]]
         )
+
+
+# --- Frame descriptors in ephemeris tables (#102) ---
+
+_ITRF = FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)
+
+
+def _tagged_series(frame=_ITRF):
+    times = astropy.time.Time("2026-01-01T00:00:00") + np.arange(4) * u.min
+    position = np.array([[7000.0, 0, 0], [0, 7000, 0], [-7000, 0, 0], [0, -7000, 0]])
+    velocity = np.array([[0.0, 7.5, 0], [-7.5, 0, 0], [0, -7.5, 0], [7.5, 0, 0]])
+    return posvel.pvtcart((position * u.km, velocity * u.km / u.s), times, frame=frame)
+
+
+def test_ephemeris_records_frame_in_meta():
+    table = _tagged_series().ephemeris()
+    assert table.meta["frame"] == _ITRF
+
+
+@pytest.mark.parametrize("coordinate_type", ["cartesian", "spherical"])
+def test_ephemeris_meta_frame_for_coordinate_types(coordinate_type):
+    table = _tagged_series().ephemeris(coordinate_type=coordinate_type)
+    assert table.meta["frame"] == _ITRF
+
+
+def test_table_and_row_pvt_restore_frame():
+    table = _tagged_series().ephemeris()
+    assert table.pvt().frame == _ITRF
+    assert table[1].pvt().frame == _ITRF
+    assert table[-1].pvt().frame == _ITRF
+    assert table[1:3].pvt().frame == _ITRF
+    assert table.loc[table["time"][2]].pvt().frame == _ITRF
+
+
+def test_position_only_table_restores_frame():
+    series = _tagged_series()
+    positions = posvel.pvtcart(series.position_vector, series.time, frame=_ITRF)
+    table = positions.ephemeris(components=False)
+    assert table.meta["frame"] == _ITRF
+    assert table[0].pvt().frame == _ITRF
+    assert isinstance(table[0].pvt(), PositionT)
+
+
+def test_untagged_series_table_has_no_frame():
+    table = _tagged_series(frame=None).ephemeris()
+    assert table.meta["frame"] is None
+    assert table[0].pvt().frame is None
+
+
+def test_table_without_meta_gives_no_frame():
+    series = _tagged_series()
+    table = TimeSeries(time=series.time)
+    table["position"] = series.position_vector
+    table["velocity"] = series.velocity_vector
+    assert table.pvt().frame is None
+    assert table[0].pvt().frame is None
+
+
+def test_table_frame_survives_copy_and_fromtime():
+    table = _tagged_series().ephemeris()
+    assert table.copy()[2].pvt().frame == _ITRF
+    later = atime.fromtime(table, reftime=table["time"][1])
+    assert later[0].pvt().frame == _ITRF

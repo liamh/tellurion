@@ -861,5 +861,45 @@ class TestIntegrationWorkflows:
             os.unlink(filename)
 
 
+class TestTableFrameHDF5:
+    """Ephemeris tables keep their frame through HDF5 (#102)."""
+
+    ITRF = FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)
+
+    def _roundtrip(self, obj):
+        with tempfile.NamedTemporaryFile(suffix=".hdf5", delete=False) as f:
+            filename = f.name
+        try:
+            save(obj, filename)
+            return load(filename)
+        finally:
+            os.unlink(filename)
+
+    def _series(self, frame):
+        times = astropy.time.Time("2026-01-01T00:00:00") + np.arange(3) * u.min
+        return posvel.pvtcart(SATELLITE_STATES[:3, :6], times, frame=frame)
+
+    @pytest.mark.parametrize(
+        "frame",
+        [
+            FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED),
+            FrameDescriptor("Earth", "LVLH", FrameKind.LOCAL_ORBITAL, "primary"),
+        ],
+    )
+    def test_frame_descriptor_roundtrip(self, frame):
+        assert self._roundtrip(frame) == frame
+
+    def test_table_frame_roundtrip(self):
+        loaded = self._roundtrip(self._series(self.ITRF).ephemeris())
+        assert loaded.meta["frame"] == self.ITRF
+        assert loaded[1].pvt().frame == self.ITRF
+        assert loaded.pvt().frame == self.ITRF
+
+    def test_table_without_frame_roundtrip(self):
+        loaded = self._roundtrip(self._series(None).ephemeris())
+        assert loaded.meta["frame"] is None
+        assert loaded[0].pvt().frame is None
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])

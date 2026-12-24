@@ -406,6 +406,12 @@ AstroPy TimeSeries and Table Row objects have a ``.pvt()`` method added::
     # From a single row
     single_state = ts[0].pvt()
 
+An ephemeris table records the states' frame descriptor in
+``ts.meta["frame"]`` (``None`` for untagged states), and ``.pvt()`` on the
+table, a row or a slice tags the states with it. The frame survives copying,
+slicing, :func:`~tellurion.fromtime` and HDF5 saving. A table built by hand,
+without that entry, gives untagged states.
+
 .. note::
    The ``.pvt()`` method is automatically added to :class:`~astropy.timeseries.TimeSeries`
    and :class:`~astropy.table.Row` objects when this module is imported.

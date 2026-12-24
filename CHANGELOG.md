@@ -234,6 +234,13 @@ that heading to the version and date and start a new empty
   `application/find_orekit.py` moved to `tools/` (#88).
 
 ### Fixed
+- Ephemeris tables keep their states' frame (#102). `ephemeris()` records
+  it in `table.meta["frame"]`, and `.pvt()` on a table, row or slice tags
+  the states with it, where before they had no frame. That made an
+  Earth-fixed state taken from a table fail geodetic conversion and frame
+  transforms, and `propagate` treat its coordinates as inertial without
+  error. A `FrameDescriptor` HDF5 serializer carries the frame through
+  saved tables.
 - Pairing sequences of different lengths raises instead of silently
   dropping the extra items, in `tselements`, visibility events, station
   observations, `magdiff`, spherical coordinates and state functions (#53).

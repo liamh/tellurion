@@ -333,8 +333,12 @@ np.testing.assert_allclose(
 at_four_hours
 
 # %% [markdown]
-# A table doesn't record the frame, so states taken from it have none
-# (`frame=None`); `result.frame` gives it.
+# The table records the frame in `table.meta["frame"]`, so states taken from
+# it are tagged with their frame, just like `states[2]`.
+
+# %%
+assert at_four_hours.frame == result.frame
+table.meta["frame"]
 
 # %% [markdown]
 # ## Next
