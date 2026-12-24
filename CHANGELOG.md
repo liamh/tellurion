@@ -192,6 +192,24 @@ that heading to the version and date and start a new empty
   conversion inside Orekit that Tellurion cannot change; requesting one now
   raises `ValueError` before propagation instead of an Orekit error during
   it.
+- Numerical and DSST propagation computed integrator tolerances for the type
+  of the initial orbit rather than for what they integrate. Keplerian input
+  with a circular orbit failed with "Jacobian matrix for type KEPLERIAN is
+  singular", and other element sets gave results that differed from the same
+  state given as a `PositionVelocityT` (by 98 m after 10 days in one test).
+  Numerical propagation now uses Cartesian tolerances and DSST its own, so
+  every input form gives the same trajectory to within micrometers (#59).
+- Propagator and force environment pairs that cannot work now raise
+  `ValueError` in `prepare` and one-step `propagate`, instead of Java errors:
+  numerical and DSST without a gravity field (`kepleranalytic()`), and
+  Brouwer-Lyddane with a gravity field of degree below 5 (#59).
+- `prepare`'s `proptime` is now read by `abstime`, like `propagate`'s times,
+  for single-body and multibody propagation: a duration, a number of
+  seconds, a duration string such as `"1d 2hr"`, or an absolute time. An
+  absolute `Time`, documented as accepted, raised `TypeError`. Invalid
+  values raise clear errors, and a zero span for numerical or DSST
+  `prepare` raises `ValueError` instead of a Java `NullPointerException`
+  (#59).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the

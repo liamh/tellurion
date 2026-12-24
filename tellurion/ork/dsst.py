@@ -23,7 +23,7 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     """Construct a DSST propagator without propagating it."""
     forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
-    integrator = _build_integrator(ork0, options)
+    integrator = _build_integrator(ork0, options, "dsst")
     initial_state = SpacecraftState(ork0, forceenv.mass)
     propagator = DSSTPropagator(integrator, propagation_type)
     propagator.setInitialState(initial_state)

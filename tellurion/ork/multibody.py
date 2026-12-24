@@ -199,11 +199,11 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     engine, start = _build(initial, env, options)
-    span = atime.timesec(duration)
-    if np.ndim(span) != 0 or not np.isfinite(span):
-        raise ValueError("proptime must be a finite scalar duration")
+    from tellurion.ork.prop import _proptime_seconds
+
     epoch = start.getDate()
-    end = epoch.shiftedBy(float(span))
+    span = _proptime_seconds(duration, epoch)
+    end = epoch.shiftedBy(span)
     context, logs = _configure_events(engine, start, events, span < 0, SSB_ICRF, env)
     harvester = jacobian._add_stm(engine) if events["stm"] else None
     if span:

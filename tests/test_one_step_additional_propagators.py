@@ -251,7 +251,7 @@ def test_brouwer_lyddane_mean_output_stm_uses_physical_states(ell2, mode):
 
 @pytest.mark.parametrize("kind", ["dsst", "brouwer-lyddane", "sgp4", "keplerian"])
 def test_unsupported_drag_jacobian(leo1, sgp4_state, kind):
-    forceenv = tell.dragforce(tell.setgravity(2, 0), "hp", [1.0, True])
+    forceenv = tell.dragforce(tell.setgravity(5, 0), "hp", [1.0, True])
     initial = sgp4_state if kind == "sgp4" else leo1["pvt"]
     with pytest.raises(ValueError, match="derivatives"):
         tell.propagate(initial, 1 * u.min, propagator=kind, forceenv=forceenv)

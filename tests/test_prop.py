@@ -165,10 +165,13 @@ def test_propagator_construction_does_not_run(kind, leo1, ell2, monkeypatch):
 @pytest.mark.propagation_fast
 @pytest.mark.parametrize("kind", ["numerical", "dsst"])
 def test_custom_integrator_controls_are_used(kind, leo1, monkeypatch):
+    from org.orekit.orbits import OrbitType
+
     from tellurion.ork import prop
 
     real_integrator = prop.DormandPrince853Integrator
     real_numerical = prop.NumericalPropagator
+    real_dsst = prop.DSSTPropagator
     seen = []
 
     def make_integrator(min_step, max_step, abs_tol, rel_tol):
@@ -181,11 +184,21 @@ def test_custom_integrator_controls_are_used(kind, leo1, monkeypatch):
 
         @staticmethod
         def tolerances(position, orbit, orbit_type):
+            # Tolerances for the Cartesian state that is integrated, not
+            # for the type of the initial orbit (#59)
+            assert orbit_type == OrbitType.CARTESIAN
             seen.append(position)
             return real_numerical.tolerances(position, orbit, orbit_type)
 
+    class DSSTSpy:
+        @staticmethod
+        def tolerances(position, orbit):
+            seen.append(position)
+            return real_dsst.tolerances(position, orbit)
+
     monkeypatch.setattr(prop, "DormandPrince853Integrator", make_integrator)
     monkeypatch.setattr(prop, "NumericalPropagator", NumericalSpy)
+    monkeypatch.setattr(prop, "DSSTPropagator", DSSTSpy)
     options = tell.IntegratorOptions(
         min_step=2*u.s, max_step=120*u.s, initial_step=30*u.s,
         position_tolerance=2*u.m,
@@ -589,9 +602,6 @@ class TestNumericalPropagator:
         result = tell.propagate(gen, [2.0 * u.day])
         assert result is not None
 
-    @pytest.mark.xfail(
-        reason="Circular orbit (e=0) has singular Jacobian in Keplerian coordinates"
-    )
     def test_numerical_leo1_kep(self, leo1):
         """Propagate LEO orbit with full gravity model (Keplerian elements)."""
         initstate = leo1["kep"]
@@ -676,9 +686,6 @@ class TestNumericalPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
-    @pytest.mark.xfail(
-        reason="Circular orbit (e=0) has singular Jacobian in Keplerian coordinates"
-    )
     def test_numerical_geo1_kep(self, geo1):
         """Propagate GEO orbit with full gravity model (Keplerian elements)."""
         initstate = geo1["kep"]
@@ -691,11 +698,8 @@ class TestNumericalPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
-    @pytest.mark.xfail(
-        reason="Circular elements cannot represent equatorial orbit (i=0)"
-    )
     def test_numerical_geo1_circular(self, geo1):
-        """Propagate GEO orbit with circular elements (fails for equatorial)."""
+        """Propagate GEO orbit with circular elements."""
         initstate = geo1["pvt"].circular()
         proptime = 7.0 * u.day
         forceenv = tell.setgravity(20, 20)
@@ -1095,8 +1099,6 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [2.0 * u.day])
         assert result is not None
 
-    @pytest.mark.xfail(reason="Circular orbit (e=0) has singular"
-                       "Jacobian in Keplerian coordinates")
     def test_dsst_leo1_kep(self, leo1):
         """Propagate LEO orbit with DSST (Keplerian elements)."""
         initstate = leo1["kep"]
@@ -1148,8 +1150,6 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
-    @pytest.mark.xfail(reason="Circular orbit (e=0) has singular"
-                       "Jacobian in Keplerian coordinates")
     def test_dsst_geo1_kep(self, geo1):
         """Propagate GEO orbit with DSST (Keplerian elements)."""
         initstate = geo1["kep"]
@@ -1160,9 +1160,6 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
-    @pytest.mark.xfail(
-        reason="Circular elements cannot represent equatorial orbit (i=0)"
-    )
     def test_dsst_geo1_circular(self, geo1):
         """Propagate GEO orbit with DSST and circular elements
         (fails for equatorial)."""

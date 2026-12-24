@@ -392,6 +392,33 @@ initial state type and force environment::
     gen = tell.prepare(initstate, proptime, propagator='numerical',
                       forceenv=tell.setgravity(20, 20))
 
+Each propagator needs a suitable force environment; other combinations
+raise `ValueError`:
+
+* Keplerian uses only Earth's GM, so any Earth environment works,
+  including ``kepleranalytic()``.
+* Brouwer-Lyddane uses the zonal harmonics :math:`J_2` to :math:`J_5`, so
+  it needs a gravity field of degree 5 or more, e.g. ``setgravity(5, 0)``.
+* Numerical and DSST need a gravity field from ``setgravity()``;
+  ``kepleranalytic()`` has none. ``setgravity(0, 0)`` gives point-mass
+  gravity.
+
+The initial state can be a :class:`~tellurion.PositionVelocityT` or an
+element set (Keplerian, equinoctial or circular), including circular and
+equatorial orbits; SGP4 needs a :class:`~tellurion.MeanElementSetT`.
+
+``proptime`` sets the end of the prepared propagation. It is read by
+:func:`~tellurion.abstime` relative to the initial epoch, like the times
+given to :func:`~tellurion.propagate`: a duration (negative to propagate
+backward), including a number of seconds or a string such as
+``'1d 2hr'``, or an absolute time::
+
+    gen = tell.prepare(initstate, 6*u.hour)
+    gen = tell.prepare(initstate, '2025-01-01T06:00:00')
+
+Numerical and DSST ``prepare`` need a nonzero span; one-step
+:func:`~tellurion.propagate` accepts a zero span with every propagator.
+
 .. _prop-numerical-controls:
 
 Numerical Controls
@@ -688,8 +715,10 @@ and equatorial orbits.
 **Characteristics:**
 
 * Faster than numerical integration
-* Accounts for :math:`J_2` through :math:`J_5` zonal harmonic perturbations
-* Uses osculating-to-mean element conversion
+* Accounts for :math:`J_2` through :math:`J_5` zonal harmonic perturbations,
+  so it needs a gravity field of degree 5 or more
+* Uses osculating-to-mean element conversion, which can fail for some
+  near-circular orbits; see `Near-circular orbits`_
 * Much more accurate than Keplerian for perturbed orbits
 * Robust handling of singular coordinate cases
 
