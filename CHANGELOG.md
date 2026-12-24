@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Relative motion" tutorial: LVLH and NTW relative states, checked
+  against Curtis example 7.1 both by recomputing his procedure and against
+  his printed answer, the flight-path-angle rotation between the frames,
+  the inverse transforms, and a leader–follower pair and a 1 km radial
+  offset over three orbits of the `leo1` sample orbit, with the
+  Clohessy–Wiltshire drift and the curvature of LVLH coordinates. The
+  tutorials page's "Propagation" group is renamed "Motion and sensitivity"
+  (#89).
+
 - A "Working with results" tutorial: slicing, merging and concatenating
   series of states, extending, filtering, joining and plotting tables,
   comparing results with `magdiff`, plain arrays, and saving and loading

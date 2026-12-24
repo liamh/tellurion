@@ -48,8 +48,15 @@ Propagation basics
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/working_with_results.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/working_with_results.ipynb>`__
 
-Propagation
------------
+Motion and sensitivity
+----------------------
+
+:doc:`tutorials/relative_motion`
+   Express one spacecraft's state relative to another in the LVLH and NTW
+   frames, check it against a textbook example, convert back, and follow a
+   leader–follower pair and a drifting pair over several orbits.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/relative_motion.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/relative_motion.ipynb>`__
 
 :doc:`tutorials/stm1`
    Compute an STM, check a sensitivity prediction, and transport a covariance.
@@ -73,5 +80,6 @@ Trajectory design
    tutorials/frames_time
    tutorials/propagation_basics
    tutorials/working_with_results
+   tutorials/relative_motion
    tutorials/stm1
    tutorials/lambert1
