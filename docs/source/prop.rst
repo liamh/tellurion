@@ -1189,11 +1189,18 @@ altitude stop:
     print(phi.shape)  # (6, 6)
 
 If drag-parameter partial derivatives are enabled in the force model, the
-final parameter Jacobian is also stored in:
+final parameter Jacobian is also stored, with one column per selected
+parameter, named ``'drag coefficient'`` or ``'drag area'``. Area derivatives
+are per m².
 
 .. code-block:: python
 
     pjac = gen['final']['parameters jacobian']
+    names = gen['final']['parameter names']  # e.g. ('drag area',)
+
+Only the numerical propagator provides drag-parameter derivatives, and the
+DSST and SGP4 propagators provide no derivatives; requesting them raises
+`ValueError`.
 
 Use the STM to estimate sensitivity of final Cartesian state to small changes
 in the initial Cartesian state. Later calls to ``propagate(gen, ...)`` sample

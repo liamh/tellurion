@@ -162,6 +162,22 @@ that heading to the version and date and start a new empty
   hidden at import (#27).
 - The signature shown for `propagate` gave `forceenv=force.deffe`; its
   default is `None` (#27).
+- The Brouwer-Lyddane state transition matrix was wrong: over 30 minutes its
+  errors were comparable to the matrix itself. Tellurion built the
+  propagator from a precomputed mean orbit, and Orekit's STM for such a
+  propagator converts that orbit to mean elements a second time. The
+  propagator is now built from the osculating orbit; the trajectory moves
+  by a few µm, and the STM agrees with finite differences (#58).
+- The drag-area derivative was the derivative with respect to Orekit's
+  global drag factor, which is the area derivative times the area. It is
+  now per m². Parameter Jacobian columns are named `'drag area'` and
+  `'drag coefficient'` instead of Orekit's `'Spanglobal drag factor0'` and
+  `'Spandrag coefficient0'`, and `prepare` stores them under
+  `gen['final']['parameter names']` (#58).
+- `prepare` returned a near-identity STM for DSST, failed with Java errors
+  for an SGP4 STM or DSST drag derivatives, and silently ignored drag
+  derivatives for the Keplerian propagator. Like one-step propagation, it
+  now raises `ValueError` for derivatives a propagator cannot provide (#58).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the

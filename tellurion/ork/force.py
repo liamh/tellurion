@@ -11,7 +11,7 @@ from tellurion.ork import ensure_orekit_initialized
 ensure_orekit_initialized()
 
 from org.orekit.bodies import CelestialBody, CelestialBodyFactory, OneAxisEllipsoid
-from org.orekit.forces.drag import DragForce, IsotropicDrag
+from org.orekit.forces.drag import DragForce, DragSensitive, IsotropicDrag
 from org.orekit.forces.gravity.potential import (
     GravityFieldFactory,
     NormalizedSphericalHarmonicsProvider,
@@ -325,8 +325,12 @@ def _add_drag(force, options):
     mass = force.mass
     da, dc = options.area, options.coefficient
     df = DragForce(atmdens, IsotropicDrag(da, dc))
-    df.getParametersDrivers()[0].setSelected(options.area_selected)
-    df.getParametersDrivers()[1].setSelected(options.coefficient_selected)
+    # Orekit has no area driver: the area derivative comes from the global
+    # drag factor's (see `drag_parameter_columns`).
+    area = _drag_driver(df, DragSensitive.GLOBAL_DRAG_FACTOR)
+    area.setSelected(options.area_selected)
+    _drag_driver(df, DragSensitive.DRAG_COEFFICIENT).setSelected(
+        options.coefficient_selected)
     return replace(
         force,
         drag_area=da,
@@ -337,14 +341,46 @@ def _add_drag(force, options):
     )
 
 
+def _drag_driver(drag_force, name):
+    for driver in drag_force.getParametersDrivers():
+        if driver.getName() == name:
+            return driver
+    raise RuntimeError(f"Orekit drag force has no {name!r} parameter")
+
+
 def compute_drag_pjac(forceenv):
     """Boolean indicating whether the atmospheric drag parameters Jacobian
     should be calculated."""
     drag = _view_environment(forceenv).drag_force
-    return drag is not None and (
-        drag.getParametersDrivers()[0].isSelected()
-        or drag.getParametersDrivers()[1].isSelected()
+    return drag is not None and any(
+        driver.isSelected() for driver in drag.getParametersDrivers()
     )
+
+
+def drag_parameter_columns(forceenv, column_names):
+    """Tellurion names and scale factors for Orekit's parameter Jacobian columns.
+
+    Orekit names a column after the driver's time span, e.g.
+    ``'Spandrag coefficient0'``. The drag area has no driver of its own: the
+    acceleration is proportional to the global drag factor times the area,
+    so the area derivative is the drag factor's divided by the area (the
+    factor is 1).
+    """
+    environment = _view_environment(forceenv)
+    names = {}
+    for driver in environment.drag_force.getParametersDrivers():
+        span = driver.getNamesSpanMap().getFirstSpan()
+        while span is not None:
+            names[str(span.getData())] = str(driver.getName())
+            span = span.next()
+    columns = []
+    for column in column_names:
+        name = names.get(str(column), str(column))
+        if name == DragSensitive.GLOBAL_DRAG_FACTOR:
+            columns.append(("drag area", 1.0 / environment.drag_area))
+        else:
+            columns.append((name, 1.0))
+    return columns
 
 
 # def atmdens(location, time, model = 'hp'):

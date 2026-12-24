@@ -25,8 +25,19 @@ def stm(harvester, finalstate):
     return np.array(harvester.getStateTransitionMatrix(finalstate).getData())
 
 
-def pjac(harvester, finalstate):
-    """Return the parameters Jacobian"""
+def pjac(harvester, finalstate, forceenv):
+    """Return the drag parameters Jacobian and its column names.
+
+    The matrix is None if Orekit provides none. Columns are named
+    ``'drag coefficient'`` and ``'drag area'``; see
+    `tellurion.ork.force.drag_parameter_columns`.
+    """
+    from tellurion.ork.force import drag_parameter_columns
+
+    columns = drag_parameter_columns(
+        forceenv, [str(name) for name in harvester.getJacobiansColumnsNames()])
+    names = tuple(name for name, _ in columns)
     fs = harvester.getParametersJacobian(finalstate)
-    if fs:
-        return np.array(fs.getData())
+    if not fs:
+        return None, names
+    return np.array(fs.getData()) * [scale for _, scale in columns], names

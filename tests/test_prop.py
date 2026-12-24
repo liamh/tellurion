@@ -255,10 +255,11 @@ def test_custom_brouwer_lyddane_mean_conversion_controls(ell2, monkeypatch):
     from tellurion.ork import prop
 
     real = prop.BrouwerLyddanePropagator
-    seen = []
+    seen, built = [], []
 
     class BLSpy:
         def __new__(cls, *args):
+            built.append(args[-2:])
             return real(*args)
 
         @staticmethod
@@ -276,7 +277,9 @@ def test_custom_brouwer_lyddane_mean_conversion_controls(ell2, monkeypatch):
         integrator_options=options,
     )
     tell.propagate(gen, 5*u.min, include_init=False, output="pvt")
-    assert len(seen) >= 3
+    # The initial osculating-to-mean conversion happens in the constructor
+    assert built == [(1e-6, 400)]
+    assert len(seen) >= 2
     assert all(pair == (1e-6, 400) for pair in seen)
 
 

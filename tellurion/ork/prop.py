@@ -64,10 +64,11 @@ ensure_orekit_initialized()
 
 import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
+from org.orekit.attitudes import FrameAlignedProvider
 from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.frames import FramesFactory
 from org.orekit.orbits import CartesianOrbit, OrbitType
-from org.orekit.propagation import PropagationType, SpacecraftState
+from org.orekit.propagation import Propagator, PropagationType, SpacecraftState
 from org.orekit.propagation.analytical import (
     AbstractAnalyticalPropagator,
     BrouwerLyddanePropagator,
@@ -200,6 +201,7 @@ def prepare(
         if not isinstance(integrator_options, IntegratorOptions):
             raise TypeError("integrator_options must be an IntegratorOptions instance")
         integrator_options._validate_for(propagator)
+    _check_derivatives(propagator, events, forceenv)
     if propagator in ("numerical", "dsst", "brouwer-lyddane"):
         integrator_options = integrator_options or IntegratorOptions()
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
@@ -218,6 +220,24 @@ def prepare(
     if integrator_options is not None:
         generator["integrator_options"] = integrator_options
     return generator
+
+
+def _check_derivatives(propagator, events, forceenv):
+    """Reject derivatives a propagator cannot provide.
+
+    With Tellurion's DSST setup Orekit returns a near-identity STM and no
+    drag Jacobian, and SGP4's harvester fails on Tellurion's states (#58).
+    The Keplerian and Brouwer-Lyddane models have no drag.
+    """
+    if propagator in ("dsst", "sgp4") and (
+        events.get("stm") or force.compute_drag_pjac(forceenv)
+    ):
+        raise ValueError(
+            f"derivatives are not supported for the {propagator} propagator")
+    if propagator in ("keplerian", "brouwer-lyddane") \
+            and force.compute_drag_pjac(forceenv):
+        raise ValueError(
+            f"drag parameter derivatives are not supported for {propagator}")
 
 
 def _select_propagator(initstate, forceenv):
@@ -340,18 +360,25 @@ def blprep_def(initstate, proptime, events, forceenv, reftime, output):
 
 
 def _build_brouwer_lyddane(initstate, forceenv, options):
-    """Construct the Brouwer-Lyddane propagator without propagating it."""
+    """Construct the Brouwer-Lyddane propagator without propagating it.
+
+    The propagator is given the osculating orbit and converts it to mean
+    elements itself. Building it from a precomputed mean orbit with
+    ``PropagationType.MEAN`` gives the same trajectory, but Orekit's state
+    transition matrix is then wrong: its gradient converter applies the
+    osculating-to-mean conversion a second time (Orekit 13.1.8, #58).
+    """
     forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
     m2 = 0.0
     provider = forceenv.gravity_unnormalized
     harmonics = provider.onDate(ork0.getDate())
-    mean_orbit = BrouwerLyddanePropagator.computeMeanOrbit(
-        ork0, provider, harmonics, m2, options.mean_conversion_tolerance,
-        options.mean_conversion_max_iterations,
-    )
+    zonal = [harmonics.getUnnormalizedCnm(degree, 0) for degree in range(2, 6)]
     propagator = BrouwerLyddanePropagator(
-        mean_orbit, provider, PropagationType.MEAN, m2,
+        ork0, FrameAlignedProvider.of(ork0.getFrame()), Propagator.DEFAULT_MASS,
+        provider.getAe(), provider.getMu(), *zonal,
+        PropagationType.OSCULATING, m2,
+        options.mean_conversion_tolerance, options.mean_conversion_max_iterations,
     )
     return ork0, propagator
 
@@ -466,7 +493,8 @@ def _configure_propagation(events, propagator, forceenv, log_altitude=False,
     return detlogs, harvester, compute_pjac
 
 
-def _execute_propagation(generator, proptime, events, configuration, reftime, output):
+def _execute_propagation(generator, proptime, events, configuration, reftime, output,
+                         forceenv):
     """Run a configured propagator and collect its existing final metadata."""
     detlogs, harvester, compute_pjac = configuration
     ss = generator["propfn"](generator["epoch"].shiftedBy(atime.timesec(proptime)))
@@ -476,9 +504,9 @@ def _execute_propagation(generator, proptime, events, configuration, reftime, ou
     if events.get("stm"):
         generator["final"]["stm"] = jacobian.stm(harvester, generator["final"]["state"])
     if compute_pjac:
-        generator["final"]["parameters jacobian"] = jacobian.pjac(
-            harvester, generator["final"]["state"]
-        )
+        matrix, names = jacobian.pjac(harvester, generator["final"]["state"], forceenv)
+        generator["final"]["parameters jacobian"] = matrix
+        generator["final"]["parameter names"] = names
 
 
 def _additional(events, propagator, generator, proptime, forceenv, reftime, output,
@@ -504,7 +532,8 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
               if isinstance(propagator, AbstractAnalyticalPropagator) else None)
     configuration = _configure_propagation(events, propagator, forceenv,
                                            backward=span < 0)
-    _execute_propagation(generator, proptime, events, configuration, reftime, output)
+    _execute_propagation(generator, proptime, events, configuration, reftime, output,
+                         forceenv)
     if ephgen is not None:
         view = ephgen.getGeneratedEphemeris()
         if query is None:
@@ -670,12 +699,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
             raise TypeError("integrator_options must be an IntegratorOptions instance")
         integrator_options._validate_for(propagator)
 
-    if propagator in ("dsst", "sgp4") and (
-        events.get("stm") or force.compute_drag_pjac(forceenv)
-    ):
-        raise ValueError(f"derivatives are not supported for {propagator} one-step propagation")
-    if propagator in ("keplerian", "brouwer-lyddane") and force.compute_drag_pjac(forceenv):
-        raise ValueError(f"drag parameter derivatives are not supported for {propagator}")
+    _check_derivatives(propagator, events, forceenv)
 
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
     options = integrator_options or IntegratorOptions()
@@ -782,10 +806,14 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         if harvester is None:
             return None
         stms = [jacobian.stm(harvester, state) for state in samples] if events.get("stm") else None
-        pjacs = [jacobian.pjac(harvester, state) for state in samples] if compute_pjac else None
+        names, pjacs = (), None
+        if compute_pjac:
+            pjacs = []
+            for state in samples:
+                matrix, names = jacobian.pjac(harvester, state, forceenv)
+                pjacs.append(matrix)
         if pjacs is not None and any(value is None for value in pjacs):
             raise RuntimeError("Orekit did not provide the requested parameter Jacobian")
-        names = tuple(str(name) for name in harvester.getJacobiansColumnsNames()) if compute_pjac else ()
         return PropagationDerivatives(
             time=sample_times, reference_time=epoch,
             stm=(stms[0] if is_scalar else np.stack(stms)) if stms is not None else None,
