@@ -567,6 +567,34 @@ Choosing an Element Type
    * - Numerical propagation internal representation
      - Equinoctial (Orekit's default for numerical integrators)
 
+.. _sample-orbits:
+
+Sample Orbits
+=============
+
+:func:`tellurion.sample_orbit` returns one of a fixed set of named orbits as
+a Keplerian element set. Tellurion's tests and tutorials use the same
+orbits, so examples can be compared across them. The definitions don't
+change; a new orbit gets a new name. :data:`tellurion.SAMPLE_ORBITS`
+describes each one:
+
+.. jupyter-execute::
+
+    import tellurion as tell
+
+    for name, description in tell.SAMPLE_ORBITS.items():
+        print(f"{name:6} {description}")
+
+.. jupyter-execute::
+
+    leo2 = tell.sample_orbit("leo2")
+    leo2.elements.to_dict()
+
+Each call returns a new element set, which converts to a state and propagates
+like any other::
+
+    pvt = tell.pvt(tell.sample_orbit("ell2"))
+
 API Reference
 =============
 
@@ -586,6 +614,14 @@ Constructors
 .. autofunction:: tellurion.equinoctial
 
 .. autofunction:: tellurion.circular
+
+Sample Orbits
+-------------
+
+.. autofunction:: tellurion.sample_orbit
+
+.. autodata:: tellurion.SAMPLE_ORBITS
+   :no-value:
 
 Helpers
 -------

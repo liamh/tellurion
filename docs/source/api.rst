@@ -30,6 +30,8 @@ Orbital Elements
 * :func:`tellurion.equinoctial`
 * :func:`tellurion.circular`
 * :func:`tellurion.elementval`
+* :func:`tellurion.sample_orbit`
+* :data:`tellurion.SAMPLE_ORBITS`
 
 Propagation and Force Models
 =============================

@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Sample orbits: `tell.sample_orbit(name)` returns one of a fixed set of
+  named orbits (`leo1`, `leo2`, `leo3`, `geo1`, `ell1`, `ell2`, `vang1`,
+  `gps1`) as a Keplerian element set, and `tell.SAMPLE_ORBITS` describes
+  them. The test fixtures are now built from them, and the tutorials will
+  use them. `leo3` is new: a 222 km orbit that decays in about 6 days
+  under drag, for lifetime estimates (#94).
+
 - Every published tutorial runs in the tests (`tests/test_tutorials.py`),
   which also check its Colab setup cell and its `examples.rst` entry, and
   the docs build fails if a tutorial raises. `tools/tutorials.py` builds the

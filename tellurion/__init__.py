@@ -98,6 +98,7 @@ from tellurion.core import (
     timeelements,
     userid,
 )
+from tellurion.samples import SAMPLE_ORBITS, sample_orbit
 
 # Configure printing
 table_conf.format_size_threshold = 3
@@ -321,6 +322,7 @@ __all__ = [
     "DEFAULT_EARTH_MODEL",
     "DEFAULT_EARTH_MU",
     "PVT",
+    "SAMPLE_ORBITS",
     "DragOptions",
     "EarthObservationT",
     "ElementSetT",
@@ -398,6 +400,7 @@ __all__ = [
     "resolve_orekit_frame",
     "rev",
     "revolution",
+    "sample_orbit",
     "satdata",
     "setgravity",
     "sfdict",
