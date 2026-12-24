@@ -15,8 +15,9 @@ that heading to the version and date and start a new empty
 
 - An "Orbital state" tutorial: states in Cartesian and spherical
   coordinates, units, position-only states, and series of states with
-  ephemeris tables, using the `ell2` sample orbit. It is the first of the tutorial sequence planned in
-  #89, under a new "States and elements" heading on the tutorials page.
+  ephemeris tables, using the `ell2` sample orbit. It is the first of the
+  tutorial sequence planned in #89, under a new "States and elements"
+  heading on the tutorials page.
 
 - Sample orbits: `tell.sample_orbit(name)` returns one of a fixed set of
   named orbits (`leo1`, `leo2`, `leo3`, `geo1`, `ell1`, `ell2`, `vang1`,

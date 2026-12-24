@@ -56,19 +56,19 @@ import tellurion as tell
 # reference frames are the subject of the *Frames and time* tutorial.)
 
 # %%
-epoch = tell.abstime("2025-01-01T00:00:00")
+epoch = tell.abstime("2026-01-01 08:05:00")
 epoch
 
 # %% [markdown]
 # {py:func}`~tellurion.pvtcart` makes a
 # {py:class}`~tellurion.PositionVelocityT` from a position and velocity. A
 # plain array of six numbers, `[x, y, z, vx, vy, vz]`, is read in kilometres
-# and kilometres per second. This low Earth orbit is used again in later
-# tutorials.
+# and kilometres per second. This is an elliptical orbit, 160 km by
+# 20,250 km above the Earth; we'll see below why its position is so simple.
 
 # %%
 state = tell.pvtcart(
-    np.array([5740.13268349, 3314.06715, 0.0, -2.75082684, 4.76457184, 5.50165367]),
+    np.array([6538.1366, 0.0, 0.0, 0.0, 8.6951573756, 4.7210852564]),
     epoch,
 )
 state
@@ -81,8 +81,8 @@ state
 # %%
 state_m = tell.pvtcart(
     (
-        [5740132.68349, 3314067.15, 0.0] * u.m,
-        [-2750.82684, 4764.57184, 5501.65367] * u.m / u.s,
+        [6538136.6, 0.0, 0.0] * u.m,
+        [0.0, 8695.1573756, 4721.0852564] * u.m / u.s,
     ),
     epoch,
 )
@@ -149,12 +149,15 @@ state.cartesian.si
 state.spherical.to_dict()
 
 # %% [markdown]
-# This spacecraft is on the equator (declination 0°) at right ascension 30°.
-# Its distance isn't changing (`distance_r` is zero), so it is at perigee or
-# apogee. Its speed is above the speed of a circular orbit at this distance,
-# $\sqrt{\mu/r}$, so it is at perigee.
+# This spacecraft is on the equator (declination 0°) at right ascension 0°,
+# the direction of the $x$ axis, which is why only $x$ is nonzero. Its
+# declination is increasing, so it is crossing the equator northbound: it is
+# at the orbit's ascending node. Its distance isn't changing (`distance_r` is
+# zero), so it is also at perigee or apogee. Its speed is above the speed of
+# a circular orbit at this distance, $\sqrt{\mu/r}$, so it is at perigee.
 
 # %%
+assert state.spherical["decl_r"] > 0
 assert abs(state.spherical["distance_r"]) < 1e-6 * u.km / u.s
 circular_speed = np.sqrt(tell.DEFAULT_EARTH_MU / radius).to(u.km / u.s)
 assert speed > circular_speed
@@ -183,10 +186,14 @@ from_spherical.cartesian
 # ## Position only
 #
 # Some data, such as a radar position fix, has no velocity. Three numbers
-# make a {py:class}`~tellurion.PositionT`, which works the same way.
+# make a {py:class}`~tellurion.PositionT`, which works the same way. Here is
+# a fix of the same spacecraft three hours later, near apogee:
 
 # %%
-fix = tell.pvtcart(np.array([5740.13268349, 3314.06715, 0.0]), epoch)
+fix = tell.pvtcart(
+    np.array([-26619.6531, -370.8599, -201.3605]),
+    tell.abstime(3 * u.hour, epoch),
+)
 fix, fix.has_velocity
 
 # %%
@@ -197,19 +204,20 @@ fix.spherical.to_dict()
 #
 # One object can hold a whole series of states. Each row of the array is a
 # state, and `times` gives one time per row. These states are the orbit above
-# every 15 minutes for an hour; the *Propagation basics* tutorial shows how to
+# every hour for five hours; the *Propagation basics* tutorial shows how to
 # compute them.
 
 # %%
-times = tell.abstime(np.arange(5) * 15 * u.min, epoch)
+times = tell.abstime(np.arange(6) * u.hour, epoch)
 series = tell.pvtcart(
     np.array(
         [
-            [5740.1327, 3314.0672, 0.0, -2.7508, 4.7646, 5.5017],
-            [801.2655, 5183.5367, 4088.4417, -7.1880, -0.9901, 2.7365],
-            [-4956.7920, 1865.8682, 4094.2852, -4.4363, -5.6868, -2.7068],
-            [-5848.9770, -3301.2156, 65.5519, 2.6219, -4.7547, -5.4287],
-            [-1034.6459, -5247.7284, -4027.3431, 7.1126, 0.8306, -2.8370],
+            [6538.1366, 0.0, 0.0, 0.0, 8.6952, 4.7211],
+            [-11641.8422, 11541.7862, 6266.6786, -4.6110, -0.3119, -0.1694],
+            [-23271.0724, 6994.9443, 3797.9449, -1.9941, -1.8436, -1.0010],
+            [-26619.6531, -370.8599, -201.3605, 0.0977, -2.1343, -1.1588],
+            [-22540.2999, -7623.6246, -4139.2904, 2.2132, -1.7736, -0.9630],
+            [-9987.4833, -11595.6013, -6295.8978, 4.9130, 0.0119, 0.0065],
         ]
     ),
     times,
@@ -230,8 +238,8 @@ for one in series:
     print(one.time, np.linalg.norm(one.position_vector).round(1))
 
 # %% [markdown]
-# The distance grows for the first 45 minutes, about half of this orbit's
-# period, as the spacecraft climbs from perigee to apogee.
+# The distance grows for about three hours, half of this orbit's 5.9-hour
+# period, as the spacecraft climbs from perigee to apogee, then falls again.
 
 # %% [markdown]
 # Its coordinates are arrays with one row per time:
@@ -263,6 +271,33 @@ np.testing.assert_allclose(
     back.position_vector.to_value(u.km), series.position_vector.to_value(u.km)
 )
 table[2].pvt()
+
+# %% [markdown]
+# ## Sample orbits
+#
+# The orbit in this tutorial is one of Tellurion's *sample orbits*, a fixed
+# set of named orbits that the tutorials and Tellurion's own tests share:
+
+# %%
+for name, description in tell.SAMPLE_ORBITS.items():
+    print(f"{name:6} {description}")
+
+# %% [markdown]
+# {py:func}`~tellurion.sample_orbit` gives a sample as orbital elements,
+# which the next tutorial explains, and {py:func}`~tellurion.pvt` converts
+# them to a state. This is the state we started with:
+
+# %%
+ell2 = tell.pvt(tell.sample_orbit("ell2"))
+np.testing.assert_allclose(
+    ell2.position_vector.to_value(u.km), state.position_vector.to_value(u.km)
+)
+np.testing.assert_allclose(
+    ell2.velocity_vector.to_value(u.km / u.s),
+    state.velocity_vector.to_value(u.km / u.s),
+    atol=1e-9,
+)
+ell2
 
 # %% [markdown]
 # ## Next
