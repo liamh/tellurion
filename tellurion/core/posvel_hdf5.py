@@ -13,13 +13,17 @@ from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.posvel import PositionT, PositionVelocityT
 
 
+def _write_frame_attrs(frame, hdf5_handle):
+    hdf5_handle.attrs["has_frame"] = frame is not None
+    if frame is not None:
+        hdf5_handle.attrs["frame_origin"] = frame.origin
+        hdf5_handle.attrs["frame_axes"] = frame.axes
+        hdf5_handle.attrs["frame_kind"] = frame.kind.value
+        hdf5_handle.attrs["frame_reference"] = frame.reference or ""
+
+
 def _write_frame_descriptor(state, hdf5_handle):
-    hdf5_handle.attrs["has_frame"] = state.frame is not None
-    if state.frame is not None:
-        hdf5_handle.attrs["frame_origin"] = state.frame.origin
-        hdf5_handle.attrs["frame_axes"] = state.frame.axes
-        hdf5_handle.attrs["frame_kind"] = state.frame.kind.value
-        hdf5_handle.attrs["frame_reference"] = state.frame.reference or ""
+    _write_frame_attrs(state.frame, hdf5_handle)
 
 
 def _read_frame_descriptor(hdf5_handle):
@@ -89,6 +93,32 @@ def _read_aux(hdf5_handle):
             value = value.split(" ")  # the format before per-row arrays
         aux[key] = value
     return aux
+
+
+##################################################
+#### HDF5 Support for FrameDescriptor ####
+##################################################
+
+
+def _frame_descriptor_to_hdf5(self, hdf5_handle):
+    """Serialize a FrameDescriptor to HDF5, such as a state table's
+    ``meta["frame"]``, with the same attributes as a state's frame.
+    """
+    hdf5_handle["type_tag"] = "tellurion.core.frame.FrameDescriptor"
+    _write_frame_attrs(self, hdf5_handle)
+
+
+FrameDescriptor.to_hdf5 = _frame_descriptor_to_hdf5
+
+
+@subscribe_hdf5("tellurion.core.frame.FrameDescriptor", check_on_load=False)
+class _FrameDescriptorDeserializer:
+    """Deserializer for FrameDescriptor"""
+
+    @classmethod
+    def from_hdf5(cls, hdf5_handle):
+        """Deserialize a FrameDescriptor from HDF5."""
+        return _read_frame_descriptor(hdf5_handle)
 
 
 ##################################################

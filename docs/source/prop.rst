@@ -76,8 +76,9 @@ The Earth-orbit propagators interpret initial Cartesian coordinates in their
 propagator frame; a supplied frame descriptor must match that frame. SGP4
 uses a scalar SGP4 mean element set as input and transforms its TEME states
 and event transition positions to the force environment's celestial frame.
-The output frame is available as ``result.frame``, including when the samples
-are an ephemeris table.
+The output frame is available as ``result.frame``. An ephemeris table records
+it too, in ``table.meta["frame"]``, and states taken from the table with
+``.pvt()`` are tagged with it.
 
 For example, select DSST or Brouwer-Lyddane with an explicit state type::
 
