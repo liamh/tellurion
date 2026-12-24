@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Propagation basics" tutorial: two-body propagation of the `ell2`
+  sample orbit, reading a `PropagationResult`, single times and sequences
+  and `include_init`, absolute times, element and Cartesian initial states
+  and their frame, the direct, callback and ephemeris modes and when to use
+  each, backward propagation, and selecting states by index and time (#89).
+
 - A "Frames and time" tutorial: frame descriptors, transforming states to
   the Earth-fixed frame (a geostationary orbit standing still, and the
   precession that makes it wobble), geodetic coordinates both ways, the
