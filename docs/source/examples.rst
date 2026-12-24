@@ -18,10 +18,12 @@ States and elements
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbital_state.ipynb>`__
 
-:doc:`tutorials/orbital_state_conversion`
-   Create orbital states and convert between state representations and elements.
-   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state_conversion.ipynb>`__ |
-   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbital_state_conversion.ipynb>`__
+:doc:`tutorials/orbital_elements`
+   Describe an orbit by its elements: define Keplerian elements several ways,
+   convert to and from states, and choose between Keplerian, equinoctial and
+   circular elements.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_elements.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbital_elements.ipynb>`__
 
 Propagation
 -----------
@@ -44,6 +46,6 @@ Trajectory design
    :hidden:
 
    tutorials/orbital_state
-   tutorials/orbital_state_conversion
+   tutorials/orbital_elements
    tutorials/stm1
    tutorials/lambert1

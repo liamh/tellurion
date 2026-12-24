@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- An "Orbital elements and conversion" tutorial: Keplerian elements given
+  several ways (size and shape, altitudes, mean motion), conversion to and
+  from states, mean and true anomaly, angle ranges and checks, equinoctial
+  and circular elements and when to use them, `elementval`, and series of
+  element sets. It uses the `ell2`, `leo2`, `geo1`, `ell1` and `leo1` sample
+  orbits, and replaces the `orbital_state_conversion` tutorial (#89).
+
 - An "Orbital state" tutorial: states in Cartesian and spherical
   coordinates, units, position-only states, and series of states with
   ephemeris tables, using the `ell2` sample orbit. It is the first of the
