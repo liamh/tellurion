@@ -27,7 +27,6 @@ dependencies = [
     "orekit-jpype>=12.1",
     "funcy",
     "pandas",
-    "spacetrack",
     "geocoder",
     "munch",  # for demos
 ]
@@ -42,6 +41,11 @@ hdf5 = [
 # CCSDS Orbit Ephemeris Message reader
 oem = [
     "oem>=0.4.5",
+]
+
+# space-track.org mean element sets
+spacetrack = [
+    "spacetrack",
 ]
 
 # JPL Horizons state-vector queries
@@ -75,7 +79,7 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5]",
+    "tellurion[hdf5,spacetrack]",
     "pytest>=7.0",
     "pytest-cov",
     "black",

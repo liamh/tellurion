@@ -19,8 +19,7 @@ from tellurion.astro import quantity_utils as quant, units
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core import pvhelper
 
-# Make the scalar structured quantity a singleton vector
-u.Quantity.tovector = lambda self: u.Quantity([self]) if self.isscalar else self
+# Quantity.tovector is defined in tellurion.astro.units, imported above
 
 INERTIAL_ANGLE_NAMES = ("rtasc", "decl")
 """Spherical angle names in an inertial or untagged frame: right ascension
@@ -605,27 +604,6 @@ class PositionBase(abc.ABC):
         """
         pass
 
-    @abc.abstractmethod
-    def _make_instance(self, time, cartesian, aux):
-        """
-        Factory method to create a new instance of the correct type.
-
-        Parameters
-        ----------
-        time : `~astropy.time.Time`
-            Time object
-        cartesian : `~astropy.units.Quantity`
-            Cartesian coordinates
-        aux : dict
-            Auxiliary attributes dictionary
-
-        Returns
-        -------
-        PositionBase
-            New instance of the appropriate subclass
-        """
-        pass
-
     def timeorder(self):
         """
         Sort in increasing time order.
@@ -1119,26 +1097,6 @@ class PositionT(PositionBase):
                 frame=self.frame,
             )
 
-    def _make_instance(self, time, cartesian, aux):
-        """
-        Factory method to create a new PositionT instance.
-
-        Parameters
-        ----------
-        time : `~astropy.time.Time`
-            Time object
-        cartesian : `~astropy.units.Quantity`
-            Cartesian coordinates
-        aux : dict
-            Auxiliary attributes dictionary
-
-        Returns
-        -------
-        PositionT
-            New PositionT instance
-        """
-        return PositionT(time=time, cartesian=cartesian, aux=aux, frame=self.frame)
-
 ##################################################
 ####   PositionVelocityT: Full state vector   ####
 ##################################################
@@ -1352,28 +1310,6 @@ class PositionVelocityT(PositionBase):
                 aux=self._copy_aux(),
                 frame=self.frame,
             )
-
-    def _make_instance(self, time, cartesian, aux):
-        """
-        Factory method to create a new PositionVelocityT instance.
-
-        Parameters
-        ----------
-        time : `~astropy.time.Time`
-            Time object
-        cartesian : `~astropy.units.Quantity`
-            Cartesian coordinates
-        aux : dict
-            Auxiliary attributes dictionary
-
-        Returns
-        -------
-        PositionVelocityT
-            New PositionVelocityT instance
-        """
-        return PositionVelocityT(
-            time=time, cartesian=cartesian, aux=aux, frame=self.frame
-        )
 
     def pvt(self):
         """

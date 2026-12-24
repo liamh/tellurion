@@ -10,7 +10,6 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
     DSSTTesseral,
     DSSTZonal,
 )
-from org.orekit.utils import Constants
 
 from tellurion.core import IntegratorOptions
 from tellurion.ork import convert, force
@@ -37,7 +36,7 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
             propagator.addForceModel(
                 DSSTTesseral(
                     forceenv.earth_frame,
-                    Constants.WGS84_EARTH_ANGULAR_VELOCITY,
+                    forceenv.earth_angular_speed,
                     forceenv.gravity_unnormalized,
                 )
             )

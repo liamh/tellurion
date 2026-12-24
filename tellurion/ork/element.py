@@ -134,19 +134,6 @@ def elementval(
         return element.statefnval(ko, elt, _eldict, earthrad)
 
 
-# def elementval(orbstate, elt, earthrad=force.deffe["earthrad"].si.value):
-#     """Compute orbital element(s) from any orbital state representation."""
-#     if element.iskepels(orbstate) or type(orbstate) is KeplerianOrbit:
-#         return element.statefnval(_keplerianorbit(orbstate), elt, _eldict, earthrad)
-#     elif element.isequels(orbstate) or type(orbstate) is EquinoctialOrbit:
-#         return element.statefnval(_equinoctialorbit(orbstate), elt, _eqdict)
-#     elif element.iscircels(orbstate) or type(orbstate) is CircularOrbit:
-#         return element.statefnval(_circularorbit(orbstate), elt, _circdict)
-#     else:
-#         # Fall back to Keplerian conversion (works from PVT etc.)
-#         return element.statefnval(_keplerianorbit(orbstate), elt, _eldict, earthrad)
-
-
 def tselements(ephem, elements, forceenv=force.deffe):
     """Make a time series of selected orbital elements."""
     return TimeSeries(
@@ -158,43 +145,16 @@ def tselements(ephem, elements, forceenv=force.deffe):
     )
 
 
-# def tselements(ephem, elements, forceenv=force.deffe):
-#     """Make a time series of selected orbital elements, with angle-type
-#     caching for equinoctial orbits to avoid redundant conversions."""
-
-#     # Determine the best angle type to cache based on what's being requested
-#     _mean_els = {'ml', 'ma', 'mla'}
-#     _true_els = {'tl', 'ta', 'tla'}
-#     elset = set(elements)
-#     if elset & _mean_els:
-#         pat = PositionAngleType.MEAN
-#     elif elset & _true_els:
-#         pat = PositionAngleType.TRUE
-#     else:
-#         pat = PositionAngleType.MEAN   # default
-
-#     def _row_elementval(ephrow):
-#         orb = _equinoctialorbit(ephrow, forceenv).withCachedPositionAngleType(pat)
-#         return element.statefnval(orb, elements, _eqdict)
-
-#     return TimeSeries(time=ephem.time,
-#                       data=[dict(zip(elements, _row_elementval(ephrow)))
-#                             for ephrow in ephem.pvt()])
-
 # -----------------------------------------
 #     Kepler element set
 # -----------------------------------------
 
 
-def _keplerianorbit(
-    oes,
-    units=(units.prefunits["length"], units.prefunits["angle"]),
-    forceenv=force.deffe,
-):
+def _keplerianorbit(oes, forceenv=force.deffe):
     """Make a org.orekit.orbits.KeplerianOrbit from anything"""
     forceenv = force._view_environment(forceenv)
     if element.iskepels(oes):
-        return _keporb_from_components(oes.elements, oes.time, units, forceenv)
+        return _keporb_from_components(oes.elements, oes.time, forceenv)
     elif type(oes) is KeplerianOrbit:
         return oes
     elif type(oes) is posvel.PositionVelocityT:
@@ -209,12 +169,7 @@ def _keplerianorbit(
         raise ValueError("Cannot transform to Keplerian elements")
 
 
-def _keporb_from_components(
-    oes,
-    epoch,
-    units=(units.prefunits["length"], units.prefunits["angle"]),
-    fe=force.deffe,
-):
+def _keporb_from_components(oes, epoch, fe=force.deffe):
     """Make a org.orekit.orbits.KeplerianOrbit from orbital elements
     as a u.Quantity or Dict"""
     fe = force._view_environment(fe)

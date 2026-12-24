@@ -263,6 +263,36 @@ def tselements(*args, **kwargs):
     return _ork_attr("tselements")(*args, **kwargs)
 
 
+def timerange(*args, **kwargs):
+    """Time span covered by a prepared propagation."""
+    return _ork_attr("timerange")(*args, **kwargs)
+
+
+def lambert(*args, **kwargs):
+    """Solve Lambert's problem between two positions."""
+    return _ork_attr("lambert")(*args, **kwargs)
+
+
+def ntw(*args, **kwargs):
+    """Relative state in the primary's NTW frame."""
+    return _ork_attr("ntw")(*args, **kwargs)
+
+
+def inv_ntw(*args, **kwargs):
+    """Inverse of `ntw`: a state from a relative NTW state."""
+    return _ork_attr("inv_ntw")(*args, **kwargs)
+
+
+def lvlh(*args, **kwargs):
+    """Relative state in the primary's LVLH frame."""
+    return _ork_attr("lvlh")(*args, **kwargs)
+
+
+def inv_lvlh(*args, **kwargs):
+    """Inverse of `lvlh`: a state from a relative LVLH state."""
+    return _ork_attr("inv_lvlh")(*args, **kwargs)
+
+
 def __getattr__(name):
     """Fallback lazy Orekit symbol exposure for advanced/internal use."""
     if name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5"):
@@ -327,6 +357,8 @@ __all__ = [
     "hcat",
     "hstack",
     "init_orekit",
+    "inv_lvlh",
+    "inv_ntw",
     "iscircels",
     "isequels",
     "iskepels",
@@ -335,11 +367,14 @@ __all__ = [
     "kepler",
     "plane_names",
     "kepleranalytic",
+    "lambert",
     "location",
+    "lvlh",
     "lla",
     "magdiff",
     "make_quantity",
     "normalizeangle",
+    "ntw",
     "orkunits",
     "obsdict1",
     "prefunits",
@@ -374,6 +409,7 @@ __all__ = [
     "striptime",
     "tc",
     "timeelements",
+    "timerange",
     "time_concat",
     "timesec",
     "transform_pvt",
@@ -484,7 +520,6 @@ def _sync_wrappers_from_ork():
     import tellurion.ork as ork
 
     package = Path(ork.__file__).parent
-    symbols = ork._discover_exportable_symbols()
     trees = {}
     for name in __all__:
         wrapper = globals().get(name)
@@ -495,7 +530,7 @@ def _sync_wrappers_from_ork():
             wrapper.__doc__ = implementation.__doc__ or wrapper.__doc__
             wrapper.__signature__ = inspect.signature(implementation)
             continue
-        for module in symbols.get(name, ()):
+        for module in [ork._EXPORTS[name]] if name in ork._EXPORTS else []:
             if module not in trees:
                 path = package / (module.replace(".", "/") + ".py")
                 tree = ast.parse(path.read_text(encoding="utf-8"))

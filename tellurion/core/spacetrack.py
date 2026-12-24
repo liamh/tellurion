@@ -1,12 +1,11 @@
 import datetime
 import getpass
+import importlib
 import sys
 
 import astropy.units as u
 import numpy as np
-import spacetrack.operators as op
 from astropy.time import Time
-from spacetrack import SpaceTrackClient
 
 import tellurion.astro.time as atime
 
@@ -21,6 +20,19 @@ import tellurion.astro.time as atime
 # sentgen = tell.prepare(isssent['SENTINEL 3A'], 1*u.day)
 # tell.magdiff(sentgen['pvt0'].cartesian, sent_badpvt.cartesian)
 
+def _spacetrack(module="spacetrack"):
+    """Import the optional spacetrack package, or one of its modules."""
+    try:
+        return importlib.import_module(module)
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").split(".")[0] != "spacetrack":
+            raise
+        raise ImportError(
+            "space-track.org queries require the optional 'spacetrack' package; "
+            'install it with `pip install "tellurion[spacetrack]"`'
+        ) from exc
+
+
 class MeanElementSetT:
     """Mean elements, usually defined by fetching from space-track.org.
 
@@ -29,6 +41,10 @@ class MeanElementSetT:
     each value in ``els`` is a vector `~astropy.units.Quantity`, and
     ``tle`` is ``[line1s, line2s]`` where each is a list of strings.
     For a single set, ``tle`` is ``[line1, line2]``.
+
+    ``els["memod"]`` and ``els["memodd"]`` are the TLE fields as
+    space-track gives them: ṅ/2 and n̈/6, not the derivatives of mean
+    motion themselves.
     """
 
     def __init__(self, els, time, tle, model, scdata):
@@ -97,6 +113,7 @@ def satdata(stdict):
         "argper": _num(stdict, "ARG_OF_PERICENTER", u.deg),
         "ma": _num(stdict, "MEAN_ANOMALY", u.deg),
         "memo": _num(stdict, "MEAN_MOTION", u.rev / u.day),
+        # The TLE fields: ṅ/2 and n̈/6, not the derivatives themselves
         "memod": _num(stdict, "MEAN_MOTION_DOT", u.rev / (u.day * u.day)),
         "memodd": _num(stdict, "MEAN_MOTION_DDOT", u.rev / (u.day * u.day * u.day)),
         "period": _num(stdict, "PERIOD", u.min),
@@ -191,6 +208,7 @@ def spacetrack_query(class_="gp", stclient=None, recent=30, **predicates):
     >>> tell.spacetrack_query("gp_history", norad_cat_id=25544,
     ...     epoch=op.inclusive_range(t0, t1))                # doctest: +SKIP
     """
+    op = _spacetrack("spacetrack.operators")
     if stclient is None:
         stclient = get_stclient()
     if class_ == "gp" and recent is not None and "epoch" not in predicates:
@@ -259,32 +277,38 @@ def spacetrack_history(satnums, start, end, stclient=None, in_orbit=False):
         satnums = [int(r["NORAD_CAT_ID"]) for r in cat]
         if not satnums:
             return {}
+    op = _spacetrack("spacetrack.operators")
     rng = op.inclusive_range(*[atime.abstime(t).utc.to_datetime()
                                for t in (start, end)])
     return spacetrack_query("gp_history", stclient, norad_cat_id=satnums,
                             epoch=rng, orderby="epoch asc")
 
 
+_prompted_client = None
+
+
 def get_stclient():
-    """Prompt for username and password for `space-track.org` and save
-    the client globally under `stclient` for use by `spacetrack`
-    functions. To avoid the need to enter this information every
-    session, define this in your Python startup file:
+    """The `space-track.org` client used when none is passed.
+
+    This is ``stclient`` from the interactive session (the ``__main__``
+    module) if you have defined one. To avoid entering credentials every
+    session, define it in your Python startup file::
 
          import spacetrack
          stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
+
+    Otherwise you are prompted for a username and password once; that
+    client is kept by Tellurion for the rest of the session, without
+    changing the ``__main__`` namespace.
     """
-    main_module = sys.modules.get("__main__")
-    stclient = getattr(main_module, "stclient", None)
+    global _prompted_client
+    stclient = getattr(sys.modules.get("__main__"), "stclient", None)
     if stclient:
         return stclient
-    else:
-        # 1. Prompt the student for credentials securely
+    if _prompted_client is None:
         st_identity = input("Enter space-track.org username/email: ")
         st_password = getpass.getpass("Enter space-track.org password: ")
-        # 2. Authenticate the client
-        stclient = SpaceTrackClient(identity=st_identity, password=st_password)
+        _prompted_client = _spacetrack().SpaceTrackClient(
+            identity=st_identity, password=st_password)
         del st_password
-        # 3. Set the global variable
-        setattr(main_module, "stclient", stclient)
-        return stclient
+    return _prompted_client

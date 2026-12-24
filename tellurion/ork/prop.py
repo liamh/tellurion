@@ -67,7 +67,6 @@ ensure_orekit_initialized()
 import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
 from org.orekit.attitudes import FrameAlignedProvider
-from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.errors import OrekitException, OrekitMessages
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import Propagator, PropagationType, SpacecraftState
@@ -87,7 +86,7 @@ from org.orekit.utils import (
 
 import tellurion.astro.time as atime
 from tellurion.core import (
-    FrameDescriptor, IntegratorOptions, MeanElementSetT, PositionVelocityT,
+    IntegratorOptions, MeanElementSetT, PositionVelocityT,
     PropagationDerivatives, PropagationEphemeris, PropagationResult,
     PropagationSample, element,
 )
@@ -384,18 +383,6 @@ def _cartorb(pvt, forceenv):
     )
 
 
-def _moon_cartorb(pvt, gravity=None):
-    """Build a Moon-centered orbit; a supplied provider must be lunar."""
-    if not isinstance(pvt, PositionVelocityT) or not pvt.isscalar:
-        raise ValueError("Moon-centered orbit requires a scalar PVT")
-    if pvt.frame is None or pvt.time is None:
-        raise ValueError("Moon-centered orbit requires a frame and epoch")
-    frame = resolve_orekit_frame(FrameDescriptor("Moon", "ICRF"))
-    _validate_pvt_frame(pvt, frame)
-    mu = CelestialBodyFactory.getMoon().getGM() if gravity is None else gravity.getMu()
-    return CartesianOrbit(convert._tspvc(pvt), frame, mu)
-
-
 def _build_keplerian(initstate, forceenv):
     """Construct a Keplerian propagator without propagating it."""
     forceenv = force._view_environment(forceenv)
@@ -407,23 +394,6 @@ def _build_keplerian(initstate, forceenv):
 def kaprep(initstate, proptime, events, forceenv, reftime, output):
     """Prepare the Keplerian (two-body) analytic propagator"""
     ork0, propagator = _build_keplerian(initstate, forceenv)
-    generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
-    generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
-    _additional(events, propagator, generator, proptime, forceenv, reftime, output)
-    return generator
-
-
-# Prepare Brouwer-Lyddane with defaults
-def blprep_def(initstate, proptime, events, forceenv, reftime, output):
-    """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)"""
-    forceenv = force._view_environment(forceenv)
-    ork0 = _convert_to_orbit(initstate, forceenv)
-    # M2 is along-track acceleration primarily caused by atmospheric
-    # drag, like the B* term in SGP4. Here we set it to zero.
-    m2 = 0.0
-    propagator = BrouwerLyddanePropagator(
-        ork0, float(forceenv.earth_mu.si.value), forceenv.gravity_unnormalized, m2
-    )
     generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)

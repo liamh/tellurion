@@ -131,29 +131,6 @@ class _ResolvedEnvironment:
         raise KeyError(name)
 
 
-def celestial(force):
-    efr = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
-    _, efl = earth_model_parameters(DEFAULT_EARTH_MODEL)
-    return {
-        "earthframe": efr,
-        "celestialframe": FramesFactory.getEME2000(),
-        "earthangspd": Constants.IERS2010_EARTH_ANGULAR_VELOCITY,
-        "earthflat": efl,
-        "sun": CelestialBodyFactory.getSun(),
-        "sunrad": Constants.SUN_RADIUS * u.m,
-        "gmst": IERSConventions.IERS_2010.getGMSTFunction(
-            TimeScalesFactory.getUT1(IERSConventions.IERS_2010, True)
-        ),
-        "earth": OneAxisEllipsoid(force["earthrad"].si.value, efl, efr),
-        "sphalt": OneAxisEllipsoid(force["earthrad"].si.value, 0.0, efr),
-        "moon": OneAxisEllipsoid(
-            Constants.MOON_EQUATORIAL_RADIUS,
-            MOON_FLATTENING,
-            CelestialBodyFactory.getMoon().getBodyOrientedFrame(),
-        ),
-    }
-
-
 def setgravity(degree, order, mass=100.0, *, earth_model=DEFAULT_EARTH_MODEL):
     """Create an Earth gravity environment; numeric mass is in kilograms."""
     return ForceEnvironment(degree, order, mass, earth_model=earth_model)

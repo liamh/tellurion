@@ -278,12 +278,10 @@ def test_moon_equator_axes_and_rotation():
     assert Vector3D.distance(*directions) > 0.001
 
 
-def test_moon_icrf_field_date_and_lunar_orbit_mu():
+def test_moon_icrf_field_date():
     from org.hipparchus.util import Binary64Field
-    from org.orekit.bodies import CelestialBodyFactory
     from org.orekit.time import FieldAbsoluteDate
     from tellurion.ork import convert
-    from tellurion.ork.prop import _moon_cartorb
 
     state = tell.pvtcart([2000, 0, 0, 0, 1.6, 0], tell.abstime("2025-01-01"),
                          frame=MOON_ICRF)
@@ -295,15 +293,6 @@ def test_moon_icrf_field_date_and_lunar_orbit_mu():
     assert field.getTranslation().getX().getReal() == pytest.approx(
         transform.getTranslation().getX(), abs=1e-3
     )
-
-    class Gravity:
-        def getMu(self):
-            return 4.9e12
-
-    assert _moon_cartorb(state).getMu() == CelestialBodyFactory.getMoon().getGM()
-    assert _moon_cartorb(state, Gravity()).getMu() == 4.9e12
-    with pytest.raises(ValueError, match="frame does not match"):
-        _moon_cartorb(tell.transform_pvt(state, MOON_FIXED))
 
 
 def test_earth_orbit_helpers_reject_moon_frame():

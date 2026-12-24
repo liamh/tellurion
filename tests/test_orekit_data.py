@@ -10,8 +10,9 @@ def _make_data(path):
 
 
 def test_env_override(monkeypatch, tmp_path):
-    monkeypatch.setenv(od.ENV_VAR, str(tmp_path))
-    assert od.orekit_data_path() == tmp_path
+    data = _make_data(tmp_path / "d")
+    monkeypatch.setenv(od.ENV_VAR, str(data))
+    assert od.orekit_data_path() == data
 
 
 def test_bundled_preferred(monkeypatch, tmp_path):

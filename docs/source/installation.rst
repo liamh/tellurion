@@ -49,9 +49,9 @@ only needed if you want to install dependencies individually:
    pip install astropy
    pip install funcy
    pip install pandas
-   pip install spacetrack
    pip install geocoder
    pip install munch # for demos
+   pip install "tellurion[spacetrack]" # for space-track.org element sets
    pip install "tellurion[oem]" # for CCSDS OEM reading
    pip install "tellurion[horizons]" # for JPL Horizons queries
    pip install sphinx sphinx-automodapi sphinx-astropy numpydoc # for documentation
@@ -64,6 +64,19 @@ If you use conda/mamba:
 .. code-block:: bash
 
    conda install -c conda-forge tellurion
+
+.. _spacetrack-install:
+
+space-track.org element sets
+----------------------------
+
+Fetching mean element sets from space-track.org is optional and uses the
+``spacetrack`` package. Install it with::
+
+   pip install "tellurion[spacetrack]"
+
+The dependency is loaded only when a space-track function is called. See
+:ref:`spacetrack` for usage.
 
 .. _oem-reading:
 

@@ -13,6 +13,11 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tell.lambert`, `tell.ntw`, `tell.inv_ntw`, `tell.lvlh`, `tell.inv_lvlh`
+  and `tell.timerange` are top-level wrappers listed in `__all__`, with
+  their implementations' signatures and docstrings (#64).
+- A `spacetrack` extra, `pip install "tellurion[spacetrack]"` (#64).
+
 - Frame descriptors for TEME, true-of-date `TOD` and mean-of-date `MOD`, and
   for named ITRF realizations such as `ITRF2014` or `ITRF-93`, resolve to
   Orekit frames. OEM states in these frames can now be transformed, and
@@ -55,6 +60,32 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- **Breaking:** `spacetrack` is an optional dependency, installed with
+  `pip install "tellurion[spacetrack]"` and imported only when a
+  space-track function is called, like `oem` and `horizons` (#64).
+- **Breaking:** `prefunits`, `siunits` and `orkunits` are read-only
+  mappings. Changing `prefunits["length"]` used to leave its `gravconst`
+  unit stale, and changing `siunits` changed `orkunits` too. To use other
+  units, pass your own mapping, such as
+  `tell.gravconstunits({**tell.prefunits, "length": u.m})`;
+  `gravconstunits` now returns a copy instead of changing its argument
+  (#64).
+- **Breaking:** only the public Orekit-backed functions are reachable as
+  `tell.X` and `tellurion.ork.X`, from an explicit list. A scan of the
+  submodules used to export every module-level name, including internal
+  ones such as `posvelsiu`, `unnormcoef`, `kaprep` and `SGP4prep`; these
+  are still available from their submodules (#64).
+- **Breaking:** removed dead code: the `tellurion.astro.quant` module,
+  which nothing imported and which duplicated `quantity_utils`, and
+  `force.celestial`, `prop.blprep_def`, `prop._moon_cartorb` and
+  `PositionBase._make_instance`, which had no callers (#64).
+- `Quantity.tovector` is defined once, in `tellurion.astro.units`, instead
+  of three times (#64).
+- `get_stclient` keeps a client it prompted for inside Tellurion, instead of
+  setting `stclient` in the `__main__` namespace. An `stclient` you define
+  in your session or startup file is still used (#64).
+- `TELLURION_OREKIT_DATA` must name a directory of Orekit data; otherwise
+  initialization says so, instead of failing later (#64).
 - **Breaking:** element-set angles are in [0°, 360°): `raan`, `argper`,
   anomalies, longitudes and latitude arguments, whether built with
   `kepler`, `equinoctial` or `circular` or converted from a state, and from
@@ -149,6 +180,15 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- `location` and `elev` caught every exception, including
+  `KeyboardInterrupt`, and the elevation request had no timeout. They catch
+  only network and lookup failures, and give up after 30 seconds (#64).
+- A timeout downloading Orekit data skipped the fallback URL; it now tries
+  the next one, as other network errors did. An archive with a path outside
+  the destination is refused (#64).
+- DSST tesseral gravity used the WGS84 Earth angular velocity, unlike every
+  other model, which uses the IERS 2010 value from the force environment.
+  The two are equal today, so results don't change (#64).
 - Element sets as series: `pvt()` of an array element set, and `.kepler()`,
   `.equinoctial()` and `.circular()` of a state series, raised errors; they
   now convert row by row (#61).

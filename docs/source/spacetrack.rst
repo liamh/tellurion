@@ -10,7 +10,7 @@ Introduction
 Tellurion can fetch mean element sets (the data behind two-line
 elements) from `space-track.org <https://www.space-track.org>`_ using
 the `spacetrack <https://github.com/python-astrodynamics/spacetrack>`_
-package (``pip install spacetrack``). You need to `create a free
+package (``pip install "tellurion[spacetrack]"``). You need to `create a free
 space-track.org account
 <https://www.space-track.org/auth/createAccount>`_ if you do not
 already have one. The first call prompts for your username and
@@ -176,6 +176,14 @@ a time series for one object:
    * - ``model``, ``scdata``
      - one value (the newest set's, for a series)
      - same
+
+The ``els`` keys are ``sma``, ``ecc``, ``inc``, ``raan``, ``argper``,
+``ma``, ``memo`` (mean motion), ``memod``, ``memodd``, ``period``,
+``peralt``, ``apoalt`` and ``B``. ``memod`` and ``memodd`` are the TLE
+fields as space-track gives them (``MEAN_MOTION_DOT`` and
+``MEAN_MOTION_DDOT``): half the first derivative of mean motion, ṅ/2, and
+a sixth of the second, n̈/6, not the derivatives themselves. Like ``B``
+(B* converted to m²/kg), they matter only to SGP4.
 
 A series supports ``len()``, indexing and iteration, like a numpy array::
 
