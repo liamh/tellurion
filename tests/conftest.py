@@ -201,7 +201,8 @@ def pytest_collection_modifyitems(config, items):
         return
 
     skip_marker = pytest.mark.skip(
-        reason="Orekit data not found (set OREKIT_DATA_PATH or install cached/package data)."
+        reason="Orekit data not found (set OREKIT_DATA_PATH or install "
+        "cached/package data)."
     )
     for item in items:
         if "requires_orekit_data" in item.keywords:

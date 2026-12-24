@@ -180,10 +180,17 @@ Code style
 
 Tellurion follows Astropy's ruff configuration. ``pyproject.toml`` holds the
 rules and the permanent exceptions, with the reason for each; ``.ruff.toml``
-lists rules that are ignored only until their violations are fixed. CI runs
-the same check as::
+lists rules that are ignored only until their violations are fixed. Code is
+formatted with ``ruff format``. CI runs the same checks as::
 
    ruff check tellurion tests
+   ruff format --check tellurion tests
+
+The pre-commit hook fixes what it can and formats the files you commit.
+Formatting-only commits are listed in ``.git-blame-ignore-revs``; to have
+``git blame`` skip them, as GitHub's blame view does, run once::
+
+   git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 To find a rule worth fixing next, run
 ``ruff check --select ALL --statistics tellurion``, fix its violations and

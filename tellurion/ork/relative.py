@@ -25,10 +25,10 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
 
     Parameters
     ----------
-    relsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
+    relsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
         The secondary ("deputy"/"chaser") state(s) whose relative
         coordinates are wanted.  May be a time series.
-    refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
+    refsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
         The reference ("chief"/"target") state(s) defining the frame
         origin and orientation.  Must be inertial, with one state per
         ``relsc`` state at the same epoch; otherwise `ValueError` is
@@ -40,7 +40,7 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
 
     Returns
     -------
-    `~tellurion.PositionVelocityTime`
+    `~tellurion.PositionVelocityT`
         Position and velocity of ``relsc`` relative to ``refsc``,
         expressed in the NTW axes, with ``name == "NTW"``.  A time
         series if the inputs are.
@@ -83,14 +83,14 @@ def lvlh(relsc, refsc, unitlookup=units.prefunits):
 
     Parameters
     ----------
-    relsc, refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
+    relsc, refsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
         Secondary and reference inertial states.
     unitlookup : callable or mapping, optional
         Output unit selection; default `tellurion.astro.units.prefunits`.
 
     Returns
     -------
-    `~tellurion.PositionVelocityTime`
+    `~tellurion.PositionVelocityT`
         Relative position and velocity in the RSW axes.
 
     See Also
@@ -115,17 +115,17 @@ def inv_ntw(relpvt, refsc):
 
     Parameters
     ----------
-    relpvt : `~tellurion.PositionVelocityTime`
+    relpvt : `~tellurion.PositionVelocityT`
         Relative state(s) in NTW axes, as returned by `ntw`. A state
         tagged with other axes, such as the output of the other
         local-frame function or an inertial state, raises `ValueError`.
-    refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
+    refsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
         The inertial reference state(s) used to define the frame: one per
         ``relpvt`` state, at the same epochs.
 
     Returns
     -------
-    `~tellurion.PositionVelocityTime`
+    `~tellurion.PositionVelocityT`
         Inertial state(s) of the secondary spacecraft, in the frame of the
         reference, and tagged with it.
 
@@ -143,17 +143,17 @@ def inv_lvlh(relpvt, refsc):
 
     Parameters
     ----------
-    relpvt : `~tellurion.PositionVelocityTime`
+    relpvt : `~tellurion.PositionVelocityT`
         Relative state(s) in LVLH axes, as returned by `lvlh`. A state
         tagged with other axes, such as the output of the other
         local-frame function or an inertial state, raises `ValueError`.
-    refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
+    refsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
         The inertial reference state(s): one per ``relpvt`` state, at the
         same epochs.
 
     Returns
     -------
-    `~tellurion.PositionVelocityTime`
+    `~tellurion.PositionVelocityT`
         Inertial state(s) of the secondary spacecraft, in the frame of the
         reference, and tagged with it.
 

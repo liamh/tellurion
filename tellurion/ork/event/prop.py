@@ -122,7 +122,7 @@ def _register_detectors(detlogs, events, generator):
     }
 
 
-# Replace _ephemeris with _evstates, which does not convert the pvt, just generates the event states
+# Replaces _ephemeris: generates the event states without converting the pvt
 def _evstates(generator, spacecraft_states):
     """Create the aux dictionary with event states: for each event, a list
     with one label per state, which `PositionBase.aux` stores as an array

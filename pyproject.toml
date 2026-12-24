@@ -114,10 +114,10 @@ markers = [
     "propagation_fast: short propagation refactor and regression tests",
 ]
 
-# Check and fix style for one file, or for everything CI checks:
-#  ruff check --fix tellurion/ork/prop.py
-#  ruff check --fix tellurion tests
-# pre-commit runs the same check on the files a commit changes.
+# Check, fix and format one file, or everything CI checks:
+#  ruff check --fix tellurion/ork/prop.py && ruff format tellurion/ork/prop.py
+#  ruff check --fix tellurion tests && ruff format tellurion tests
+# pre-commit runs the same on the files a commit changes.
 [tool.ruff]
 # Astropy's configuration (astropy main, 2026-12-24), adapted. Rules
 # Tellurion intends to fix are ignored temporarily in .ruff.toml, which

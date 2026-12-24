@@ -14,9 +14,11 @@ that heading to the version and date and start a new empty
 ### Added
 
 - Astropy-style ruff configuration: Astropy's rule families and permanent
-  exceptions in `pyproject.toml`, rules still to fix in `.ruff.toml`, a
-  pre-commit hook, and a CI job running `ruff check tellurion tests`. The
-  `dev` extra installs ruff and pre-commit instead of black and flake8.
+  exceptions in `pyproject.toml`, rules still to fix in `.ruff.toml`, and
+  code formatted with `ruff format`. A pre-commit hook and a CI job run
+  `ruff check` and `ruff format --check` on `tellurion` and `tests`; the
+  formatting commit is listed in `.git-blame-ignore-revs`. The `dev` extra
+  installs ruff and pre-commit instead of black and flake8.
   `tellurion/astro` is excluded until #24 (#53).
 
 - `tell.lambert`, `tell.ntw`, `tell.inv_ntw`, `tell.lvlh`, `tell.inv_lvlh`

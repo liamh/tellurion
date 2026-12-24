@@ -145,18 +145,20 @@ def prepare(
         * ``"et"`` : Ephemeris table (:class:`~astropy.timeseries.TimeSeries`).
         * ``"pvt"`` : :class:`~tellurion.PositionVelocityT`
 
-    propagator : {'auto', 'keplerian', 'brouwer-lyddane', 'dsst', 'numerical', 'sgp4', 'multibody'}, default: 'auto'
-        See :ref:`propagators` for details and :ref:`propcomp` for a summary table.
+    propagator : str, default: 'auto'
+        One of the propagators below. See :ref:`propagators` for details and
+        :ref:`propcomp` for a summary table.
 
         =====================  ==================================================
         Propagator             Description
         =====================  ==================================================
-        ``'auto'``             Automatically select based on ``initstate`` and ``forceenv``
+        ``'auto'``             Chosen from ``initstate`` and ``forceenv``
         ``'keplerian'``        Two-body analytic
         ``'brouwer-lyddane'``  J2 perturbations analytic
         ``'dsst'``             Semi-analytical with multiple perturbations
         ``'numerical'``        Numerical integration
         ``'sgp4'``             SGP4 mean elements (requires ``MeanElementSetT``)
+        ``'multibody'``        Point masses about a barycenter or other origin
         =====================  ==================================================
     state_type : {None, 'mean', 'osculating'}, optional
         Orbit type of returned states, independent of ``output``. The default
@@ -165,7 +167,7 @@ def prepare(
         states are model-specific and their Cartesian coordinates do not
         represent instantaneous spacecraft positions. Event detection uses
         osculating states. Initial-state interpretation is unchanged.
-    integrator_options : `~tellurion.IntegratorOptions` or `~tellurion.MultibodyIntegratorOptions`, optional
+    integrator_options : `IntegratorOptions` or `MultibodyIntegratorOptions`, optional
         Numerical and DSST integration controls or Brouwer-Lyddane
         mean-conversion controls. The defaults preserve the existing behavior.
         Unsupported non-default controls are rejected; Keplerian and SGP4
@@ -798,9 +800,9 @@ def propagate(
     DSST and Brouwer-Lyddane. ``output`` selects ``"pvt"`` or ``"et"``
     for the reached samples; the final state is always a scalar PVT. Altitude
     termination leaves later samples in ``unreached_times``. Eclipse and
-    visibility     transitions are in ``events``. Available STM and selected drag parameter
-    derivatives are aligned with reached samples and describe osculating
-    states even for mean output.
+    visibility transitions are in ``events``. Available STM and selected drag
+    parameter derivatives are aligned with reached samples and describe
+    osculating states even for mean output.
 
     In callback mode, ``callback`` must be callable and is invoked as
     ``callback(state, derivatives)`` once per reached requested time,

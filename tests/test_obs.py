@@ -63,7 +63,7 @@ def test_siderealtime():
 
 @pytest.mark.parametrize("longitude", [-98.763839, 0.0, 9.5, 139.7, -179.9])
 def test_local_sidereal_time_matches_astropy(longitude):
-    """Issue #63: LST adds the east longitude, as Astropy's local mean sidereal time does."""
+    """LST adds the east longitude, as Astropy's local mean sidereal time does (#63)."""
     times = newyear + prop5m1h
     station = tell.Station(tell.lla(33.5 * u.deg, longitude * u.deg, 0 * u.m))
     mine = tell.siderealtime(times, station)

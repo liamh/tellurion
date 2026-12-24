@@ -8,5 +8,7 @@ repos:
       - id: ruff-check
         args: ["--fix", "--show-fixes"]
         # The package and its tests; docs, demos and applications are not
-        # checked yet (#53)
+        # checked yet
+        files: ^(tellurion|tests)/
+      - id: ruff-format
         files: ^(tellurion|tests)/

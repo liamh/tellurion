@@ -100,5 +100,5 @@ def _event_transition_table(
 
 
 def _label_positive_count(detectors, labels):
-    """Determine the appropriate event label by the number of positive counts among the detectors."""
+    """The event label for the number of detectors with a positive value."""
     return labels[sum(1 for x in detectors if x is not None and x > 0.0)]

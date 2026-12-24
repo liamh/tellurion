@@ -37,7 +37,6 @@ lint.ignore = [
     "DTZ001",  # call-datetime-without-tzinfo
 
     # pycodestyle (E, W)
-    "E501",  # line-too-long
     "E731",  # lambda-assignment
 
     # flake8-errmsg (EM)  : nicer error tracebacks

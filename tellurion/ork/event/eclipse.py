@@ -75,7 +75,9 @@ def _gentrans(detlogs, generator, reftime, output):
 
 
 def _statechar(detectors, spacecraft_state):
-    """A single character, one of 'u' (umbra, or total eclipse), 'p' (penumbra, or partial eclipse, or 's' (full sun)."""
+    """A single character: 'u' (umbra, total eclipse), 'p' (penumbra, partial
+    eclipse) or 's' (full sun).
+    """
     # https://www.orekit.org/static/apidocs/org/orekit/propagation/events/EclipseDetector.html
     # g: Compute the value of the switching function. This
     # function becomes negative when entering the region of

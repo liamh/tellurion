@@ -388,8 +388,9 @@ class PositionBase(abc.ABC):
                 else self.frame.kind.name.lower().replace("_", "-")
             )
             raise ValueError(
-                f"spherical coordinates for a state in a{'n' if kind[0] in 'aeiou' else ''} "
-                f"{kind} frame must have the fields {names}; got {spherical.dtype.names}. "
+                "spherical coordinates for a state in "
+                f"a{'n' if kind[0] in 'aeiou' else ''} {kind} frame must have the "
+                f"fields {names}; got {spherical.dtype.names}. "
                 "Right ascension and declination ('rtasc', 'decl') apply only to "
                 "inertial and untagged states; other frames use spherical longitude "
                 "and latitude ('lon', 'lat')."
@@ -894,7 +895,8 @@ class PositionBase(abc.ABC):
         >>> ts = pvt.ephemeris()
         >>> print(ts)
 
-        Ephemeris in spherical coordinates (angle names follow the frame; see `spherical_angle_names`)
+        Ephemeris in spherical coordinates (angle names follow the frame; see
+        `spherical_angle_names`)
 
         >>> pvt.ephemeris(coordinate_type="spherical")
 
@@ -1163,7 +1165,7 @@ class PositionT(PositionBase):
         >>> pos2 = pos1.copy()
         >>> pos2.aux["label"] = "modified"  # doesn't affect pos1
         """
-        # Only copy the attribute that's currently defined to avoid unnecessary computation
+        # Copy only the representation that is defined, to avoid computing the other
         if self._cartesian is not None:
             return PositionT(
                 time=self.time.copy() if self.time is not None else None,

@@ -685,7 +685,7 @@ class TestCompatibility:
     """Tests for compatibility and integration."""
 
     def test_position_to_position_velocity_compatibility(self):
-        """Test that PositionT and PositionVelocityT can be saved/loaded independently."""
+        """PositionT and PositionVelocityT can be saved and loaded independently."""
         pos = SATELLITE_STATES[0, :3] * u.km
         state = SATELLITE_STATES[0, :6]
         time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")

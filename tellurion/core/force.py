@@ -122,7 +122,8 @@ class ForceEnvironment(Mapping):
                 or order > degree
             ):
                 raise ValueError(
-                    "gravity degree and order must be integers with 0 <= order <= degree"
+                    "gravity degree and order must be integers with "
+                    "0 <= order <= degree"
                 )
             object.__setattr__(self, "gravity_degree", int(degree))
             object.__setattr__(self, "gravity_order", int(order))

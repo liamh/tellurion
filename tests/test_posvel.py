@@ -618,7 +618,7 @@ class TestCoordinateConversion:
         assert "distance" in sph.dtype.names
 
     def test_cartesian_to_spherical_with_velocity(self):
-        """Test conversion from Cartesian to spherical coordinates for PositionVelocityT."""
+        """Test Cartesian-to-spherical conversion for PositionVelocityT."""
         state = SATELLITE_STATES[0]
         pvt = posvel.pvtcart(state, None)
 
