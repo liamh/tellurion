@@ -131,6 +131,28 @@ that heading to the version and date and start a new empty
 - An `events` dictionary missing `"altitude"`, `"eclipse"` or `"visibility"`
   raised `KeyError`, and `"altitude": None` crashed one-step propagation
   (#57).
+- Times passed to Orekit ignored their time scale: an instant in TT, TDB or
+  TAI was read as if its calendar fields were UTC, 69.184 s off for TT. This
+  affected Horizons states (always TDB), OEM files and element sets in TT or
+  TDB, frame transforms, `earth_fixed_to_geodetic`, observations and
+  propagation. Times now cross between Astropy and Orekit as UTC calendar
+  fields to the nanosecond, including inside a leap second, instead of
+  through Python `datetime` (no scale, 1 µs, no leap seconds) (#55).
+- `transform_state` returned Orekit's time, converted back to UTC, instead
+  of the input's time (#55).
+- `abstime` of a list, and `time_concat`, rebuilt times from their values in
+  the first time's format and scale: times in other scales were relabelled
+  (69 s off for TT among UTC), and precision was lost. They now keep full
+  precision and convert to the first time's scale (#55).
+- `abstime` returned `None` for NumPy integers and `float32`, and for any
+  unrecognised input, and could not read timezone-aware `datetime` values.
+  NumPy numbers are now seconds, aware datetimes are converted to UTC, and
+  unrecognised input raises `TypeError` (#55).
+- OEM files with `TIME_SYSTEM = GPS` were read as UTC, 18 s off; other time
+  systems Astropy doesn't have were also read as UTC and now raise
+  `ValueError` (#55).
+- Horizons epochs were read from a single float64 Julian date, about 40 µs
+  off; they now come from the calendar date Horizons prints (#55).
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the

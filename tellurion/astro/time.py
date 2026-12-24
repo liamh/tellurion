@@ -5,6 +5,7 @@ AstroPy definitions
 import bisect
 import collections.abc
 import datetime
+import numbers
 import warnings
 
 import astropy.table
@@ -58,43 +59,37 @@ def abstime(ratimes, reftime="now"):
     """
     if reftime=="now":
         reftime = astropy.time.Time(datetime.datetime.now(datetime.UTC), scale="utc")
+    if ratimes is None:  # no time, e.g. an untimed state
+        return None
     if isinstance(ratimes, astropy.time.Time):
         return ratimes
-    if isinstance(ratimes, datetime.datetime):
-        return astropy.time.Time(ratimes.isoformat())
-    if isinstance(ratimes, np.datetime64):
-        return astropy.time.Time(str(ratimes))
+    if isinstance(ratimes, (datetime.datetime, np.datetime64)):
+        # Naive datetimes are UTC; aware ones are converted to UTC.
+        return astropy.time.Time(ratimes, scale="utc")
     if isinstance(ratimes, str):
         try:
-            return (astropy.time.Time(ratimes, scale="utc"))
-        except:
-            try:
-                return abstime(astropy.time.TimeDelta(ratimes).to_value("sec")*u.s, reftime)
-            except:
-                raise ValueError("Cannot interpret string as relative or absolute time")
-    if type(ratimes) in [int, float, np.float64]:
-        return abstime(ratimes*u.s, reftime)
+            return astropy.time.Time(ratimes, scale="utc")
+        except ValueError:
+            pass
+        try:
+            return abstime(astropy.time.TimeDelta(ratimes).to_value("sec")*u.s, reftime)
+        except ValueError:
+            raise ValueError(f"Cannot interpret string {ratimes!r} as a relative "
+                             "or absolute time") from None
+    if isinstance(ratimes, numbers.Real) and not isinstance(ratimes, (bool, np.bool_)):
+        return abstime(float(ratimes)*u.s, reftime)
     if isinstance(ratimes, u.Quantity):
         return reftime + ratimes
     if isinstance(ratimes, collections.abc.Iterable):
-        # Check if all elements are already Time objects
-        if all(isinstance(t, astropy.time.Time) for t in ratimes):
-            # All are Time objects - use AstroPy's native concatenation
-            # This preserves the original format
-            time_list = [t if not t.isscalar
-                         else astropy.time.Time([t.value],
-                                                format=t.format, scale=t.scale)
-                        for t in ratimes]
-            # Use vstack to concatenate (preserves format)
-            return astropy.time.Time(np.hstack([t.value for t in time_list]),
-                                    format=time_list[0].format,
-                                    scale=time_list[0].scale)
-
-        # Mixed types or not all Time objects - process individually
-        cum = abstime(ratimes[0], reftime)
-        for t1 in ratimes[1:]:
-            cum = time_concat(cum, abstime(t1, reftime))
-        return cum
+        times = [abstime(t, reftime) for t in ratimes]
+        if not times:
+            raise ValueError("Cannot make an absolute time from an empty sequence")
+        # np.concatenate keeps each time's full (two-part) precision and
+        # converts them to the first one's scale.
+        return np.concatenate([t.reshape(1) if t.isscalar else t.ravel()
+                               for t in times])
+    raise TypeError(f"Cannot interpret {type(ratimes).__name__} as a relative or "
+                    "absolute time")
 
 def time_concat(time1, time2):
     """Concatenate two Time objects or arrays of Time objects.
@@ -109,23 +104,11 @@ def time_concat(time1, time2):
     Returns
     -------
     astropy.time.Time
-        Concatenated times preserving original format
+        Concatenated times, in the scale and format of ``time1``, at full
+        precision.
     """
-    # Get values in their native format
-    if time1.isscalar:
-        vals1 = np.array([time1.value])
-    else:
-        vals1 = time1.value
-
-    if time2.isscalar:
-        vals2 = np.array([time2.value])
-    else:
-        vals2 = time2.value
-
-    # Concatenate and preserve format from time1
-    return astropy.time.Time(np.concatenate([vals1, vals2]),
-                            format=time1.format,
-                            scale=time1.scale)
+    return np.concatenate([time.reshape(1) if time.isscalar else time.ravel()
+                           for time in (time1, time2)])
 
 def timesec(t):
     """Convert a u.Quantity to seconds as a Python float"""

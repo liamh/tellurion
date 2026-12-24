@@ -2,6 +2,7 @@ import sys
 
 import numpy as np
 import pytest
+import astropy.time
 import astropy.units as u
 
 import tellurion as tell
@@ -133,3 +134,30 @@ def test_tellurion_import_does_not_import_optional_oem():
     import subprocess
 
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.parametrize("system, scale",
+                         [("UTC", "utc"), ("TT", "tt"), ("GPS", "tai")])
+def test_oem_time_system(tmp_path, system, scale):
+    """GPS epochs were read as UTC, 18 s off in 2025."""
+    rows = [("2025-01-01T00:00:18.000", [7000, 0, 0, 0, 7.5, 0]),
+            ("2025-01-01T00:01:18.000", [7000, 450, 0, 0, 7.5, 0])]
+    text = _segment("EARTH", "EME2000", rows[0][0], rows[-1][0], rows).replace(
+        "TIME_SYSTEM = UTC", f"TIME_SYSTEM = {system}")
+    pvt = tell.oempvt(_write_oem(tmp_path / "ephemeris.oem", [text]))
+    assert pvt.time.scale == scale
+    expected = astropy.time.Time(["2025-01-01T00:00:18", "2025-01-01T00:01:18"],
+                                 scale=scale if system != "GPS" else "utc")
+    if system == "GPS":
+        expected = expected - 18 * u.s  # GPS - UTC = 18 s in 2025
+    assert np.max(np.abs((pvt.time - expected).to_value(u.us))) < 1
+
+
+@pytest.mark.filterwarnings("ignore:Unsupported TIME_SYSTEM")
+def test_oem_unsupported_time_system_raises(tmp_path):
+    rows = [("2025-01-01T00:00:18.000", [7000, 0, 0, 0, 7.5, 0]),
+            ("2025-01-01T00:01:18.000", [7000, 450, 0, 0, 7.5, 0])]
+    text = _segment("EARTH", "EME2000", rows[0][0], rows[-1][0], rows).replace(
+        "TIME_SYSTEM = UTC", "TIME_SYSTEM = MET")
+    with pytest.raises(ValueError, match="TIME_SYSTEM MET"):
+        tell.oempvt(_write_oem(tmp_path / "ephemeris.oem", [text]))

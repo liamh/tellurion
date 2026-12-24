@@ -37,6 +37,13 @@ Creating a position-velocity state from Cartesian coordinates::
     print(pvt.cartesian)
     print(pvt.time)
 
+Times can be in any Astropy time scale (UTC, TT, TDB, TAI, ...): a state
+keeps the scale it was given, and Tellurion passes the instant to Orekit
+to the nanosecond, whatever the scale. Strings, naive
+``datetime`` and ``numpy.datetime64`` values given to
+:func:`tellurion.abstime` are read as UTC; a timezone-aware ``datetime`` is
+converted to UTC.
+
 Working with Multiple Epochs
 -----------------------------
 
@@ -118,7 +125,10 @@ The optional ``oem`` dependency reads CCSDS Orbital Ephemeris Message files
 in KVN or XML format. Install it with ``pip install "tellurion[oem]"``; the
 dependency is imported only when :func:`tellurion.oempvt` is called. OEM
 segment ``CENTER_NAME`` and ``REF_FRAME`` metadata become the PVT's frame
-descriptor. OEM state units (km and km/s) are retained::
+descriptor. OEM state units (km and km/s) are retained. Epochs keep the
+file's ``TIME_SYSTEM`` (UTC, TT, TDB, TAI, ...); GPS epochs are converted to
+TAI, and a time system Astropy doesn't have, such as MET, raises
+``ValueError``::
 
     pvt = tell.oempvt("trajectory.oem")
     print(pvt.frame)
@@ -138,7 +148,8 @@ from JPL Horizons. Install it with ``pip install "tellurion[horizons]"``.
 The returned PVT uses km and km/s, and its ``frame`` records the requested
 center and reference plane. Horizons vector epochs are TDB; ``start_time`` and ``stop_time`` accept
 anything :func:`tellurion.abstime` does and are sent as ISO 8601 TDB, and the
-returned times display in ISO 8601::
+returned times display in ISO 8601. Epochs are read from Horizons' calendar
+dates (printed to 0.1 ms), so regular steps come out exact::
 
     pvt = tell.horizons(
         target_id="-1024",

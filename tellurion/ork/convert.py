@@ -10,15 +10,20 @@ import datetime
 
 import astropy.time
 import astropy.units as u
+import erfa
 import numpy as np
-import orekit_jpype.pyhelpers as pyhelp
-import pandas as pd
 
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
+from org.orekit.time import (
+    AbsoluteDate,
+    DateComponents,
+    TimeComponents,
+    TimeScalesFactory,
+)
 from org.orekit.utils import TimeStampedPVCoordinates
 
 import tellurion.astro.time as atime
@@ -79,8 +84,16 @@ def _pvt(object, additional=None):
         return tm
 
     if isinstance(object, collections.abc.Iterable):
-        pvlist = [orkpv(obj) for obj in object]
-        times = atime.abstime([orktime(obj) for obj in object])
+        objects = list(object)
+        pvlist = [orkpv(obj) for obj in objects]
+        if all(hasattr(obj, "getDate") for obj in objects):
+            times = _abstime_from_okad([obj.getDate() for obj in objects])
+        elif isinstance(additional, astropy.time.Time):
+            times = additional
+        else:
+            raise ValueError(
+                "Cannot find time in Orekit object nor interpret `additional` as a time"
+            )
         return posvel.pvtcart(pvlist, times)
     else:
         return posvel.pvtcart(orkpv(object), orktime(object))
@@ -126,21 +139,57 @@ def _tspvc(pvt):
         return TimeStampedPVCoordinates(_abstime_to_okad(pvt.time), vecp, Vector3D.ZERO)
 
 
-def _abstime_from_okad(t):
-    return atime.abstime(pyhelp.absolutedate_to_datetime(t))
+# Dates cross between Astropy and Orekit as UTC calendar fields, with the
+# seconds to the nanosecond. Each library converts UTC to and from its other
+# scales itself, so an instant arrives at the same moment whatever scale it
+# is in; Python datetime is not used, since it carries no scale (a TT time
+# was read as UTC, 69.184 s off), can't represent a leap second, and stops
+# at microseconds. Whole and decimal seconds come out exactly as written, so
+# a time read back from Orekit equals the Time parsed from the same string.
+_NS_DIGITS = 9
+
+
+def _abstime_from_okad(dates):
+    """Convert an Orekit AbsoluteDate, or a sequence of them, to an Astropy
+    Time in UTC (an array for a sequence)."""
+    scalar = not isinstance(dates, (list, tuple))
+    utc = TimeScalesFactory.getUTC()
+    fields = {key: [] for key in ("year", "month", "day", "hour", "minute", "second")}
+    for date in ([dates] if scalar else dates):
+        components = date.getComponents(utc)
+        day, time = components.getDate(), components.getTime()
+        second = time.getSecond()
+        rounded = round(second, _NS_DIGITS)
+        if rounded >= 60.0 > second:  # don't round up into a leap second
+            rounded = second
+        for key, value in zip(fields, (day.getYear(), day.getMonth(), day.getDay(),
+                                       time.getHour(), time.getMinute(), rounded),
+                              strict=True):
+            fields[key].append(value)
+    times = astropy.time.Time({key: np.array(values) for key, values in fields.items()},
+                              format="ymdhms", scale="utc")
+    times.format = "isot"
+    return times[0] if scalar else times
 
 
 def _abstime_to_okad(t):
-    """Convert time in any form to Orekit AbsoluteDate (okad), or
-    from okad to AstroPy"""
-    if type(t) is astropy.time.Time:  # AstroPy
-        if t.isscalar:
-            return pyhelp.datetime_to_absolutedate(t.datetime)
-        else:
-            return [pyhelp.datetime_to_absolutedate(s.datetime) for s in t]
-    elif t is np.datetime64:  # NumPy
-        return pyhelp.datetime_to_absolutedate(pd.Timestamp(t).to_pydatetime())
-    elif t is datetime.datetime:  # Python
-        return pyhelp.datetime_to_absolutedate(t)
-    else:
-        raise ValueError("Cannot convert value to Orekit AbsoluteDate")
+    """Convert an Astropy Time (scalar or array), `datetime.datetime` or
+    `numpy.datetime64` to an Orekit AbsoluteDate, or a list of them for an
+    array. Naive datetimes are taken as UTC."""
+    if isinstance(t, (datetime.datetime, np.datetime64)):
+        t = atime.abstime(t)
+    if not isinstance(t, astropy.time.Time):
+        raise TypeError(f"Cannot convert {type(t).__name__} to an Orekit AbsoluteDate")
+    utc = t.utc
+    year, month, day, hmsf = erfa.d2dtf("UTC", _NS_DIGITS, utc.jd1, utc.jd2)
+    scale = TimeScalesFactory.getUTC()
+
+    def date(fields):
+        y, mo, d, (h, mi, sec, ns) = fields
+        return AbsoluteDate(DateComponents(int(y), int(mo), int(d)),
+                            TimeComponents(int(h), int(mi), int(sec) + int(ns) * 1e-9),
+                            scale)
+    if t.isscalar:
+        return date((year, month, day, hmsf))
+    return [date(fields) for fields in zip(np.ravel(year), np.ravel(month),
+                                           np.ravel(day), np.ravel(hmsf), strict=True)]

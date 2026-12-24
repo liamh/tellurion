@@ -234,3 +234,25 @@ def test_epochs_display_as_iso8601(monkeypatch):
     pvt = tell.horizons()
     assert pvt.time.format == "isot"
     assert pvt.time.scale == "tdb"
+
+
+def _epochs_table(datetime_str=None):
+    columns = {"datetime_jd": [2461131.500000000, 2461131.506944444] * u.day}
+    if datetime_str is not None:
+        columns["datetime_str"] = datetime_str
+    return QTable(columns)
+
+
+def test_epochs_come_from_the_calendar_date():
+    """The 9-decimal JD of a 10-minute step is 38 µs from the true epoch."""
+    times = horizons_reader._epochs(_epochs_table(
+        ["A.D. 2026-Apr-01 00:00:00.0000", "A.D. 2026-Apr-01 00:10:00.0000"]))
+    expected = Time(["2026-04-01T00:00:00", "2026-04-01T00:10:00"], scale="tdb")
+    assert times.scale == "tdb"
+    assert np.max(np.abs((times - expected).to_value(u.ns))) < 1
+
+
+def test_epochs_fall_back_to_the_printed_julian_date():
+    times = horizons_reader._epochs(_epochs_table())
+    printed = Time(2461131.0, [0.5, 0.506944444], format="jd", scale="tdb")
+    assert np.max(np.abs((times - printed).to_value(u.ns))) < 1

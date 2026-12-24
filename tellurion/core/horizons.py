@@ -57,6 +57,36 @@ def _frame(center, refplane):
     return FrameDescriptor(origin, axes, kind=kind)
 
 
+_MONTHS = {name: number for number, name in enumerate(
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], start=1)}
+_CALENDAR_DATE = re.compile(
+    r"^A\.D\. (\d{4})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)$")
+
+
+def _epochs(vectors):
+    """The epochs of a Horizons vector table as a TDB Time.
+
+    Horizons prints each epoch as a calendar date to 0.1 ms and as a JD to 9
+    decimals (86 µs), which astroquery reads as one float64 (~40 µs). The
+    calendar date is used when every row has one, so regular steps come out
+    exact; otherwise the JD is split into a whole day and the rest rounded
+    to the printed digits.
+    """
+    if "datetime_str" in vectors.colnames:
+        matches = [_CALENDAR_DATE.match(str(text).strip())
+                   for text in vectors["datetime_str"]]
+        if all(match and match.group(2) in _MONTHS for match in matches):
+            isot = [f"{m.group(1)}-{_MONTHS[m.group(2)]:02d}-{m.group(3)}T{m.group(4)}"
+                    for m in matches]
+            return Time(isot, format="isot", scale="tdb")
+    jd = np.asarray(u.Quantity(vectors["datetime_jd"]).to_value(u.day), dtype=float)
+    whole = np.floor(jd)
+    times = Time(whole, np.round(jd - whole, 9), format="jd", scale="tdb")
+    times.format = "isot"
+    return times
+
+
 def horizons(
     target_id="-1024",
     center="@399",
@@ -135,11 +165,7 @@ def horizons(
         )
     ]
     cartesian = np.column_stack(columns)
-    times = Time(
-        u.Quantity(vectors["datetime_jd"]).to_value(u.day),
-        format="jd",
-        scale="tdb",
-    )
+    times = _epochs(vectors)
     times.format = "isot"
     result = pvtcart(
         cartesian,

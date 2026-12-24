@@ -121,6 +121,7 @@ def transform_state(state, target_frame):
         if isinstance(state, PositionVelocityT):
             transformed = transform.transformPVCoordinates(convert._tspvc(state))
             result = convert._pvt(transformed)
+            result.time = state.time  # the input's time and scale, not Orekit's
         else:
             vector = Vector3D(*state.position_vector.to_value(u.m))
             transformed = transform.transformPosition(vector)
