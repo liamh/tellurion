@@ -763,9 +763,7 @@ DSST (Semi-Analytical)
 
 Semi-analytical propagator using Draper Semi-analytical Satellite
 Theory.  Combines numerical integration with perturbation averaging
-for efficient long-term propagation with full gravity model. Note: the
-DSST model will sometimes crash; the location of this error has not
-been determined.
+for efficient long-term propagation with full gravity model.
 
 **When to use:**
 
