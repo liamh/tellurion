@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Frames and time" tutorial: frame descriptors, transforming states to
+  the Earth-fixed frame (a geostationary orbit standing still, and the
+  precession that makes it wobble), geodetic coordinates both ways, the
+  GCRF, TEME and barycentric frames, tagging versus transforming, and times,
+  time scales and sidereal time. It uses the `ell2` and `geo1` sample
+  orbits (#89).
+
 - An "Orbital elements and conversion" tutorial: Keplerian elements given
   several ways (size and shape, altitudes, mean motion), conversion to and
   from states, mean and true anomaly, angle ranges and checks, equinoctial

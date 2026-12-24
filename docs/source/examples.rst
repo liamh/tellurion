@@ -25,6 +25,13 @@ States and elements
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_elements.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbital_elements.ipynb>`__
 
+:doc:`tutorials/frames_time`
+   Tag states with their frame, transform them to the Earth-fixed and other
+   frames, convert to geodetic latitude, longitude and altitude, and use
+   times, time scales and sidereal time.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/frames_time.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/frames_time.ipynb>`__
+
 Propagation
 -----------
 
@@ -47,5 +54,6 @@ Trajectory design
 
    tutorials/orbital_state
    tutorials/orbital_elements
+   tutorials/frames_time
    tutorials/stm1
    tutorials/lambert1
