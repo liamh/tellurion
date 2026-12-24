@@ -417,10 +417,11 @@ def _with_mean_conversion(options, build):
                     "the Brouwer-Lyddane osculating-to-mean conversion did not "
                     f"converge with damping {tried} in "
                     f"{options.mean_conversion_max_iterations} iterations. This "
-                    "happens for some near-circular orbits; more iterations or "
-                    "another mean_conversion_damping in IntegratorOptions "
-                    "sometimes help, otherwise use the numerical or DSST "
-                    "propagator") from exc
+                    "happens for some near-circular orbits. Try raising "
+                    "IntegratorOptions.mean_conversion_max_iterations (e.g. to "
+                    "2000), then a smaller mean_conversion_damping such as 0.25 "
+                    "with a tighter mean_conversion_tolerance; otherwise use the "
+                    "numerical or DSST propagator") from exc
 
 
 def _check_bl_stm_conversion(propagator, forceenv):

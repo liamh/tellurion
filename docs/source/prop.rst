@@ -563,9 +563,23 @@ convergence at the expense of conversion precision.
 
 Start with the defaults. If conversion fails, examine the orbit and model
 assumptions as well as the iteration limit; do not assume that increasing
-the limit fixes every failure. If changing either control, compare the
-resulting mean elements and corresponding propagated states at relevant
-epochs with a tighter, converged run. Mean elements are model-specific.
+the limit fixes every failure. For near-circular orbits, see
+`Near-circular orbits`_ below, which also covers the damping. If changing
+any control, compare the resulting mean elements and corresponding
+propagated states at relevant epochs with a tighter, converged run. Mean
+elements are model-specific.
+
+To see how closely a conversion converged, propagate to the initial epoch
+and compare with the initial state; a fully converged mean orbit reproduces
+it. In tests on low Earth orbits, the default tolerance of 1e-5 left
+position differences of 15 to 50 m (up to 100 m with damping 0.25), 1e-8
+a few centimeters, and 1e-10 under a millimeter, with no noticeable change
+in run time::
+
+    check = tell.propagate(initstate, 0*u.s, propagator='brouwer-lyddane',
+                           forceenv=tell.setgravity(5, 0),
+                           integrator_options=options, output='pvt')
+    offset = check.final_state.position_vector - initstate.position_vector
 
 Near-circular orbits
 ~~~~~~~~~~~~~~~~~~~~
@@ -579,9 +593,36 @@ then cycles between two eccentricities instead of converging. Applying only
 part of each correction, ``mean_conversion_damping``, often converges, to a
 mean orbit that reproduces the osculating one. By default Tellurion tries
 the undamped conversion and then damping 0.5. If neither converges, it
-raises `ValueError`. More iterations or another damping sometimes help, but
-some states have no Brouwer-Lyddane mean orbit Orekit can find; use the
-numerical or DSST propagator for those.
+raises `ValueError`.
+
+If the conversion fails, try in this order:
+
+1. Raise ``mean_conversion_max_iterations``, for example to 2000. With the
+   default damping, this converged for some orbits that failed at 500.
+2. Set a fixed, smaller damping, such as 0.25. Each iteration then corrects
+   less, so it needs more iterations and stops further from the solution
+   at a given tolerance; tighten ``mean_conversion_tolerance`` too, for
+   example to 1e-10. This helps in some cases, but in tests it also failed
+   for an orbit that the default damping converged.
+3. Check the result as described above, by propagating to the initial
+   epoch.
+4. Otherwise use the numerical or DSST propagator. Some states, such as
+   e = 0.0015 at 28.5° inclination in a 540 km orbit, have no
+   Brouwer-Lyddane mean orbit that any damping from 1 to 0.05 finds.
+
+For example::
+
+    options = tell.IntegratorOptions(
+        mean_conversion_max_iterations=2000,
+        mean_conversion_damping=0.25,
+        mean_conversion_tolerance=1e-10,
+    )
+    gen = tell.prepare(initstate, 1*u.day, propagator='brouwer-lyddane',
+                       forceenv=tell.setgravity(5, 0),
+                       integrator_options=options)
+
+This advice comes from tests on about 30 low Earth orbits; it describes
+what tends to help, not what is guaranteed to.
 
 A state transition matrix needs one more conversion, inside Orekit's STM
 computation. It is undamped, with Orekit's own tolerance (1e-13) and

@@ -36,7 +36,9 @@ class IntegratorOptions:
         Fraction of each correction applied by Orekit's fixed-point
         osculating-to-mean conversion, in (0, 1]; 1 is undamped. With
         `None`, the conversion is tried undamped and, if it does not
-        converge, again with damping 0.5. A number is used alone.
+        converge, again with damping 0.5. A number is used alone. If the
+        conversion fails, first raise ``mean_conversion_max_iterations``;
+        see :ref:`prop-numerical-controls` for what else to try.
 
     Notes
     -----
