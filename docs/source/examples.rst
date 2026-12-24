@@ -42,6 +42,12 @@ Propagation basics
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/propagation_basics.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/propagation_basics.ipynb>`__
 
+:doc:`tutorials/working_with_results`
+   Slice and combine series of states, extend and plot tables, compare
+   results, convert to arrays, and save and load results with HDF5.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/working_with_results.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/working_with_results.ipynb>`__
+
 Propagation
 -----------
 
@@ -66,5 +72,6 @@ Trajectory design
    tutorials/orbital_elements
    tutorials/frames_time
    tutorials/propagation_basics
+   tutorials/working_with_results
    tutorials/stm1
    tutorials/lambert1

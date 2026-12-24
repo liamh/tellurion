@@ -25,9 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs" / "source"
 TUTORIALS = SOURCE / "tutorials"
 
-# The Colab setup cell, which installs the released package in Colab only
+# The Colab setup cell, which installs the released package in Colab only,
+# with any extras the tutorial needs, such as "tellurion[hdf5]"
 COLAB_TITLE = "#@title Install Tellurion in Colab"
-INSTALL = '"pip", "install", "-q", "tellurion"'
+INSTALL = re.compile(r'"pip", "install", "-q", "tellurion(\[[a-z0-9,]+\])?"')
 
 
 def excluded_patterns():
@@ -63,11 +64,12 @@ def release_version():
 
 
 def pin(source, version):
-    """Pin the Colab setup cell's install to ``version``."""
-    pinned = INSTALL[:-1] + f'=={version}"'
-    if source.count(INSTALL) != 1:
-        raise ValueError(f"expected one {INSTALL} in the Colab setup cell")
-    return source.replace(INSTALL, pinned)
+    """Pin the Colab setup cell's install to ``version``, keeping extras."""
+    if len(INSTALL.findall(source)) != 1:
+        raise ValueError(
+            "expected one tellurion pip install in the Colab setup cell"
+        )
+    return INSTALL.sub(lambda match: match.group(0)[:-1] + f'=={version}"', source)
 
 
 def build(outdir):

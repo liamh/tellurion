@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Working with results" tutorial: slicing, merging and concatenating
+  series of states, extending, filtering, joining and plotting tables,
+  comparing results with `magdiff`, plain arrays, and saving and loading
+  states, tables and dictionaries with HDF5, with the frame kept. Its Colab
+  setup installs the `hdf5` extra, so the tutorial build now keeps extras
+  when it pins the install (#89).
+
 - A "Propagation basics" tutorial: two-body propagation of the `ell2`
   sample orbit, reading a `PropagationResult`, single times and sequences
   and `include_init`, absolute times, element and Cartesian initial states
