@@ -51,6 +51,10 @@ def test_sgp4_explicit_osculating():
     {"mean_conversion_tolerance": np.nan},
     {"mean_conversion_max_iterations": 0},
     {"mean_conversion_max_iterations": True},
+    {"mean_conversion_damping": 0},
+    {"mean_conversion_damping": 1.5},
+    {"mean_conversion_damping": np.nan},
+    {"mean_conversion_damping": True},
 ])
 def test_invalid_integrator_options(kwargs):
     with pytest.raises(ValueError):
@@ -72,6 +76,7 @@ def test_integrator_options_copy_and_convert_units():
     ("keplerian", {}),
     ("numerical", {"mean_conversion_tolerance": 1e-4}),
     ("dsst", {"mean_conversion_max_iterations": 20}),
+    ("numerical", {"mean_conversion_damping": 0.5}),
     ("brouwer-lyddane", {"max_step": 500 * u.s}),
 ])
 def test_integrator_options_reject_unused_controls(propagator, kwargs):
@@ -257,19 +262,24 @@ def test_custom_brouwer_lyddane_mean_conversion_controls(ell2, monkeypatch):
     real = prop.BrouwerLyddanePropagator
     seen, built = [], []
 
+    def controls(converter):
+        return (converter.getThreshold(), converter.getMaxIterations(),
+                converter.getDamping())
+
     class BLSpy:
         def __new__(cls, *args):
-            built.append(args[-2:])
+            built.append(controls(args[-1]))
             return real(*args)
 
         @staticmethod
         def computeMeanOrbit(*args):
-            seen.append(args[-2:])
+            seen.append(controls(args[-1]))
             return real.computeMeanOrbit(*args)
 
     monkeypatch.setattr(prop, "BrouwerLyddanePropagator", BLSpy)
     options = tell.IntegratorOptions(
-        mean_conversion_tolerance=1e-6, mean_conversion_max_iterations=400
+        mean_conversion_tolerance=1e-6, mean_conversion_max_iterations=400,
+        mean_conversion_damping=0.75,
     )
     gen = tell.prepare(
         ell2["pvt"], 10*u.min, forceenv=tell.setgravity(5, 0),
@@ -278,9 +288,9 @@ def test_custom_brouwer_lyddane_mean_conversion_controls(ell2, monkeypatch):
     )
     tell.propagate(gen, 5*u.min, include_init=False, output="pvt")
     # The initial osculating-to-mean conversion happens in the constructor
-    assert built == [(1e-6, 400)]
+    assert built == [(1e-6, 400, 0.75)]
     assert len(seen) >= 2
-    assert all(pair == (1e-6, 400) for pair in seen)
+    assert all(values == (1e-6, 400, 0.75) for values in seen)
 
 
 @pytest.mark.propagation_fast
@@ -447,9 +457,8 @@ class TestBrouwerLyddanePropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
-# See post https://forum.orekit.org/t/unable-to-compute-brouwer-lyddane-mean-parameters/5375/5?u=liamh
-    @pytest.mark.xfail(reason="Orekit BrouwerLyddanePropagator convergence"
-                       "failure on leo2 for unknown reasons")
+    # Converges only with damping; see the near-circular orbit notes in
+    # tests/test_bl_mean_conversion.py.
     def test_bl_leo2_from_kep(self, leo2):
         """Propagate moderately elliptical orbit (Keplerian elements)."""
         initstate = leo2["kep"]
@@ -462,9 +471,6 @@ class TestBrouwerLyddanePropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
-# See post https://forum.orekit.org/t/unable-to-compute-brouwer-lyddane-mean-parameters/5375/5?u=liamh
-    @pytest.mark.xfail(reason="Orekit BrouwerLyddanePropagator convergence"
-                       "failure on leo2 for unknown reasons")
     def test_bl_leo2_from_pvt(self, leo2):
         """Propagate moderately elliptical orbit (PVT)."""
         initstate = leo2["pvt"]

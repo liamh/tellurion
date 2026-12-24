@@ -66,6 +66,7 @@ import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
 from org.orekit.attitudes import FrameAlignedProvider
 from org.orekit.bodies import CelestialBodyFactory
+from org.orekit.errors import OrekitException, OrekitMessages
 from org.orekit.frames import FramesFactory
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import Propagator, PropagationType, SpacecraftState
@@ -75,6 +76,7 @@ from org.orekit.propagation.analytical import (
     KeplerianPropagator,
 )
 from org.orekit.propagation.analytical.tle import TLE, TLEPropagator
+from org.orekit.propagation.conversion.osc2mean import FixedPointConverter
 from org.orekit.propagation.numerical import NumericalPropagator
 from org.orekit.utils import (
     AbsolutePVCoordinates,
@@ -374,22 +376,84 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
     provider = forceenv.gravity_unnormalized
     harmonics = provider.onDate(ork0.getDate())
     zonal = [harmonics.getUnnormalizedCnm(degree, 0) for degree in range(2, 6)]
-    propagator = BrouwerLyddanePropagator(
-        ork0, FrameAlignedProvider.of(ork0.getFrame()), Propagator.DEFAULT_MASS,
-        provider.getAe(), provider.getMu(), *zonal,
-        PropagationType.OSCULATING, m2,
-        options.mean_conversion_tolerance, options.mean_conversion_max_iterations,
-    )
+    def build(converter):
+        return BrouwerLyddanePropagator(
+            ork0, FrameAlignedProvider.of(ork0.getFrame()), Propagator.DEFAULT_MASS,
+            provider.getAe(), provider.getMu(), *zonal,
+            PropagationType.OSCULATING, m2, converter,
+        )
+
+    propagator = _with_mean_conversion(options, build)
     return ork0, propagator
+
+
+# Orekit's fixed-point osculating-to-mean conversion can cycle instead of
+# converging for near-circular orbits (osculating e of about 0.001-0.002 in
+# LEO), where J2's short-period change in eccentricity is as large as the
+# eccentricity itself: one eigenvalue of the undamped iteration exceeds 1 in
+# magnitude. Damping by 0.5 converges in many of these cases, to a mean orbit
+# that converts back to the osculating one.
+_FALLBACK_DAMPING = 0.5
+
+
+def _with_mean_conversion(options, build):
+    """Call ``build(converter)`` with the Brouwer-Lyddane mean converter(s)
+    the options select, retrying with damping if an undamped conversion
+    fails and the damping was not chosen."""
+    dampings = ((1.0, _FALLBACK_DAMPING) if options.mean_conversion_damping is None
+                else (options.mean_conversion_damping,))
+    for attempt, damping in enumerate(dampings, 1):
+        converter = FixedPointConverter(options.mean_conversion_tolerance,
+                                        options.mean_conversion_max_iterations, damping)
+        try:
+            return build(converter)
+        except OrekitException as exc:
+            if not exc.getSpecifier().equals(
+                    OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS):
+                raise
+            if attempt == len(dampings):
+                tried = " and ".join(f"{value:g}" for value in dampings)
+                raise ValueError(
+                    "the Brouwer-Lyddane osculating-to-mean conversion did not "
+                    f"converge with damping {tried} in "
+                    f"{options.mean_conversion_max_iterations} iterations. This "
+                    "happens for some near-circular orbits; more iterations or "
+                    "another mean_conversion_damping in IntegratorOptions "
+                    "sometimes help, otherwise use the numerical or DSST "
+                    "propagator") from exc
+
+
+def _check_bl_stm_conversion(propagator, forceenv):
+    """Fail early if Orekit cannot compute this Brouwer-Lyddane STM.
+
+    Orekit's STM computation converts the osculating initial orbit to mean
+    elements again, with its own undamped converter and default limits that
+    Tellurion cannot change. Run the same conversion first, so the failure is
+    a clear error before propagation rather than an Orekit one during it.
+    """
+    orbit = propagator.getInitialState().getOrbit()
+    converter = FixedPointConverter(BrouwerLyddanePropagator.EPSILON_DEFAULT,
+                                    BrouwerLyddanePropagator.MAX_ITERATIONS_DEFAULT,
+                                    1.0)
+    try:
+        BrouwerLyddanePropagator.computeMeanOrbit(
+            orbit, force._view_environment(forceenv).gravity_unnormalized, 0.0,
+            converter)
+    except OrekitException as exc:
+        unconverged = OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
+        if not exc.getSpecifier().equals(unconverged):
+            raise
+        raise ValueError(
+            "the Brouwer-Lyddane STM is not available for this orbit: Orekit's "
+            "STM computation converts it to mean elements without damping, and "
+            "that conversion does not converge (typical of near-circular orbits "
+            "with eccentricity about 0.001-0.002)") from None
 
 
 def _bl_mean_state(state, provider, options):
     orbit = state.getOrbit()
-    mean = BrouwerLyddanePropagator.computeMeanOrbit(
-        orbit, provider, provider.onDate(orbit.getDate()),
-        0.0, options.mean_conversion_tolerance,
-        options.mean_conversion_max_iterations,
-    )
+    mean = _with_mean_conversion(options, lambda converter: (
+        BrouwerLyddanePropagator.computeMeanOrbit(orbit, provider, 0.0, converter)))
     return SpacecraftState(mean, state.getAttitude(), state.getMass())
 
 
@@ -489,6 +553,8 @@ def _configure_propagation(events, propagator, forceenv, log_altitude=False,
     compute_pjac = force.compute_drag_pjac(forceenv)
     harvester = None
     if events.get("stm") or compute_pjac:
+        if isinstance(propagator, BrouwerLyddanePropagator):
+            _check_bl_stm_conversion(propagator, forceenv)
         harvester = jacobian._add_stm(propagator)
     return detlogs, harvester, compute_pjac
 

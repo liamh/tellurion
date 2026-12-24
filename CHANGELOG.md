@@ -12,6 +12,11 @@ that heading to the version and date and start a new empty
 ## [Unreleased]
 
 ### Added
+
+- `IntegratorOptions.mean_conversion_damping` sets the damping of Orekit's
+  fixed-point conversion from osculating to Brouwer-Lyddane mean elements.
+  By default, `None`, the conversion is tried undamped and then with damping
+  0.5.
 - Earth-fixed frame `FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)`
   (IERS 2010, the same frame as the force environment's Earth). Transform
   propagated states to Earth-centered, Earth-fixed coordinates with
@@ -178,6 +183,15 @@ that heading to the version and date and start a new empty
   for an SGP4 STM or DSST drag derivatives, and silently ignored drag
   derivatives for the Keplerian propagator. Like one-step propagation, it
   now raises `ValueError` for derivatives a propagator cannot provide (#58).
+- Brouwer-Lyddane propagation failed for some near-circular orbits, such as
+  an HST-like orbit with e = 0.0022, with "unable to compute Brouwer-Lyddane
+  mean parameters". Orekit's undamped conversion to mean elements cycles
+  between two eccentricities there; the conversion now retries with damping
+  0.5, which converges for many such orbits. If it still fails, a
+  `ValueError` says so. An STM for such an orbit needs an undamped
+  conversion inside Orekit that Tellurion cannot change; requesting one now
+  raises `ValueError` before propagation instead of an Orekit error during
+  it.
 - A state series without times was treated as a single state, so
   `.spherical` failed on it.
 - Concatenating or merging a long list of states no longer hits the

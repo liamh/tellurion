@@ -32,6 +32,11 @@ class IntegratorOptions:
         Dimensionless convergence threshold for Brouwer-Lyddane conversion.
     mean_conversion_max_iterations : int, default 500
         Maximum iterations for each Brouwer-Lyddane mean conversion.
+    mean_conversion_damping : float or None, default None
+        Fraction of each correction applied by Orekit's fixed-point
+        osculating-to-mean conversion, in (0, 1]; 1 is undamped. With
+        `None`, the conversion is tried undamped and, if it does not
+        converge, again with damping 0.5. A number is used alone.
 
     Notes
     -----
@@ -47,6 +52,7 @@ class IntegratorOptions:
     position_tolerance: u.Quantity = field(default_factory=lambda: 1e-3 * u.m)
     mean_conversion_tolerance: float = 1e-5
     mean_conversion_max_iterations: int = 500
+    mean_conversion_damping: float | None = None
 
     def __post_init__(self):
         for name, unit in (
@@ -78,6 +84,12 @@ class IntegratorOptions:
                 or iterations <= 0):
             raise ValueError("mean_conversion_max_iterations must be a positive integer")
         object.__setattr__(self, "mean_conversion_max_iterations", int(iterations))
+        damping = self.mean_conversion_damping
+        if damping is not None:
+            if (isinstance(damping, bool) or not isinstance(damping, numbers.Real)
+                    or not 0 < damping <= 1):
+                raise ValueError("mean_conversion_damping must be in (0, 1] or None")
+            object.__setattr__(self, "mean_conversion_damping", float(damping))
 
     def _validate_for(self, propagator):
         """Reject controls that the selected propagator cannot use."""
@@ -85,7 +97,8 @@ class IntegratorOptions:
         integration_fields = (
             "min_step", "max_step", "initial_step", "position_tolerance"
         )
-        mean_fields = ("mean_conversion_tolerance", "mean_conversion_max_iterations")
+        mean_fields = ("mean_conversion_tolerance", "mean_conversion_max_iterations",
+                       "mean_conversion_damping")
         if propagator == "brouwer-lyddane":
             unused = integration_fields
         elif propagator in ("numerical", "dsst"):

@@ -437,11 +437,17 @@ numerical, DSST and Brouwer-Lyddane runs.
      - 500
      - Brouwer-Lyddane
      - Maximum iterations allowed for each mean-element conversion.
+   * - ``mean_conversion_damping``
+     - ``None``
+     - Brouwer-Lyddane
+     - Fraction of each correction applied in the conversion, in (0, 1].
+       ``None`` tries 1 (undamped), then 0.5 if that does not converge.
 
 The four integration controls must be finite, positive scalar Astropy
 quantities with time or length units as appropriate, and
 ``min_step <= initial_step <= max_step``. The conversion tolerance must be
-a finite positive number and the iteration limit a positive integer.
+a finite positive number, the iteration limit a positive integer, and the
+damping ``None`` or a number in (0, 1].
 Quantities are stored in seconds or meters. Options are immutable; create a
 new object to change them.
 
@@ -561,12 +567,35 @@ the limit fixes every failure. If changing either control, compare the
 resulting mean elements and corresponding propagated states at relevant
 epochs with a tighter, converged run. Mean elements are model-specific.
 
+Near-circular orbits
+~~~~~~~~~~~~~~~~~~~~
+
+Orekit converts to mean elements by fixed-point iteration: it adjusts the
+mean elements by the difference between the osculating elements they give
+and the target. For some near-circular orbits, with osculating eccentricity
+of about 0.001 to 0.002 in low Earth orbit, J2's short-period change in
+eccentricity is as large as the eccentricity itself. The undamped iteration
+then cycles between two eccentricities instead of converging. Applying only
+part of each correction, ``mean_conversion_damping``, often converges, to a
+mean orbit that reproduces the osculating one. By default Tellurion tries
+the undamped conversion and then damping 0.5. If neither converges, it
+raises `ValueError`. More iterations or another damping sometimes help, but
+some states have no Brouwer-Lyddane mean orbit Orekit can find; use the
+numerical or DSST propagator for those.
+
+A state transition matrix needs one more conversion, inside Orekit's STM
+computation. It is undamped, with Orekit's own tolerance (1e-13) and
+iteration limit (200), which Tellurion cannot change. When it would not
+converge, requesting ``'stm'`` raises `ValueError` before propagation, even
+if the propagation itself succeeds with damping.
+
 Unsupported options
 ~~~~~~~~~~~~~~~~~~~
 
-Non-default conversion controls are rejected for numerical and DSST runs;
-non-default integration controls are rejected for Brouwer-Lyddane. With
-``propagator='auto'``, this check applies to the selected propagator. Passing
+Non-default conversion controls, including damping, are rejected for
+numerical and DSST runs; non-default integration controls are rejected for
+Brouwer-Lyddane. With ``propagator='auto'``, this check applies to the
+selected propagator. Passing
 any ``IntegratorOptions`` to Keplerian or SGP4 is rejected, even if it
 contains only defaults. Multibody propagation uses separate tolerance and
 step arguments; these options do not apply to it.
