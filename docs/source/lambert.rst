@@ -31,8 +31,25 @@ objects with valid epochs::
 
     pvt1_lambert, pvt2_lambert = tell.lambert(pvt0.position, pvtf.position)
 
-The function returns two states: the transfer state at the initial epoch and
-the transfer state at the final epoch.
+The function returns a two-row :class:`~tellurion.PositionVelocityT`, which
+unpacks into the transfer state at the initial epoch and the transfer state at
+the final epoch.
+
+Frames
+======
+
+The problem is solved about the Earth, in the frame of the first position.
+That frame must be Earth-centered and inertial: EME2000, GCRF, TEME, ``TOD`` or
+``MOD``. If the second position is in a different one of these, it is
+transformed into the first's frame at its own epoch. A position without a
+frame descriptor is taken to be in the force environment's celestial frame,
+EME2000 by default. The result is tagged with the frame it was solved in.
+
+Positions in the Earth-fixed ITRF, or in lunar or barycentric frames, raise
+``ValueError``. Transform them first::
+
+    eme2000 = tell.FrameDescriptor("Earth", "EME2000")
+    p1 = tell.transform_state(p1_itrf, eme2000)
 
 Transfer Direction and Revolutions
 ==================================

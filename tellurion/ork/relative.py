@@ -11,6 +11,7 @@ from org.orekit.propagation import SpacecraftState
 
 from tellurion.astro import units
 from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.posvel import PositionVelocityT
 from tellurion.ork import convert, prop
 
 
@@ -31,8 +32,9 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
         coordinates are wanted.  May be a time series.
     refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
         The reference ("chief"/"target") state(s) defining the frame
-        origin and orientation.  Must be inertial and have the same
-        epochs as ``relsc`` (the same length if a time series).
+        origin and orientation.  Must be inertial, with one state per
+        ``relsc`` state at the same epoch; otherwise `ValueError` is
+        raised.
     unitlookup : callable or mapping, optional
         Selects the units of the output quantities; default
         `tellurion.astro.units.prefunits`.  Pass `tellurion.siunits`
@@ -117,16 +119,18 @@ def inv_ntw(relpvt, refsc):
     Parameters
     ----------
     relpvt : `~tellurion.PositionVelocityTime`
-        Relative state(s) in NTW axes, as returned by `ntw`.
+        Relative state(s) in NTW axes, as returned by `ntw`. A state
+        tagged with other axes, such as the output of the other
+        local-frame function or an inertial state, raises `ValueError`.
     refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
-        The inertial reference state(s) used to define the frame, at the
-        same epochs as ``relpvt``.
+        The inertial reference state(s) used to define the frame: one per
+        ``relpvt`` state, at the same epochs.
 
     Returns
     -------
     `~tellurion.PositionVelocityTime`
-        Inertial state(s) of the secondary spacecraft. The frame descriptor
-        is copied from a PVT reference, or left unspecified otherwise.
+        Inertial state(s) of the secondary spacecraft, in the frame of the
+        reference, and tagged with it.
 
     See Also
     --------
@@ -143,15 +147,18 @@ def inv_lvlh(relpvt, refsc):
     Parameters
     ----------
     relpvt : `~tellurion.PositionVelocityTime`
-        Relative state(s) in LVLH axes, as returned by `lvlh`.
+        Relative state(s) in LVLH axes, as returned by `lvlh`. A state
+        tagged with other axes, such as the output of the other
+        local-frame function or an inertial state, raises `ValueError`.
     refsc : `~tellurion.PositionVelocityTime` or `org.orekit.propagation.SpacecraftState`
-        The inertial reference state(s), at the same epochs as ``relpvt``.
+        The inertial reference state(s): one per ``relpvt`` state, at the
+        same epochs.
 
     Returns
     -------
     `~tellurion.PositionVelocityTime`
-        Inertial state(s) of the secondary spacecraft. The frame descriptor
-        is copied from a PVT reference, or left unspecified otherwise.
+        Inertial state(s) of the secondary spacecraft, in the frame of the
+        reference, and tagged with it.
 
     See Also
     --------
@@ -160,54 +167,100 @@ def inv_lvlh(relpvt, refsc):
     return _inv_relframe(LOFType.LVLH, relpvt, refsc)
 
 
-def _relframe(frame, relsc, refsc, unitlookup=units.prefunits):
-    ref = prop._to_spacecraft_state(refsc)
-    rel = prop._to_spacecraft_state(relsc)
-    if isinstance(ref, collections.abc.Iterable):
-        rf = [
-            _relframe(frame, rel, ref, unitlookup) for (rel, ref) in zip(rel, ref)
-        ]
-        return rf[0].merge(rf[1:])
+_EPOCH_TOLERANCE = 1e-6  # s
+
+
+def _states(value):
+    """A list of Orekit SpacecraftStates, and whether ``value`` is scalar."""
+    states = prop._to_spacecraft_state(value)
+    if isinstance(states, SpacecraftState):
+        return [states], True
+    if isinstance(states, collections.abc.Iterable):
+        return list(states), False
+    raise TypeError("states must be PositionVelocityT or Orekit SpacecraftState")
+
+
+def _check_epochs(dates, references):
+    """Require one reference per state, at the same epoch."""
+    if len(dates) != len(references):
+        raise ValueError(
+            f"the secondary has {len(dates)} state(s) and the reference "
+            f"{len(references)}; they must be paired one to one at the same "
+            "epochs (propagate the reference to the secondary's times)")
+    for index, (date, reference) in enumerate(zip(dates, references, strict=True)):
+        if abs(date.durationFrom(reference.getDate())) > _EPOCH_TOLERANCE:
+            raise ValueError(
+                f"the epochs of state {index} differ by "
+                f"{date.durationFrom(reference.getDate()):.6g} s; the secondary "
+                "and reference must be at the same epochs")
+
+
+def _local_transform(frame, reference):
+    """Transform from the reference's inertial frame to its local orbital frame."""
     # See https://forum.orekit.org/t/1478/2
-    relframe = LofOffset(ref.getFrame(), frame)
+    local = LofOffset(reference.getFrame(), frame)
     converted = SpacecraftState(
-        ref.getOrbit(),
-        relframe.getAttitude(ref.getOrbit(), ref.getDate(), ref.getFrame()),
+        reference.getOrbit(),
+        local.getAttitude(reference.getOrbit(), reference.getDate(),
+                          reference.getFrame()),
     )
-    pvrel = converted.toTransform().transformPVCoordinates(
-        rel.getPVCoordinates(ref.getFrame())
-    )
-    return convert._pvt(pvrel)
+    return converted.toTransform()
 
 
-def _inv_relframe(frame, relsc, refsc):
-    ref = prop._to_spacecraft_state(refsc)
-    if isinstance(ref, collections.abc.Iterable):
-        inertial = [_inv_relframe(frame, rel, ref) for rel, ref in zip(relsc, ref)]
-        result = inertial[0].merge(inertial[1:])
-        result.frame = getattr(refsc, "frame", None)
-        return result
+def _relframe(frame, relsc, refsc, unitlookup=units.prefunits):
+    secondaries, secondary_scalar = _states(relsc)
+    references, reference_scalar = _states(refsc)
+    _check_epochs([state.getDate() for state in secondaries], references)
+    relative = [
+        _local_transform(frame, reference).transformPVCoordinates(
+            secondary.getPVCoordinates(reference.getFrame()))
+        for secondary, reference in zip(secondaries, references, strict=True)
+    ]
+    if secondary_scalar and reference_scalar:
+        return convert._pvt(relative[0])
+    return convert._pvt(relative)
 
-    relframe = LofOffset(ref.getFrame(), frame)
-    converted = SpacecraftState(
-        ref.getOrbit(),
-        relframe.getAttitude(ref.getOrbit(), ref.getDate(), ref.getFrame()),
-    )
 
-    # Use tellurion conversion helper to build TimeStampedPVCoordinates
-    rel_tspvc = convert._tspvc(relsc.pvt())
+_LOCAL_AXES = {LOFType.NTW: "NTW", LOFType.LVLH: "LVLH"}
 
-    # _relframe uses inertial->LOF; inverse is LOF->inertial
-    sec_pv = converted.toTransform().getInverse().transformPVCoordinates(rel_tspvc)
 
-    sec_orbit = CartesianOrbit(
-        sec_pv,
-        ref.getFrame(),
-        ref.getDate(),
-        ref.getOrbit().getMu(),
-    )
-    result = convert._pvt(SpacecraftState(sec_orbit))
-    result.frame = getattr(refsc, "frame", None)
+def _check_local_frame(relpvt, frame):
+    """Reject relative states tagged with other local axes, or not local."""
+    descriptor = getattr(relpvt, "frame", None)
+    if descriptor is None:
+        return
+    expected = _LOCAL_AXES[frame]
+    if (descriptor.kind is not FrameKind.LOCAL_ORBITAL
+            or descriptor.axes.casefold() != expected.casefold()):
+        axes = descriptor.axes if descriptor.kind is FrameKind.LOCAL_ORBITAL \
+            else f"{descriptor.axes} ({descriptor.kind.value})"
+        raise ValueError(
+            f"relpvt is in {axes} axes, not {expected}; use the inverse that "
+            "matches the function that produced it")
+
+
+def _inv_relframe(frame, relpvt, refsc):
+    if not isinstance(relpvt, PositionVelocityT):
+        raise TypeError("relpvt must be a PositionVelocityT")
+    if relpvt.time is None:
+        raise ValueError("relpvt must have epochs")
+    _check_local_frame(relpvt, frame)
+    references, reference_scalar = _states(refsc)
+    relatives = [relpvt] if relpvt.isscalar else [relpvt[i] for i in range(len(relpvt))]
+    _check_epochs([convert._abstime_to_okad(state.time) for state in relatives],
+                  references)
+    inertial = []
+    for relative, reference in zip(relatives, references, strict=True):
+        # _relframe is inertial -> local; this is the inverse
+        pv = _local_transform(frame, reference).getInverse().transformPVCoordinates(
+            convert._tspvc(relative))
+        orbit = CartesianOrbit(pv, reference.getFrame(), reference.getDate(),
+                               reference.getOrbit().getMu())
+        inertial.append(SpacecraftState(orbit))
+    scalar = relpvt.isscalar and reference_scalar
+    result = convert._pvt(inertial[0] if scalar else inertial)
+    if getattr(refsc, "frame", None) is not None:
+        result.frame = refsc.frame
     return result
 
 

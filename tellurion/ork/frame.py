@@ -2,6 +2,8 @@
 
 from functools import lru_cache
 
+import re
+
 import jpype
 import astropy.units as u
 import numpy as np
@@ -16,6 +18,7 @@ from org.orekit.frames import (
     FieldTransform,
     Frame,
     FramesFactory,
+    ITRFVersion,
     Transform,
     TransformProvider,
 )
@@ -57,10 +60,17 @@ def _key(value):
 def resolve_orekit_frame(descriptor):
     """Resolve a supported frame descriptor to an Orekit ``Frame``.
 
-    Supports Earth-centered EME2000 and GCRF, the Earth-fixed ITRF (body-fixed
-    kind; IERS 2010 conventions, the same frame as the force environment's
-    Earth), barycentric ICRF, Moon-centered ICRF-aligned axes, Orekit's lunar
-    equator/node frame, and its Moon body-oriented frame.
+    Supports:
+
+    * Earth-centered inertial EME2000 (or J2000), GCRF, TEME, and the
+      true-of-date (TOD) and mean-of-date (MOD) frames, the last two with
+      IERS 2010 conventions;
+    * the Earth-fixed ITRF (body-fixed kind; IERS 2010 conventions, the
+      same frame as the force environment's Earth), and named ITRF
+      realizations such as ``ITRF2014`` or ``ITRF-93``, as used in OEM
+      files;
+    * barycentric ICRF, Moon-centered ICRF-aligned axes, Orekit's lunar
+      equator/node frame, and its Moon body-oriented frame.
     """
     if not isinstance(descriptor, FrameDescriptor):
         raise TypeError("descriptor must be a FrameDescriptor")
@@ -73,9 +83,11 @@ def resolve_orekit_frame(descriptor):
     if (origin == "moon" and axes == "iau moon"
             and descriptor.kind is FrameKind.BODY_FIXED):
         return CelestialBodyFactory.getMoon().getBodyOrientedFrame()
-    if (origin in _EARTH and axes in {"itrf", "itrs"}
-            and descriptor.kind is FrameKind.BODY_FIXED):
-        return FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+    if origin in _EARTH and descriptor.kind is FrameKind.BODY_FIXED:
+        if axes in {"itrf", "itrs"}:
+            return FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+        if _ITRF_VERSION.fullmatch(axes):
+            return _itrf_version(axes)
     if descriptor.kind is not FrameKind.INERTIAL:
         raise ValueError(
             f"Orekit resolution is not supported for {descriptor.kind.value!r} frames"
@@ -85,6 +97,12 @@ def resolve_orekit_frame(descriptor):
         return FramesFactory.getEME2000()
     if origin in _EARTH and axes == "gcrf":
         return FramesFactory.getGCRF()
+    if origin in _EARTH and axes == "teme":
+        return FramesFactory.getTEME()
+    if origin in _EARTH and axes == "tod":
+        return FramesFactory.getTOD(IERSConventions.IERS_2010, True)
+    if origin in _EARTH and axes == "mod":
+        return FramesFactory.getMOD(IERSConventions.IERS_2010)
     if origin in _SSB and axes == "icrf":
         return FramesFactory.getICRF()
     if origin == "moon" and axes in {"icrf", "icrf/earth-equator"}:
@@ -93,6 +111,54 @@ def resolve_orekit_frame(descriptor):
         "Unsupported inertial frame descriptor "
         f"(origin={descriptor.origin!r}, axes={descriptor.axes!r})"
     )
+
+
+_ITRF_VERSION = re.compile(r"itrf[ -]?(\d{2}|\d{4})")
+
+
+def _itrf_version(axes):
+    """A named ITRF realization, such as ITRF2014 or ITRF-93."""
+    digits = _ITRF_VERSION.fullmatch(axes).group(1)
+    try:
+        version = ITRFVersion.getITRFVersion(f"ITRF-{digits}")
+    except Exception as exc:
+        raise ValueError(f"Unknown ITRF realization {axes.upper()!r}") from exc
+    return FramesFactory.getITRF(version, IERSConventions.IERS_2010, True)
+
+
+def _known_descriptors():
+    """The descriptors of frames that `describe_orekit_frame` recognizes."""
+    return (
+        FrameDescriptor("Earth", "EME2000"),
+        FrameDescriptor("Earth", "GCRF"),
+        FrameDescriptor("Earth", "TEME"),
+        FrameDescriptor("Earth", "TOD"),
+        FrameDescriptor("Earth", "MOD"),
+        FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED),
+        FrameDescriptor("Solar System Barycenter", "ICRF"),
+        FrameDescriptor("Moon", "ICRF"),
+        FrameDescriptor("Moon", "Orekit Moon equator", FrameKind.CUSTOM),
+        FrameDescriptor("Moon", "IAU Moon", FrameKind.BODY_FIXED),
+    )
+
+
+def describe_orekit_frame(frame):
+    """The frame descriptor of an Orekit ``Frame``, or None if unrecognized.
+
+    Recognizes the frames that `resolve_orekit_frame` returns, except
+    named ITRF realizations, which are described by their Orekit name.
+    Conversions from Orekit objects use this to tag the states they return.
+    """
+    if frame is None:
+        return None
+    for descriptor in _known_descriptors():
+        if frame.equals(resolve_orekit_frame(descriptor)):
+            return descriptor
+    name = str(frame.getName())
+    match = re.match(r"ITRF[ -]?(\d{4})", name)
+    if match:
+        return FrameDescriptor("Earth", f"ITRF{match.group(1)}", FrameKind.BODY_FIXED)
+    return None
 
 
 def transform_state(state, target_frame):

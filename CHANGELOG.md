@@ -13,6 +13,10 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Frame descriptors for TEME, true-of-date `TOD` and mean-of-date `MOD`, and
+  for named ITRF realizations such as `ITRF2014` or `ITRF-93`, resolve to
+  Orekit frames. OEM states in these frames can now be transformed, and
+  `earth_fixed_to_geodetic` accepts them (#62).
 - One-step `propagate` propagates backward with every propagator, as it
   already did for multibody: times may be nonincreasing and at or before the
   initial epoch, in direct, callback and ephemeris modes, with events (#59).
@@ -106,6 +110,24 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- `ntw` and `lvlh` paired secondary and reference states silently,
+  truncating to the shorter series and ignoring their epochs. They and their
+  inverses now require one reference per state at the same epoch, and raise
+  `ValueError` otherwise, including for a single reference with a series,
+  which crashed (#62).
+- `inv_ntw` and `inv_lvlh` accepted states in the other local frame, giving
+  wrong results, such as 130 m off for `inv_lvlh(ntw(...))`. They now raise
+  `ValueError` for relative states tagged with other axes (#62).
+- `lambert` ignored the frames of its positions, solving GCRF positions as
+  EME2000 and Moon-centered ones about the Earth. It now solves in the frame
+  of the first position, transforms the second into it, rejects frames that
+  are not Earth-centered and inertial, and tags its result. Its return
+  annotation is now one two-row `PositionVelocityT`, as it returns (#62).
+- States converted from Orekit orbits and spacecraft states are tagged with
+  their frame, so relative, Lambert and other results no longer come back
+  without a frame. An untagged or Orekit reference in `inv_ntw` and
+  `inv_lvlh` now gives a result tagged with its frame, EME2000 by default,
+  instead of an untagged one (#62).
 - `siderealtime` with a station subtracted the longitude instead of adding
   it, giving the wrong local sidereal time everywhere except Greenwich. It now
   matches Astropy's local mean sidereal time (#63).

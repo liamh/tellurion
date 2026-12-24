@@ -69,7 +69,6 @@ from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
 from org.orekit.attitudes import FrameAlignedProvider
 from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.errors import OrekitException, OrekitMessages
-from org.orekit.frames import FramesFactory
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import Propagator, PropagationType, SpacecraftState
 from org.orekit.propagation.analytical import (
@@ -100,7 +99,7 @@ from tellurion.ork.element import (
 )
 
 from . import convert, force, jacobian
-from .frame import _validate_pvt_frame, resolve_orekit_frame
+from .frame import _validate_pvt_frame, describe_orekit_frame, resolve_orekit_frame
 from .event import prop as event
 
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
@@ -868,13 +867,8 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         _, engine = _build_sgp4(initstate)
         orbit = engine.getInitialState().getOrbit()
 
-    frame = None
     output_frame = forceenv.celestial_frame if propagator == "sgp4" else orbit.getFrame()
-    for axes, orekit_frame in (("EME2000", FramesFactory.getEME2000()),
-                               ("GCRF", FramesFactory.getGCRF())):
-        if output_frame.equals(orekit_frame):
-            frame = FrameDescriptor("Earth", axes)
-            break
+    frame = describe_orekit_frame(output_frame)
     input_frame = getattr(initstate, "frame", None)
     if input_frame is not None and not orbit.getFrame().equals(resolve_orekit_frame(input_frame)):
         raise ValueError("initial state frame does not match the propagator frame")

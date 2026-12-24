@@ -172,8 +172,10 @@ Orekit Frame Resolution and Transformation
 ------------------------------------------
 
 Tellurion resolves Earth-centered GCRF and EME2000, the Earth-fixed ITRF,
-solar-system-barycentric ICRF, and the Moon-centered frames below. A PVT with a supported descriptor can
-be transformed at its epoch, including the frame-origin translation, axis
+solar-system-barycentric ICRF, and the Moon-centered frames below. It also
+resolves the Earth-centered TEME, true-of-date ``TOD`` and mean-of-date ``MOD``
+frames (IERS 2010 conventions), which OEM files and SGP4 users may need. A PVT
+with a supported descriptor can be transformed at its epoch, including the frame-origin translation, axis
 rotation, and their contributions to velocity. In Orekit, GCRF and ICRF have aligned axes but
 different origins; GCRF and EME2000 share Earth's center but differ by a
 small frame-bias rotation. Merely changing a descriptor does not transform
@@ -201,8 +203,12 @@ The Earth-fixed (ECEF) frame rotates with the Earth::
 
 It resolves to Orekit's ITRF under IERS 2010 conventions, the same
 terrestrial frame used by the force environment's Earth model. ``"ITRS"`` is
-accepted as an alias. The ``BODY_FIXED`` kind is required; an ``ITRF``
-descriptor of another kind is rejected. A velocity transformed to ITRF is
+accepted as an alias. A named realization, such as ``"ITRF2014"`` or
+``"ITRF-93"`` from an OEM ``REF_FRAME``, resolves to Orekit's frame for that
+realization. Realizations differ by up to a few decimetres: in 2026, ITRF-93
+is about 13 cm from the default ITRF. The ``BODY_FIXED`` kind is required;
+an ``ITRF`` descriptor of another kind is rejected. A velocity transformed to
+ITRF is
 relative to the rotating Earth, so it differs from the inertial velocity even
 for the same position. See :ref:`prop-earth-fixed` for propagated
 trajectories and ground tracks.
@@ -232,6 +238,8 @@ Moon-centered Horizons states with ``refplane="earth"`` have the equivalent
 
 Use :func:`~tellurion.resolve_orekit_frame` to resolve a descriptor directly.
 Unsupported origins, axes and frame kinds are rejected rather than inferred.
+States that Tellurion computes with Orekit, such as propagated, relative,
+Lambert and station states, are tagged with the frame they were computed in.
 Orekit ephemerides are required for Moon-origin transformations. Frame
 support does not yet enable lunar central-body propagation or lunar orbital
 element conversion; Earth-orbit helpers reject states with mismatched frames.
@@ -535,16 +543,22 @@ series) of relative states of the secondary to the primary.
 * :func:`tellurion.ntw` — NTW relative frame
 
 The inverse functions convert the relative state(s) and the reference
-state(s) to the inertial state(s) of the secondary. The result inherits
-the frame descriptor of a PVT reference; if the reference has no descriptor
-or is an Orekit state, the result's frame is unspecified.
+state(s) to the inertial state(s) of the secondary. The result is in the
+reference's inertial frame and tagged with it; a reference without a
+descriptor is in the force environment's frame, EME2000 by default. Each
+inverse checks that its input is in its own local axes: passing the output of
+:func:`tellurion.ntw` to :func:`tellurion.inv_lvlh`, or an inertial state to
+either, raises ``ValueError``.
 
 * :func:`tellurion.inv_lvlh` — inverse LVLH/RSW transform (relative -> inertial)
 * :func:`tellurion.inv_ntw` — inverse NTW transform (relative -> inertial)
 
-These functions work with single states or aligned ephemerides; that
-is, the times must match between secondary and reference states, and
-have the same length. The functions have common arguments.
+These functions work with single states or aligned ephemerides: the
+secondary and reference must have one state each at the same epochs.
+Different lengths or epochs raise ``ValueError``, as does a single
+reference state with a series, since the frame moves with the reference.
+Propagate the reference to the secondary's times first. The functions have
+common arguments.
 
 * ``relsc`` is the secondary state (or series).
 * ``refsc`` is the reference or primary inertial state (or series) that

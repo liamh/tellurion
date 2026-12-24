@@ -23,7 +23,6 @@ from org.orekit.utils import IERSConventions, PVCoordinates
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
 from tellurion.core import obs
-from tellurion.core.frame import FrameDescriptor
 from tellurion.core.geodetic import (
     DEFAULT_EARTH_MODEL, EARTH_MODELS, normalize_earth_model,
 )
@@ -93,14 +92,6 @@ def _earth_model_of(earth):
         if np.allclose(shape, parameters, rtol=0, atol=1e-12):
             return name
     raise ValueError("unrecognized Earth ellipsoid")
-
-
-def _celestial_descriptor(celestial_frame):
-    for axes, orekit_frame in (("EME2000", FramesFactory.getEME2000()),
-                               ("GCRF", FramesFactory.getGCRF())):
-        if celestial_frame.equals(orekit_frame):
-            return FrameDescriptor("Earth", axes)
-    return None
 
 
 def siderealtime(time=None, station=None, forceenv=force.deffe):
@@ -179,7 +170,7 @@ def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe)
     tf = _topoframe(station, forceenv)
     ret = convert._pvt_from_coordinates(tf, times, forceenv.celestial_frame)
     ret.cartesian = quant.change_units(ret.cartesian, unitlookup)
-    ret.frame = _celestial_descriptor(forceenv.celestial_frame)
+    ret.frame = frame.describe_orekit_frame(forceenv.celestial_frame)
     ret.name = station.name
     return ret
 
@@ -229,7 +220,7 @@ def observation_to_position(observation, unitlookup=units.prefunits, forceenv=fo
                         zip(azimuth, elevation, distance, observation.time)])
     return PositionT(time=observation.time,
                      cartesian=quant.change_units(xyz * u.m, unitlookup),
-                     frame=_celestial_descriptor(forceenv.celestial_frame))
+                     frame=frame.describe_orekit_frame(forceenv.celestial_frame))
 
 
 def state_to_observation(state, station, forceenv=force.deffe):

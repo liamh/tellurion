@@ -44,13 +44,44 @@ posvelsiu = u.StructuredUnit((u.meter, u.meter / u.second))
 # TimeStampedPVCoordinates
 
 
-def _pvt(object, additional=None):
+def _pvt(object, additional=None, frame=None):
     """Make the postion, velocity (), and time tuple
     (astropy.time.Time) or position and velocity from the Orekit
     object or iterable of Orekit objects that has them defined; there
     is no transformation (e.g., from Kepler elements).
 
+    The result is tagged with ``frame``: a `~tellurion.FrameDescriptor`,
+    or an Orekit ``Frame``, which is described with
+    `tellurion.ork.frame.describe_orekit_frame`. Without ``frame``, objects
+    that carry their own frame (orbits, spacecraft states, absolute PV
+    coordinates) are tagged with it. Objects without one, such as
+    ``TimeStampedPVCoordinates``, are left untagged.
     """
+    result = _pvt_untagged(object, additional)
+    result.frame = _frame_descriptor(object, frame)
+    return result
+
+
+def _frame_descriptor(object, frame):
+    """The descriptor for ``frame``, or for the Orekit objects' own frame."""
+    from tellurion.core.frame import FrameDescriptor
+    from tellurion.ork.frame import describe_orekit_frame
+
+    if isinstance(frame, FrameDescriptor):
+        return frame
+    if frame is not None:
+        return describe_orekit_frame(frame)
+    objects = (list(object) if isinstance(object, collections.abc.Iterable)
+               else [object])
+    frames = [obj.getFrame() for obj in objects if hasattr(obj, "getFrame")]
+    if not frames or len(frames) != len(objects):
+        return None
+    if any(not other.equals(frames[0]) for other in frames[1:]):
+        return None
+    return describe_orekit_frame(frames[0])
+
+
+def _pvt_untagged(object, additional=None):
 
     def orkpv(obj):
         """Extract the position and velocity from the Orekit object
@@ -120,10 +151,11 @@ def _pvt_from_coordinates(obj, time, frame):
     if (isinstance(time, collections.abc.Iterable)
             and not (isinstance(time, astropy.time.Time) and time.isscalar)):
         pv_list = [obj.getPVCoordinates(_abstime_to_okad(tm), frame) for tm in time]
-        return _pvt(pv_list, additional=time)
+        return _pvt(pv_list, additional=time, frame=frame)
     else:
         return _pvt(
-            obj.getPVCoordinates(_abstime_to_okad(time), frame), additional=time
+            obj.getPVCoordinates(_abstime_to_okad(time), frame), additional=time,
+            frame=frame,
         )
 
 

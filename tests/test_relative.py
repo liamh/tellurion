@@ -97,12 +97,14 @@ def test_inverse_uses_reference_frame(leo1, fwd, inv, frame):
     sec = _offset(ref, np.array([3.0, -1.0, 2.0]))
     rel = fwd(sec, ref)
     back = inv(rel, ref)
-    assert back.frame == frame
+    # An untagged reference is in the environment's frame, EME2000
+    eme2000 = tell.FrameDescriptor("Earth", "EME2000")
+    assert back.frame == (frame or eme2000)
     assert _pos(back) == pytest.approx(_pos(sec), abs=1e-6)
     assert _vel(back) == pytest.approx(_vel(sec), abs=1e-9)
 
     orekit_ref = prop._to_spacecraft_state(ref)
-    assert inv(rel, orekit_ref).frame is None
+    assert inv(rel, orekit_ref).frame == eme2000
 
 
 @pytest.mark.parametrize(
@@ -140,8 +142,10 @@ def test_time_series_roundtrip(leo1, fwd, inv, frame):
     sec = tell.propagate(gen_sec, steps, True, output="pvt")
     ref.frame = frame
     back = inv(fwd(sec, ref, tell.siunits), ref)
-    assert back.frame == ref.frame
-    assert back[0].frame == ref.frame
+    # An untagged reference is in the environment's frame, EME2000
+    expected = ref.frame or tell.FrameDescriptor("Earth", "EME2000")
+    assert back.frame == expected
+    assert back[0].frame == expected
     assert np.allclose(_pos(back), _pos(sec), atol=1e-6)
     assert np.allclose(_vel(back), _vel(sec), atol=1e-9)
 
