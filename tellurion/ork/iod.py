@@ -3,13 +3,13 @@ from tellurion.ork import ensure_orekit_initialized
 ensure_orekit_initialized()
 
 from org.orekit.estimation.iod import IodLambert
-from org.orekit.time import AbsoluteDate
 
 from tellurion.astro import quantity_utils as qu
 from tellurion.core import posvel
 from tellurion.core.frame import FrameKind
 from tellurion.ork import convert, force
 from tellurion.ork.frame import (
+    _same_origin,
     describe_orekit_frame,
     resolve_orekit_frame,
     transform_state,
@@ -132,9 +132,3 @@ def _lambert_frame(descriptor, name, forceenv):
             f"EME2000 or GCRF, not {axes}; transform it with "
             "tell.transform_state first")
     return frame
-
-
-def _same_origin(frame, earth_frame):
-    """Whether two frames share an origin, tested at J2000."""
-    transform = frame.getTransformTo(earth_frame, AbsoluteDate.J2000_EPOCH)
-    return transform.getTranslation().getNorm() < 1.0

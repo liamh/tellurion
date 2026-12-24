@@ -48,7 +48,12 @@ def test_damped_conversion_reproduces_the_initial_state(leo2, damping):
 
 @pytest.mark.parametrize("state_type", ["osculating", "mean"])
 def test_one_step_and_prepared_agree_for_leo2(leo2, state_type):
-    options = dict(forceenv=_gravity(), state_type=state_type, **BL)
+    # leo2's mean conversion is marginal: nanometre changes in its initial
+    # state decide whether the final state converges in 500 iterations, so
+    # allow more, as the error message advises (#71)
+    options = dict(forceenv=_gravity(), state_type=state_type,
+                   integrator_options=tell.IntegratorOptions(
+                       mean_conversion_max_iterations=2000), **BL)
     generator = tell.prepare(leo2["pvt"], 1 * u.hour, **options)
     prepared = tell.propagate(generator, [20, 40] * u.min, include_init=False,
                               output="pvt")

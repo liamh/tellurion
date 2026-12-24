@@ -55,6 +55,28 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- **Breaking:** element-set angles are in [0°, 360°): `raan`, `argper`,
+  anomalies, longitudes and latitude arguments, whether built with
+  `kepler`, `equinoctial` or `circular` or converted from a state, and from
+  `elementval` and `tselements`. `kepler` wrapped `raan` and `argper` to
+  [-180°, 180°) (so `raan=270°` became -90°), and converted elements had
+  Orekit's mixed ranges, including unwrapped circular and equinoctial
+  angles. Inclination is not wrapped (#61).
+- **Breaking:** `kepler`, `equinoctial` and `circular` validate their input,
+  raising `ValueError` for a missing element, both or neither time element
+  (such as `ma` and `ta`), an unknown name, a value of the wrong physical
+  type (such as an inclination in metres), an inclination outside
+  [0°, 180°], or array lengths that don't match each other or the times.
+  Scalars broadcast against arrays, and arrays without a time now have the
+  same one-row-per-set layout as with a time (#61).
+- **Breaking:** `pvt(elset, forceenv)` and `ElementSetT.pvt(forceenv=None)`
+  take a force environment; the unused `dttm` parameter of `pvt` is removed
+  (#61).
+- `.kepler()`, `.equinoctial()` and `.circular()` of a state in another
+  Earth-centered frame, such as GCRF or ITRF, transform it to the
+  environment's frame first, as `earth_fixed_to_geodetic` does, instead of
+  raising "state frame does not match". Element sets stay in the
+  environment's frame (#61).
 - **Breaking:** `aux` of a state series holds a NumPy array per key, with
   one entry per state, instead of one space-separated string; a single
   state holds one entry. Event labels are `array(['s', 'p', 'u'])` rather
@@ -127,6 +149,20 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- Element sets as series: `pvt()` of an array element set, and `.kepler()`,
+  `.equinoctial()` and `.circular()` of a state series, raised errors; they
+  now convert row by row (#61).
+- HDF5 saved only single Keplerian element sets: an array set failed to
+  save and an equinoctial or circular set failed to load. Any element set
+  now round-trips with its units (#61).
+- A `MeanElementSetT` loaded from HDF5 was not equal to the saved one,
+  because its TLE came back as a tuple (#61).
+- `statefnval` counted a getter's local variables as parameters, so a
+  one-argument getter with a local variable was called with two (#61).
+- `sma` treated Quantity subclasses, such as `Distance`, as plain numbers
+  and raised (#61).
+- Converting a state without an epoch to elements raised
+  `UnboundLocalError`; it now raises `ValueError` (#61).
 - Slicing a series with `aux` left lists in it, so `ephemeris()` and
   `concatenate` then failed (#60).
 - Equality of state objects: `p == p.copy()` raised for a series, and for a

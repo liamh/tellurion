@@ -161,6 +161,14 @@ def describe_orekit_frame(frame):
     return None
 
 
+def _same_origin(frame, other):
+    """Whether two Orekit frames share an origin, tested at J2000."""
+    from org.orekit.time import AbsoluteDate
+
+    transform = frame.getTransformTo(other, AbsoluteDate.J2000_EPOCH)
+    return transform.getTranslation().getNorm() < 1.0
+
+
 def transform_state(state, target_frame):
     """Transform a position or PVT state or series to a supported frame.
 

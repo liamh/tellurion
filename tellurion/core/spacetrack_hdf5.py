@@ -60,7 +60,8 @@ class _MeanElementSetDeserializer:
                 return str(val)
             return [x.decode() if isinstance(x, bytes) else str(x) for x in val]
 
-        tle = (_lines("tle_line1"), _lines("tle_line2"))
+        # A list, as _meanelset builds it, so a reloaded set compares equal
+        tle = [_lines("tle_line1"), _lines("tle_line2")]
 
         model = str(hdf5_handle.attrs["model"])
 

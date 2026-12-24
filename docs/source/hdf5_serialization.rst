@@ -72,6 +72,9 @@ Orbital Elements
    save(est, 'elements.hdf5')
    loaded_est = load('elements.hdf5')
 
+Keplerian, equinoctial and circular element sets can be saved, single or
+as a series, and each element keeps its units.
+
 Nested Structures
 ~~~~~~~~~~~~~~~~~
 

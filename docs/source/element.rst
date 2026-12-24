@@ -188,19 +188,19 @@ of an orbit.
    * - ``argper``
      - Argument of perigee
      - angle
-     - ω; normalised to (−180°, 180°]
+     - ω; in [0°, 360°)
    * - ``raan``
      - Right ascension of the ascending node
      - angle
-     - Ω; normalised to (−180°, 180°]
+     - Ω; in [0°, 360°)
    * - ``ma``
      - Mean anomaly *(time element, mean variant)*
      - angle
-     - M; normalised to (−180°, 180°]
+     - M; in [0°, 360°)
    * - ``ta``
      - True anomaly *(time element, true variant)*
      - angle
-     - f; normalised to (−180°, 180°]
+     - f; in [0°, 360°)
 
 Exactly one of ``ma`` or ``ta`` must be present.
 
@@ -346,6 +346,42 @@ Exactly one of ``mla`` or ``tla`` must be present.
    Circular elements remain singular at zero inclination (the RAAN is
    undefined).  For equatorial near-circular orbits, use equinoctial elements.
 
+.. _element-rules:
+
+Validation, Angle Ranges and Series
+-----------------------------------
+
+:func:`~tellurion.kepler`, :func:`~tellurion.equinoctial` and
+:func:`~tellurion.circular` check what they are given, and raise
+``ValueError`` for:
+
+* a missing element, or both or neither of the two time elements (such as
+  ``ma`` and ``ta``);
+* an unknown element name;
+* a value of the wrong physical type, such as an inclination in metres;
+* an inclination outside [0°, 180°].
+
+**Angle ranges.** Every angle except the inclination is returned in
+[0°, 360°): ``raan``, ``argper``, the anomalies, the longitudes and the
+latitude arguments. This holds whether the set is built directly or
+converted from a state, and for :func:`~tellurion.elementval` and
+:func:`~tellurion.tselements`. (Orekit itself has no single range: its
+Cartesian-to-Keplerian conversion gives (−180°, 180°], and its circular and
+equinoctial conversions don't wrap at all.) The range matches TLEs and CCSDS
+OMM messages.
+
+**Series.** Element values may be one-dimensional arrays, and scalars are
+broadcast against them. With a time series, there must be one value (or a
+scalar) per time. Without a time, the result has the same layout: a
+structured Quantity with one row per set::
+
+    times = tell.abstime(["2026-01-01T00:00:00", "2026-01-01T01:00:00"])
+    kep = tell.kepler({"sma": 7000*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
+                       "raan": 270*u.deg, "argper": 300*u.deg,
+                       "ma": [350, 10]*u.deg}, times)
+    states = kep.pvt()        # a two-state series
+    kep2 = states.kepler()    # a two-set series again
+
 Predicates
 ==========
 
@@ -412,6 +448,25 @@ generic adapters::
    The :class:`~tellurion.PositionVelocityT` conversion methods accept an
    optional ``mean_time_element`` keyword (default ``True``) to select between
    mean and true angle variants.
+
+Frames
+------
+
+Element sets have no frame of their own: they are in the force environment's
+celestial frame, EME2000 by default, which also supplies the gravitational
+parameter. :meth:`~tellurion.ElementSetT.pvt` and :func:`~tellurion.pvt`
+take an optional ``forceenv`` and return a state tagged with that frame.
+
+:meth:`~tellurion.PositionVelocityT.kepler`,
+:meth:`~tellurion.PositionVelocityT.equinoctial` and
+:meth:`~tellurion.PositionVelocityT.circular` transform a state tagged with
+another supported Earth-centered frame, such as GCRF, TEME or the Earth-fixed
+ITRF, to the environment's frame at its own epoch before converting, as
+:func:`~tellurion.earth_fixed_to_geodetic` does. A state centered elsewhere,
+such as the Moon or the solar-system barycenter, raises ``ValueError``,
+because its elements about the Earth would be misleading. A state without a
+frame descriptor is taken to be in the environment's frame. The state needs
+an epoch.
 
 Reading Individual Element Values
 ----------------------------------

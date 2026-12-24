@@ -22,7 +22,13 @@ from org.orekit.orbits import (
 from tellurion.astro import units
 from tellurion.core import element, posvel
 from tellurion.ork import convert, force
-from tellurion.ork.frame import _validate_pvt_frame
+from tellurion.ork.frame import (
+    _same_origin,
+    _validate_pvt_frame,
+    describe_orekit_frame,
+    resolve_orekit_frame,
+    transform_state,
+)
 
 ###########################################
 #### Element values from orbital state ####
@@ -435,59 +441,93 @@ def _circorb_from_components(oes, epoch, fe=force.deffe):
 # Transformations between Cartesian state vector and Kepler elements
 
 
-def _kepler(object, forceenv=force.deffe, mean_time_element=True):  # Add prefunits
-    """The Kepler element set from the Cartesian PVT or equivalent"""
+def _cartesian_orbits(state, forceenv):
+    """Orekit Cartesian orbits of a state or series, in the environment's
+    frame, and their times.
+
+    A state tagged with another supported Earth-centered frame, such as
+    GCRF or ITRF, is transformed to the environment's celestial frame at its
+    own epochs, as `earth_fixed_to_geodetic` does. A state centered
+    elsewhere, such as the Moon, is rejected: its elements about the Earth
+    would be misleading.
+    """
+    if not isinstance(state, posvel.PositionVelocityT):
+        raise TypeError("orbital elements need a PositionVelocityT state")
+    if state.time is None:
+        raise ValueError("converting a state to orbital elements needs its epoch")
+    target = describe_orekit_frame(forceenv.celestial_frame)
+    if state.frame is not None and target is not None and state.frame != target:
+        source = resolve_orekit_frame(state.frame)
+        if not _same_origin(source, forceenv.celestial_frame):
+            raise ValueError(
+                f"state frame does not match the orbit frame: {state.frame.origin} "
+                f"{state.frame.axes} is not centered on the Earth, so it has no "
+                "Earth orbital elements")
+        state = transform_state(state, target)
+    _validate_pvt_frame(state, forceenv.celestial_frame)
+    rows = [state] if state.isscalar else [state[i] for i in range(len(state))]
+    mu = forceenv.earth_mu.si.value
+    orbits = [CartesianOrbit(convert._tspvc(row), forceenv.celestial_frame, mu)
+              for row in rows]
+    return orbits, state.time
+
+
+def _elements_from_state(state, forceenv, orbit_type, names):
+    """Element values from a state or series, as a dict of Quantities (one
+    array per element for a series), and the times."""
+    orbits, time = _cartesian_orbits(state, forceenv)
+    values = [elementval(orbit_type.convertType(orbit), names, forceenv=forceenv)
+              for orbit in orbits]
+    if time.isscalar:
+        return dict(zip(names, values[0])), time
+    return {name: u.Quantity([row[index] for row in values])
+            for index, name in enumerate(names)}, time
+
+
+def _kepler(object, forceenv=force.deffe, mean_time_element=True):
+    """The Kepler element set from the Cartesian PVT state or series"""
     forceenv = force._view_environment(forceenv)
-    _validate_pvt_frame(object, forceenv.celestial_frame)
-    co = CartesianOrbit(
-        convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
-    )
-    ko = OrbitType.KEPLERIAN.convertType(co)
-    if mean_time_element:
-        elnames = element.kepeltma_names
-    else:
-        elnames = element.kepeltta_names
-    if hasattr(object, "time"):
-        dttm = object.time
-    kepels = dict(zip(elnames, elementval(ko, elnames)))
-    return element.kepler(kepels, dttm, forceenv=forceenv)
+    names = element.kepeltma_names if mean_time_element else element.kepeltta_names
+    kepels, time = _elements_from_state(object, forceenv, OrbitType.KEPLERIAN, names)
+    return element.kepler(kepels, time, forceenv=forceenv)
+
 
 def _equinoctial(object, forceenv=force.deffe, mean_time_element=True):
-    """The equinoctial element set from the Cartesian PVT or equivalent."""
+    """The equinoctial element set from the Cartesian PVT state or series."""
     forceenv = force._view_environment(forceenv)
-    _validate_pvt_frame(object, forceenv.celestial_frame)
-    co = CartesianOrbit(
-        convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
-    )
-    eo = OrbitType.EQUINOCTIAL.convertType(co)
-    elnames = element.equeltma_names if mean_time_element else element.equeltta_names
-    dttm = object.time
-    equels = dict(zip(elnames, elementval(eo, elnames)))
-    return element.equinoctial(equels, dttm)
+    names = element.equeltma_names if mean_time_element else element.equeltta_names
+    equels, time = _elements_from_state(object, forceenv, OrbitType.EQUINOCTIAL, names)
+    return element.equinoctial(equels, time)
 
 
 def _circular(object, forceenv=force.deffe, mean_time_element=True):
-    """The circular element set from the Cartesian PVT or equivalent."""
+    """The circular element set from the Cartesian PVT state or series."""
     forceenv = force._view_environment(forceenv)
-    _validate_pvt_frame(object, forceenv.celestial_frame)
-    co = CartesianOrbit(
-        convert._tspvc(object), forceenv.celestial_frame, forceenv.earth_mu.si.value
-    )
-    circ = OrbitType.CIRCULAR.convertType(co)
-    elnames = element.circeltma_names if mean_time_element else element.circeltta_names
-    dttm = object.time
-    circs = dict(zip(elnames, elementval(circ, elnames)))
-    return element.circular(circs, dttm)
+    names = element.circeltma_names if mean_time_element else element.circeltta_names
+    circs, time = _elements_from_state(object, forceenv, OrbitType.CIRCULAR, names)
+    return element.circular(circs, time)
 
-def pvt(object, dttm=None):
+
+def pvt(object, forceenv=force.deffe):
+    """The Cartesian state of an element set with an epoch.
+
+    A series of element sets gives a state series. The state is in the
+    force environment's celestial frame (EME2000 by default), which supplies
+    the gravitational parameter, and is tagged with that frame.
+    """
+    forceenv = force._view_environment(forceenv)
     if element.iskepels(object, True):
-        return convert._pvt(_keplerianorbit(object))
+        build = _keporb_from_components
     elif element.isequels(object, True):
-        return convert._pvt(_equinoctialorbit(object))
+        build = _eqorb_from_components
     elif element.iscircels(object, True):
-        return convert._pvt(_circularorbit(object))
+        build = _circorb_from_components
     else:
         raise ValueError("Can only transform element sets with an epoch")
+    if object.time.isscalar:
+        return convert._pvt(build(object.elements, object.time, fe=forceenv))
+    return convert._pvt([build(object.elements[index], object.time[index], fe=forceenv)
+                         for index in range(len(object.time))])
 
 
 def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits):
@@ -512,8 +552,8 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
     """
     forceenv = force._view_environment(forceenv)
     mu = forceenv.earth_mu
-    if type(input) is u.Quantity:
-        quant = input
+    if isinstance(input, u.Quantity):
+        quant = u.Quantity(input)
     else:
         quant = input * 1.0 * u.rev / u.sday
     pdim = u.get_physical_type(quant)

@@ -15,6 +15,7 @@ Example
 """
 
 import astropy.units as u
+import numpy as np
 from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
 
 from tellurion.core.element import ElementSetT
@@ -27,9 +28,10 @@ def _element_set_t_to_hdf5(self, hdf5_handle):
     """
     Serialize ElementSetT to HDF5.
 
-    Each orbital element field is stored as a raw scalar value plus a unit
-    string. This avoids delegating to the astropy-hdf5io Quantity serializer,
-    which cannot round-trip 0-d structured-array fields reliably.
+    Each orbital element field is stored as its raw value, a scalar or an
+    array for a series, plus a unit string. This avoids delegating to the
+    astropy-hdf5io Quantity serializer, which cannot round-trip 0-d
+    structured-array fields reliably.
 
     Parameters
     ----------
@@ -49,8 +51,8 @@ def _element_set_t_to_hdf5(self, hdf5_handle):
     for name in field_names:
         fld_grp = els_grp.create_group(name)
         fld = self.elements[name]
-        # Extract the plain Python/numpy scalar and the unit string
-        fld_grp["value"] = float(fld.value)
+        # The plain value (scalar or array) and the unit string
+        fld_grp["value"] = np.asarray(fld.value, dtype=float)
         fld_grp.attrs["unit"] = str(fld.unit)
 
 
@@ -84,23 +86,16 @@ class _ElementSetTDeserializer:
         els_grp = hdf5_handle["els"]
         field_names = list(els_grp.attrs["field_names"])
 
-        # Build a dict of plain Quantity objects, then assemble the structured array
-        fields = {}
+        # Each field keeps the unit it was saved with, so any element set
+        # (Keplerian, equinoctial, circular) and any units load unchanged.
+        fields, units = {}, {}
         for name in field_names:
             fld_grp = els_grp[name]
-            value = float(fld_grp["value"][()])
-            unit  = u.Unit(fld_grp.attrs["unit"])
-            fields[name] = u.Quantity(value, unit)
+            fields[name] = np.asarray(fld_grp["value"][()], dtype=float)
+            units[name] = u.Unit(fld_grp.attrs["unit"])
 
-        # Reassemble into a structured Quantity the same way kepler() does,
-        # using make_quantity so that units and angle normalisation are applied.
-        from tellurion.astro import quantity_utils as quant, units as tunits
+        from tellurion.astro import quantity_utils as quant
 
-        # The physical type of each Kepler field, as kepler() uses it.
-        from tellurion.core.element import _keppt as keppt
-        phystype_map = {name: keppt[name] for name in field_names if name in keppt}
-
-        isscalar = t.isscalar
-        els = quant.make_quantity(fields, phystype_map, isscalar, tunits.prefunits)
+        els = quant.make_quantity(fields, units, t.isscalar)
 
         return ElementSetT(els, t)

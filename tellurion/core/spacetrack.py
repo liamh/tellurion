@@ -68,8 +68,12 @@ class MeanElementSetT:
     def __eq__(self, other):
         if not isinstance(other, MeanElementSetT):
             return NotImplemented
+        # A TLE may be held as a list or a tuple of its two lines
         return (
-            self.tle == other.tle
+            [list(lines) if isinstance(lines, (list, tuple)) else lines
+             for lines in self.tle]
+            == [list(lines) if isinstance(lines, (list, tuple)) else lines
+                for lines in other.tle]
             and self.model == other.model
             and self.scdata == other.scdata
         )

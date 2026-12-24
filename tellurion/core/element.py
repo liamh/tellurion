@@ -4,6 +4,7 @@ import importlib
 
 import astropy.units as u
 import numpy as np
+from astropy.coordinates import Angle
 from astropy.time import Time
 
 from tellurion.astro import quantity_utils as quant, units as tunits
@@ -29,12 +30,26 @@ def statefnval(orbstate, quantname, sfdict, constants=None):
     else:
         lookup = sfdict[quantname]
         getter = lookup["getter"]
-        if "__code__" in dir(getter) and len(getter.__code__.co_varnames) > 1:
+        # Count parameters, not local variables (co_varnames has both)
+        code = getattr(getter, "__code__", None)
+        if code is not None and code.co_argcount > 1:
             orkval = getter(orbstate, constants)
         else:
             orkval = getter(orbstate)
         orkunit = lookup["orkunit"]
-        return u.Quantity(orkval, orkunit).to(tunits.prefunits[lookup["phystype"]])
+        value = u.Quantity(orkval, orkunit).to(tunits.prefunits[lookup["phystype"]])
+        if lookup["phystype"] == "angle" and quantname not in _UNWRAPPED_ANGLES:
+            value = _wrap_angle(value)
+        return value
+
+
+_UNWRAPPED_ANGLES = {"inc"}
+"""Angle elements not wrapped to [0°, 360°): inclination is in [0°, 180°]."""
+
+
+def _wrap_angle(angle):
+    """Wrap an angle Quantity to [0°, 360°), keeping its unit."""
+    return u.Quantity(Angle(angle).wrap_at(360 * u.deg))
 
 
 def sfdict(sfvbl):
@@ -107,14 +122,21 @@ class ElementSetT:
     def __getitem__(self, idx):
         return (self.elements, self.time)[idx]
 
-    def pvt(self):
+    def pvt(self, forceenv=None):
         """
         Convert this element set to a Cartesian state.
+
+        Parameters
+        ----------
+        forceenv : `~tellurion.ForceEnvironment`, optional
+            Supplies the frame and gravitational parameter; default is the
+            default environment (EME2000).
 
         Returns
         -------
         tellurion.core.posvel.PositionVelocityT
-            Cartesian state at the same epoch as this element set.
+            Cartesian state at the same epoch as this element set, or a
+            series for a series of element sets, tagged with the frame.
 
         Notes
         -----
@@ -128,7 +150,9 @@ class ElementSetT:
         initialization of the JVM and Orekit data on first use.
         """
         ork_element = importlib.import_module("tellurion.ork.element")
-        return ork_element.pvt(self)
+        if forceenv is None:
+            return ork_element.pvt(self)
+        return ork_element.pvt(self, forceenv)
 
 DEFAULT_EARTH_MU = 3.986004415e14 * u.m**3 / u.s**2
 """Earth's gravitational parameter, as in Orekit's EIGEN-6S gravity field."""
@@ -241,6 +265,66 @@ def _plane(given, mu, radius):
     return out
 
 
+def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup):
+    """Check and normalize the elements given to `kepler`, `equinoctial` or
+    `circular`.
+
+    Returns a dict of Quantities broadcast to one common shape, a scalar or
+    one value per time, and whether the set is a single one.
+    """
+    if isinstance(oes, u.Quantity) and oes.dtype.names is not None:
+        oes = {name: oes[name] for name in oes.dtype.names}
+    if not isinstance(oes, dict):
+        raise TypeError(f"{kind} elements must be a dict or a structured Quantity")
+    unknown = sorted(set(oes) - set(phystypes))
+    if unknown:
+        raise ValueError(f"unknown {kind} element(s) {unknown}; the known ones "
+                         f"are {sorted(phystypes)}")
+    given_time = [name for name in time_names if name in oes]
+    if len(given_time) != 1:
+        raise ValueError(
+            f"{kind} elements need exactly one of {' or '.join(time_names)}; "
+            f"got {' and '.join(given_time) if given_time else 'neither'}")
+    missing = [name for name in required if name not in oes]
+    if missing:
+        raise ValueError(f"missing {kind} element(s) {missing}")
+
+    values = {}
+    for name, value in oes.items():
+        phystype = phystypes[name]
+        default = u.Unit(unitlookup[phystype])
+        if isinstance(value, u.Quantity):
+            value = u.Quantity(value)
+            if not value.unit.is_equivalent(default):
+                example = default.to_string() or "a plain number"
+                raise ValueError(
+                    f"{kind} element {name!r} must be of type {phystype}, such as "
+                    f"{example}, not {value.unit}")
+        else:
+            value = u.Quantity(value, default)
+        values[name] = value
+
+    try:
+        shape = np.broadcast_shapes(*(value.shape for value in values.values()))
+    except ValueError:
+        raise ValueError(f"{kind} element arrays have different lengths") from None
+    if len(shape) > 1:
+        raise ValueError(f"{kind} elements must be scalars or one-dimensional arrays")
+    if time is not None and not time.isscalar:
+        if shape not in ((), (len(time),)):
+            raise ValueError(f"{shape[0]} {kind} element set(s) for {len(time)} times")
+        shape = (len(time),)
+    elif time is not None and shape != ():
+        raise ValueError(f"a scalar time for {shape[0]} {kind} element sets")
+    values = {name: np.broadcast_to(value, shape, subok=True).copy()
+              for name, value in values.items()}
+    if "inc" in values:
+        inc = values["inc"].to_value(u.deg)
+        if np.any((inc < 0) | (inc > 180)):
+            raise ValueError("inclination must be in [0°, 180°]")
+    return values, shape == ()
+
+
 def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
     """Make a Kepler orbital element set with either mean (``ma``) or true
     (``ta``) anomaly as the time element. Units not specified default to
@@ -261,11 +345,19 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
     if ``forceenv`` is a resolved or legacy environment.
     A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
     ``altapo`` and ``period``.
+
+    Exactly one of ``ma`` and ``ta`` is required, with ``inc``, ``raan`` and
+    ``argper``; unknown names, and values of the wrong physical type, such
+    as an inclination in metres, raise ValueError. Plain numbers get the
+    units of ``unitlookup``. Values may be scalars or one-dimensional
+    arrays, broadcast together, with one value per time when ``time`` is a
+    series. ``raan``, ``argper`` and the anomaly are returned in
+    [0°, 360°); ``inc`` is not wrapped.
     """
-    isscalar = not(hasattr(time, "isscalar")) or time.isscalar
-    if isinstance(oes, u.Quantity) and oes.dtype.names is not None:
-        oes = {name: oes[name] for name in oes.dtype.names}
-    kepsq = quant.make_quantity(oes, _keppt, isscalar, unitlookup)
+    oes, isscalar = _element_values(oes, time, _keppt, ["inc", "raan", "argper"],
+                                    timeelements, "Keplerian", unitlookup)
+    kepsq = quant.make_quantity(oes, {name: _keppt[name] for name in oes}, isscalar,
+                                unitlookup)
     names = kepsq.dtype.names
     given = {name: kepsq[name].to_value(_PLANE_SI[name], equivalencies=u.dimensionless_angles())
              for name in plane_names if name in names}
@@ -280,11 +372,9 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
                (plane[name] * _PLANE_SI[name]).to(
                    unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles())
                for name in plane_names[2:]}
-    kepsq = quant.make_quantity(values, _keppt, isscalar, unitlookup)
-    # Possibly check kepsq['inc'] is in upper halfplane with
-    # .is_within_bounds('0d', '180d') on Angle instances
-    #    raise ValueError('Inclination must be between 0 and 180 degrees, inclusive')
-    kepsqn = tunits.normalizeangle(kepsq, u.rev/2, timeelements)
+    kepsq = quant.make_quantity(values, {name: _keppt[name] for name in values},
+                                isscalar, unitlookup)
+    kepsqn = tunits.normalizeangle(kepsq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES))
     if time is None:
         return kepsqn
     else:
@@ -337,10 +427,16 @@ def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
         (true longitude).
     time : `~astropy.time.Time`, optional
         Epoch; if supplied, returns an ``ElementSetT``.
+
+    All of sma, ex, ey, hx and hy, and exactly one of ml and tl, are
+    required; values are checked as for `kepler`. The longitude is returned
+    in [0°, 360°).
     """
-    isscalar = not hasattr(time, "isscalar") or time.isscalar
-    eqsq = quant.make_quantity(oes, _equpt, isscalar, unitlookup)
-    eqsqn = tunits.normalizeangle(eqsq, u.rev / 2, equtimeelements)
+    oes, isscalar = _element_values(oes, time, _equpt, ["sma", "ex", "ey", "hx", "hy"],
+                                    equtimeelements, "equinoctial", unitlookup)
+    eqsq = quant.make_quantity(oes, {name: _equpt[name] for name in oes}, isscalar,
+                               unitlookup)
+    eqsqn = tunits.normalizeangle(eqsq, 360 * u.deg)
     return ElementSetT(elements=eqsqn, time=time) if time is not None else eqsqn
 
 def isequels(obj, est=True):
@@ -361,10 +457,17 @@ def circular(oes, time=None, unitlookup=tunits.prefunits):
         argument) or tla (true latitude argument).
     time : `~astropy.time.Time`, optional
         Epoch; if supplied, returns an ``ElementSetT``.
+
+    All of sma, cex, cey, inc and raan, and exactly one of mla and tla, are
+    required; values are checked as for `kepler`. ``raan`` and the latitude
+    argument are returned in [0°, 360°); ``inc`` is not wrapped.
     """
-    isscalar = not hasattr(time, "isscalar") or time.isscalar
-    csq = quant.make_quantity(oes, _circpt, isscalar, unitlookup)
-    csqn = tunits.normalizeangle(csq, u.rev / 2, circtimeelements)
+    oes, isscalar = _element_values(oes, time, _circpt,
+                                    ["sma", "cex", "cey", "inc", "raan"],
+                                    circtimeelements, "circular", unitlookup)
+    csq = quant.make_quantity(oes, {name: _circpt[name] for name in oes}, isscalar,
+                              unitlookup)
+    csqn = tunits.normalizeangle(csq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES))
     return ElementSetT(elements=csqn, time=time) if time is not None else csqn
 
 def iscircels(obj, est=True):
