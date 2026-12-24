@@ -315,13 +315,20 @@ tell.tq("1d 2hr 3min"), tell.tc(123456 * u.s)
 # | TDB | Barycentric Dynamical Time: within 2 ms of TT |
 # | UT1 | the Earth's rotation angle, as a time; within 0.9 s of UTC |
 #
-# The same instant in each scale:
+# UT1 follows the Earth's irregular rotation, so it comes from measured Earth
+# orientation data. Tellurion's frame transformations and sidereal time take
+# that data from the files bundled with Tellurion for Orekit, so they need no
+# network access and all agree with each other. Astropy's `Time.ut1` instead
+# downloads its own tables, whose predictions differ slightly, so this
+# tutorial doesn't use it.
+#
+# The same instant in the other scales:
 
 # %%
 print(
     "\n".join(
         f"{scale.upper():4} {getattr(epoch, scale).iso}"
-        for scale in ("utc", "tai", "tt", "tdb", "ut1")
+        for scale in ("utc", "tai", "tt", "tdb")
     )
 )
 
