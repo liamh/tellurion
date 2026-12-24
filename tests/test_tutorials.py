@@ -77,7 +77,10 @@ def test_colab_setup_cell(path):
     """The setup cell is hidden, installs Tellurion in Colab only, and pins."""
     cell = _setup_cell(path)
     assert "remove-cell" in cell.metadata.get("tags", [])
-    expected = [sys.executable, "-m", "pip", "install", "-q", "tellurion"]
+    match = tutorials.INSTALL.search(cell.source)
+    assert match is not None
+    package = "tellurion" + (match.group(1) or "")
+    expected = [sys.executable, "-m", "pip", "install", "-q", package]
     for kwargs in ({"colab_module": True}, {"colab_env": True}):
         run = _run_setup(cell.source, **kwargs)
         run.assert_called_once_with(expected, check=True)
@@ -85,7 +88,24 @@ def test_colab_setup_cell(path):
     # The Colab build pins the install to the released version
     pinned = tutorials.pin(cell.source, "9.8.7")
     run = _run_setup(pinned, colab_env=True)
-    run.assert_called_once_with([*expected[:-1], "tellurion==9.8.7"], check=True)
+    run.assert_called_once_with([*expected[:-1], f"{package}==9.8.7"], check=True)
+
+
+@pytest.mark.parametrize(
+    ("package", "pinned"),
+    [("tellurion", "tellurion==9.8.7"), ("tellurion[hdf5]", "tellurion[hdf5]==9.8.7")],
+)
+def test_pin_keeps_extras(package, pinned):
+    """Pinning keeps the extras a tutorial installs."""
+    source = (
+        f'subprocess.run([sys.executable, "-m", "pip", "install", "-q", "{package}"])'
+    )
+    assert f'"{pinned}"' in tutorials.pin(source, "9.8.7")
+
+
+def test_pin_needs_one_install():
+    with pytest.raises(ValueError, match="one tellurion"):
+        tutorials.pin("print('no install')", "9.8.7")
 
 
 @pytest.mark.tutorials
