@@ -32,6 +32,16 @@ States and elements
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/frames_time.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/frames_time.ipynb>`__
 
+Propagation basics
+------------------
+
+:doc:`tutorials/propagation_basics`
+   Propagate a two-body orbit: give the initial state and times, read the
+   result, choose between direct, callback and ephemeris modes, propagate
+   backward, and select states from the result.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/propagation_basics.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/propagation_basics.ipynb>`__
+
 Propagation
 -----------
 
@@ -55,5 +65,6 @@ Trajectory design
    tutorials/orbital_state
    tutorials/orbital_elements
    tutorials/frames_time
+   tutorials/propagation_basics
    tutorials/stm1
    tutorials/lambert1
