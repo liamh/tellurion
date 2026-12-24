@@ -13,6 +13,9 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- One-step `propagate` propagates backward with every propagator, as it
+  already did for multibody: times may be nonincreasing and at or before the
+  initial epoch, in direct, callback and ephemeris modes, with events (#59).
 - `IntegratorOptions.mean_conversion_damping` sets the damping of Orekit's
   fixed-point conversion from osculating to Brouwer-Lyddane mean elements.
   By default, `None`, the conversion is tried undamped and then with damping

@@ -720,8 +720,9 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     For a new one-step run, pass an initial PVT or element set and a scalar
     or nonempty one-dimensional sequence of times. Times may be relative to
     ``reftime`` (the initial epoch by default) or absolute Astropy times.
-    Earth-orbit times must be nondecreasing and not precede the initial epoch.
-    Multibody times may also be nonincreasing and at or before that epoch. With
+    Times must be monotonic and on one side of the initial epoch:
+    nondecreasing and at or after it, or nonincreasing and at or before it
+    to propagate backward. With
     ``include_init=None`` (default), scalar requests exclude the initial
     state and sequences include it. ``include_init=True`` prepends the
     initial epoch unless already requested; ``False`` does not prepend it.
@@ -897,9 +898,14 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     offsets = (requested - epoch).to_value(u.s)
     if not np.all(np.isfinite(offsets)):
         raise ValueError("reltimes must be finite")
-    if np.any(offsets < -1e-6) or np.any(np.diff(offsets) < 0):
-        raise ValueError(f"{mode} mode requires nondecreasing times at or after the initial epoch")
-    if include_init and offsets[0] > 1e-6:
+    # Forward or backward from the epoch, like multibody propagation
+    forward = bool(np.all(offsets >= -1e-6) and np.all(np.diff(offsets) >= 0))
+    backward = bool(np.all(offsets <= 1e-6) and np.all(np.diff(offsets) <= 0))
+    if not (forward or backward):
+        raise ValueError(
+            f"{mode} mode requires times that are monotonic and on one side of "
+            "the initial epoch")
+    if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
 
     generator = _make_generator(orbit, None)
@@ -907,7 +913,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         generator["event output frame"] = output_frame
         generator["event frame descriptor"] = frame
     detlogs, harvester, compute_pjac = _configure_propagation(
-        events, engine, forceenv, log_altitude=True
+        events, engine, forceenv, log_altitude=True, backward=not forward
     )
     event._register_detectors(detlogs, events, generator)
     initial = (engine.propagate(orbit.getDate()) if propagator == "brouwer-lyddane"
@@ -1025,9 +1031,12 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
     if not terminated and abs(final.getDate().durationFrom(target)) > 1e-6:
         raise RuntimeError("propagator stopped before the requested time without an altitude event")
     end_date = final.getDate()
+    span = end_date.durationFrom(start_date)
+    # Earliest and latest dates of the run, which may go backward
+    low, high = (start_date, end_date) if span >= 0 else (end_date, start_date)
     # Numerical Orekit ephemerides have no interpolator for a zero-length run.
-    bounded = ephgen.getGeneratedEphemeris() if end_date.durationFrom(start_date) > 0 else None
-    if mean_engine is not None and end_date.durationFrom(start_date) > 0:
+    bounded = ephgen.getGeneratedEphemeris() if span != 0 else None
+    if mean_engine is not None and span != 0:
         mean_ephgen = mean_engine.getEphemerisGenerator()
         mean_engine.propagate(end_date)
         mean_bounded = mean_ephgen.getGeneratedEphemeris()
@@ -1059,7 +1068,7 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
         samples = []
         for when in query:
             date = convert._abstime_to_okad(when)
-            if date.durationFrom(start_date) < -1e-6 or date.durationFrom(end_date) > 1e-6:
+            if date.durationFrom(low) < -1e-6 or date.durationFrom(high) > 1e-6:
                 raise ValueError("requested time is outside the ephemeris bounds")
             if abs(date.durationFrom(end_date)) <= 1e-6:
                 sample = final
@@ -1080,9 +1089,11 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
             derivatives=derivatives(samples, sample_times, is_scalar),
         )
 
-    ephemeris = PropagationEphemeris(epoch, end_time, epoch, evaluate)
+    ephemeris = PropagationEphemeris(convert._abstime_from_okad(low),
+                                     convert._abstime_from_okad(high), epoch, evaluate)
+    direction = 1.0 if span >= 0 else -1.0
     reached_count = sum(
-        convert._abstime_to_okad(when).durationFrom(end_date) <= 1e-6
+        direction * convert._abstime_to_okad(when).durationFrom(end_date) <= 1e-6
         for when in requested
     )
     reached = requested[:reached_count]

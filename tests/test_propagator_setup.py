@@ -139,3 +139,101 @@ def test_zero_span_is_rejected_for_integrated_prepare(ell2, propagator):
 def test_zero_span_is_accepted_for_analytical_prepare(ell2, propagator):
     tell.prepare(ell2["pvt"], 0 * u.s, forceenv=tell.setgravity(5, 0),
                  propagator=propagator)
+
+
+# --- Backward one-step propagation -----------------------------------------
+
+SGP4_TLE = ["1 25544U 98067A   24306.50000000  .00001234  00000-0  23456-4 0  9991",
+            "2 25544  51.6436 150.1234 0001234  90.1234 270.0123 15.49567890123456"]
+BACKWARD = [-10, -30, -60] * u.min
+
+
+def _backward_case(propagator, ell2):
+    if propagator == "sgp4":
+        initial = tell.MeanElementSetT({}, tell.abstime("2024-11-01T12:00:00"),
+                                       SGP4_TLE, "SGP4", {})
+        return initial, {"propagator": "sgp4"}
+    degree = 5 if propagator == "brouwer-lyddane" else 4
+    return ell2["pvt"], {"propagator": propagator,
+                         "forceenv": tell.setgravity(degree, 0)}
+
+
+def _by_time(states):
+    return {state.time.isot: state.position_vector.to_value(u.m) for state in states}
+
+
+@pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
+@pytest.mark.parametrize("propagator",
+                         ["keplerian", "numerical", "dsst", "brouwer-lyddane", "sgp4"])
+def test_one_step_propagates_backward_like_prepare(ell2, propagator, mode):
+    initial, options = _backward_case(propagator, ell2)
+    generator = tell.prepare(initial, -60 * u.min, **options)
+    expected = _by_time(tell.propagate(generator, BACKWARD, include_init=False,
+                                       output="pvt"))
+    received = []
+    callback = ((lambda state, derivatives: received.append(state))
+                if mode == "callback" else None)
+    result = tell.propagate(initial, BACKWARD, mode=mode, callback=callback,
+                            include_init=False, output="pvt", **options)
+    states = received if mode == "callback" else list(result.states)
+    # States come in the requested order
+    offsets = [(state.time - result.start_time).to(u.min).value for state in states]
+    np.testing.assert_allclose(offsets, BACKWARD.value, atol=1e-6)
+    for state in states:
+        # Direct numerical stops at each time instead of interpolating: mm
+        np.testing.assert_allclose(state.position_vector.to_value(u.m),
+                                   expected[state.time.isot], rtol=0, atol=0.01)
+    assert result.termination_reason == "completed"
+
+
+def test_backward_ephemeris_bounds_and_queries(ell2):
+    result = tell.propagate(ell2["pvt"], BACKWARD, mode="ephemeris",
+                            forceenv=tell.setgravity(4, 0), propagator="numerical",
+                            include_init=False, output="pvt")
+    trajectory = result.trajectory
+    assert trajectory.start_time < trajectory.end_time
+    assert abs((trajectory.end_time - result.start_time).to_value(u.s)) < 1e-6
+    assert abs((trajectory.start_time - result.start_time).to_value(u.min) + 60) < 1e-6
+    sample = trajectory.at([-45, -5, -60] * u.min).states
+    assert len(sample) == 3
+    with pytest.raises(ValueError, match="outside the ephemeris bounds"):
+        trajectory.at(5 * u.min)
+    with pytest.raises(ValueError, match="outside the ephemeris bounds"):
+        trajectory.at(-61 * u.min)
+
+
+def test_backward_include_init(ell2):
+    result = tell.propagate(ell2["pvt"], BACKWARD, propagator="keplerian",
+                            include_init=True, output="pvt")
+    offsets = (result.states.time - result.start_time).to_value(u.min)
+    np.testing.assert_allclose(offsets, [0, -10, -30, -60], atol=1e-6)
+
+
+@pytest.mark.parametrize("times", [[-10, 10] * u.min, [-30, -10] * u.min,
+                                   [10, -10] * u.min])
+def test_times_on_both_sides_or_unordered_are_rejected(ell2, times):
+    with pytest.raises(ValueError, match="monotonic and on one side"):
+        tell.propagate(ell2["pvt"], times, propagator="keplerian")
+
+
+@pytest.mark.parametrize("propagator", ["keplerian", "numerical"])
+def test_backward_eclipse_events_match_prepare(leo1, propagator):
+    events = {"altitude": 125 * u.km, "eclipse": [True, True], "visibility": []}
+    options = {"propagator": propagator, "forceenv": tell.setgravity(2, 0),
+               "events": events}
+    times = [-20, -40, -60, -80, -100] * u.min
+    generator = tell.prepare(leo1["pvt"], -100 * u.min, output="pvt", **options)
+    expected = tell.propagate(generator, times, include_init=False, output="pvt")
+    result = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt",
+                            **options)
+    # aux holds one space-separated label per row
+    labels = dict(zip(expected.time.isot, expected.aux["eclipse"].split(),
+                      strict=True))
+    actual = dict(zip(result.states.time.isot, result.states.aux["eclipse"].split(),
+                      strict=True))
+    assert actual == labels
+    one_step = result.events["sun transition"].time
+    prepared = generator["sun transition"].time
+    assert one_step.size == prepared.size > 0
+    difference = np.sort(one_step.jd) - np.sort(prepared.jd)
+    assert np.max(np.abs(difference)) * 86400 < 0.1

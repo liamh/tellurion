@@ -62,10 +62,10 @@ instead; direct mode has no reusable trajectory and another one-step call
 must propagate again.
 
 Times may be absolute or relative to the initial epoch (or to ``reftime`` if
-given). For Earth-orbit propagators, supply a scalar or a nonempty
-one-dimensional, nondecreasing sequence at or after the initial epoch.
-Multibody also supports monotonic backwards propagation; see :ref:`multibody`.
-By default, scalar requests exclude the initial
+given). Supply a scalar or a nonempty one-dimensional sequence on one side
+of the initial epoch: nondecreasing and at or after it, or nonincreasing and
+at or before it to propagate backward. This applies to every propagator,
+including multibody. By default, scalar requests exclude the initial
 state and sequence requests include it. Pass ``include_init=True`` or
 ``False`` to override this; ``True`` prepends the initial epoch unless it is
 already the first requested time. A scalar request with ``include_init=False``
@@ -202,7 +202,7 @@ to the first queried time, even for out-of-order queries. No new events are
 detected by querying; event labels are evaluated
 for the queried states and transition records remain in ``result.events``.
 The requested sample times used in the original call must still be
-nondecreasing, even though later queries may be in any order.
+monotonic, even though later queries may be in any order.
 
 **When to prefer ephemeris mode:** Use it when you need states or derivatives
 at additional times after the run, especially for repeated or out-of-order
