@@ -15,6 +15,8 @@ import requests
 _TIMEOUT = 30
 
 userid = ""
+
+
 def gnuserid():
     """The Geonames userid, which is necessary to use the Geonames
     placename server and obtained by going to
@@ -22,12 +24,13 @@ def gnuserid():
     box at bottom. Set environment variable in shell export GEONAMES_USERID=xxxx.
     """
     global userid
-    if userid is None or userid=="":
+    if userid is None or userid == "":
         userid = os.getenv("GEONAMES_USERID")
-    if userid is None or userid=="":
+    if userid is None or userid == "":
         userid = input("Enter your geonames userid: ")
         print(f"Avoid prompting with `export GEONAMES_USERID={userid}` from shell")
     return userid
+
 
 def location(place):
     """Find the location in Geonames from the name."""
@@ -36,16 +39,27 @@ def location(place):
         props = resp.geojson["features"][0]["properties"]
         lat = float(props["lat"])
         lon = float(props["lng"])
-        return [lat, lon, elev(lat, lon), props["address"], props["state"], props["country"]]
+        return [
+            lat,
+            lon,
+            elev(lat, lon),
+            props["address"],
+            props["state"],
+            props["country"],
+        ]
     except (requests.RequestException, KeyError, IndexError, TypeError, ValueError):
         # No match, or the service failed or returned something unexpected
         return None
 
+
 def elev(lat, lon):
     """Find the elevation from the latitude and longitude from opentopodata.org."""
     try:
-        r = requests.get("https://api.opentopodata.org/v1/aster30m",
-                         params={"locations": f"{lat},{lon}"}, timeout=_TIMEOUT)
+        r = requests.get(
+            "https://api.opentopodata.org/v1/aster30m",
+            params={"locations": f"{lat},{lon}"},
+            timeout=_TIMEOUT,
+        )
         data = r.json()
         return data["results"][0]["elevation"]
     except (requests.RequestException, KeyError, IndexError, TypeError, ValueError):

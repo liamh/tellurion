@@ -9,8 +9,7 @@ from importlib import resources
 from pathlib import Path
 
 DATA_URLS = tuple(
-    f"https://gitlab.orekit.org/orekit/orekit-data/-/archive/{b}/"
-    f"orekit-data-{b}.zip"
+    f"https://gitlab.orekit.org/orekit/orekit-data/-/archive/{b}/orekit-data-{b}.zip"
     for b in ("main", "master")
 )
 DATA_URL = DATA_URLS[0]
@@ -98,7 +97,8 @@ def orekit_data_path():
         if not _valid(path):
             raise RuntimeError(
                 f"{ENV_VAR}={env!r} is not an Orekit data directory: it must be "
-                f"a directory containing {' or '.join(_MARKERS)}")
+                f"a directory containing {' or '.join(_MARKERS)}"
+            )
         return path
     bundled = bundled_data_path()
     if bundled is not None:

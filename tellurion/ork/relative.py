@@ -58,7 +58,7 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
 
     Examples
     --------
-    >>> rel = tell.ntw(pvt_b, pvt_a)           # doctest: +SKIP
+    >>> rel = tell.ntw(pvt_b, pvt_a)  # doctest: +SKIP
     >>> rel = tell.ntw(pvt_b, pvt_a, tell.siunits)  # doctest: +SKIP
     """
     rf = _relframe(LOFType.NTW, relsc, refsc, unitlookup)
@@ -106,7 +106,6 @@ def lvlh(relsc, refsc, unitlookup=units.prefunits):
     rf.name = "LVLH"
     rf.frame = _relative_frame_descriptor(refsc, "LVLH")
     return rf
-
 
 
 def inv_ntw(relpvt, refsc):
@@ -184,13 +183,15 @@ def _check_epochs(dates, references):
         raise ValueError(
             f"the secondary has {len(dates)} state(s) and the reference "
             f"{len(references)}; they must be paired one to one at the same "
-            "epochs (propagate the reference to the secondary's times)")
+            "epochs (propagate the reference to the secondary's times)"
+        )
     for index, (date, reference) in enumerate(zip(dates, references, strict=True)):
         if abs(date.durationFrom(reference.getDate())) > _EPOCH_TOLERANCE:
             raise ValueError(
                 f"the epochs of state {index} differ by "
                 f"{date.durationFrom(reference.getDate()):.6g} s; the secondary "
-                "and reference must be at the same epochs")
+                "and reference must be at the same epochs"
+            )
 
 
 def _local_transform(frame, reference):
@@ -199,8 +200,9 @@ def _local_transform(frame, reference):
     local = LofOffset(reference.getFrame(), frame)
     converted = SpacecraftState(
         reference.getOrbit(),
-        local.getAttitude(reference.getOrbit(), reference.getDate(),
-                          reference.getFrame()),
+        local.getAttitude(
+            reference.getOrbit(), reference.getDate(), reference.getFrame()
+        ),
     )
     return converted.toTransform()
 
@@ -211,7 +213,8 @@ def _relframe(frame, relsc, refsc, unitlookup=units.prefunits):
     _check_epochs([state.getDate() for state in secondaries], references)
     relative = [
         _local_transform(frame, reference).transformPVCoordinates(
-            secondary.getPVCoordinates(reference.getFrame()))
+            secondary.getPVCoordinates(reference.getFrame())
+        )
         for secondary, reference in zip(secondaries, references, strict=True)
     ]
     if secondary_scalar and reference_scalar:
@@ -228,13 +231,19 @@ def _check_local_frame(relpvt, frame):
     if descriptor is None:
         return
     expected = _LOCAL_AXES[frame]
-    if (descriptor.kind is not FrameKind.LOCAL_ORBITAL
-            or descriptor.axes.casefold() != expected.casefold()):
-        axes = descriptor.axes if descriptor.kind is FrameKind.LOCAL_ORBITAL \
+    if (
+        descriptor.kind is not FrameKind.LOCAL_ORBITAL
+        or descriptor.axes.casefold() != expected.casefold()
+    ):
+        axes = (
+            descriptor.axes
+            if descriptor.kind is FrameKind.LOCAL_ORBITAL
             else f"{descriptor.axes} ({descriptor.kind.value})"
+        )
         raise ValueError(
             f"relpvt is in {axes} axes, not {expected}; use the inverse that "
-            "matches the function that produced it")
+            "matches the function that produced it"
+        )
 
 
 def _inv_relframe(frame, relpvt, refsc):
@@ -245,15 +254,20 @@ def _inv_relframe(frame, relpvt, refsc):
     _check_local_frame(relpvt, frame)
     references, reference_scalar = _states(refsc)
     relatives = [relpvt] if relpvt.isscalar else [relpvt[i] for i in range(len(relpvt))]
-    _check_epochs([convert._abstime_to_okad(state.time) for state in relatives],
-                  references)
+    _check_epochs(
+        [convert._abstime_to_okad(state.time) for state in relatives], references
+    )
     inertial = []
     for relative, reference in zip(relatives, references, strict=True):
         # _relframe is inertial -> local; this is the inverse
-        pv = _local_transform(frame, reference).getInverse().transformPVCoordinates(
-            convert._tspvc(relative))
-        orbit = CartesianOrbit(pv, reference.getFrame(), reference.getDate(),
-                               reference.getOrbit().getMu())
+        pv = (
+            _local_transform(frame, reference)
+            .getInverse()
+            .transformPVCoordinates(convert._tspvc(relative))
+        )
+        orbit = CartesianOrbit(
+            pv, reference.getFrame(), reference.getDate(), reference.getOrbit().getMu()
+        )
         inertial.append(SpacecraftState(orbit))
     scalar = relpvt.isscalar and reference_scalar
     result = convert._pvt(inertial[0] if scalar else inertial)

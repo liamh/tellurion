@@ -16,17 +16,18 @@ Requires stclient to be configured in your IPython startup script:
 
 Or set it up directly here before running.
 """
+
 import pathlib
 
 from fsc.hdf5_io import save
 
 import tellurion as tell
 
-DATA_DIR = pathlib.Path(__file__).parent / 'data'
+DATA_DIR = pathlib.Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
-FIXTURE_FILE = DATA_DIR / 'spacetrack_fixtures.h5'
+FIXTURE_FILE = DATA_DIR / "spacetrack_fixtures.h5"
 
-SATNUMS = [41335, 25544]   # Sentinel-3A, ISS
+SATNUMS = [41335, 25544]  # Sentinel-3A, ISS
 
 # Uncomment and fill in if not using the IPython startup script:
 # stclient = st.SpaceTrackClient(identity="myemail@example.com", password="mypw")

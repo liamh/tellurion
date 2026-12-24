@@ -121,12 +121,19 @@ def _lambert_frame(descriptor, name, forceenv):
     frame = None
     if descriptor is not None and descriptor.kind is FrameKind.INERTIAL:
         frame = resolve_orekit_frame(descriptor)
-    if (frame is None or not frame.isPseudoInertial()
-            or not _same_origin(frame, forceenv.celestial_frame)):
-        axes = "unknown" if descriptor is None else \
-            f"{descriptor.origin} {descriptor.axes}"
+    if (
+        frame is None
+        or not frame.isPseudoInertial()
+        or not _same_origin(frame, forceenv.celestial_frame)
+    ):
+        axes = (
+            "unknown"
+            if descriptor is None
+            else f"{descriptor.origin} {descriptor.axes}"
+        )
         raise ValueError(
             f"{name} must be in an Earth-centered inertial frame, such as "
             f"EME2000 or GCRF, not {axes}; transform it with "
-            "tell.transform_state first")
+            "tell.transform_state first"
+        )
     return frame

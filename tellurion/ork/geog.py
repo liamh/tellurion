@@ -51,8 +51,11 @@ def _geoid_field():
 @cache
 def _geoid(earth_model):
     itrf = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
-    ellipsoid = (ReferenceEllipsoid.getWgs84(itrf) if earth_model == "wgs84"
-                 else ReferenceEllipsoid.getIers2010(itrf))
+    ellipsoid = (
+        ReferenceEllipsoid.getWgs84(itrf)
+        if earth_model == "wgs84"
+        else ReferenceEllipsoid.getIers2010(itrf)
+    )
     return Geoid(_geoid_field(), ellipsoid)
 
 
@@ -71,15 +74,19 @@ def geoid_height(coordinates, *, earth_model=DEFAULT_EARTH_MODEL):
     tide-free, at J2000. It agrees with EGM96 to about 1 m, which is also
     the typical offset between national sea-level datums and a global geoid.
     """
-    if (not isinstance(coordinates, u.Quantity) or coordinates.dtype.names is None
-            or set(coordinates.dtype.names) != {"latitude", "longitude", "altitude"}):
+    if (
+        not isinstance(coordinates, u.Quantity)
+        or coordinates.dtype.names is None
+        or set(coordinates.dtype.names) != {"latitude", "longitude", "altitude"}
+    ):
         raise ValueError("coordinates must be an LLA structured quantity")
     geoid = _geoid(normalize_earth_model(earth_model))
     latitude = np.asarray(coordinates["latitude"].to_value(u.rad), dtype=float)
     longitude = np.asarray(coordinates["longitude"].to_value(u.rad), dtype=float)
     undulation = np.vectorize(
-        lambda lat, lon: geoid.getUndulation(float(lat), float(lon),
-                                             AbsoluteDate.J2000_EPOCH),
+        lambda lat, lon: geoid.getUndulation(
+            float(lat), float(lon), AbsoluteDate.J2000_EPOCH
+        ),
         otypes=[float],
     )(latitude, longitude)
     return undulation * u.m
@@ -141,21 +148,26 @@ def _geodetic_point(station, earth):
     location = _require_station(station).location
     if isinstance(location, coord.EarthLocation):
         xyz = [q.to_value(u.m) for q in location.to_geocentric()]
-        return earth.transform(Vector3D(*xyz), earth.getBodyFrame(),
-                               AbsoluteDate.ARBITRARY_EPOCH)
+        return earth.transform(
+            Vector3D(*xyz), earth.getBodyFrame(), AbsoluteDate.ARBITRARY_EPOCH
+        )
     altitude = float(location["altitude"].to_value(u.m))
     if station.height == "orthometric":
-        altitude += float(geoid_height(location, earth_model=_earth_model_of(earth))
-                          .to_value(u.m))
-    return GeodeticPoint(float(location["latitude"].to_value(u.rad)),
-                         float(location["longitude"].to_value(u.rad)),
-                         altitude)
+        altitude += float(
+            geoid_height(location, earth_model=_earth_model_of(earth)).to_value(u.m)
+        )
+    return GeodeticPoint(
+        float(location["latitude"].to_value(u.rad)),
+        float(location["longitude"].to_value(u.rad)),
+        altitude,
+    )
 
 
 def _topoframe(station, forceenv=force.deffe):
     forceenv = force._view_environment(forceenv)
-    return TopocentricFrame(forceenv.earth, _geodetic_point(station, forceenv.earth),
-                            station.name)
+    return TopocentricFrame(
+        forceenv.earth, _geodetic_point(station, forceenv.earth), station.name
+    )
 
 
 def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe):
@@ -175,7 +187,9 @@ def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe)
     return ret
 
 
-def observation_to_position(observation, unitlookup=units.prefunits, forceenv=force.deffe):
+def observation_to_position(
+    observation, unitlookup=units.prefunits, forceenv=force.deffe
+):
     """Convert azimuth, elevation and range observations to positions.
 
     The result is a scalar or series `~tellurion.PositionT` in the
@@ -192,12 +206,15 @@ def observation_to_position(observation, unitlookup=units.prefunits, forceenv=fo
     if not {"azim", "elev"}.issubset(aerork.dtype.names):
         raise ValueError("azimuth and elevation are required to compute a position")
     azimuth, elevation, distance = np.broadcast_arrays(
-        aerork["azim"].to_value(u.rad), aerork["elev"].to_value(u.rad),
+        aerork["azim"].to_value(u.rad),
+        aerork["elev"].to_value(u.rad),
         aerork["range"].to_value(u.m),
     )
     shape = () if observation.time.isscalar else observation.time.shape
     if len(shape) > 1 or (shape and shape[0] == 0):
-        raise ValueError("observation times must be scalar or a nonempty one-dimensional series")
+        raise ValueError(
+            "observation times must be scalar or a nonempty one-dimensional series"
+        )
     try:
         azimuth, elevation, distance = (
             np.broadcast_to(value, shape) for value in (azimuth, elevation, distance)
@@ -207,21 +224,32 @@ def observation_to_position(observation, unitlookup=units.prefunits, forceenv=fo
 
     def position(az, el, rng, time):
         horizontal = rng * np.cos(el)
-        local = Vector3D(float(horizontal * np.sin(az)),
-                         float(horizontal * np.cos(az)), float(rng * np.sin(el)))
-        transform = tf.getTransformTo(forceenv.celestial_frame,
-                                      convert._abstime_to_okad(time))
+        local = Vector3D(
+            float(horizontal * np.sin(az)),
+            float(horizontal * np.cos(az)),
+            float(rng * np.sin(el)),
+        )
+        transform = tf.getTransformTo(
+            forceenv.celestial_frame, convert._abstime_to_okad(time)
+        )
         return np.array(transform.transformPosition(local).toArray())
 
     if observation.time.isscalar:
         xyz = position(azimuth, elevation, distance, observation.time)
     else:
-        xyz = np.array([position(az, el, rng, time) for az, el, rng, time in
-                        zip(azimuth, elevation, distance, observation.time,
-                            strict=True)])
-    return PositionT(time=observation.time,
-                     cartesian=quant.change_units(xyz * u.m, unitlookup),
-                     frame=frame.describe_orekit_frame(forceenv.celestial_frame))
+        xyz = np.array(
+            [
+                position(az, el, rng, time)
+                for az, el, rng, time in zip(
+                    azimuth, elevation, distance, observation.time, strict=True
+                )
+            ]
+        )
+    return PositionT(
+        time=observation.time,
+        cartesian=quant.change_units(xyz * u.m, unitlookup),
+        frame=frame.describe_orekit_frame(forceenv.celestial_frame),
+    )
 
 
 def state_to_observation(state, station, forceenv=force.deffe):
@@ -236,8 +264,11 @@ def state_to_observation(state, station, forceenv=force.deffe):
     _require_station(station)
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(station, forceenv)
-    cf = (frame.resolve_orekit_frame(state.frame) if state.frame is not None
-          else forceenv.celestial_frame)
+    cf = (
+        frame.resolve_orekit_frame(state.frame)
+        if state.frame is not None
+        else forceenv.celestial_frame
+    )
 
     def aer(postime):
         if postime.isscalar:

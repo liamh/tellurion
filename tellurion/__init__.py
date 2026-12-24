@@ -157,6 +157,7 @@ def _ork_attr(name):
             _raise_orekit_runtime_error(exc)
         raise
     if callable(value):
+
         @wraps(value)
         def _wrapped(*args, **kwargs):
             try:
@@ -165,6 +166,7 @@ def _ork_attr(name):
                 if _is_missing_orekit_bridge_error(exc) or _is_orekit_init_error(exc):
                     _raise_orekit_runtime_error(exc)
                 raise
+
         return _wrapped
     return value
 
@@ -217,21 +219,26 @@ def transform_pvt(*args, **kwargs):
     """Transform a PVT state or series to a supported frame."""
     return _ork_attr("transform_pvt")(*args, **kwargs)
 
+
 def transform_state(*args, **kwargs):
     """Transform a position or position-velocity state to a supported frame."""
     return _ork_attr("transform_state")(*args, **kwargs)
+
 
 def state_to_observation(*args, **kwargs):
     """Compute a ground-station observation of a position or state."""
     return _ork_attr("state_to_observation")(*args, **kwargs)
 
+
 def geoid_height(*args, **kwargs):
     """Height of the geoid above the Earth-model ellipsoid at LLA points."""
     return _ork_attr("geoid_height")(*args, **kwargs)
 
+
 def site_state(*args, **kwargs):
     """Compute a ground station's position and velocity in a celestial frame."""
     return _ork_attr("site_state")(*args, **kwargs)
+
 
 def observation_to_position(*args, **kwargs):
     """Compute a position from a ground-station observation with range."""
@@ -421,8 +428,12 @@ __all__ = [
     "vstack",
 ]
 
-__all__ += [_name for _name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5")
-            if hasattr(_core, _name)]
+__all__ += [
+    _name
+    for _name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5")
+    if hasattr(_core, _name)
+]
+
 
 class _SourceDefault:
     """A default value shown as it is written in the source, e.g. ``force.deffe``."""
@@ -444,15 +455,21 @@ def _module_constants(tree):
     """
     constants = {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
-                and isinstance(node.targets[0], ast.Name):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
             try:
                 constants[node.targets[0].id] = ast.literal_eval(node.value)
             except (ValueError, SyntaxError):
                 pass
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 \
-                and node.module in sys.modules \
-                and not node.module.startswith("tellurion.ork"):
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module in sys.modules
+            and not node.module.startswith("tellurion.ork")
+        ):
             for alias in node.names:
                 # vars(), not getattr: a module __getattr__ could import more
                 value = vars(sys.modules[node.module]).get(alias.name)
@@ -479,8 +496,11 @@ def _signature_from_source(function, constants):
     Parameter = inspect.Parameter
 
     def parameter(argument, kind, default=Parameter.empty):
-        annotation = (Parameter.empty if argument.annotation is None
-                      else _SourceDefault(ast.unparse(argument.annotation)))
+        annotation = (
+            Parameter.empty
+            if argument.annotation is None
+            else _SourceDefault(ast.unparse(argument.annotation))
+        )
         return Parameter(argument.arg, kind, default=default, annotation=annotation)
 
     positional = arguments.posonlyargs + arguments.args
@@ -488,21 +508,30 @@ def _signature_from_source(function, constants):
     defaults = [Parameter.empty] * (len(positional) - len(defaults)) + defaults
     positional_only = len(arguments.posonlyargs)
     parameters = [
-        parameter(argument,
-                  Parameter.POSITIONAL_ONLY if index < positional_only
-                  else Parameter.POSITIONAL_OR_KEYWORD,
-                  default)
-        for index, (argument, default)
-        in enumerate(zip(positional, defaults, strict=True))
+        parameter(
+            argument,
+            Parameter.POSITIONAL_ONLY
+            if index < positional_only
+            else Parameter.POSITIONAL_OR_KEYWORD,
+            default,
+        )
+        for index, (argument, default) in enumerate(
+            zip(positional, defaults, strict=True)
+        )
     ]
     if arguments.vararg is not None:
         parameters.append(parameter(arguments.vararg, Parameter.VAR_POSITIONAL))
     keyword_only = zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
     for argument, default in keyword_only:
-        parameters.append(parameter(
-            argument, Parameter.KEYWORD_ONLY,
-            Parameter.empty if default is None
-            else _default_from_source(default, constants)))
+        parameters.append(
+            parameter(
+                argument,
+                Parameter.KEYWORD_ONLY,
+                Parameter.empty
+                if default is None
+                else _default_from_source(default, constants),
+            )
+        )
     if arguments.kwarg is not None:
         parameters.append(parameter(arguments.kwarg, Parameter.VAR_KEYWORD))
     return inspect.Signature(parameters)
@@ -538,12 +567,18 @@ def _sync_wrappers_from_ork():
                 trees[module] = (tree, _module_constants(tree))
             tree, constants = trees[module]
             functions = (ast.FunctionDef, ast.AsyncFunctionDef)
-            function = next((node for node in tree.body
-                             if isinstance(node, functions) and node.name == name),
-                            None)
+            function = next(
+                (
+                    node
+                    for node in tree.body
+                    if isinstance(node, functions) and node.name == name
+                ),
+                None,
+            )
             if function is not None:
-                wrapper.__doc__ = (ast.get_docstring(function, clean=False)
-                                   or wrapper.__doc__)
+                wrapper.__doc__ = (
+                    ast.get_docstring(function, clean=False) or wrapper.__doc__
+                )
                 wrapper.__signature__ = _signature_from_source(function, constants)
                 break
 

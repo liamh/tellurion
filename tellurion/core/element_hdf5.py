@@ -7,11 +7,11 @@ astropy_hdf5io to enable serialization.
 
 Example
 -------
->>> import astropy_hdf5io                   # registers astropy serializers
->>> import tellurion.core.element_hdf5      # registers ElementSetT serializer
+>>> import astropy_hdf5io  # registers astropy serializers
+>>> import tellurion.core.element_hdf5  # registers ElementSetT serializer
 >>> from fsc.hdf5_io import save, load
->>> save(my_element_set, 'orbit.hdf5')
->>> loaded = load('orbit.hdf5')
+>>> save(my_element_set, "orbit.hdf5")
+>>> loaded = load("orbit.hdf5")
 """
 
 import astropy.units as u
@@ -24,6 +24,7 @@ from tellurion.core.element import ElementSetT
 ##################################################
 #### HDF5 Support for ElementSetT            ####
 ##################################################
+
 
 def _element_set_t_to_hdf5(self, hdf5_handle):
     """
@@ -94,7 +95,6 @@ class _ElementSetTDeserializer:
             fld_grp = els_grp[name]
             fields[name] = np.asarray(fld_grp["value"][()], dtype=float)
             units[name] = u.Unit(fld_grp.attrs["unit"])
-
 
         els = quant.make_quantity(fields, units, t.isscalar)
 

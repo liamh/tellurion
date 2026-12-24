@@ -24,16 +24,26 @@ def test_spherical_coordinates_need_three_components():
 
 def test_spherical_default_labels_are_not_shared():
     first = pvhelper._sphericalpv([1 * u.deg, 2 * u.deg, 3 * u.km])
-    second = pvhelper._sphericalpv([4 * u.deg, 5 * u.deg, 6 * u.km],
-                                   [1 * u.deg / u.s, 2 * u.deg / u.s, 3 * u.km / u.s])
+    second = pvhelper._sphericalpv(
+        [4 * u.deg, 5 * u.deg, 6 * u.km],
+        [1 * u.deg / u.s, 2 * u.deg / u.s, 3 * u.km / u.s],
+    )
     assert first.dtype.names == ("rtasc", "decl", "distance")
-    assert second.dtype.names == ("rtasc", "decl", "distance",
-                                  "rtasc_r", "decl_r", "distance_r")
+    assert second.dtype.names == (
+        "rtasc",
+        "decl",
+        "distance",
+        "rtasc_r",
+        "decl_r",
+        "distance_r",
+    )
 
 
 def test_orekit_available_does_not_hide_unexpected_errors():
-    with mock.patch.object(tell, "_import_module", side_effect=KeyError("bug")), \
-            pytest.raises(KeyError):
+    with (
+        mock.patch.object(tell, "_import_module", side_effect=KeyError("bug")),
+        pytest.raises(KeyError),
+    ):
         tell.orekit_available()
     with mock.patch.object(tell, "_import_module", side_effect=ImportError):
         assert tell.orekit_available() in (True, False)

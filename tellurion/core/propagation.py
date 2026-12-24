@@ -77,7 +77,9 @@ class PropagationEphemeris:
     start_time: Time
     end_time: Time
     epoch: Time
-    _evaluate: Callable[[object, str], PropagationSample] = field(repr=False, compare=False)
+    _evaluate: Callable[[object, str], PropagationSample] = field(
+        repr=False, compare=False
+    )
 
     def at(self, times, output="pvt"):
         """Evaluate the trajectory and its requested derivatives.
@@ -145,7 +147,9 @@ class PropagationResult:
     derivatives: PropagationDerivatives | None
     final_derivatives: PropagationDerivatives | None
     trajectory: PropagationEphemeris | None = None
-    _sample_pvt: PositionVelocityT | None = field(default=None, repr=False, compare=False)
+    _sample_pvt: PositionVelocityT | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def pvt(self):
         """Return reached samples as a PVT, or raise if none were retained."""
@@ -153,9 +157,15 @@ class PropagationResult:
             raise ValueError("no sampled states are retained in this result")
         return self._sample_pvt
 
-    def ephemeris(self, elapsed=True, reftime="epoch", coordinate_type="cartesian",
-                  columnnames=None, components=None,
-                  pvformats=(pvhelper._pos_format, pvhelper._vel_format)):
+    def ephemeris(
+        self,
+        elapsed=True,
+        reftime="epoch",
+        coordinate_type="cartesian",
+        columnnames=None,
+        components=None,
+        pvformats=(pvhelper._pos_format, pvhelper._vel_format),
+    ):
         """Convert reached samples to a table, using PVT ephemeris options.
 
         A scalar sample produces a one-row table. No table is cached, so
@@ -163,13 +173,17 @@ class PropagationResult:
         """
         pvt = _as_series(self.pvt())
         table = pvt.ephemeris(
-            elapsed=elapsed, reftime=None if reftime == "epoch" else reftime,
+            elapsed=elapsed,
+            reftime=None if reftime == "epoch" else reftime,
             coordinate_type=coordinate_type,
-            columnnames=columnnames, components=components, pvformats=pvformats,
+            columnnames=columnnames,
+            components=components,
+            pvformats=pvformats,
         )
         if reftime == "epoch":
-            table.add_column((pvt.time - pvt.time[0]).quantity_str,
-                             index=1, name="from epoch")
+            table.add_column(
+                (pvt.time - pvt.time[0]).quantity_str, index=1, name="from epoch"
+            )
         return table
 
 
@@ -178,8 +192,10 @@ def _as_series(pvt):
     if not pvt.isscalar:
         return pvt
     series = PositionVelocityT(
-        time=Time([pvt.time]), cartesian=pvt.cartesian.reshape(1),
-        frame=pvt.frame, aux={key: [value] for key, value in pvt.aux.items()},
+        time=Time([pvt.time]),
+        cartesian=pvt.cartesian.reshape(1),
+        frame=pvt.frame,
+        aux={key: [value] for key, value in pvt.aux.items()},
     )
     if hasattr(pvt, "name"):
         series.name = pvt.name

@@ -26,7 +26,7 @@ _ALTITUDE_MAX_CHECK = 60.0
 def _make_evdet(propagator, detector, continue_prop=True):
     """Make an event detector and add it to the propagator"""
     logger = EventsLogger()
-    if continue_prop: # Continue propagating even after first event is detected
+    if continue_prop:  # Continue propagating even after first event is detected
         handled = detector.withHandler(ContinueOnEvent())
     else:
         handled = detector.withHandler()
@@ -34,8 +34,15 @@ def _make_evdet(propagator, detector, continue_prop=True):
     propagator.addEventDetector(loggeddet)
     return logger
 
-def _event_transition_table(loggers, column_label, state_labels, reftime="epoch",
-                            output_frame=None, frame_descriptor=None):
+
+def _event_transition_table(
+    loggers,
+    column_label,
+    state_labels,
+    reftime="epoch",
+    output_frame=None,
+    frame_descriptor=None,
+):
     """Create an ephemeris PVT with the event added to the aux dict"""
 
     def transition_pairs(string):
@@ -58,7 +65,8 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
             states = [ev.getState() for ev in loggedevents]
             if output_frame is not None:
                 states = [
-                    state.getPVCoordinates(output_frame) if state.isOrbitDefined()
+                    state.getPVCoordinates(output_frame)
+                    if state.isOrbitDefined()
                     else TimeStampedPVCoordinates(
                         state.getDate(),
                         state.getAbsPVA().getPosition(state.getDate(), output_frame),
@@ -69,8 +77,12 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
             pvt = convert._pvt(states)
             if frame_descriptor is not None:
                 pvt.frame = frame_descriptor
-            pvt.aux = {column_label: [inc_dec_labels[0] if ev.isIncreasing()
-                                      else inc_dec_labels[1] for ev in loggedevents]}
+            pvt.aux = {
+                column_label: [
+                    inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
+                    for ev in loggedevents
+                ]
+            }
             return pvt
 
     # Absent loggers (e.g. umbra when only penumbra is detected) have no
@@ -79,13 +91,14 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
     if loggers:
         trprs = transition_pairs(state_labels)
         pvtlist = []
-        for (lg, idl) in zip(loggers, trprs, strict=True):
+        for lg, idl in zip(loggers, trprs, strict=True):
             pvtl = _pvt_from_logger(lg, column_label, idl)
             if pvtl is not None:
                 pvtlist.append(pvtl)
         if pvtlist:
             return _as_series(pvtlist[0].merge(pvtlist[1:]))
 
+
 def _label_positive_count(detectors, labels):
     """Determine the appropriate event label by the number of positive counts among the detectors."""
-    return(labels[sum(1 for x in detectors if x is not None and x > 0.0)])
+    return labels[sum(1 for x in detectors if x is not None and x > 0.0)]

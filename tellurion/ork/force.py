@@ -304,7 +304,8 @@ def _add_drag(force, options):
     area = _drag_driver(df, DragSensitive.GLOBAL_DRAG_FACTOR)
     area.setSelected(options.area_selected)
     _drag_driver(df, DragSensitive.DRAG_COEFFICIENT).setSelected(
-        options.coefficient_selected)
+        options.coefficient_selected
+    )
     return replace(
         force,
         drag_area=da,

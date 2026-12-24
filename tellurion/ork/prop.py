@@ -177,8 +177,16 @@ def prepare(
             raise ValueError("point-mass bodies require the multibody propagator")
         propagator = "multibody"
     if propagator == "multibody":
-        return multibody._prepare(initstate, proptime, forceenv, events,
-                                  state_type, integrator_options, output, reftime)
+        return multibody._prepare(
+            initstate,
+            proptime,
+            forceenv,
+            events,
+            state_type,
+            integrator_options,
+            output,
+            reftime,
+        )
     events = event._event_options(events, defev["altitude"])
     forceenv = force._resolve_environment(forceenv)
     _check_proptime(proptime)
@@ -206,7 +214,13 @@ def prepare(
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
     if propagator in ("dsst", "brouwer-lyddane"):
         generator = propagator_func(
-            initstate, proptime, events, forceenv, reftime, output, selected_type,
+            initstate,
+            proptime,
+            events,
+            forceenv,
+            reftime,
+            output,
+            selected_type,
             integrator_options,
         )
     elif propagator == "numerical":
@@ -214,7 +228,9 @@ def prepare(
             initstate, proptime, events, forceenv, reftime, output, integrator_options
         )
     else:
-        generator = propagator_func(initstate, proptime, events, forceenv, reftime, output)
+        generator = propagator_func(
+            initstate, proptime, events, forceenv, reftime, output
+        )
     generator["state_type"] = selected_type
     if integrator_options is not None:
         generator["integrator_options"] = integrator_options
@@ -251,14 +267,17 @@ def _check_environment(propagator, forceenv):
         raise ValueError(
             f"the {propagator} propagator needs a gravity field: use "
             "setgravity(degree, order), or propagator='keplerian' for "
-            "two-body motion")
-    if propagator == "brouwer-lyddane" and (degree_order is None
-                                            or degree_order[0] < 5):
+            "two-body motion"
+        )
+    if propagator == "brouwer-lyddane" and (
+        degree_order is None or degree_order[0] < 5
+    ):
         degree = "none" if degree_order is None else f"degree {degree_order[0]}"
         raise ValueError(
             "the Brouwer-Lyddane propagator uses zonal harmonics J2 to J5 and "
             f"needs a gravity field of degree 5 or more, e.g. setgravity(5, 0); "
-            f"this environment has {degree}")
+            f"this environment has {degree}"
+        )
 
 
 def _proptime_end(proptime, reference):
@@ -273,8 +292,9 @@ def _proptime_end(proptime, reference):
         raise TypeError("proptime is required")
     if isinstance(proptime, u.Quantity) and not proptime.unit.is_equivalent(u.s):
         raise ValueError(f"proptime must have time units, not {proptime.unit}")
-    if isinstance(proptime, (u.Quantity, numbers.Real)) \
-            and not isinstance(proptime, bool):
+    if isinstance(proptime, (u.Quantity, numbers.Real)) and not isinstance(
+        proptime, bool
+    ):
         value = np.asarray(getattr(proptime, "value", proptime))
         if not np.all(np.isfinite(value)):
             raise ValueError("proptime must be finite")
@@ -306,11 +326,14 @@ def _check_derivatives(propagator, events, forceenv):
         events.get("stm") or force.compute_drag_pjac(forceenv)
     ):
         raise ValueError(
-            f"derivatives are not supported for the {propagator} propagator")
-    if propagator in ("keplerian", "brouwer-lyddane") \
-            and force.compute_drag_pjac(forceenv):
+            f"derivatives are not supported for the {propagator} propagator"
+        )
+    if propagator in ("keplerian", "brouwer-lyddane") and force.compute_drag_pjac(
+        forceenv
+    ):
         raise ValueError(
-            f"drag parameter derivatives are not supported for {propagator}")
+            f"drag parameter derivatives are not supported for {propagator}"
+        )
 
 
 def _select_propagator(initstate, forceenv):
@@ -338,16 +361,16 @@ def SGP4prep(meanels, proptime, events, forceenv, reftime, output):
     tle, propagator = _build_sgp4(meanels)
     generator = _make_generator(
         tle,
-        lambda propto: propagator.getPVCoordinates(
-            propto, forceenv.celestial_frame
-        ),
+        lambda propto: propagator.getPVCoordinates(propto, forceenv.celestial_frame),
     )
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
 
     def query(source):
         return lambda propto: source.getPVCoordinates(propto, forceenv.celestial_frame)
-    _additional(events, propagator, generator, proptime, forceenv, reftime, output,
-                query)
+
+    _additional(
+        events, propagator, generator, proptime, forceenv, reftime, output, query
+    )
     return generator
 
 
@@ -374,6 +397,7 @@ def _convert_to_orbit(state, forceenv):
             "ElementSetT, or PositionVelocityT objects"
         )
     return conv
+
 
 def _cartorb(pvt, forceenv):
     """Convert the PositionVelocityT state to an Orekit CartesianOrbit"""
@@ -418,11 +442,18 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
     provider = forceenv.gravity_unnormalized
     harmonics = provider.onDate(ork0.getDate())
     zonal = [harmonics.getUnnormalizedCnm(degree, 0) for degree in range(2, 6)]
+
     def build(converter):
         return BrouwerLyddanePropagator(
-            ork0, FrameAlignedProvider.of(ork0.getFrame()), Propagator.DEFAULT_MASS,
-            provider.getAe(), provider.getMu(), *zonal,
-            PropagationType.OSCULATING, m2, converter,
+            ork0,
+            FrameAlignedProvider.of(ork0.getFrame()),
+            Propagator.DEFAULT_MASS,
+            provider.getAe(),
+            provider.getMu(),
+            *zonal,
+            PropagationType.OSCULATING,
+            m2,
+            converter,
         )
 
     propagator = _with_mean_conversion(options, build)
@@ -443,16 +474,23 @@ def _with_mean_conversion(options, build):
     the options select, retrying with damping if an undamped conversion
     fails and the damping was not chosen.
     """
-    dampings = ((1.0, _FALLBACK_DAMPING) if options.mean_conversion_damping is None
-                else (options.mean_conversion_damping,))
+    dampings = (
+        (1.0, _FALLBACK_DAMPING)
+        if options.mean_conversion_damping is None
+        else (options.mean_conversion_damping,)
+    )
     for attempt, damping in enumerate(dampings, 1):
-        converter = FixedPointConverter(options.mean_conversion_tolerance,
-                                        options.mean_conversion_max_iterations, damping)
+        converter = FixedPointConverter(
+            options.mean_conversion_tolerance,
+            options.mean_conversion_max_iterations,
+            damping,
+        )
         try:
             return build(converter)
         except OrekitException as exc:
             if not exc.getSpecifier().equals(
-                    OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS):
+                OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
+            ):
                 raise
             if attempt == len(dampings):
                 tried = " and ".join(f"{value:g}" for value in dampings)
@@ -464,7 +502,8 @@ def _with_mean_conversion(options, build):
                     "IntegratorOptions.mean_conversion_max_iterations (e.g. to "
                     "2000), then a smaller mean_conversion_damping such as 0.25 "
                     "with a tighter mean_conversion_tolerance; otherwise use the "
-                    "numerical or DSST propagator") from exc
+                    "numerical or DSST propagator"
+                ) from exc
 
 
 def _check_bl_stm_conversion(propagator, forceenv):
@@ -476,13 +515,18 @@ def _check_bl_stm_conversion(propagator, forceenv):
     a clear error before propagation rather than an Orekit one during it.
     """
     orbit = propagator.getInitialState().getOrbit()
-    converter = FixedPointConverter(BrouwerLyddanePropagator.EPSILON_DEFAULT,
-                                    BrouwerLyddanePropagator.MAX_ITERATIONS_DEFAULT,
-                                    1.0)
+    converter = FixedPointConverter(
+        BrouwerLyddanePropagator.EPSILON_DEFAULT,
+        BrouwerLyddanePropagator.MAX_ITERATIONS_DEFAULT,
+        1.0,
+    )
     try:
         BrouwerLyddanePropagator.computeMeanOrbit(
-            orbit, force._view_environment(forceenv).gravity_unnormalized, 0.0,
-            converter)
+            orbit,
+            force._view_environment(forceenv).gravity_unnormalized,
+            0.0,
+            converter,
+        )
     except OrekitException as exc:
         unconverged = OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
         if not exc.getSpecifier().equals(unconverged):
@@ -491,18 +535,31 @@ def _check_bl_stm_conversion(propagator, forceenv):
             "the Brouwer-Lyddane STM is not available for this orbit: Orekit's "
             "STM computation converts it to mean elements without damping, and "
             "that conversion does not converge (typical of near-circular orbits "
-            "with eccentricity about 0.001-0.002)") from None
+            "with eccentricity about 0.001-0.002)"
+        ) from None
 
 
 def _bl_mean_state(state, provider, options):
     orbit = state.getOrbit()
-    mean = _with_mean_conversion(options, lambda converter: (
-        BrouwerLyddanePropagator.computeMeanOrbit(orbit, provider, 0.0, converter)))
+    mean = _with_mean_conversion(
+        options,
+        lambda converter: BrouwerLyddanePropagator.computeMeanOrbit(
+            orbit, provider, 0.0, converter
+        ),
+    )
     return SpacecraftState(mean, state.getAttitude(), state.getMass())
 
 
-def blprep(initstate, proptime, events, forceenv, reftime, output,
-           state_type="osculating", integrator_options=None):
+def blprep(
+    initstate,
+    proptime,
+    events,
+    forceenv,
+    reftime,
+    output,
+    state_type="osculating",
+    integrator_options=None,
+):
     """Prepare the Brouwer-Lyddane analytic propagator (J2 perturbations)."""
     forceenv = force._view_environment(forceenv)
     options = integrator_options or IntegratorOptions()
@@ -512,6 +569,7 @@ def blprep(initstate, proptime, events, forceenv, reftime, output,
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
     if state_type == "mean":
+
         def to_mean(state):
             return _bl_mean_state(state, provider, options)
 
@@ -535,9 +593,7 @@ def _build_numerical(initstate, forceenv, options):
     propagator.setOrbitType(OrbitType.CARTESIAN)
     propagator.setInitialState(initialState)
     propagator.addForceModel(
-        okgrav.HolmesFeatherstoneAttractionModel(
-            forceenv.earth_frame, forceenv.gravity
-        )
+        okgrav.HolmesFeatherstoneAttractionModel(forceenv.earth_frame, forceenv.gravity)
     )
     if forceenv.drag_force is not None:
         propagator.addForceModel(forceenv.drag_force)
@@ -557,17 +613,21 @@ def _build_integrator(orbit, options, propagator="numerical"):
         tolerances = DSSTPropagator.tolerances(position_tolerance, orbit)
     else:
         tolerances = NumericalPropagator.tolerances(
-            position_tolerance, orbit, OrbitType.CARTESIAN)
+            position_tolerance, orbit, OrbitType.CARTESIAN
+        )
     integrator = DormandPrince853Integrator(
-        options.min_step.to_value(u.s), options.max_step.to_value(u.s),
-        tolerances[0], tolerances[1],
+        options.min_step.to_value(u.s),
+        options.max_step.to_value(u.s),
+        tolerances[0],
+        tolerances[1],
     )
     integrator.setInitialStepSize(options.initial_step.to_value(u.s))
     return integrator
 
 
-def niprep(initstate, proptime, events, forceenv, reftime, output,
-           integrator_options=None):
+def niprep(
+    initstate, proptime, events, forceenv, reftime, output, integrator_options=None
+):
     """Prepare a numerical ephemeris for the existing two-step API."""
     ork0, propagator = _build_numerical(
         initstate, forceenv, integrator_options or IntegratorOptions()
@@ -596,12 +656,14 @@ def _make_generator(getdatefrom, propfn):
     return generator
 
 
-def _configure_propagation(events, propagator, forceenv, log_altitude=False,
-                           backward=False):
+def _configure_propagation(
+    events, propagator, forceenv, log_altitude=False, backward=False
+):
     """Attach event detectors and matrix harvesting without propagating."""
     forceenv = force._view_environment(forceenv)
-    detlogs = event._add_pre(events, propagator, forceenv, log_altitude=log_altitude,
-                             backward=backward)
+    detlogs = event._add_pre(
+        events, propagator, forceenv, log_altitude=log_altitude, backward=backward
+    )
     compute_pjac = force.compute_drag_pjac(forceenv)
     harvester = None
     if events.get("stm") or compute_pjac:
@@ -611,8 +673,9 @@ def _configure_propagation(events, propagator, forceenv, log_altitude=False,
     return detlogs, harvester, compute_pjac
 
 
-def _execute_propagation(generator, span, events, configuration, reftime, output,
-                         forceenv):
+def _execute_propagation(
+    generator, span, events, configuration, reftime, output, forceenv
+):
     """Run a configured propagator for ``span`` seconds and collect its
     final metadata.
     """
@@ -629,8 +692,9 @@ def _execute_propagation(generator, span, events, configuration, reftime, output
         generator["final"]["parameter names"] = names
 
 
-def _additional(events, propagator, generator, proptime, forceenv, reftime, output,
-                query=None):
+def _additional(
+    events, propagator, generator, proptime, forceenv, reftime, output, query=None
+):
     """Configure and execute the prepare workflow.
 
     An analytical propagator is run once with the event detectors. Later
@@ -645,24 +709,35 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
     if span == 0 and not isinstance(propagator, AbstractAnalyticalPropagator):
         raise ValueError(
             "proptime must be nonzero for numerical and DSST propagation; "
-            "the end of the propagation is the initial epoch")
+            "the end of the propagation is the initial epoch"
+        )
     # Brouwer-Lyddane stores its initial state as mean elements
-    initial = (propagator.propagate(generator["epoch"])
-               if isinstance(propagator, BrouwerLyddanePropagator)
-               else propagator.getInitialState())
-    event._check_initial_altitude(events, initial,
-                                  force._view_environment(forceenv).earth)
-    ephgen = (propagator.getEphemerisGenerator()
-              if isinstance(propagator, AbstractAnalyticalPropagator) else None)
-    configuration = _configure_propagation(events, propagator, forceenv,
-                                           backward=span < 0)
-    _execute_propagation(generator, span, events, configuration, reftime, output,
-                         forceenv)
+    initial = (
+        propagator.propagate(generator["epoch"])
+        if isinstance(propagator, BrouwerLyddanePropagator)
+        else propagator.getInitialState()
+    )
+    event._check_initial_altitude(
+        events, initial, force._view_environment(forceenv).earth
+    )
+    ephgen = (
+        propagator.getEphemerisGenerator()
+        if isinstance(propagator, AbstractAnalyticalPropagator)
+        else None
+    )
+    configuration = _configure_propagation(
+        events, propagator, forceenv, backward=span < 0
+    )
+    _execute_propagation(
+        generator, span, events, configuration, reftime, output, forceenv
+    )
     if ephgen is not None:
         view = ephgen.getGeneratedEphemeris()
         if query is None:
+
             def query(source):
                 return source.propagate
+
         generator["propfn"] = _stop_bounded(query(view), generator, span)
 
 
@@ -679,15 +754,31 @@ def _stop_bounded(propfn, generator, span):
         if direction * date.durationFrom(stop) > 1e-6:
             raise ValueError(
                 f"the prepared propagation stopped at the altitude limit at "
-                f"{stop_time}; no states are available {side} it")
+                f"{stop_time}; no states are available {side} it"
+            )
         return propfn(date)
+
     return bounded
 
 
-def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch", output="et",
-              *, mode=None, propagator="auto", events=None, forceenv=None,
-              state_type=None, integrator_options=None, initial=None, times=None,
-              callback=None, frame=None):
+def propagate(
+    generator=None,
+    reltimes=None,
+    include_init=None,
+    reftime="epoch",
+    output="et",
+    *,
+    mode=None,
+    propagator="auto",
+    events=None,
+    forceenv=None,
+    state_type=None,
+    integrator_options=None,
+    initial=None,
+    times=None,
+    callback=None,
+    frame=None,
+):
     """Propagate an initial state directly, or evaluate a prepared generator.
 
     For a new one-step run, pass an initial PVT or element set and a scalar
@@ -760,23 +851,40 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
     if generator is None or reltimes is None:
         raise TypeError("an initial state or generator and times are required")
     if isinstance(generator, dict):
-        if (mode is not None or propagator != "auto" or events is not None
-                or forceenv is not None or state_type is not None
-                or integrator_options is not None or callback is not None):
-            raise ValueError("construction options cannot be used with a prepared generator")
+        if (
+            mode is not None
+            or propagator != "auto"
+            or events is not None
+            or forceenv is not None
+            or state_type is not None
+            or integrator_options is not None
+            or callback is not None
+        ):
+            raise ValueError(
+                "construction options cannot be used with a prepared generator"
+            )
         if generator.get("kind") == "multibody":
             return multibody._prepared(
-                generator, reltimes, True if include_init is None else include_init,
-                reftime, output, frame,
+                generator,
+                reltimes,
+                True if include_init is None else include_init,
+                reftime,
+                output,
+                frame,
             )
         if frame is not None:
             raise ValueError("frame is only supported for multibody propagation")
         return _propagate_prepared(
-            generator, reltimes, True if include_init is None else include_init,
-            reftime, output,
+            generator,
+            reltimes,
+            True if include_init is None else include_init,
+            reftime,
+            output,
         )
     if mode not in (None, "direct", "callback", "ephemeris"):
-        raise ValueError("only mode='direct', 'callback' or 'ephemeris' is currently supported")
+        raise ValueError(
+            "only mode='direct', 'callback' or 'ephemeris' is currently supported"
+        )
     mode = mode or "direct"
     if mode == "callback":
         if not callable(callback):
@@ -789,20 +897,51 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
         propagator = "multibody"
     if propagator == "multibody":
         return multibody._one_step(
-            generator, reltimes, include_init, reftime, output, forceenv, events,
-            state_type, integrator_options, mode, callback, frame,
+            generator,
+            reltimes,
+            include_init,
+            reftime,
+            output,
+            forceenv,
+            events,
+            state_type,
+            integrator_options,
+            mode,
+            callback,
+            frame,
         )
     if frame is not None:
         raise ValueError("frame is only supported for multibody propagation")
     return _propagate_one_step(
-        generator, reltimes, include_init, reftime, output, propagator,
-        events, forceenv, state_type, integrator_options, mode, callback,
+        generator,
+        reltimes,
+        include_init,
+        reftime,
+        output,
+        propagator,
+        events,
+        forceenv,
+        state_type,
+        integrator_options,
+        mode,
+        callback,
     )
 
 
-def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
-                        propagator, events, forceenv, state_type, integrator_options,
-                        mode, callback):
+def _propagate_one_step(
+    initstate,
+    reltimes,
+    include_init,
+    reftime,
+    output,
+    propagator,
+    events,
+    forceenv,
+    state_type,
+    integrator_options,
+    mode,
+    callback,
+):
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     forceenv = force._resolve_environment(force.deffe if forceenv is None else forceenv)
@@ -815,9 +954,7 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     options = integrator_options or IntegratorOptions()
     mean_engine = None
     if propagator == "numerical":
-        orbit, engine = _build_numerical(
-            initstate, forceenv, options
-        )
+        orbit, engine = _build_numerical(initstate, forceenv, options)
         engine.setResetAtEnd(True)
     elif propagator == "keplerian":
         orbit, engine = _build_keplerian(initstate, forceenv)
@@ -827,28 +964,39 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         # Imported here: ork.dsst imports prop
         from .dsst import _build_dsst  # noqa: PLC0415
 
-        orbit, engine = _build_dsst(initstate, forceenv, options, PropagationType.OSCULATING)
+        orbit, engine = _build_dsst(
+            initstate, forceenv, options, PropagationType.OSCULATING
+        )
         engine.setResetAtEnd(True)
         if selected_type == "mean":
-            _, mean_engine = _build_dsst(initstate, forceenv, options, PropagationType.MEAN)
+            _, mean_engine = _build_dsst(
+                initstate, forceenv, options, PropagationType.MEAN
+            )
             mean_engine.setResetAtEnd(True)
     else:
         if isinstance(initstate, MeanElementSetT) and not initstate.time.isscalar:
-            raise ValueError("SGP4 one-step propagation requires a scalar mean element set")
+            raise ValueError(
+                "SGP4 one-step propagation requires a scalar mean element set"
+            )
         _, engine = _build_sgp4(initstate)
         orbit = engine.getInitialState().getOrbit()
 
-    output_frame = forceenv.celestial_frame if propagator == "sgp4" else orbit.getFrame()
+    output_frame = (
+        forceenv.celestial_frame if propagator == "sgp4" else orbit.getFrame()
+    )
     frame = describe_orekit_frame(output_frame)
     input_frame = getattr(initstate, "frame", None)
-    if input_frame is not None and not orbit.getFrame().equals(resolve_orekit_frame(input_frame)):
+    if input_frame is not None and not orbit.getFrame().equals(
+        resolve_orekit_frame(input_frame)
+    ):
         raise ValueError("initial state frame does not match the propagator frame")
     epoch = convert._abstime_from_okad(orbit.getDate())
     reference = epoch if reftime == "epoch" else atime.abstime(reftime)
     if not reference.isscalar:
         raise ValueError("reftime must be scalar")
-    if ((isinstance(reltimes, (list, tuple)) and not reltimes)
-            or getattr(reltimes, "size", 1) == 0):
+    if (isinstance(reltimes, (list, tuple)) and not reltimes) or getattr(
+        reltimes, "size", 1
+    ) == 0:
         raise ValueError("reltimes must not be empty")
     requested = atime.abstime(reltimes, reference)
     if requested.ndim > 1:
@@ -869,7 +1017,8 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     if not (forward or backward):
         raise ValueError(
             f"{mode} mode requires times that are monotonic and on one side of "
-            "the initial epoch")
+            "the initial epoch"
+        )
     if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
 
@@ -881,8 +1030,11 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         events, engine, forceenv, log_altitude=True, backward=not forward
     )
     event._register_detectors(detlogs, events, generator)
-    initial = (engine.propagate(orbit.getDate()) if propagator == "brouwer-lyddane"
-               else engine.getInitialState())
+    initial = (
+        engine.propagate(orbit.getDate())
+        if propagator == "brouwer-lyddane"
+        else engine.getInitialState()
+    )
     event._check_initial_altitude(events, initial, forceenv.earth)
     mean_initial = None
     if mean_engine is not None:
@@ -914,7 +1066,11 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     def derivatives(samples, sample_times, is_scalar):
         if harvester is None:
             return None
-        stms = [jacobian.stm(harvester, state) for state in samples] if events.get("stm") else None
+        stms = (
+            [jacobian.stm(harvester, state) for state in samples]
+            if events.get("stm")
+            else None
+        )
         names, pjacs = (), None
         if compute_pjac:
             pjacs = []
@@ -922,19 +1078,41 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
                 matrix, names = jacobian.pjac(harvester, state, forceenv)
                 pjacs.append(matrix)
         if pjacs is not None and any(value is None for value in pjacs):
-            raise RuntimeError("Orekit did not provide the requested parameter Jacobian")
+            raise RuntimeError(
+                "Orekit did not provide the requested parameter Jacobian"
+            )
         return PropagationDerivatives(
-            time=sample_times, reference_time=epoch,
-            stm=(stms[0] if is_scalar else np.stack(stms)) if stms is not None else None,
-            parameter_jacobian=(pjacs[0] if is_scalar else np.stack(pjacs)) if pjacs is not None else None,
-            parameter_names=names, frame=frame,
+            time=sample_times,
+            reference_time=epoch,
+            stm=(stms[0] if is_scalar else np.stack(stms))
+            if stms is not None
+            else None,
+            parameter_jacobian=(pjacs[0] if is_scalar else np.stack(pjacs))
+            if pjacs is not None
+            else None,
+            parameter_names=names,
+            frame=frame,
         )
 
     if mode == "ephemeris":
         return _generate_ephemeris(
-            engine, orbit, requested, scalar, epoch, generator, detlogs,
-            events, reftime, output, frame, derivatives, propagator, initial_pvt,
-            selected_type, mean_engine, make_pvt,
+            engine,
+            orbit,
+            requested,
+            scalar,
+            epoch,
+            generator,
+            detlogs,
+            events,
+            reftime,
+            output,
+            frame,
+            derivatives,
+            propagator,
+            initial_pvt,
+            selected_type,
+            mean_engine,
+            make_pvt,
         )
 
     reached = []
@@ -952,14 +1130,18 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
                 sample = make_pvt([final], output == "pvt")
                 sample_time = sample.time if output == "pvt" else sample.time[0]
                 sample_derivatives = derivatives([final], sample_time, True)
-                callback(sample if output == "pvt" else sample.ephemeris(),
-                         sample_derivatives)
+                callback(
+                    sample if output == "pvt" else sample.ephemeris(),
+                    sample_derivatives,
+                )
         if detlogs["altitude"] and detlogs["altitude"].getLoggedEvents():
             terminated = True
             stop_index = index + int(reached_target)
             break
         if not reached_target:
-            raise RuntimeError("propagator stopped before the requested time without an altitude event")
+            raise RuntimeError(
+                "propagator stopped before the requested time without an altitude event"
+            )
 
     event._add_post(detlogs, events, generator, reftime, output)
     states = None
@@ -967,32 +1149,66 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
         pvt = make_pvt(reached, scalar and output == "pvt")
         states = pvt if output == "pvt" else pvt.ephemeris()
 
-    sample_times = (pvt.time[0] if scalar and not pvt.time.isscalar else pvt.time) if reached else None
+    sample_times = (
+        (pvt.time[0] if scalar and not pvt.time.isscalar else pvt.time)
+        if reached
+        else None
+    )
     final_time = convert._abstime_from_okad(final.getDate())
     final_pvt = make_pvt([final], True)
     return PropagationResult(
-        states=states, initial_state=initial_pvt, final_state=final_pvt, start_time=epoch,
+        states=states,
+        initial_state=initial_pvt,
+        final_state=final_pvt,
+        start_time=epoch,
         requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
-        unreached_times=requested[stop_index:], propagator=propagator,
-        mode=mode, state_type=selected_type, frame=frame,
-        events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
+        unreached_times=requested[stop_index:],
+        propagator=propagator,
+        mode=mode,
+        state_type=selected_type,
+        frame=frame,
+        events={
+            key: generator[key]
+            for key in ("sun transition", "visibility")
+            if key in generator
+        },
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
-        _sample_pvt=(pvt[0] if scalar and not pvt.isscalar else pvt) if reached else None,
+        _sample_pvt=(pvt[0] if scalar and not pvt.isscalar else pvt)
+        if reached
+        else None,
     )
 
 
-def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detlogs,
-                        events, reftime, output, frame, derivatives, propagator, initial_pvt,
-                        state_type, mean_engine, make_pvt):
+def _generate_ephemeris(
+    engine,
+    orbit,
+    requested,
+    scalar,
+    epoch,
+    generator,
+    detlogs,
+    events,
+    reftime,
+    output,
+    frame,
+    derivatives,
+    propagator,
+    initial_pvt,
+    state_type,
+    mean_engine,
+    make_pvt,
+):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
     final = engine.propagate(target)
     terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
     if not terminated and abs(final.getDate().durationFrom(target)) > 1e-6:
-        raise RuntimeError("propagator stopped before the requested time without an altitude event")
+        raise RuntimeError(
+            "propagator stopped before the requested time without an altitude event"
+        )
     end_date = final.getDate()
     span = end_date.durationFrom(start_date)
     # Earliest and latest dates of the run, which may go backward
@@ -1006,19 +1222,23 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
 
         # Queries may be out of order; evaluate mean samples from the bounded run.
         def make_pvt(physical, is_scalar):
-            mean_states = [mean_bounded.propagate(state.getDate()) for state in physical]
+            mean_states = [
+                mean_bounded.propagate(state.getDate()) for state in physical
+            ]
             pvt = convert._pvt(mean_states[0] if is_scalar else mean_states)
             pvt.frame = frame
             pvt.aux = event._evstates(generator, physical[0] if is_scalar else physical)
             return pvt
+
     end_time = convert._abstime_from_okad(end_date)
     event._add_post(detlogs, events, generator, reftime, output)
 
     def evaluate(times, output="pvt"):
         if output not in ("pvt", "et"):
             raise ValueError("output must be 'pvt' or 'et'")
-        if ((isinstance(times, (list, tuple)) and not times)
-                or getattr(times, "size", 1) == 0):
+        if (isinstance(times, (list, tuple)) and not times) or getattr(
+            times, "size", 1
+        ) == 0:
             raise ValueError("times must not be empty")
         query = atime.abstime(times, epoch)
         if query.ndim > 1:
@@ -1045,15 +1265,20 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
         states = pvt
         if output == "et":
             states = pvt.ephemeris(reftime=None)
-            states.add_column((pvt.time - pvt.time[0]).quantity_str,
-                              index=1, name="from epoch")
+            states.add_column(
+                (pvt.time - pvt.time[0]).quantity_str, index=1, name="from epoch"
+            )
         return PropagationSample(
             states=states,
             derivatives=derivatives(samples, sample_times, is_scalar),
         )
 
-    ephemeris = PropagationEphemeris(convert._abstime_from_okad(low),
-                                     convert._abstime_from_okad(high), epoch, evaluate)
+    ephemeris = PropagationEphemeris(
+        convert._abstime_from_okad(low),
+        convert._abstime_from_okad(high),
+        epoch,
+        evaluate,
+    )
     direction = 1.0 if span >= 0 else -1.0
     reached_count = sum(
         direction * convert._abstime_to_okad(when).durationFrom(end_date) <= 1e-6
@@ -1065,21 +1290,38 @@ def _generate_ephemeris(engine, orbit, requested, scalar, epoch, generator, detl
         samples = ephemeris.at(reached[0] if scalar else reached, output="pvt")
     final_pvt = make_pvt([final], True)
     return PropagationResult(
-        states=(samples.states if output == "pvt" else _as_series(samples.states).ephemeris())
-        if samples else None,
-        initial_state=initial_pvt, final_state=final_pvt, start_time=epoch,
+        states=(
+            samples.states
+            if output == "pvt"
+            else _as_series(samples.states).ephemeris()
+        )
+        if samples
+        else None,
+        initial_state=initial_pvt,
+        final_state=final_pvt,
+        start_time=epoch,
         requested_end_time=requested[-1],
         termination_reason="altitude" if terminated else "completed",
-        unreached_times=requested[reached_count:], propagator=propagator,
-        mode="ephemeris", state_type=state_type, frame=frame,
-        events={key: generator[key] for key in ("sun transition", "visibility") if key in generator},
+        unreached_times=requested[reached_count:],
+        propagator=propagator,
+        mode="ephemeris",
+        state_type=state_type,
+        frame=frame,
+        events={
+            key: generator[key]
+            for key in ("sun transition", "visibility")
+            if key in generator
+        },
         derivatives=samples.derivatives if samples else None,
-        final_derivatives=derivatives([final], end_time, True), trajectory=ephemeris,
+        final_derivatives=derivatives([final], end_time, True),
+        trajectory=ephemeris,
         _sample_pvt=samples.states if samples else None,
     )
 
 
-def _propagate_prepared(generator, reltimes, include_init=True, reftime="epoch", output="et"):
+def _propagate_prepared(
+    generator, reltimes, include_init=True, reftime="epoch", output="et"
+):
     """From an existing ephemeris generator, propagate to the time(s)
     relative to epoch of the initial state. The relative times must
     be quantities with physical type `'time'` , and if the size
@@ -1122,7 +1364,9 @@ def _propagate_prepared(generator, reltimes, include_init=True, reftime="epoch",
     if "osculating propfn" in generator:
         physical = generator["osculating propfn"]
         if atimes.isscalar:
-            event_states = _to_spacecraft_state(physical(convert._abstime_to_okad(atimes)))
+            event_states = _to_spacecraft_state(
+                physical(convert._abstime_to_okad(atimes))
+            )
         else:
             event_states = [
                 _to_spacecraft_state(physical(convert._abstime_to_okad(at)))
@@ -1164,8 +1408,9 @@ def _to_spacecraft_state(posvel, forceenv=force.deffe):
             # Orbit-backed state, so getOrbit() works (needed by relative._relframe)
             return SpacecraftState(_cartorb(posvel, forceenv))
         else:
-            return [_to_spacecraft_state(posvel[i], forceenv)
-                    for i in range(len(posvel))]
+            return [
+                _to_spacecraft_state(posvel[i], forceenv) for i in range(len(posvel))
+            ]
     elif isinstance(posvel, CartesianOrbit):
         return SpacecraftState(posvel)
     else:

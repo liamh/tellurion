@@ -74,11 +74,17 @@ def resolve_orekit_frame(descriptor):
 
     origin = _key(descriptor.origin)
     axes = _key(descriptor.axes)
-    if (origin == "moon" and axes == "orekit moon equator"
-            and descriptor.kind is FrameKind.CUSTOM):
+    if (
+        origin == "moon"
+        and axes == "orekit moon equator"
+        and descriptor.kind is FrameKind.CUSTOM
+    ):
         return CelestialBodyFactory.getMoon().getInertiallyOrientedFrame()
-    if (origin == "moon" and axes == "iau moon"
-            and descriptor.kind is FrameKind.BODY_FIXED):
+    if (
+        origin == "moon"
+        and axes == "iau moon"
+        and descriptor.kind is FrameKind.BODY_FIXED
+    ):
         return CelestialBodyFactory.getMoon().getBodyOrientedFrame()
     if origin in _EARTH and descriptor.kind is FrameKind.BODY_FIXED:
         if axes in {"itrf", "itrs"}:
@@ -194,23 +200,31 @@ def transform_state(state, target_frame):
         else:
             vector = Vector3D(*state.position_vector.to_value(u.m))
             transformed = transform.transformPosition(vector)
-            result = PositionT(time=state.time,
-                               cartesian=np.array(transformed.toArray()) * u.m)
+            result = PositionT(
+                time=state.time, cartesian=np.array(transformed.toArray()) * u.m
+            )
         result.frame = target_frame
         result.aux = state.aux.copy()
         if hasattr(state, "name"):
             result.name = state.name
         return result
+
     if state.isscalar:
         return transform_one(state)
     if len(state) == 0:
         raise ValueError("Cannot transform an empty state series")
 
     if isinstance(state, PositionT):
-        positions = [transform_one(state[index]).position_vector.to_value(u.m)
-                     for index in range(len(state))]
-        result = PositionT(time=state.time, cartesian=np.stack(positions) * u.m,
-                           frame=target_frame, aux=state.aux.copy())
+        positions = [
+            transform_one(state[index]).position_vector.to_value(u.m)
+            for index in range(len(state))
+        ]
+        result = PositionT(
+            time=state.time,
+            cartesian=np.stack(positions) * u.m,
+            frame=target_frame,
+            aux=state.aux.copy(),
+        )
         if hasattr(state, "name"):
             result.name = state.name
         return result
@@ -219,8 +233,12 @@ def transform_state(state, target_frame):
     for index in range(1, len(state)):
         result.concatenate(transform_one(state[index]))
     if len(state) == 1:
-        result = PositionVelocityT(time=state.time, cartesian=result.cartesian.tovector(),
-                                   frame=target_frame, aux=state.aux.copy())
+        result = PositionVelocityT(
+            time=state.time,
+            cartesian=result.cartesian.tovector(),
+            frame=target_frame,
+            aux=state.aux.copy(),
+        )
     if hasattr(state, "name"):
         result.name = state.name
     return result

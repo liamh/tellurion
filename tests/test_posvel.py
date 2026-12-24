@@ -3,6 +3,7 @@ Comprehensive test suite for posvel module.
 
 Tests position and velocity handling with AstroPy-style conventions.
 """
+
 import importlib
 from types import SimpleNamespace
 
@@ -23,29 +24,140 @@ from tellurion.core.posvel import PositionT, PositionVelocityT, spherical_angle_
 # Dump data in SI at full precision
 #  np.set_printoptions(precision=16)
 #  demoa.propn.ephem.pvt().to_array()
-SATELLITE_STATES_m = np.array([[ 5740132.68349, 3314067.15, 0., -2750.82684, 4764.5718400000005, 5501.65367, 60676.],
-       [4581815.8086414365, 4512263.175300685, 1616826.633579345, -4891.448994373261, 3141.5916390539796, 5166.422663426453, 60676.00347222222],
-       [2865499.627198302, 5161045.3831239175, 3036846.5973876943, -6432.386721110699, 1140.4152997483332, 4203.821979784255, 60676.006944444445],
-       [ 801265.5186635376, 5183536.72810986, 4088441.727473798, -7187.958175073694, -990.1159832057442, 2736.513492596365, 60676.010416666664],
-       [1359960.4135013185, 4580209.018283869, 4646557.569878746, -7074.061712797389, -2989.0709511248806, 948.4194787381766, 60676.01388888889],
-       [3358332.5947880326, 3427320.1009210977, 4647312.570345052, -6115.173294019763, -4617.482818602055, -941.2707751617605, 60676.01736111111],
-       [4956791.986645598, 1865868.1956239555, 4094285.249660138, -4436.283289105959, -5686.778784033234, -2706.75324733447, 60676.020833333336],
-       [5968503.631257458, 83291.80532639672, 3056384.6340837656, -2243.2158897858735, -6078.384156990985, -4142.427147818573, 60676.024305555555],
-       [6277207.599631215, -1709253.233206629, 1658347.0778792806, 204.18625084661036, -5753.624175544211, -5084.877823796807, 60676.02777777778],
-       [5848976.975063754, -3301215.6206595753, 65551.89665418287, 2621.940233178246, -4754.696329165089, -5428.657923351877, 60676.03125],
-       [4734934.460366363, -4506102.992803526, -1534932.4332061035, 4731.935799049163, -3198.1666192098874, -5135.661435806881, 60676.03472222222],
-       [3065182.546311113, -5182038.024056856, -2955185.2981953565, 6290.263956710347, -1262.3432221895998, -4238.353275838781, 60676.038194444445],
-       [1034645.953016234, -5247728.3845713185, -4027343.115521708, 7112.606684996648, 830.5532720344688, -2837.023108899671, 60676.041666666664]])
+SATELLITE_STATES_m = np.array(
+    [
+        [
+            5740132.68349,
+            3314067.15,
+            0.0,
+            -2750.82684,
+            4764.5718400000005,
+            5501.65367,
+            60676.0,
+        ],
+        [
+            4581815.8086414365,
+            4512263.175300685,
+            1616826.633579345,
+            -4891.448994373261,
+            3141.5916390539796,
+            5166.422663426453,
+            60676.00347222222,
+        ],
+        [
+            2865499.627198302,
+            5161045.3831239175,
+            3036846.5973876943,
+            -6432.386721110699,
+            1140.4152997483332,
+            4203.821979784255,
+            60676.006944444445,
+        ],
+        [
+            801265.5186635376,
+            5183536.72810986,
+            4088441.727473798,
+            -7187.958175073694,
+            -990.1159832057442,
+            2736.513492596365,
+            60676.010416666664,
+        ],
+        [
+            1359960.4135013185,
+            4580209.018283869,
+            4646557.569878746,
+            -7074.061712797389,
+            -2989.0709511248806,
+            948.4194787381766,
+            60676.01388888889,
+        ],
+        [
+            3358332.5947880326,
+            3427320.1009210977,
+            4647312.570345052,
+            -6115.173294019763,
+            -4617.482818602055,
+            -941.2707751617605,
+            60676.01736111111,
+        ],
+        [
+            4956791.986645598,
+            1865868.1956239555,
+            4094285.249660138,
+            -4436.283289105959,
+            -5686.778784033234,
+            -2706.75324733447,
+            60676.020833333336,
+        ],
+        [
+            5968503.631257458,
+            83291.80532639672,
+            3056384.6340837656,
+            -2243.2158897858735,
+            -6078.384156990985,
+            -4142.427147818573,
+            60676.024305555555,
+        ],
+        [
+            6277207.599631215,
+            -1709253.233206629,
+            1658347.0778792806,
+            204.18625084661036,
+            -5753.624175544211,
+            -5084.877823796807,
+            60676.02777777778,
+        ],
+        [
+            5848976.975063754,
+            -3301215.6206595753,
+            65551.89665418287,
+            2621.940233178246,
+            -4754.696329165089,
+            -5428.657923351877,
+            60676.03125,
+        ],
+        [
+            4734934.460366363,
+            -4506102.992803526,
+            -1534932.4332061035,
+            4731.935799049163,
+            -3198.1666192098874,
+            -5135.661435806881,
+            60676.03472222222,
+        ],
+        [
+            3065182.546311113,
+            -5182038.024056856,
+            -2955185.2981953565,
+            6290.263956710347,
+            -1262.3432221895998,
+            -4238.353275838781,
+            60676.038194444445,
+        ],
+        [
+            1034645.953016234,
+            -5247728.3845713185,
+            -4027343.115521708,
+            7112.606684996648,
+            830.5532720344688,
+            -2837.023108899671,
+            60676.041666666664,
+        ],
+    ]
+)
 
-SATELLITE_STATES = np.hstack((SATELLITE_STATES_m[:,0:6]/1000, SATELLITE_STATES_m[:,6].reshape(13,1)))
+SATELLITE_STATES = np.hstack(
+    (SATELLITE_STATES_m[:, 0:6] / 1000, SATELLITE_STATES_m[:, 6].reshape(13, 1))
+)
+
 
 class TestPositionT:
     """Tests for PositionT class (position without velocity)."""
 
     def test_create_from_cartesian(self):
         """Test creating PositionT from Cartesian coordinates."""
-        pos = SATELLITE_STATES[0,0:3] * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
+        pos = SATELLITE_STATES[0, 0:3] * u.km
+        time = astropy.time.Time(60676.0, format="mjd")
 
         pt = posvel.PositionT(time=time, cartesian=pos)
 
@@ -55,7 +167,7 @@ class TestPositionT:
 
     def test_create_without_time(self):
         """Test creating PositionT without time information."""
-        pos = SATELLITE_STATES[0,0:3] * u.km
+        pos = SATELLITE_STATES[0, 0:3] * u.km
 
         pt = posvel.PositionT(time=None, cartesian=pos)
 
@@ -64,8 +176,8 @@ class TestPositionT:
 
     def test_position_vector_property(self):
         """Test position_vector property extraction."""
-        pos = SATELLITE_STATES[0,0:3] * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
+        pos = SATELLITE_STATES[0, 0:3] * u.km
+        time = astropy.time.Time(60676.0, format="mjd")
 
         pt = posvel.PositionT(time=time, cartesian=pos)
 
@@ -73,8 +185,8 @@ class TestPositionT:
 
     def test_has_velocity_false(self):
         """Test that PositionT reports no velocity."""
-        pos = SATELLITE_STATES[0,0:3] * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
+        pos = SATELLITE_STATES[0, 0:3] * u.km
+        time = astropy.time.Time(60676.0, format="mjd")
 
         pt = posvel.PositionT(time=time, cartesian=pos)
 
@@ -82,24 +194,24 @@ class TestPositionT:
 
     def test_copy(self):
         """Test copying PositionT."""
-        pos = SATELLITE_STATES[0,0:3] * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
-        aux = {'label': 'test'}
+        pos = SATELLITE_STATES[0, 0:3] * u.km
+        time = astropy.time.Time(60676.0, format="mjd")
+        aux = {"label": "test"}
 
         pt1 = posvel.PositionT(time=time, cartesian=pos, aux=aux)
         pt2 = pt1.copy()
 
         # Modify original
-        pt1.aux['label'] = 'modified'
+        pt1.aux["label"] = "modified"
 
         # Copy should be independent
-        assert pt2.aux['label'] == 'test'
+        assert pt2.aux["label"] == "test"
         assert_allclose(pt2.cartesian.to(u.km).value, pos.value, rtol=1e-10)
 
     def test_multiple_positions(self):
         """Test creating PositionT with multiple positions."""
         positions = SATELLITE_STATES[:, :3] * u.km
-        times = astropy.time.Time(SATELLITE_STATES[:, 6], format='mjd')
+        times = astropy.time.Time(SATELLITE_STATES[:, 6], format="mjd")
 
         pt = posvel.PositionT(time=times, cartesian=positions)
 
@@ -110,28 +222,30 @@ class TestPositionT:
     def test_indexing(self):
         """Test indexing into multiple positions."""
         positions = SATELLITE_STATES[:5, :3] * u.km
-        times = astropy.time.Time(SATELLITE_STATES[:5, 6], format='mjd')
+        times = astropy.time.Time(SATELLITE_STATES[:5, 6], format="mjd")
 
         pt = posvel.PositionT(time=times, cartesian=positions)
 
         # Test single index
         pt_single = pt[0]
         assert pt_single.isscalar is True
-        assert_allclose(pt_single.cartesian.to(u.km).value,
-                       positions[0].value, rtol=1e-10)
+        assert_allclose(
+            pt_single.cartesian.to(u.km).value, positions[0].value, rtol=1e-10
+        )
 
         # Test slice
         pt_slice = pt[1:3]
         assert len(pt_slice) == 2
-        assert_allclose(pt_slice.cartesian.to(u.km).value,
-                       positions[1:3].value, rtol=1e-10)
+        assert_allclose(
+            pt_slice.cartesian.to(u.km).value, positions[1:3].value, rtol=1e-10
+        )
 
     def test_concatenate(self):
         """Test concatenating PositionT objects."""
         pos1 = SATELLITE_STATES[0, :3] * u.km
         pos2 = SATELLITE_STATES[1, :3] * u.km
-        time1 = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
-        time2 = astropy.time.Time(SATELLITE_STATES[1, 6], format='mjd')
+        time1 = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
+        time2 = astropy.time.Time(SATELLITE_STATES[1, 6], format="mjd")
 
         pt1 = posvel.PositionT(time=time1, cartesian=pos1)
         pt2 = posvel.PositionT(time=time2, cartesian=pos2)
@@ -144,7 +258,7 @@ class TestPositionT:
     def test_to_array_with_time(self):
         """Test converting to array with time."""
         pos = np.array([5740132.6835, 3314067.15, 0.0]) * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
+        time = astropy.time.Time(60676.0, format="mjd")
 
         pt = posvel.PositionT(time=time, cartesian=pos)
         arr = pt.to_array()
@@ -162,13 +276,14 @@ class TestPositionT:
 
         assert arr.shape == (3,)  # [x, y, z]
         assert_allclose(arr, pos.to(u.km).value, rtol=1e-10)
-        assert_allclose(pt.to_array(specunits=tell_units.siunits), pos.to(u.m).value,
-                        rtol=1e-10)
+        assert_allclose(
+            pt.to_array(specunits=tell_units.siunits), pos.to(u.m).value, rtol=1e-10
+        )
 
     def test_ephemeris(self):
         """Test creating ephemeris TimeSeries."""
         positions = SATELLITE_STATES[:3, :3] * u.km
-        times = astropy.time.Time(SATELLITE_STATES[:3, 6], format='mjd')
+        times = astropy.time.Time(SATELLITE_STATES[:3, 6], format="mjd")
 
         pt = posvel.PositionT(time=times, cartesian=positions)
         ts = pt.ephemeris()
@@ -183,7 +298,7 @@ class TestPositionVelocityT:
     def test_create_from_cartesian(self):
         """Test creating PositionVelocityT from Cartesian coordinates."""
         state = SATELLITE_STATES[0, :6]
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pvt = posvel.pvtcart(state, time)
 
@@ -200,18 +315,19 @@ class TestPositionVelocityT:
         assert pvt[0].frame == frame
         assert pvt.copy().frame == frame
         assert pvt.position.frame == frame
-        assert FrameDescriptor(
-            "reference spacecraft",
-            "LVLH",
-            FrameKind.LOCAL_ORBITAL,
-            "chief-1",
-        ).reference == "chief-1"
+        assert (
+            FrameDescriptor(
+                "reference spacecraft",
+                "LVLH",
+                FrameKind.LOCAL_ORBITAL,
+                "chief-1",
+            ).reference
+            == "chief-1"
+        )
 
     def test_concatenate_rejects_mismatched_frames(self):
         earth_frame = FrameDescriptor("Earth", "EME2000")
-        barycentric_frame = FrameDescriptor(
-            "Solar System Barycenter", "ICRF"
-        )
+        barycentric_frame = FrameDescriptor("Solar System Barycenter", "ICRF")
         first = posvel.pvtcart(SATELLITE_STATES[0], None, frame=earth_frame)
         second = posvel.pvtcart(SATELLITE_STATES[1], None, frame=barycentric_frame)
 
@@ -229,7 +345,7 @@ class TestPositionVelocityT:
     def test_position_extraction(self):
         """Test extracting position-only as PositionT."""
         state = SATELLITE_STATES[0, :6]
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pvt = posvel.pvtcart(state, time)
         pt = pvt.position
@@ -240,7 +356,7 @@ class TestPositionVelocityT:
     def test_pv_legacy_property(self):
         """Test legacy 'pv' property alias."""
         state = SATELLITE_STATES[0, :6]
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pvt = posvel.pvtcart(state, time)
 
@@ -250,7 +366,7 @@ class TestPositionVelocityT:
     def test_copy(self):
         """Test copying PositionVelocityT."""
         state = SATELLITE_STATES[0, :6]
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pvt1 = posvel.pvtcart(state, time)
         pvt2 = pvt1.copy()
@@ -342,14 +458,16 @@ class TestPositionVelocityT:
         assert isinstance(ts, TimeSeries)
         assert len(ts) == 5
         # Check that position and velocity columns exist
-        assert 'position' in ts.colnames or any('position' in col for col in ts.colnames)
+        assert "position" in ts.colnames or any(
+            "position" in col for col in ts.colnames
+        )
 
     def test_ephemeris_with_elapsed(self):
         """Test ephemeris with elapsed time column."""
         pvt = posvel.pvtcart(SATELLITE_STATES[:5], None)
         ts = pvt.ephemeris(elapsed=True)
 
-        assert 'elapsed' in ts.colnames
+        assert "elapsed" in ts.colnames
 
     def test_pvt_method(self):
         """Test pvt() method returns self."""
@@ -367,8 +485,9 @@ class TestPositionVelocityT:
         def fake_import(name):
             calls.append(("import", name))
             return SimpleNamespace(
-                _kepler=lambda arg, **kwargs: calls.append(("kepler", arg, kwargs))
-                or sentinel
+                _kepler=lambda arg, **kwargs: (
+                    calls.append(("kepler", arg, kwargs)) or sentinel
+                )
             )
 
         monkeypatch.setattr(importlib, "import_module", fake_import)
@@ -388,10 +507,9 @@ class TestPositionVelocityT:
         def fake_import(name):
             calls.append(("import", name))
             return SimpleNamespace(
-                _equinoctial=lambda arg, **kwargs: calls.append(
-                    ("equinoctial", arg, kwargs)
+                _equinoctial=lambda arg, **kwargs: (
+                    calls.append(("equinoctial", arg, kwargs)) or sentinel
                 )
-                or sentinel
             )
 
         monkeypatch.setattr(importlib, "import_module", fake_import)
@@ -411,8 +529,9 @@ class TestPositionVelocityT:
         def fake_import(name):
             calls.append(("import", name))
             return SimpleNamespace(
-                _circular=lambda arg, **kwargs: calls.append(("circular", arg, kwargs))
-                or sentinel
+                _circular=lambda arg, **kwargs: (
+                    calls.append(("circular", arg, kwargs)) or sentinel
+                )
             )
 
         monkeypatch.setattr(importlib, "import_module", fake_import)
@@ -430,7 +549,7 @@ class TestPvtcartFunction:
     def test_single_state_with_time(self):
         """Test creating from single state with explicit time."""
         state = SATELLITE_STATES[0, :6]
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pvt = posvel.pvtcart(state, time)
 
@@ -456,7 +575,7 @@ class TestPvtcartFunction:
     def test_position_only_3_elements(self):
         """Test creating PositionT from 3-element array."""
         pos = SATELLITE_STATES[0, :3]
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pt = posvel.pvtcart(pos, time)
 
@@ -465,8 +584,7 @@ class TestPvtcartFunction:
 
     def test_position_only_with_time_column(self):
         """Test creating PositionT from 4-column array."""
-        pos_time = np.column_stack([SATELLITE_STATES[:3, :3],
-                                     SATELLITE_STATES[:3, 6]])
+        pos_time = np.column_stack([SATELLITE_STATES[:3, :3], SATELLITE_STATES[:3, 6]])
 
         pt = posvel.pvtcart(pos_time, None)
 
@@ -476,7 +594,7 @@ class TestPvtcartFunction:
     def test_list_input(self):
         """Test creating from list of arrays."""
         states_list = [SATELLITE_STATES[i, :6] for i in range(3)]
-        times = astropy.time.Time(SATELLITE_STATES[:3, 6], format='mjd')
+        times = astropy.time.Time(SATELLITE_STATES[:3, 6], format="mjd")
 
         pvt = posvel.pvtcart(states_list, times)
 
@@ -489,15 +607,15 @@ class TestCoordinateConversion:
     def test_cartesian_to_spherical_position_only(self):
         """Test conversion from Cartesian to spherical coordinates for PositionT."""
         pos = SATELLITE_STATES[0, :3] * u.km
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pt = posvel.PositionT(time=time, cartesian=pos)
         sph = pt.spherical
 
         # Check structure
-        assert 'rtasc' in sph.dtype.names
-        assert 'decl' in sph.dtype.names
-        assert 'distance' in sph.dtype.names
+        assert "rtasc" in sph.dtype.names
+        assert "decl" in sph.dtype.names
+        assert "distance" in sph.dtype.names
 
     def test_cartesian_to_spherical_with_velocity(self):
         """Test conversion from Cartesian to spherical coordinates for PositionVelocityT."""
@@ -507,12 +625,12 @@ class TestCoordinateConversion:
         sph = pvt.spherical
 
         # Check structure - should have position and velocity components
-        assert 'rtasc' in sph.dtype.names
-        assert 'decl' in sph.dtype.names
-        assert 'distance' in sph.dtype.names
-        assert 'rtasc_r' in sph.dtype.names
-        assert 'decl_r' in sph.dtype.names
-        assert 'distance_r' in sph.dtype.names
+        assert "rtasc" in sph.dtype.names
+        assert "decl" in sph.dtype.names
+        assert "distance" in sph.dtype.names
+        assert "rtasc_r" in sph.dtype.names
+        assert "decl_r" in sph.dtype.names
+        assert "distance_r" in sph.dtype.names
 
 
 class TestAuxAttributes:
@@ -521,24 +639,24 @@ class TestAuxAttributes:
     def test_create_with_aux(self):
         """Test creating with auxiliary attributes."""
         state = SATELLITE_STATES[0]
-        aux = {'label': 'test_satellite', 'flag': 'active'}
-        time = astropy.time.Time(SATELLITE_STATES[0, 6], format='mjd')
+        aux = {"label": "test_satellite", "flag": "active"}
+        time = astropy.time.Time(SATELLITE_STATES[0, 6], format="mjd")
 
         pvt = posvel.pvtcart(state[:6], time)
         pvt.aux = aux
 
-        assert pvt.aux['label'] == 'test_satellite'
-        assert pvt.aux['flag'] == 'active'
+        assert pvt.aux["label"] == "test_satellite"
+        assert pvt.aux["flag"] == "active"
 
     def test_aux_in_ephemeris(self):
         """Test that aux attributes appear in ephemeris."""
         states = SATELLITE_STATES[:3]
         pvt = posvel.pvtcart(states, None)
-        pvt.aux = {'label': ['sat1', 'sat2', 'sat3']}
+        pvt.aux = {"label": ["sat1", "sat2", "sat3"]}
 
         ts = pvt.ephemeris()
 
-        assert 'label' in ts.colnames
+        assert "label" in ts.colnames
 
     def test_aux_concatenation(self):
         """Test auxiliary attribute handling during concatenation."""
@@ -546,16 +664,16 @@ class TestAuxAttributes:
         state2 = SATELLITE_STATES[1]
 
         pvt1 = posvel.pvtcart(state1, None)
-        pvt1.aux = {'label': 'sat1'}
+        pvt1.aux = {"label": "sat1"}
 
         pvt2 = posvel.pvtcart(state2, None)
-        pvt2.aux = {'label': 'sat2'}
+        pvt2.aux = {"label": "sat2"}
 
         pvt_combined = pvt1.concatenate(pvt2)
 
-        assert 'label' in pvt_combined.aux
-        assert 'sat1' in pvt_combined.aux['label']
-        assert 'sat2' in pvt_combined.aux['label']
+        assert "label" in pvt_combined.aux
+        assert "sat1" in pvt_combined.aux["label"]
+        assert "sat2" in pvt_combined.aux["label"]
 
 
 class TestEdgeCases:
@@ -580,7 +698,7 @@ class TestEdgeCases:
     def test_cannot_specify_both_coordinates(self):
         """Test that specifying both cartesian and spherical raises error."""
         pos = np.array([1.0, 2.0, 3.0]) * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
+        time = astropy.time.Time(60676.0, format="mjd")
 
         # Create a dummy spherical coordinate
         sph = pos  # This would be real spherical coords in practice
@@ -590,7 +708,7 @@ class TestEdgeCases:
 
     def test_must_specify_coordinates(self):
         """Test that omitting both coordinates raises error."""
-        time = astropy.time.Time(60676.0, format='mjd')
+        time = astropy.time.Time(60676.0, format="mjd")
 
         with pytest.raises(ValueError, match="Must specify either"):
             posvel.PositionT(time=time)
@@ -606,7 +724,7 @@ class TestLegacyCompatibility:
     def test_pv_parameter_legacy(self):
         """Test legacy pv parameter in initialization."""
         pos = np.array([5740132.6835, 3314067.15, 0.0]) * u.km
-        time = astropy.time.Time(60676.0, format='mjd')
+        time = astropy.time.Time(60676.0, format="mjd")
 
         # Using legacy pv parameter
         pt = posvel.PositionT(time=time, pv=pos)
@@ -664,9 +782,12 @@ class TestIntegration:
 
         # Should match
         assert len(pvt2) == len(pvt1)
-        assert_allclose(pvt2.position_vector.to(u.m).value,
-                        pvt1.position_vector.to(u.m).value,
-                        rtol=1e-10)
+        assert_allclose(
+            pvt2.position_vector.to(u.m).value,
+            pvt1.position_vector.to(u.m).value,
+            rtol=1e-10,
+        )
+
 
 class TestMonkeyPatchedMethods:
     """Tests for monkey-patched methods on AstroPy classes."""
@@ -717,13 +838,14 @@ class TestQuantityExtension:
         assert result.shape == vector_q.shape
 
 
-if __name__ == '__main__':
-    pytest.main([__file__, '-v', '--tb=short'])
+if __name__ == "__main__":
+    pytest.main([__file__, "-v", "--tb=short"])
 
 
 # -----------------------------------------------------------------------
 # Long concatenation (issue #21)
 # -----------------------------------------------------------------------
+
 
 def _scalar_states(n):
     """``n`` single-epoch states, one minute apart, cycling the test data."""
@@ -746,9 +868,14 @@ def test_concatenate_long_list_is_not_recursive():
     elapsed = time.perf_counter() - start
     assert len(combined) == n
     assert combined.isscalar is False
-    assert_allclose(combined.time.mjd, 60676.0 + np.arange(n) / 1440.0, rtol=0, atol=1e-9)
-    assert_allclose(combined.cartesian["position"].to_value(u.km),
-                    np.resize(SATELLITE_STATES, (n, 7))[:, :3], rtol=1e-12)
+    assert_allclose(
+        combined.time.mjd, 60676.0 + np.arange(n) / 1440.0, rtol=0, atol=1e-9
+    )
+    assert_allclose(
+        combined.cartesian["position"].to_value(u.km),
+        np.resize(SATELLITE_STATES, (n, 7))[:, :3],
+        rtol=1e-12,
+    )
     assert elapsed < 5.0  # the recursive version failed; a quadratic one takes minutes
 
 
@@ -769,8 +896,9 @@ def test_concatenate_does_not_modify_the_list_or_its_items():
 def test_concatenate_keeps_time_precision_and_scale():
     first = posvel.pvtcart(SATELLITE_STATES[0], None)
     second = posvel.pvtcart(SATELLITE_STATES[1], None)
-    second.time = astropy.time.Time(second.time.jd1, second.time.jd2 + 1e-12,
-                                    format="jd", scale="tt")
+    second.time = astropy.time.Time(
+        second.time.jd1, second.time.jd2 + 1e-12, format="jd", scale="tt"
+    )
     combined = first.copy().concatenate(second)
     assert combined.time.scale == first.time.scale
     assert abs((combined.time[1] - second.time).to_value(u.ns)) < 1e-3
@@ -795,8 +923,9 @@ TIMES2 = astropy.time.Time([60676.0, 60676.01], format="mjd")
 EME2000 = FrameDescriptor("Earth", "EME2000", FrameKind.INERTIAL)
 ITRF = FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)
 LVLH = FrameDescriptor("Earth", "LVLH", FrameKind.LOCAL_ORBITAL)
-STATES2 = np.array([[7000.0, 100.0, 200.0, 0.1, 7.5, 1.0],
-                    [-3000.0, -5000.0, 4000.0, -6.0, 2.0, 3.5]])
+STATES2 = np.array(
+    [[7000.0, 100.0, 200.0, 0.1, 7.5, 1.0], [-3000.0, -5000.0, 4000.0, -6.0, 2.0, 3.5]]
+)
 
 
 def _pvt(frame=None, series=True, aux=None):
@@ -808,22 +937,39 @@ def _pvt(frame=None, series=True, aux=None):
 
 
 def _close_cartesian(a, b, atol_km=1e-9, atol_kms=1e-12):
-    assert_allclose(a.position_vector.to_value(u.km), b.position_vector.to_value(u.km),
-                    rtol=0, atol=atol_km)
+    assert_allclose(
+        a.position_vector.to_value(u.km),
+        b.position_vector.to_value(u.km),
+        rtol=0,
+        atol=atol_km,
+    )
     if b.has_velocity:
-        assert_allclose(a.velocity_vector.to_value(u.km / u.s),
-                        b.velocity_vector.to_value(u.km / u.s), rtol=0, atol=atol_kms)
+        assert_allclose(
+            a.velocity_vector.to_value(u.km / u.s),
+            b.velocity_vector.to_value(u.km / u.s),
+            rtol=0,
+            atol=atol_kms,
+        )
 
 
-@pytest.mark.parametrize("frame, angles", [
-    (None, ("rtasc", "decl")), (EME2000, ("rtasc", "decl")),
-    (ITRF, ("lon", "lat")), (LVLH, ("lon", "lat")),
-])
+@pytest.mark.parametrize(
+    "frame, angles",
+    [
+        (None, ("rtasc", "decl")),
+        (EME2000, ("rtasc", "decl")),
+        (ITRF, ("lon", "lat")),
+        (LVLH, ("lon", "lat")),
+    ],
+)
 def test_spherical_angle_names_follow_frame(frame, angles):
     assert spherical_angle_names(frame) == angles
     pvt = _pvt(frame)
-    assert pvt.spherical.dtype.names == (*angles, "distance",
-                                         *(a + "_r" for a in angles), "distance_r")
+    assert pvt.spherical.dtype.names == (
+        *angles,
+        "distance",
+        *(a + "_r" for a in angles),
+        "distance_r",
+    )
     assert pvt.position.spherical.dtype.names == (*angles, "distance")
 
 
@@ -831,8 +977,9 @@ def test_spherical_angle_names_follow_frame(frame, angles):
 @pytest.mark.parametrize("series", [True, False])
 def test_pvt_cartesian_spherical_cartesian(frame, series):
     pvt = _pvt(frame, series, aux={"label": ["a", "b"] if series else "a"})
-    back = PositionVelocityT(time=pvt.time, spherical=pvt.spherical, frame=pvt.frame,
-                             aux=pvt.aux)
+    back = PositionVelocityT(
+        time=pvt.time, spherical=pvt.spherical, frame=pvt.frame, aux=pvt.aux
+    )
     _close_cartesian(back, pvt)
     assert type(back) is PositionVelocityT
     assert back.isscalar is pvt.isscalar
@@ -857,17 +1004,27 @@ def test_spherical_cartesian_spherical_in_si_units():
     angles = spherical_angle_names(None)
     sph = posvel.pvhelper._sphericalpv(
         [[0.3, 4.0] * u.rad, [-0.2, 1.1] * u.rad, [7.0e6, 4.2e7] * u.m],
-        [[1e-3, -2e-5] * u.rad / u.s, [5e-4, 0.0] * u.rad / u.s, [12.0, -3.0] * u.m / u.s],
-        labels=[*angles, "distance"], unitlookup=posvel.units.siunits)
+        [
+            [1e-3, -2e-5] * u.rad / u.s,
+            [5e-4, 0.0] * u.rad / u.s,
+            [12.0, -3.0] * u.m / u.s,
+        ],
+        labels=[*angles, "distance"],
+        unitlookup=posvel.units.siunits,
+    )
     pvt = PositionVelocityT(time=TIMES2, spherical=sph)
     again = PositionVelocityT(time=TIMES2, cartesian=pvt.cartesian).spherical
     for name in sph.dtype.names:
-        assert_allclose(again[name].si.value, sph[name].si.value, rtol=1e-12, atol=1e-15)
+        assert_allclose(
+            again[name].si.value, sph[name].si.value, rtol=1e-12, atol=1e-15
+        )
     assert again["rtasc"].unit == u.deg and again["distance"].unit == u.km
 
 
 def test_spherical_indexing_copy_and_slicing():
-    pvt = PositionVelocityT(time=TIMES2, spherical=_pvt().spherical, aux={"k": ["x", "y"]})
+    pvt = PositionVelocityT(
+        time=TIMES2, spherical=_pvt().spherical, aux={"k": ["x", "y"]}
+    )
     assert pvt[1].isscalar and pvt[1].aux == {"k": "y"}
     _close_cartesian(pvt[1], _pvt()[1])
     _close_cartesian(pvt[0:1], _pvt()[0:1])
@@ -877,26 +1034,37 @@ def test_spherical_indexing_copy_and_slicing():
     _close_cartesian(pos.copy(), _pvt().position)
 
 
-@pytest.mark.parametrize("xyz, expected", [
-    ([0.0, 0.0, 0.0], (0.0, 0.0, 0.0)),            # zero distance
-    ([0.0, 0.0, 7000.0], (0.0, 90.0, 7000.0)),      # north pole
-    ([0.0, 0.0, -7000.0], (0.0, -90.0, 7000.0)),    # south pole
-    ([-7000.0, -1e-9, 0.0], (180.0, 0.0, 7000.0)),  # just past the anti-meridian
-    ([0.0, -7000.0, 0.0], (270.0, 0.0, 7000.0)),    # negative y axis
-])
+@pytest.mark.parametrize(
+    "xyz, expected",
+    [
+        ([0.0, 0.0, 0.0], (0.0, 0.0, 0.0)),  # zero distance
+        ([0.0, 0.0, 7000.0], (0.0, 90.0, 7000.0)),  # north pole
+        ([0.0, 0.0, -7000.0], (0.0, -90.0, 7000.0)),  # south pole
+        ([-7000.0, -1e-9, 0.0], (180.0, 0.0, 7000.0)),  # just past the anti-meridian
+        ([0.0, -7000.0, 0.0], (270.0, 0.0, 7000.0)),  # negative y axis
+    ],
+)
 def test_spherical_position_edge_cases(xyz, expected):
     pos = PositionT(time=TIMES2[0], cartesian=np.array(xyz) * u.km)
     sph = pos.spherical
     # Right ascension is returned in [0, 360) degrees.
-    assert_allclose([sph["rtasc"].to_value(u.deg), sph["decl"].to_value(u.deg),
-                     sph["distance"].to_value(u.km)], expected, atol=1e-9)
+    assert_allclose(
+        [
+            sph["rtasc"].to_value(u.deg),
+            sph["decl"].to_value(u.deg),
+            sph["distance"].to_value(u.km),
+        ],
+        expected,
+        atol=1e-9,
+    )
     _close_cartesian(PositionT(time=pos.time, spherical=sph), pos)
 
 
 def test_signed_longitude_input_is_accepted():
     angles = spherical_angle_names(None)
-    sph = posvel.pvhelper._sphericalpv([-170 * u.deg, 10 * u.deg, 7000 * u.km], None,
-                                       labels=[*angles, "distance"])
+    sph = posvel.pvhelper._sphericalpv(
+        [-170 * u.deg, 10 * u.deg, 7000 * u.km], None, labels=[*angles, "distance"]
+    )
     pos = PositionT(time=TIMES2[0], spherical=sph)
     again = PositionT(time=pos.time, cartesian=pos.cartesian).spherical
     assert again["rtasc"].to_value(u.deg) == pytest.approx(190.0)
@@ -983,8 +1151,9 @@ class TestArrayInputAndRoundTrip:
         pt = posvel.pvtcart(np.array([7000e3, 0, 0]) * u.m, None)
         assert_allclose(pt.position_vector.to_value(u.km), [7000.0, 0.0, 0.0])
         pts = posvel.pvtcart(np.array([[7000e3, 0, 0], [0, 7000e3, 0]]) * u.m, None)
-        assert_allclose(pts.position_vector.to_value(u.km),
-                        [[7000, 0, 0], [0, 7000, 0]])
+        assert_allclose(
+            pts.position_vector.to_value(u.km), [[7000, 0, 0], [0, 7000, 0]]
+        )
 
     def test_quantity_mixing_position_and_velocity_raises(self):
         with pytest.raises(ValueError, match="tuple"):
@@ -993,8 +1162,17 @@ class TestArrayInputAndRoundTrip:
     def test_list_of_quantity_scalars(self):
         pt = posvel.pvtcart([7000e3 * u.m, 0 * u.m, 0 * u.km], None)
         assert_allclose(pt.position_vector.to_value(u.km), [7000.0, 0.0, 0.0])
-        pvt = posvel.pvtcart([7000 * u.km, 0 * u.km, 0 * u.km,
-                              0 * u.m / u.s, 7500 * u.m / u.s, 0 * u.m / u.s], None)
+        pvt = posvel.pvtcart(
+            [
+                7000 * u.km,
+                0 * u.km,
+                0 * u.km,
+                0 * u.m / u.s,
+                7500 * u.m / u.s,
+                0 * u.m / u.s,
+            ],
+            None,
+        )
         assert_allclose(pvt.velocity_vector.to_value(u.km / u.s), [0.0, 7.5, 0.0])
 
     def test_position_and_time_columns(self):
@@ -1005,25 +1183,32 @@ class TestArrayInputAndRoundTrip:
         assert_allclose(pt.time.mjd, [60676.0, 60676.5])
 
     def test_list_of_rows_with_time_keeps_the_time(self):
-        pvt = posvel.pvtcart([[7000, 0, 0, 0, 7.5, 0, 60676.0],
-                              [7001, 0, 0, 0, 7.5, 0, 60676.5]], None)
+        pvt = posvel.pvtcart(
+            [[7000, 0, 0, 0, 7.5, 0, 60676.0], [7001, 0, 0, 0, 7.5, 0, 60676.5]], None
+        )
         assert_allclose(pvt.time.mjd, [60676.0, 60676.5])
         assert_allclose(pvt.position_vector.to_value(u.km)[:, 0], [7000.0, 7001.0])
 
-    @pytest.mark.parametrize("bad", [np.ones(5), np.array(3.0), np.ones((2, 8)),
-                                     np.ones((2, 2, 3)), [1.0, 2.0]])
+    @pytest.mark.parametrize(
+        "bad",
+        [np.ones(5), np.array(3.0), np.ones((2, 8)), np.ones((2, 2, 3)), [1.0, 2.0]],
+    )
     def test_unsupported_shapes_raise(self, bad):
         with pytest.raises(ValueError, match="columns"):
             posvel.pvtcart(bad, None)
 
     def test_list_of_position_velocity_tuples(self):
         """The form Orekit conversions use: one (position, velocity) tuple per state."""
-        states = [(np.array([7000e3, 0, 0]) * u.m, np.array([0, 7500, 0]) * u.m / u.s),
-                  (np.array([0, 7000e3, 0]) * u.m, np.array([-7500, 0, 0]) * u.m / u.s)]
+        states = [
+            (np.array([7000e3, 0, 0]) * u.m, np.array([0, 7500, 0]) * u.m / u.s),
+            (np.array([0, 7000e3, 0]) * u.m, np.array([-7500, 0, 0]) * u.m / u.s),
+        ]
         times = astropy.time.Time(["2025-01-01T00:00:00", "2025-01-01T00:01:00"])
         pvt = posvel.pvtcart(states, times)
         assert isinstance(pvt, posvel.PositionVelocityT)
-        assert_allclose(pvt.position_vector.to_value(u.km),
-                        [[7000, 0, 0], [0, 7000, 0]])
-        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s),
-                        [[0, 7.5, 0], [-7.5, 0, 0]])
+        assert_allclose(
+            pvt.position_vector.to_value(u.km), [[7000, 0, 0], [0, 7000, 0]]
+        )
+        assert_allclose(
+            pvt.velocity_vector.to_value(u.km / u.s), [[0, 7.5, 0], [-7.5, 0, 0]]
+        )

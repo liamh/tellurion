@@ -178,9 +178,7 @@ def test_missing_astroquery_has_optional_install_message(monkeypatch):
             raise ModuleNotFoundError("missing", name="astroquery")
         return original(name)
 
-    monkeypatch.setattr(
-        horizons_reader.importlib, "import_module", missing_astroquery
-    )
+    monkeypatch.setattr(horizons_reader.importlib, "import_module", missing_astroquery)
     with pytest.raises(ImportError, match=r"tellurion\[horizons\]"):
         tell.horizons()
 
@@ -246,8 +244,11 @@ def _epochs_table(datetime_str=None):
 
 def test_epochs_come_from_the_calendar_date():
     """The 9-decimal JD of a 10-minute step is 38 µs from the true epoch."""
-    times = horizons_reader._epochs(_epochs_table(
-        ["A.D. 2026-Apr-01 00:00:00.0000", "A.D. 2026-Apr-01 00:10:00.0000"]))
+    times = horizons_reader._epochs(
+        _epochs_table(
+            ["A.D. 2026-Apr-01 00:00:00.0000", "A.D. 2026-Apr-01 00:10:00.0000"]
+        )
+    )
     expected = Time(["2026-04-01T00:00:00", "2026-04-01T00:10:00"], scale="tdb")
     assert times.scale == "tdb"
     assert np.max(np.abs((times - expected).to_value(u.ns))) < 1

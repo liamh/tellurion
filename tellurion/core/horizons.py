@@ -56,11 +56,29 @@ def _frame(center, refplane):
     return FrameDescriptor(origin, axes, kind=kind)
 
 
-_MONTHS = {name: number for number, name in enumerate(
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], start=1)}
+_MONTHS = {
+    name: number
+    for number, name in enumerate(
+        [
+            "Jan",
+            "Feb",
+            "Mar",
+            "Apr",
+            "May",
+            "Jun",
+            "Jul",
+            "Aug",
+            "Sep",
+            "Oct",
+            "Nov",
+            "Dec",
+        ],
+        start=1,
+    )
+}
 _CALENDAR_DATE = re.compile(
-    r"^A\.D\. (\d{4})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)$")
+    r"^A\.D\. (\d{4})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)$"
+)
 
 
 def _epochs(vectors):
@@ -73,11 +91,14 @@ def _epochs(vectors):
     to the printed digits.
     """
     if "datetime_str" in vectors.colnames:
-        matches = [_CALENDAR_DATE.match(str(text).strip())
-                   for text in vectors["datetime_str"]]
+        matches = [
+            _CALENDAR_DATE.match(str(text).strip()) for text in vectors["datetime_str"]
+        ]
         if all(match and match.group(2) in _MONTHS for match in matches):
-            isot = [f"{m.group(1)}-{_MONTHS[m.group(2)]:02d}-{m.group(3)}T{m.group(4)}"
-                    for m in matches]
+            isot = [
+                f"{m.group(1)}-{_MONTHS[m.group(2)]:02d}-{m.group(3)}T{m.group(4)}"
+                for m in matches
+            ]
             return Time(isot, format="isot", scale="tdb")
     jd = np.asarray(u.Quantity(vectors["datetime_jd"]).to_value(u.day), dtype=float)
     whole = np.floor(jd)

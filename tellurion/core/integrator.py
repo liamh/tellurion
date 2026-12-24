@@ -58,7 +58,9 @@ class IntegratorOptions:
 
     def __post_init__(self):
         for name, unit in (
-            ("min_step", u.s), ("max_step", u.s), ("initial_step", u.s),
+            ("min_step", u.s),
+            ("max_step", u.s),
+            ("initial_step", u.s),
             ("position_tolerance", u.m),
         ):
             value = getattr(self, name)
@@ -67,7 +69,9 @@ class IntegratorOptions:
             try:
                 scalar = float(value.to_value(unit))
             except u.UnitConversionError as exc:
-                raise ValueError(f"{name} must have units compatible with {unit}") from exc
+                raise ValueError(
+                    f"{name} must have units compatible with {unit}"
+                ) from exc
             if not math.isfinite(scalar) or scalar <= 0:
                 raise ValueError(f"{name} must be finite and positive")
             canonical = scalar * unit
@@ -77,19 +81,31 @@ class IntegratorOptions:
         if not self.min_step <= self.initial_step <= self.max_step:
             raise ValueError("min_step <= initial_step <= max_step is required")
         tolerance = self.mean_conversion_tolerance
-        if (isinstance(tolerance, bool) or not isinstance(tolerance, numbers.Real)
-                or not math.isfinite(tolerance) or tolerance <= 0):
+        if (
+            isinstance(tolerance, bool)
+            or not isinstance(tolerance, numbers.Real)
+            or not math.isfinite(tolerance)
+            or tolerance <= 0
+        ):
             raise ValueError("mean_conversion_tolerance must be finite and positive")
         object.__setattr__(self, "mean_conversion_tolerance", float(tolerance))
         iterations = self.mean_conversion_max_iterations
-        if (isinstance(iterations, bool) or not isinstance(iterations, numbers.Integral)
-                or iterations <= 0):
-            raise ValueError("mean_conversion_max_iterations must be a positive integer")
+        if (
+            isinstance(iterations, bool)
+            or not isinstance(iterations, numbers.Integral)
+            or iterations <= 0
+        ):
+            raise ValueError(
+                "mean_conversion_max_iterations must be a positive integer"
+            )
         object.__setattr__(self, "mean_conversion_max_iterations", int(iterations))
         damping = self.mean_conversion_damping
         if damping is not None:
-            if (isinstance(damping, bool) or not isinstance(damping, numbers.Real)
-                    or not 0 < damping <= 1):
+            if (
+                isinstance(damping, bool)
+                or not isinstance(damping, numbers.Real)
+                or not 0 < damping <= 1
+            ):
                 raise ValueError("mean_conversion_damping must be in (0, 1] or None")
             object.__setattr__(self, "mean_conversion_damping", float(damping))
 
@@ -97,10 +113,16 @@ class IntegratorOptions:
         """Reject controls that the selected propagator cannot use."""
         defaults = IntegratorOptions()
         integration_fields = (
-            "min_step", "max_step", "initial_step", "position_tolerance"
+            "min_step",
+            "max_step",
+            "initial_step",
+            "position_tolerance",
         )
-        mean_fields = ("mean_conversion_tolerance", "mean_conversion_max_iterations",
-                       "mean_conversion_damping")
+        mean_fields = (
+            "mean_conversion_tolerance",
+            "mean_conversion_max_iterations",
+            "mean_conversion_damping",
+        )
         if propagator == "brouwer-lyddane":
             unused = integration_fields
         elif propagator in ("numerical", "dsst"):
@@ -144,7 +166,11 @@ class MultibodyIntegratorOptions:
             raise ValueError("min_step must not exceed max_step")
         for name in ("absolute_tolerance", "relative_tolerance"):
             value = getattr(self, name)
-            if (isinstance(value, bool) or not isinstance(value, numbers.Real)
-                    or not math.isfinite(value) or value <= 0):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, numbers.Real)
+                or not math.isfinite(value)
+                or value <= 0
+            ):
                 raise ValueError(f"{name} must be finite and positive")
             object.__setattr__(self, name, float(value))

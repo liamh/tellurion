@@ -35,8 +35,6 @@ def test_download_fallback(monkeypatch, tmp_path):
     monkeypatch.setenv("TELLURION_CACHE", str(tmp_path))
     monkeypatch.setattr(od, "bundled_data_path", lambda: None)
     called = []
-    monkeypatch.setattr(
-        od, "download_orekit_data", lambda d: called.append(d) or d
-    )
+    monkeypatch.setattr(od, "download_orekit_data", lambda d: called.append(d) or d)
     assert od.orekit_data_path() == tmp_path / "orekit-data"
     assert called

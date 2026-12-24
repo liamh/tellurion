@@ -99,7 +99,10 @@ class ForceEnvironment(Mapping):
             raise ValueError("central_body must be 'Earth' or 'Moon'")
         object.__setattr__(self, "central_body", self.central_body.strip().title())
         if self.gravity_model is not None:
-            if not isinstance(self.gravity_model, str) or not self.gravity_model.strip():
+            if (
+                not isinstance(self.gravity_model, str)
+                or not self.gravity_model.strip()
+            ):
                 raise ValueError("gravity_model must be a nonempty string or None")
             object.__setattr__(self, "gravity_model", self.gravity_model.strip())
         object.__setattr__(self, "earth_model", normalize_earth_model(self.earth_model))
@@ -135,15 +138,23 @@ class ForceEnvironment(Mapping):
         if self.point_mass_bodies is not None:
             bodies = self.point_mass_bodies
             if isinstance(bodies, str):
-                raise ValueError("point_mass_bodies must be a nonempty sequence of names")
+                raise ValueError(
+                    "point_mass_bodies must be a nonempty sequence of names"
+                )
             bodies = tuple(bodies)
-            if not bodies or any(not isinstance(b, str) or not b.strip() for b in bodies):
-                raise ValueError("point_mass_bodies must be a nonempty sequence of names")
+            if not bodies or any(
+                not isinstance(b, str) or not b.strip() for b in bodies
+            ):
+                raise ValueError(
+                    "point_mass_bodies must be a nonempty sequence of names"
+                )
             bodies = tuple(b.strip() for b in bodies)
             if len({b.casefold() for b in bodies}) != len(bodies):
                 raise ValueError("point_mass_bodies must not contain duplicates")
             if self.drag is not None or degree not in (None, 0):
-                raise ValueError("point-mass bodies cannot be combined with Earth harmonics or drag")
+                raise ValueError(
+                    "point-mass bodies cannot be combined with Earth harmonics or drag"
+                )
             if self.central_body != "Earth" or self.gravity_model is not None:
                 raise ValueError(
                     "point-mass bodies cannot be combined with a central body "
@@ -157,7 +168,9 @@ class ForceEnvironment(Mapping):
         from tellurion.ork.force import _build_environment  # noqa: PLC0415
 
         if self.point_mass_bodies is not None:
-            raise ValueError("multibody environments cannot be represented as legacy dictionaries")
+            raise ValueError(
+                "multibody environments cannot be represented as legacy dictionaries"
+            )
         return _build_environment(self)
 
     @cached_property

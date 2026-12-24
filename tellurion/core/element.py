@@ -27,8 +27,7 @@ def statefnval(orbstate, quantname, sfdict, constants=None):
 
     """
     if isinstance(quantname, list):
-        return [statefnval(orbstate, itm, sfdict, constants)
-                for itm in quantname]
+        return [statefnval(orbstate, itm, sfdict, constants) for itm in quantname]
     else:
         lookup = sfdict[quantname]
         getter = lookup["getter"]
@@ -57,8 +56,13 @@ def _wrap_angle(angle):
 def sfdict(sfvbl):
     """Make a state function dictionary of the state function variables."""
     keys = ["name", "description", "phystype", "orkunit", "getter"]
-    return dict(zip([ev[0] for ev in sfvbl],
-                    [dict(zip(keys, ev, strict=True)) for ev in sfvbl], strict=True))
+    return dict(
+        zip(
+            [ev[0] for ev in sfvbl],
+            [dict(zip(keys, ev, strict=True)) for ev in sfvbl],
+            strict=True,
+        )
+    )
 
 
 # ----------------------------
@@ -89,11 +93,15 @@ class ElementSetT:
         shape = np.shape(elements)
         if time.shape != shape:
             have = "a scalar time" if time.isscalar else f"{time.size} time(s)"
-            need = ("a single element set" if shape == ()
-                    else f"a series of {shape[0] if len(shape) == 1 else shape}")
+            need = (
+                "a single element set"
+                if shape == ()
+                else f"a series of {shape[0] if len(shape) == 1 else shape}"
+            )
             raise ValueError(
                 f"{have} for {need}: give a scalar time for a single element "
-                "set, and one time per set for a series")
+                "set, and one time per set for a series"
+            )
         self.elements = elements
         self.time = time
 
@@ -106,16 +114,19 @@ class ElementSetT:
         """Whether both hold the same elements and times; a single bool."""
         if not isinstance(other, ElementSetT):
             return NotImplemented
-        if (np.shape(self.elements) != np.shape(other.elements)
-                or self.time.shape != other.time.shape):
+        if (
+            np.shape(self.elements) != np.shape(other.elements)
+            or self.time.shape != other.time.shape
+        ):
             return False
         mine = getattr(self.elements, "dtype", None)
         theirs = getattr(other.elements, "dtype", None)
         names = [getattr(dtype, "names", None) or () for dtype in (mine, theirs)]
         if names[0] != names[1]:
             return False
-        return bool(np.all(self.elements == other.elements)
-                    and np.all(self.time == other.time))
+        return bool(
+            np.all(self.elements == other.elements) and np.all(self.time == other.time)
+        )
 
     def __iter__(self):
         yield self.elements
@@ -156,18 +167,39 @@ class ElementSetT:
             return ork_element.pvt(self)
         return ork_element.pvt(self, forceenv)
 
+
 DEFAULT_EARTH_MU = 3.986004415e14 * u.m**3 / u.s**2
 """Earth's gravitational parameter, as in Orekit's EIGEN-6S gravity field."""
 
-_keppt = {"inc": "angle", "argper": "angle", "raan": "angle", "ma": "angle", "ta": "angle",
-          "ecc": "dimensionless", "sma": "length", "memo": "angular speed", "period": "time",
-          "radper": "length", "radapo": "length", "altper": "length", "altapo": "length"}
+_keppt = {
+    "inc": "angle",
+    "argper": "angle",
+    "raan": "angle",
+    "ma": "angle",
+    "ta": "angle",
+    "ecc": "dimensionless",
+    "sma": "length",
+    "memo": "angular speed",
+    "period": "time",
+    "radper": "length",
+    "radapo": "length",
+    "altper": "length",
+    "altapo": "length",
+}
 
 plane_names = ["sma", "ecc", "radper", "radapo", "altper", "altapo", "memo", "period"]
 """Element names describing an orbit's size and shape; `kepler` computes them all."""
 
-_PLANE_SI = {"sma": u.m, "ecc": u.dimensionless_unscaled, "radper": u.m, "radapo": u.m,
-             "altper": u.m, "altapo": u.m, "memo": u.rad / u.s, "period": u.s}
+_PLANE_SI = {
+    "sma": u.m,
+    "ecc": u.dimensionless_unscaled,
+    "radper": u.m,
+    "radapo": u.m,
+    "altper": u.m,
+    "altapo": u.m,
+    "memo": u.rad / u.s,
+    "period": u.s,
+}
 _PLANE_RTOL = 1e-9
 
 
@@ -177,10 +209,16 @@ def _plane_constants(forceenv):
         return DEFAULT_EARTH_MU.si.value, earth_model_parameters(DEFAULT_EARTH_MODEL)[0]
     if isinstance(forceenv, ForceEnvironment):
         if forceenv.central_body != "Earth":
-            raise ValueError("orbit size and shape can only be computed for Earth orbits")
-        return DEFAULT_EARTH_MU.si.value, earth_model_parameters(forceenv.earth_model)[0]
+            raise ValueError(
+                "orbit size and shape can only be computed for Earth orbits"
+            )
+        return DEFAULT_EARTH_MU.si.value, earth_model_parameters(forceenv.earth_model)[
+            0
+        ]
     if not (hasattr(forceenv, "earth_mu") and hasattr(forceenv, "earth_radius")):
-        forceenv = importlib.import_module("tellurion.ork.force")._view_environment(forceenv)
+        forceenv = importlib.import_module("tellurion.ork.force")._view_environment(
+            forceenv
+        )
     return forceenv.earth_mu.si.value, forceenv.earth_radius.si.value
 
 
@@ -209,12 +247,15 @@ def _plane(given, mu, radius):
     elif a_from == "period":
         a = np.cbrt(mu * (given["period"] / (2 * np.pi)) ** 2)
 
-    known = [q for q, v in (("a", a), ("e", e), ("rp", rp), ("ra", ra)) if v is not None]
+    known = [
+        q for q, v in (("a", a), ("e", e), ("rp", rp), ("ra", ra)) if v is not None
+    ]
     if len(known) < 2:
         raise ValueError(
             "an orbit's size and shape need two independent quantities from: "
             "sma (or memo or period), ecc, radper (or altper), radapo (or altapo); "
-            f"got {sorted(given) or 'none'}")
+            f"got {sorted(given) or 'none'}"
+        )
     if a is not None and e is not None:
         pass
     elif rp is not None and ra is not None:
@@ -237,7 +278,9 @@ def _plane(given, mu, radius):
     if np.any(hyperbolic) and a_from == "period":
         raise ValueError("a hyperbolic orbit has no period")
     if np.any(hyperbolic & (a > 0)) or np.any(~hyperbolic & (a < 0)):
-        raise ValueError("sma must be positive for an ellipse and negative for a hyperbola")
+        raise ValueError(
+            "sma must be positive for an ellipse and negative for a hyperbola"
+        )
 
     out = {"sma": a, "ecc": e, "radper": a * (1 - e)}
     out["radapo"] = np.where(hyperbolic, np.inf, a * (1 + e))
@@ -259,7 +302,8 @@ def _plane(given, mu, radius):
                 shown, implied = shown.to(u.km), implied.to(u.km)
             raise ValueError(
                 f"inconsistent orbit size and shape: {name} = {shown} but "
-                f"the other values given imply {implied}")
+                f"the other values given imply {implied}"
+            )
     return out
 
 
@@ -276,13 +320,16 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
         raise TypeError(f"{kind} elements must be a dict or a structured Quantity")
     unknown = sorted(set(oes) - set(phystypes))
     if unknown:
-        raise ValueError(f"unknown {kind} element(s) {unknown}; the known ones "
-                         f"are {sorted(phystypes)}")
+        raise ValueError(
+            f"unknown {kind} element(s) {unknown}; the known ones "
+            f"are {sorted(phystypes)}"
+        )
     given_time = [name for name in time_names if name in oes]
     if len(given_time) != 1:
         raise ValueError(
             f"{kind} elements need exactly one of {' or '.join(time_names)}; "
-            f"got {' and '.join(given_time) if given_time else 'neither'}")
+            f"got {' and '.join(given_time) if given_time else 'neither'}"
+        )
     missing = [name for name in required if name not in oes]
     if missing:
         raise ValueError(f"missing {kind} element(s) {missing}")
@@ -297,7 +344,8 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
                 example = default.to_string() or "a plain number"
                 raise ValueError(
                     f"{kind} element {name!r} must be of type {phystype}, such as "
-                    f"{example}, not {value.unit}")
+                    f"{example}, not {value.unit}"
+                )
         else:
             value = u.Quantity(value, default)
         values[name] = value
@@ -314,8 +362,10 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
         shape = (len(time),)
     elif time is not None and shape != ():
         raise ValueError(f"a scalar time for {shape[0]} {kind} element sets")
-    values = {name: np.broadcast_to(value, shape, subok=True).copy()
-              for name, value in values.items()}
+    values = {
+        name: np.broadcast_to(value, shape, subok=True).copy()
+        for name, value in values.items()
+    }
     if "inc" in values:
         inc = values["inc"].to_value(u.deg)
         if np.any((inc < 0) | (inc > 180)):
@@ -352,45 +402,73 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
     series. ``raan``, ``argper`` and the anomaly are returned in
     [0°, 360°); ``inc`` is not wrapped.
     """
-    oes, isscalar = _element_values(oes, time, _keppt, ["inc", "raan", "argper"],
-                                    timeelements, "Keplerian", unitlookup)
-    kepsq = quant.make_quantity(oes, {name: _keppt[name] for name in oes}, isscalar,
-                                unitlookup)
+    oes, isscalar = _element_values(
+        oes,
+        time,
+        _keppt,
+        ["inc", "raan", "argper"],
+        timeelements,
+        "Keplerian",
+        unitlookup,
+    )
+    kepsq = quant.make_quantity(
+        oes, {name: _keppt[name] for name in oes}, isscalar, unitlookup
+    )
     names = kepsq.dtype.names
-    given = {name: kepsq[name].to_value(_PLANE_SI[name], equivalencies=u.dimensionless_angles())
-             for name in plane_names if name in names}
+    given = {
+        name: kepsq[name].to_value(
+            _PLANE_SI[name], equivalencies=u.dimensionless_angles()
+        )
+        for name in plane_names
+        if name in names
+    }
     mu, radius = _plane_constants(forceenv)
     plane = _plane(given, mu, radius)
-    values = {name: kepsq[name] if name in given else
-              (plane[name] * _PLANE_SI[name]).to(
-                  unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles())
-              for name in ("sma", "ecc")}
+    values = {
+        name: kepsq[name]
+        if name in given
+        else (plane[name] * _PLANE_SI[name]).to(
+            unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles()
+        )
+        for name in ("sma", "ecc")
+    }
     values |= {name: kepsq[name] for name in names if name not in plane_names}
-    values |= {name: kepsq[name] if name in given else
-               (plane[name] * _PLANE_SI[name]).to(
-                   unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles())
-               for name in plane_names[2:]}
-    kepsq = quant.make_quantity(values, {name: _keppt[name] for name in values},
-                                isscalar, unitlookup)
+    values |= {
+        name: kepsq[name]
+        if name in given
+        else (plane[name] * _PLANE_SI[name]).to(
+            unitlookup[_keppt[name]], equivalencies=u.dimensionless_angles()
+        )
+        for name in plane_names[2:]
+    }
+    kepsq = quant.make_quantity(
+        values, {name: _keppt[name] for name in values}, isscalar, unitlookup
+    )
     kepsqn = tunits.normalizeangle(kepsq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES))
     if time is None:
         return kepsqn
     else:
         return ElementSetT(elements=kepsqn, time=time)
 
+
 def iskepels(obj, est=True):
     if type(obj) is ElementSetT and est:
         return iskepels(obj.elements, False) and type(obj.time) is Time
     else:
-        return type(obj) is u.Quantity \
-            and obj.dtype.names is not None \
-            and (not(set(kepeltma_names) - set(obj.dtype.names)) \
-                 or not(set(kepeltta_names) - set(obj.dtype.names)))
+        return (
+            type(obj) is u.Quantity
+            and obj.dtype.names is not None
+            and (
+                not (set(kepeltma_names) - set(obj.dtype.names))
+                or not (set(kepeltta_names) - set(obj.dtype.names))
+            )
+        )
+
 
 # --- Equinoctial elements ---
 # a, ex=e·cos(ω+Ω), ey=e·sin(ω+Ω), hx=tan(i/2)·cos(Ω), hy=tan(i/2)·sin(Ω), λ
-equeltma_names = ["sma", "ex", "ey", "hx", "hy", "ml"]   # mean longitude
-equeltta_names = ["sma", "ex", "ey", "hx", "hy", "tl"]   # true longitude
+equeltma_names = ["sma", "ex", "ey", "hx", "hy", "ml"]  # mean longitude
+equeltta_names = ["sma", "ex", "ey", "hx", "hy", "tl"]  # true longitude
 equtimeelements = ["ml", "tl"]
 
 # --- Circular elements ---
@@ -400,18 +478,23 @@ circeltta_names = ["sma", "cex", "cey", "inc", "raan", "tla"]  # true latitude a
 circtimeelements = ["mla", "tla"]
 
 _equpt = {
-    "sma":  "length",
-    "ex":   "dimensionless", "ey":   "dimensionless",
-    "hx":   "dimensionless", "hy":   "dimensionless",
-    "ml":   "angle",         "tl":   "angle",
+    "sma": "length",
+    "ex": "dimensionless",
+    "ey": "dimensionless",
+    "hx": "dimensionless",
+    "hy": "dimensionless",
+    "ml": "angle",
+    "tl": "angle",
 }
 
 _circpt = {
-    "sma":  "length",
-    "cex":  "dimensionless", "cey":  "dimensionless",
-    "inc":  "angle",
+    "sma": "length",
+    "cex": "dimensionless",
+    "cey": "dimensionless",
+    "inc": "angle",
     "raan": "angle",
-    "mla":  "angle",         "tla":  "angle",
+    "mla": "angle",
+    "tla": "angle",
 }
 
 
@@ -430,20 +513,34 @@ def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
     required; values are checked as for `kepler`. The longitude is returned
     in [0°, 360°).
     """
-    oes, isscalar = _element_values(oes, time, _equpt, ["sma", "ex", "ey", "hx", "hy"],
-                                    equtimeelements, "equinoctial", unitlookup)
-    eqsq = quant.make_quantity(oes, {name: _equpt[name] for name in oes}, isscalar,
-                               unitlookup)
+    oes, isscalar = _element_values(
+        oes,
+        time,
+        _equpt,
+        ["sma", "ex", "ey", "hx", "hy"],
+        equtimeelements,
+        "equinoctial",
+        unitlookup,
+    )
+    eqsq = quant.make_quantity(
+        oes, {name: _equpt[name] for name in oes}, isscalar, unitlookup
+    )
     eqsqn = tunits.normalizeangle(eqsq, 360 * u.deg)
     return ElementSetT(elements=eqsqn, time=time) if time is not None else eqsqn
+
 
 def isequels(obj, est=True):
     if type(obj) is ElementSetT and est:
         return isequels(obj.elements, False) and type(obj.time) is Time
-    return (type(obj) is u.Quantity
-            and obj.dtype.names is not None
-            and (not set(equeltma_names) - set(obj.dtype.names)
-                 or not set(equeltta_names) - set(obj.dtype.names)))
+    return (
+        type(obj) is u.Quantity
+        and obj.dtype.names is not None
+        and (
+            not set(equeltma_names) - set(obj.dtype.names)
+            or not set(equeltta_names) - set(obj.dtype.names)
+        )
+    )
+
 
 def circular(oes, time=None, unitlookup=tunits.prefunits):
     """Make a circular orbital element set.
@@ -460,18 +557,30 @@ def circular(oes, time=None, unitlookup=tunits.prefunits):
     required; values are checked as for `kepler`. ``raan`` and the latitude
     argument are returned in [0°, 360°); ``inc`` is not wrapped.
     """
-    oes, isscalar = _element_values(oes, time, _circpt,
-                                    ["sma", "cex", "cey", "inc", "raan"],
-                                    circtimeelements, "circular", unitlookup)
-    csq = quant.make_quantity(oes, {name: _circpt[name] for name in oes}, isscalar,
-                              unitlookup)
+    oes, isscalar = _element_values(
+        oes,
+        time,
+        _circpt,
+        ["sma", "cex", "cey", "inc", "raan"],
+        circtimeelements,
+        "circular",
+        unitlookup,
+    )
+    csq = quant.make_quantity(
+        oes, {name: _circpt[name] for name in oes}, isscalar, unitlookup
+    )
     csqn = tunits.normalizeangle(csq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES))
     return ElementSetT(elements=csqn, time=time) if time is not None else csqn
+
 
 def iscircels(obj, est=True):
     if type(obj) is ElementSetT and est:
         return iscircels(obj.elements, False) and type(obj.time) is Time
-    return (type(obj) is u.Quantity
-            and obj.dtype.names is not None
-            and (not set(circeltma_names) - set(obj.dtype.names)
-                 or not set(circeltta_names) - set(obj.dtype.names)))
+    return (
+        type(obj) is u.Quantity
+        and obj.dtype.names is not None
+        and (
+            not set(circeltma_names) - set(obj.dtype.names)
+            or not set(circeltta_names) - set(obj.dtype.names)
+        )
+    )

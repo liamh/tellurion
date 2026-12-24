@@ -22,6 +22,7 @@ from org.orekit.propagation.events import ElevationDetector
 ### Required by the propagator (prop.py) ###
 ############################################
 
+
 def _mkdetlog(events, propagator, forceenv):
     """Add detectors and loggers to the propagator giving visibility
     for an observer at the requested locations.
@@ -43,39 +44,57 @@ def _mkdetlog(events, propagator, forceenv):
         """
         earth = forceenv.body(observer_body)
         tf = TopocentricFrame(earth, geog._geodetic_point(obsloc, earth), obsloc.name)
-        detector = (ElevationDetector(tf)
-                    .withConstantElevation(obsloc.minimum_elevation.radian)
-                    .withMaxCheck(util._VISIBILITY_MAX_CHECK))
+        detector = (
+            ElevationDetector(tf)
+            .withConstantElevation(obsloc.minimum_elevation.radian)
+            .withMaxCheck(util._VISIBILITY_MAX_CHECK)
+        )
         return (detector, util._make_evdet(propagator, detector, True))
 
-    return [single(ol) for ol in locations] # Add detectors and loggers for all locations
+    return [
+        single(ol) for ol in locations
+    ]  # Add detectors and loggers for all locations
+
 
 def _gentrans(detlogs, events, generator, reftime, output="et"):
-    """Generate visibility transitions for an observer at the requested locations.
-    """
+    """Generate visibility transitions for an observer at the requested locations."""
 
     def transtable(obsloc, logger):
         """Add a column with the visibility transitions for a single station."""
         colname = f"{obsloc.name} {_column_label}"
         if logger:
             pvt = util._event_transition_table(
-                [logger], colname, _states, reftime,
-                generator.get("event output frame"), generator.get("event frame descriptor"))
+                [logger],
+                colname,
+                _states,
+                reftime,
+                generator.get("event output frame"),
+                generator.get("event frame descriptor"),
+            )
             if pvt:
-                if output=="pvt":
+                if output == "pvt":
                     return pvt
                 else:
                     return pvt.ephemeris()
 
     locations = events[_column_label]
     names = [ol.name for ol in locations]
-    generator["event detectors"][_column_label] = dict(zip(names, [dl[0] for dl in detlogs], strict=True))
+    generator["event detectors"][_column_label] = dict(
+        zip(names, [dl[0] for dl in detlogs], strict=True)
+    )
     # Make a dict of the visibility transition ephemerides for all the locations
-    generator[_column_label] \
-        = dict(zip(names, [transtable(ol, dl[1])
-                          for (ol, dl) in zip(locations, detlogs, strict=True)],
-                   strict=True))
+    generator[_column_label] = dict(
+        zip(
+            names,
+            [
+                transtable(ol, dl[1])
+                for (ol, dl) in zip(locations, detlogs, strict=True)
+            ],
+            strict=True,
+        )
+    )
     return generator
+
 
 def _statechar(detectors, spacecraft_state):
     """A single character, one of 'n' or 'y', for each location at each time step."""
@@ -88,9 +107,10 @@ def _statechar(detectors, spacecraft_state):
         return dvis
     return None
 
+
 ############################################
 ### Internal definitions                 ###
 ############################################
 
 _column_label = "visibility"
-_states = "ny" # no/yes
+_states = "ny"  # no/yes

@@ -14,6 +14,7 @@ def test_hdf5_modules_load_when_available():
     import tellurion.core.posvel_hdf5
     import tellurion.core.spacetrack_hdf5  # noqa: F401
 
+
 def test_hdf5_modules_skipped_when_unavailable():
     """The hdf5 try/except block is silently skipped when astropy_hdf5io is missing."""
 
@@ -33,7 +34,8 @@ def test_hdf5_modules_skipped_when_unavailable():
     # Remove the tellurion hdf5 submodules so they re-import inside the block
     # but leave tellurion itself and all astropy/orekit modules alone
     hdf5_submodules = [
-        key for key in list(sys.modules.keys())
+        key
+        for key in list(sys.modules.keys())
         if key.startswith("tellurion") and "hdf5" in key
     ]
     for key in hdf5_submodules:
@@ -43,24 +45,27 @@ def test_hdf5_modules_skipped_when_unavailable():
         # These should each raise ImportError and be silently caught
         try:
             import tellurion.core.posvel_hdf5
+
             imported_posvel = True
         except ImportError:
             imported_posvel = False
 
         try:
             import tellurion.core.element_hdf5
+
             imported_element = True
         except ImportError:
             imported_element = False
 
         try:
             import tellurion.core.spacetrack_hdf5  # noqa: F401
+
             imported_spacetrack = True
         except ImportError:
             imported_spacetrack = False
 
-    assert not imported_posvel,    "posvel_hdf5 should fail without astropy_hdf5io"
-    assert not imported_element,   "element_hdf5 should fail without astropy_hdf5io"
+    assert not imported_posvel, "posvel_hdf5 should fail without astropy_hdf5io"
+    assert not imported_element, "element_hdf5 should fail without astropy_hdf5io"
     assert not imported_spacetrack, "spacetrack_hdf5 should fail without astropy_hdf5io"
 
 
@@ -80,6 +85,7 @@ def test_tellurion_init_try_block():
         hdf5_loaded = False
         try:
             import astropy_hdf5io  # noqa: F401
+
             hdf5_loaded = True
         except ImportError:
             pass

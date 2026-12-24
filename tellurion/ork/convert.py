@@ -70,8 +70,7 @@ def _frame_descriptor(object, frame):
         return frame
     if frame is not None:
         return describe_orekit_frame(frame)
-    objects = (list(object) if isinstance(object, collections.abc.Iterable)
-               else [object])
+    objects = list(object) if isinstance(object, collections.abc.Iterable) else [object]
     frames = [obj.getFrame() for obj in objects if hasattr(obj, "getFrame")]
     if not frames or len(frames) != len(objects):
         return None
@@ -147,13 +146,15 @@ def _pvt_from_coordinates(obj, time, frame):
     PositionVelocityT
         Position, velocity, and time data
     """
-    if (isinstance(time, collections.abc.Iterable)
-            and not (isinstance(time, astropy.time.Time) and time.isscalar)):
+    if isinstance(time, collections.abc.Iterable) and not (
+        isinstance(time, astropy.time.Time) and time.isscalar
+    ):
         pv_list = [obj.getPVCoordinates(_abstime_to_okad(tm), frame) for tm in time]
         return _pvt(pv_list, additional=time, frame=frame)
     else:
         return _pvt(
-            obj.getPVCoordinates(_abstime_to_okad(time), frame), additional=time,
+            obj.getPVCoordinates(_abstime_to_okad(time), frame),
+            additional=time,
             frame=frame,
         )
 
@@ -188,19 +189,31 @@ def _abstime_from_okad(dates):
     scalar = not isinstance(dates, (list, tuple))
     utc = TimeScalesFactory.getUTC()
     fields = {key: [] for key in ("year", "month", "day", "hour", "minute", "second")}
-    for date in ([dates] if scalar else dates):
+    for date in [dates] if scalar else dates:
         components = date.getComponents(utc)
         day, time = components.getDate(), components.getTime()
         second = time.getSecond()
         rounded = round(second, _NS_DIGITS)
         if rounded >= 60.0 > second:  # don't round up into a leap second
             rounded = second
-        for key, value in zip(fields, (day.getYear(), day.getMonth(), day.getDay(),
-                                       time.getHour(), time.getMinute(), rounded),
-                              strict=True):
+        for key, value in zip(
+            fields,
+            (
+                day.getYear(),
+                day.getMonth(),
+                day.getDay(),
+                time.getHour(),
+                time.getMinute(),
+                rounded,
+            ),
+            strict=True,
+        ):
             fields[key].append(value)
-    times = astropy.time.Time({key: np.array(values) for key, values in fields.items()},
-                              format="ymdhms", scale="utc")
+    times = astropy.time.Time(
+        {key: np.array(values) for key, values in fields.items()},
+        format="ymdhms",
+        scale="utc",
+    )
     times.format = "isot"
     return times[0] if scalar else times
 
@@ -220,10 +233,17 @@ def _abstime_to_okad(t):
 
     def date(fields):
         y, mo, d, (h, mi, sec, ns) = fields
-        return AbsoluteDate(DateComponents(int(y), int(mo), int(d)),
-                            TimeComponents(int(h), int(mi), int(sec) + int(ns) * 1e-9),
-                            scale)
+        return AbsoluteDate(
+            DateComponents(int(y), int(mo), int(d)),
+            TimeComponents(int(h), int(mi), int(sec) + int(ns) * 1e-9),
+            scale,
+        )
+
     if t.isscalar:
         return date((year, month, day, hmsf))
-    return [date(fields) for fields in zip(np.ravel(year), np.ravel(month),
-                                           np.ravel(day), np.ravel(hmsf), strict=True)]
+    return [
+        date(fields)
+        for fields in zip(
+            np.ravel(year), np.ravel(month), np.ravel(day), np.ravel(hmsf), strict=True
+        )
+    ]

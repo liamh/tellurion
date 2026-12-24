@@ -37,17 +37,21 @@ def ref(request):
 @pytest.mark.parametrize("func", [tell.ntw, tell.lvlh])
 def test_identical_states_give_zero(ref, func):
     rel = func(ref, ref, tell.siunits)
-    assert np.allclose(np.asarray(rel.position.position_vector.to_array(), dtype=float), 0.0, atol=1e-6)
-    assert np.allclose(np.asarray(rel.velocity_vector.to_array(), dtype=float), 0.0, atol=1e-9)
+    assert np.allclose(
+        np.asarray(rel.position.position_vector.to_array(), dtype=float), 0.0, atol=1e-6
+    )
+    assert np.allclose(
+        np.asarray(rel.velocity_vector.to_array(), dtype=float), 0.0, atol=1e-9
+    )
 
 
 @pytest.mark.parametrize("func", [tell.ntw, tell.lvlh])
 def test_range_is_frame_invariant(ref, func):
     sec = _offset(ref, np.array([1.0, -2.0, 0.5]))
     rel = func(sec, ref, tell.siunits)
-    assert np.linalg.norm(np.asarray(rel.position.position_vector.to_array(), dtype=float)) == pytest.approx(
-        np.linalg.norm([1.0, -2.0, 0.5]), rel=1e-9
-    )
+    assert np.linalg.norm(
+        np.asarray(rel.position.position_vector.to_array(), dtype=float)
+    ) == pytest.approx(np.linalg.norm([1.0, -2.0, 0.5]), rel=1e-9)
 
 
 def test_names(leo1):
@@ -149,6 +153,7 @@ def test_time_series_roundtrip(leo1, fwd, inv, frame):
     assert np.allclose(_pos(back), _pos(sec), atol=1e-6)
     assert np.allclose(_vel(back), _vel(sec), atol=1e-9)
 
+
 def test_long_series_beyond_recursion_limit(leo1):
     """Issue #21: a series longer than the recursion limit (25 hours at 1 min)."""
     import sys
@@ -157,8 +162,12 @@ def test_long_series_beyond_recursion_limit(leo1):
     assert n > sys.getrecursionlimit()
     times = np.arange(1, n + 1) * u.min
     ref = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt").pvt()
-    sec = tell.propagate(_offset(leo1["pvt"], np.array([1.0, 0.0, 0.0])), times,
-                         include_init=False, output="pvt").pvt()
+    sec = tell.propagate(
+        _offset(leo1["pvt"], np.array([1.0, 0.0, 0.0])),
+        times,
+        include_init=False,
+        output="pvt",
+    ).pvt()
     rel = tell.lvlh(sec, ref, tell.siunits)
     assert len(rel) == n
     assert np.all(np.diff(rel.time.mjd) > 0)

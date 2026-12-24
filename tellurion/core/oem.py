@@ -50,9 +50,7 @@ def _frame_kind(axes):
 
 
 def _center_name(center):
-    key = " ".join(
-        center.casefold().replace("_", " ").replace("-", " ").split()
-    )
+    key = " ".join(center.casefold().replace("_", " ").replace("-", " ").split())
     aliases = {
         "earth": "Earth",
         "earth barycenter": "Earth Barycenter",
@@ -114,9 +112,7 @@ def oempvt(file):
     for segment in segments:
         center = segment.metadata["CENTER_NAME"]
         axes = segment.metadata["REF_FRAME"]
-        frame = FrameDescriptor(
-            _center_name(center), axes, kind=_frame_kind(axes)
-        )
+        frame = FrameDescriptor(_center_name(center), axes, kind=_frame_kind(axes))
         states = list(segment.states)
         if not states:
             raise ValueError("OEM segment contains no states")

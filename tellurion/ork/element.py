@@ -108,7 +108,8 @@ _elphystype = {key: value["phystype"] for key, value in _eldict.items()}
 
 
 def elementval(
-    orbstate, elt,
+    orbstate,
+    elt,
     earthrad=None,
     forceenv=force.deffe,
 ):
@@ -137,8 +138,13 @@ def tselements(ephem, elements, forceenv=force.deffe):
     return TimeSeries(
         time=ephem.time,
         data=[
-            dict(zip(elements, elementval(ephrow, elements, forceenv=forceenv),
-                     strict=True))
+            dict(
+                zip(
+                    elements,
+                    elementval(ephrow, elements, forceenv=forceenv),
+                    strict=True,
+                )
+            )
             for ephrow in ephem.pvt()
         ],
     )
@@ -417,13 +423,16 @@ def _cartesian_orbits(state, forceenv):
             raise ValueError(
                 f"state frame does not match the orbit frame: {state.frame.origin} "
                 f"{state.frame.axes} is not centered on the Earth, so it has no "
-                "Earth orbital elements")
+                "Earth orbital elements"
+            )
         state = transform_state(state, target)
     _validate_pvt_frame(state, forceenv.celestial_frame)
     rows = [state] if state.isscalar else [state[i] for i in range(len(state))]
     mu = forceenv.earth_mu.si.value
-    orbits = [CartesianOrbit(convert._tspvc(row), forceenv.celestial_frame, mu)
-              for row in rows]
+    orbits = [
+        CartesianOrbit(convert._tspvc(row), forceenv.celestial_frame, mu)
+        for row in rows
+    ]
     return orbits, state.time
 
 
@@ -432,12 +441,16 @@ def _elements_from_state(state, forceenv, orbit_type, names):
     array per element for a series), and the times.
     """
     orbits, time = _cartesian_orbits(state, forceenv)
-    values = [elementval(orbit_type.convertType(orbit), names, forceenv=forceenv)
-              for orbit in orbits]
+    values = [
+        elementval(orbit_type.convertType(orbit), names, forceenv=forceenv)
+        for orbit in orbits
+    ]
     if time.isscalar:
         return dict(zip(names, values[0], strict=True)), time
-    return {name: u.Quantity([row[index] for row in values])
-            for index, name in enumerate(names)}, time
+    return {
+        name: u.Quantity([row[index] for row in values])
+        for index, name in enumerate(names)
+    }, time
 
 
 def _kepler(object, forceenv=force.deffe, mean_time_element=True):
@@ -482,8 +495,12 @@ def pvt(object, forceenv=force.deffe):
         raise ValueError("Can only transform element sets with an epoch")
     if object.time.isscalar:
         return convert._pvt(build(object.elements, object.time, fe=forceenv))
-    return convert._pvt([build(object.elements[index], object.time[index], fe=forceenv)
-                         for index in range(len(object.time))])
+    return convert._pvt(
+        [
+            build(object.elements[index], object.time[index], fe=forceenv)
+            for index in range(len(object.time))
+        ]
+    )
 
 
 def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits):
@@ -499,6 +516,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
     Example of orbital period::
 
         import astropy.units as u
+
         tell.sma(10000 * u.s)
         # -> <Quantity 10032.11910363 km>
 

@@ -59,8 +59,12 @@ def _event_options(events, default_altitude=None):
     names = [station.name for station in stations]
     if len(set(names)) != len(names):
         raise ValueError("visibility observer names must be unique")
-    return {"altitude": altitude, "eclipse": list(eclipse_flags),
-            "visibility": list(stations), "stm": bool(events.get("stm"))}
+    return {
+        "altitude": altitude,
+        "eclipse": list(eclipse_flags),
+        "visibility": list(stations),
+        "stm": bool(events.get("stm")),
+    }
 
 
 def _check_initial_altitude(events, state, earth):
@@ -75,7 +79,8 @@ def _check_initial_altitude(events, state, earth):
     if detector.g(state) < 0:
         raise ValueError(
             f"initial state is below the altitude threshold of {events['altitude']}; "
-            "set events['altitude'] to None to propagate without a limit")
+            "set events['altitude'] to None to propagate without a limit"
+        )
 
 
 def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
@@ -91,9 +96,12 @@ def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
             altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
         )
     # Make the detectors and loggers
-    return {"eclipse": eclipse._mkdetlog(events, propagator, forceenv),
-            "visibility": visibility._mkdetlog(events, propagator, forceenv),
-            "altitude": altitude_logger}
+    return {
+        "eclipse": eclipse._mkdetlog(events, propagator, forceenv),
+        "visibility": visibility._mkdetlog(events, propagator, forceenv),
+        "altitude": altitude_logger,
+    }
+
 
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
@@ -108,8 +116,11 @@ def _register_detectors(detlogs, events, generator):
         generator["event detectors"]["eclipse"] = detlogs["eclipse"][0]
     generator["event detectors"]["visibility"] = {
         station.name: detector
-        for station, (detector, _) in zip(events["visibility"], detlogs["visibility"], strict=True)
+        for station, (detector, _) in zip(
+            events["visibility"], detlogs["visibility"], strict=True
+        )
     }
+
 
 # Replace _ephemeris with _evstates, which does not convert the pvt, just generates the event states
 def _evstates(generator, spacecraft_states):

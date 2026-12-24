@@ -36,7 +36,8 @@ def pjac(harvester, finalstate, forceenv):
     `tellurion.ork.force.drag_parameter_columns`.
     """
     columns = drag_parameter_columns(
-        forceenv, [str(name) for name in harvester.getJacobiansColumnsNames()])
+        forceenv, [str(name) for name in harvester.getJacobiansColumnsNames()]
+    )
     names = tuple(name for name, _ in columns)
     fs = harvester.getParametersJacobian(finalstate)
     if not fs:

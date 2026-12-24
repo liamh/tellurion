@@ -58,7 +58,9 @@ def lla(latitude, longitude, altitude):
     lat_values, lon_values, alt_values = np.broadcast_arrays(
         lat.value, lon.value, alt.value
     )
-    if not all(np.all(np.isfinite(value)) for value in (lat_values, lon_values, alt_values)):
+    if not all(
+        np.all(np.isfinite(value)) for value in (lat_values, lon_values, alt_values)
+    ):
         raise ValueError("latitude, longitude and altitude must be finite")
     if np.any(np.abs(lat_values) > 90):
         raise ValueError("latitude must be between -90 and 90 degrees")
@@ -79,14 +81,19 @@ def geodetic_to_earth_fixed(coordinates, *, earth_model=DEFAULT_EARTH_MODEL):
     ``earth_model=forceenv.earth_model``. Returns a length Quantity with
     shape ``(..., 3)``. No frame or datum transformation is performed.
     """
-    if (not isinstance(coordinates, u.Quantity) or coordinates.dtype.names is None
-            or set(coordinates.dtype.names) != {"latitude", "longitude", "altitude"}):
+    if (
+        not isinstance(coordinates, u.Quantity)
+        or coordinates.dtype.names is None
+        or set(coordinates.dtype.names) != {"latitude", "longitude", "altitude"}
+    ):
         raise ValueError("coordinates must be an LLA structured quantity")
-    coordinates = lla(coordinates["latitude"], coordinates["longitude"],
-                      coordinates["altitude"])
+    coordinates = lla(
+        coordinates["latitude"], coordinates["longitude"], coordinates["altitude"]
+    )
     radius, flattening = earth_model_parameters(earth_model)
     xyz = erfa.gd2gce(
-        radius, flattening,
+        radius,
+        flattening,
         coordinates["longitude"].to_value(u.rad),
         coordinates["latitude"].to_value(u.rad),
         coordinates["altitude"].to_value(u.m),
@@ -96,9 +103,12 @@ def geodetic_to_earth_fixed(coordinates, *, earth_model=DEFAULT_EARTH_MODEL):
 
 def _is_earth_fixed(descriptor):
 
-    return (descriptor is not None and descriptor.kind == FrameKind.BODY_FIXED
-            and descriptor.origin.casefold() == "earth"
-            and descriptor.axes.casefold() in ("itrf", "itrs"))
+    return (
+        descriptor is not None
+        and descriptor.kind == FrameKind.BODY_FIXED
+        and descriptor.origin.casefold() == "earth"
+        and descriptor.axes.casefold() in ("itrf", "itrs")
+    )
 
 
 def earth_fixed_to_geodetic(position, *, earth_model=DEFAULT_EARTH_MODEL):
@@ -137,18 +147,19 @@ def earth_fixed_to_geodetic(position, *, earth_model=DEFAULT_EARTH_MODEL):
             from tellurion.ork.frame import transform_state  # noqa: PLC0415
 
             position = transform_state(
-                position, FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED))
+                position, FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)
+            )
         position = position.position_vector
     position = u.Quantity(position)
     if position.dtype.names is not None:
-        raise ValueError("position must be a Cartesian length Quantity or a tagged state")
+        raise ValueError(
+            "position must be a Cartesian length Quantity or a tagged state"
+        )
     xyz = position.to_value(u.m)
     if xyz.ndim == 0 or xyz.shape[-1] != 3:
         raise ValueError("position must have shape (..., 3)")
     if not np.all(np.isfinite(xyz)) or np.any(np.all(xyz == 0, axis=-1)):
         raise ValueError("position must contain finite, nonzero vectors")
     radius, flattening = earth_model_parameters(earth_model)
-    longitude, latitude, altitude = erfa.gc2gde(
-        radius, flattening, xyz
-    )
+    longitude, latitude, altitude = erfa.gc2gde(radius, flattening, xyz)
     return lla(latitude * u.rad, longitude * u.rad, altitude * u.m)

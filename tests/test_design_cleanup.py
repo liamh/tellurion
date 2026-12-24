@@ -17,6 +17,7 @@ from tellurion.ork import orekit_data
 
 # --- Dead code ----------------------------------------------------------------
 
+
 def test_dead_code_is_gone():
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("tellurion.astro.quant")
@@ -39,6 +40,7 @@ def test_tovector_is_defined_once():
 
 # --- Unit tables --------------------------------------------------------------
 
+
 @pytest.mark.parametrize("name", ["prefunits", "siunits", "orkunits"])
 def test_unit_tables_are_read_only(name):
     table = getattr(tell, name)
@@ -50,20 +52,23 @@ def test_unit_tables_are_read_only(name):
 def test_gravconstunits_returns_a_copy():
     mine = {**tell.prefunits, "length": u.m}
     result = tell.gravconstunits(mine)
-    assert result["gravconst"] == u.m ** 3 / u.s ** 2
-    assert result is not mine and mine["gravconst"] == u.km ** 3 / u.s ** 2
-    assert tell.prefunits["gravconst"] == u.km ** 3 / u.s ** 2
+    assert result["gravconst"] == u.m**3 / u.s**2
+    assert result is not mine and mine["gravconst"] == u.km**3 / u.s**2
+    assert tell.prefunits["gravconst"] == u.km**3 / u.s**2
 
 
 def test_read_only_tables_still_work_as_unit_lookups():
     quantity = tell.make_quantity({"sma": 7000.0}, {"sma": u.km})
     assert quantity["sma"] == 7000 * u.km
-    elements = tell.kepler({"sma": 7e6, "ecc": 0.01, "inc": 0.9, "raan": 0,
-                            "argper": 0, "ma": 0}, unitlookup=tell.siunits)
+    elements = tell.kepler(
+        {"sma": 7e6, "ecc": 0.01, "inc": 0.9, "raan": 0, "argper": 0, "ma": 0},
+        unitlookup=tell.siunits,
+    )
     assert elements["sma"] == 7e6 * u.m
 
 
 # --- Space-Track --------------------------------------------------------------
+
 
 def test_prompted_client_is_kept_without_touching_main(monkeypatch):
     main = sys.modules["__main__"]
@@ -71,9 +76,11 @@ def test_prompted_client_is_kept_without_touching_main(monkeypatch):
     monkeypatch.setattr(spacetrack, "_prompted_client", None)
     client_class = mock.Mock()
     fake = mock.Mock(SpaceTrackClient=client_class)
-    with mock.patch.object(spacetrack, "_spacetrack", return_value=fake), \
-            mock.patch("builtins.input", return_value="user"), \
-            mock.patch("getpass.getpass", return_value="secret") as getpass:
+    with (
+        mock.patch.object(spacetrack, "_spacetrack", return_value=fake),
+        mock.patch("builtins.input", return_value="user"),
+        mock.patch("getpass.getpass", return_value="secret") as getpass,
+    ):
         first = spacetrack.get_stclient()
         second = spacetrack.get_stclient()
     assert first is second is client_class.return_value
@@ -101,8 +108,10 @@ def test_missing_spacetrack_says_how_to_install(monkeypatch):
 
 # --- Exports ------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["lambert", "ntw", "inv_ntw", "lvlh", "inv_lvlh",
-                                  "timerange"])
+
+@pytest.mark.parametrize(
+    "name", ["lambert", "ntw", "inv_ntw", "lvlh", "inv_lvlh", "timerange"]
+)
 def test_relative_and_lambert_functions_are_exported(name):
     import tellurion.ork as ork
 
@@ -112,8 +121,17 @@ def test_relative_and_lambert_functions_are_exported(name):
     assert wrapper.__doc__ == getattr(ork, name).__doc__
 
 
-@pytest.mark.parametrize("name", ["posvelsiu", "unnormcoef", "SGP4prep", "kaprep",
-                                  "compute_drag_pjac", "MOON_FLATTENING"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "posvelsiu",
+        "unnormcoef",
+        "SGP4prep",
+        "kaprep",
+        "compute_drag_pjac",
+        "MOON_FLATTENING",
+    ],
+)
 def test_internal_names_are_not_exported(name):
     with pytest.raises(AttributeError):
         getattr(tell, name)
@@ -123,15 +141,18 @@ def test_every_export_resolves():
     import tellurion.ork as ork
 
     for name, module in ork._EXPORTS.items():
-        assert getattr(ork, name) is getattr(importlib.import_module(
-            f"tellurion.ork.{module}"), name), name
+        assert getattr(ork, name) is getattr(
+            importlib.import_module(f"tellurion.ork.{module}"), name
+        ), name
 
 
 # --- Geonames -----------------------------------------------------------------
 
+
 def test_elevation_request_has_a_timeout_and_failures_give_none():
-    with mock.patch.object(requests, "get",
-                           side_effect=requests.Timeout("slow")) as get:
+    with mock.patch.object(
+        requests, "get", side_effect=requests.Timeout("slow")
+    ) as get:
         assert geonames.elev(30.0, -97.0) is None
     assert get.call_args.kwargs["timeout"] == geonames._TIMEOUT
 
@@ -143,6 +164,7 @@ def test_geonames_does_not_swallow_keyboard_interrupt():
 
 
 # --- Orekit data --------------------------------------------------------------
+
 
 def test_invalid_data_directory_variable_is_reported(monkeypatch, tmp_path):
     monkeypatch.setenv(orekit_data.ENV_VAR, str(tmp_path))

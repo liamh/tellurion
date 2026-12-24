@@ -37,9 +37,7 @@ def test_central_body_configuration():
 
 def test_default_and_explicit_earth_propagation_match(leo1):
     states = [
-        tell.propagate(
-            leo1["pvt"], 2 * u.min, forceenv=env, output="pvt"
-        ).pvt()
+        tell.propagate(leo1["pvt"], 2 * u.min, forceenv=env, output="pvt").pvt()
         for env in (None, tell.ForceEnvironment(central_body="Earth"))
     ]
     np.testing.assert_allclose(
@@ -141,11 +139,11 @@ def test_unimplemented_environment_cannot_resolve_or_propagate(leo1, env, messag
     with pytest.raises(ValueError, match=message):
         tell.prepare(leo1["pvt"], 2 * u.min, forceenv=env)
     for mode in ("direct", "callback", "ephemeris"):
-        kwargs = {"callback": lambda state, derivatives: None} if mode == "callback" else {}
+        kwargs = (
+            {"callback": lambda state, derivatives: None} if mode == "callback" else {}
+        )
         with pytest.raises(ValueError, match=message):
-            tell.propagate(
-                leo1["pvt"], 2 * u.min, forceenv=env, mode=mode, **kwargs
-            )
+            tell.propagate(leo1["pvt"], 2 * u.min, forceenv=env, mode=mode, **kwargs)
 
 
 def test_legacy_resolution_preserves_overrides_and_extras():

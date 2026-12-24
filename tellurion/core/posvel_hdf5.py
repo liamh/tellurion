@@ -50,8 +50,9 @@ def _write_aux(state, hdf5_handle):
             if array.ndim == 0:
                 aux_group.attrs[str(key)] = str(array.item())
             else:
-                aux_group.attrs.create(str(key), data=array.astype(object),
-                                       dtype=h5py.string_dtype())
+                aux_group.attrs.create(
+                    str(key), data=array.astype(object), dtype=h5py.string_dtype()
+                )
             continue
         try:
             to_hdf5(value, aux_group.create_group(str(key)))
@@ -80,8 +81,10 @@ def _read_aux(hdf5_handle):
         if isinstance(value, bytes):
             value = value.decode()
         if isinstance(value, np.ndarray):
-            value = np.array([item.decode() if isinstance(item, bytes) else item
-                              for item in value], dtype=str)
+            value = np.array(
+                [item.decode() if isinstance(item, bytes) else item for item in value],
+                dtype=str,
+            )
         elif isinstance(value, str) and series:
             value = value.split(" ")  # the format before per-row arrays
         aux[key] = value
@@ -91,6 +94,7 @@ def _read_aux(hdf5_handle):
 ##################################################
 #### HDF5 Support for PositionT ####
 ##################################################
+
 
 def _position_t_to_hdf5(self, hdf5_handle):
     """
@@ -166,6 +170,7 @@ class _PositionTDeserializer:
 ##################################################
 #### HDF5 Support for PositionVelocityT ####
 ##################################################
+
 
 def _position_velocity_t_to_hdf5(self, hdf5_handle):
     """

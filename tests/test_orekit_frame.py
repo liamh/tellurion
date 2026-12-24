@@ -13,7 +13,9 @@ EARTH_GCRF = tell.FrameDescriptor("Earth", "GCRF")
 SSB_ICRF = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
 MOON_ICRF = tell.FrameDescriptor("Moon", "ICRF")
 MOON_FIXED = tell.FrameDescriptor("Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
-MOON_EQUATOR = tell.FrameDescriptor("Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM)
+MOON_EQUATOR = tell.FrameDescriptor(
+    "Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM
+)
 
 
 def test_resolve_supported_inertial_frames():
@@ -23,18 +25,24 @@ def test_resolve_supported_inertial_frames():
     assert tell.resolve_orekit_frame(MOON_ICRF).getName() == "Moon/ICRF"
     assert tell.resolve_orekit_frame(MOON_FIXED).getName() == "Moon/rotating"
     assert tell.resolve_orekit_frame(MOON_EQUATOR).getName() == "Moon/inertial"
-    assert tell.resolve_orekit_frame(
-        tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
-    ).getName().startswith("CIO/2010-based ITRF")
+    assert (
+        tell.resolve_orekit_frame(
+            tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+        )
+        .getName()
+        .startswith("CIO/2010-based ITRF")
+    )
     assert tell.resolve_orekit_frame(
         tell.FrameDescriptor("Moon", "ICRF/Earth-equator")
     ).equals(tell.resolve_orekit_frame(MOON_ICRF))
-    assert tell.resolve_orekit_frame(
-        tell.FrameDescriptor("earth", "J2000")
-    ).getName() == "EME2000"
-    assert tell.resolve_orekit_frame(
-        tell.FrameDescriptor("SSB", "ICRF")
-    ).getName() == "ICRF"
+    assert (
+        tell.resolve_orekit_frame(tell.FrameDescriptor("earth", "J2000")).getName()
+        == "EME2000"
+    )
+    assert (
+        tell.resolve_orekit_frame(tell.FrameDescriptor("SSB", "ICRF")).getName()
+        == "ICRF"
+    )
 
 
 @pytest.mark.parametrize(
@@ -95,38 +103,57 @@ def test_gcrf_transforms_translate_origin_and_rotate_eme2000():
     earth = CelestialBodyFactory.getEarth().getPVCoordinates(
         convert._abstime_to_okad(state.time), FramesFactory.getICRF()
     )
-    expected_pos = np.array([earth.getPosition().getX(), earth.getPosition().getY(),
-                             earth.getPosition().getZ()])
-    expected_vel = np.array([earth.getVelocity().getX(), earth.getVelocity().getY(),
-                             earth.getVelocity().getZ()])
+    expected_pos = np.array(
+        [
+            earth.getPosition().getX(),
+            earth.getPosition().getY(),
+            earth.getPosition().getZ(),
+        ]
+    )
+    expected_vel = np.array(
+        [
+            earth.getVelocity().getX(),
+            earth.getVelocity().getY(),
+            earth.getVelocity().getZ(),
+        ]
+    )
     np.testing.assert_allclose(
         bary.position_vector.to_value(u.m),
-        expected_pos + state.position_vector.to_value(u.m), rtol=0, atol=1e-3
+        expected_pos + state.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-3,
     )
     np.testing.assert_allclose(
         bary.velocity_vector.to_value(u.m / u.s),
-        expected_vel + state.velocity_vector.to_value(u.m / u.s), rtol=0, atol=1e-8
+        expected_vel + state.velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-8,
     )
     restored = tell.transform_pvt(bary, EARTH_GCRF)
     assert restored.frame == EARTH_GCRF
     np.testing.assert_allclose(
         restored.position_vector.to_value(u.m),
-        state.position_vector.to_value(u.m), rtol=0, atol=1e-3
+        state.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-3,
     )
     np.testing.assert_allclose(
         restored.velocity_vector.to_value(u.m / u.s),
-        state.velocity_vector.to_value(u.m / u.s), rtol=0, atol=1e-8
+        state.velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-8,
     )
     eme = tell.transform_pvt(state, EARTH_EME2000)
-    assert np.linalg.norm(
-        eme.position_vector.to_value(u.m) - state.position_vector.to_value(u.m)
-    ) > 0.01
+    assert (
+        np.linalg.norm(
+            eme.position_vector.to_value(u.m) - state.position_vector.to_value(u.m)
+        )
+        > 0.01
+    )
 
 
 def test_transform_pvt_round_trip_series():
-    times = tell.abstime(
-        ["2025-01-01T00:00:00", "2025-01-01T00:10:00"]
-    )
+    times = tell.abstime(["2025-01-01T00:00:00", "2025-01-01T00:10:00"])
     states = np.array(
         [
             [7000.0, -1200.0, 500.0, 1.0, 7.0, -0.5],
@@ -135,9 +162,7 @@ def test_transform_pvt_round_trip_series():
     )
     pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
 
-    restored = tell.transform_pvt(
-        tell.transform_pvt(pvt, SSB_ICRF), EARTH_EME2000
-    )
+    restored = tell.transform_pvt(tell.transform_pvt(pvt, SSB_ICRF), EARTH_EME2000)
 
     assert len(restored) == len(pvt)
     assert np.all(restored.time == pvt.time)
@@ -179,8 +204,9 @@ def test_transform_requires_frame_and_epoch():
 @pytest.mark.parametrize("count", [1, 2])
 def test_transform_state_position_and_pvt_series(count):
     times = Time(["2025-01-01T00:00:00", "2025-01-01T00:10:00"][:count])
-    states = np.array([[7000, -1200, 500, 1, 7, -0.5],
-                       [7010, -1150, 470, 0.9, 7.1, -0.4]])[:count]
+    states = np.array(
+        [[7000, -1200, 500, 1, 7, -0.5], [7010, -1150, 470, 0.9, 7.1, -0.4]]
+    )[:count]
     pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
     pvt.aux = {"label": ["sample"] * count}
     pvt.name = "satellite"
@@ -193,15 +219,25 @@ def test_transform_state_position_and_pvt_series(count):
     assert transformed_position.frame == SSB_ICRF
     assert transformed_position.aux == pvt.aux
     assert transformed_position.name == "satellite"
-    np.testing.assert_allclose(transformed_position.position_vector.to_value(u.m),
-                               transformed.position_vector.to_value(u.m), rtol=0, atol=1e-4)
+    np.testing.assert_allclose(
+        transformed_position.position_vector.to_value(u.m),
+        transformed.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-4,
+    )
     restored = transformed_position.transform_to(EARTH_EME2000)
-    np.testing.assert_allclose(restored.position_vector.to_value(u.m),
-                               position.position_vector.to_value(u.m), rtol=0, atol=1e-2)
+    np.testing.assert_allclose(
+        restored.position_vector.to_value(u.m),
+        position.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-2,
+    )
     one = position[0].transform_to(SSB_ICRF)
     assert one.isscalar
-    np.testing.assert_allclose(one.position_vector.to_value(u.m),
-                               transformed_position[0].position_vector.to_value(u.m))
+    np.testing.assert_allclose(
+        one.position_vector.to_value(u.m),
+        transformed_position[0].position_vector.to_value(u.m),
+    )
 
 
 @pytest.mark.parametrize("epoch", ["2025-01-01", "2026-04-02"])
@@ -211,43 +247,72 @@ def test_moon_icrf_origin_and_velocity(epoch):
 
     from tellurion.ork import convert
 
-    state = tell.pvtcart([2000, -100, 500, 0.2, 1.5, -0.1],
-                         tell.abstime(epoch), frame=MOON_ICRF)
+    state = tell.pvtcart(
+        [2000, -100, 500, 0.2, 1.5, -0.1], tell.abstime(epoch), frame=MOON_ICRF
+    )
     bary = tell.transform_pvt(state, SSB_ICRF)
     moon = CelestialBodyFactory.getMoon().getPVCoordinates(
         convert._abstime_to_okad(state.time), FramesFactory.getICRF()
     )
-    moon_pos = np.array([moon.getPosition().getX(), moon.getPosition().getY(),
-                         moon.getPosition().getZ()])
-    moon_vel = np.array([moon.getVelocity().getX(), moon.getVelocity().getY(),
-                         moon.getVelocity().getZ()])
-    np.testing.assert_allclose(bary.position_vector.to_value(u.m),
-                               moon_pos + state.position_vector.to_value(u.m),
-                               rtol=0, atol=1e-3)
-    np.testing.assert_allclose(bary.velocity_vector.to_value(u.m / u.s),
-                               moon_vel + state.velocity_vector.to_value(u.m / u.s),
-                               rtol=0, atol=1e-8)
+    moon_pos = np.array(
+        [
+            moon.getPosition().getX(),
+            moon.getPosition().getY(),
+            moon.getPosition().getZ(),
+        ]
+    )
+    moon_vel = np.array(
+        [
+            moon.getVelocity().getX(),
+            moon.getVelocity().getY(),
+            moon.getVelocity().getZ(),
+        ]
+    )
+    np.testing.assert_allclose(
+        bary.position_vector.to_value(u.m),
+        moon_pos + state.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-3,
+    )
+    np.testing.assert_allclose(
+        bary.velocity_vector.to_value(u.m / u.s),
+        moon_vel + state.velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-8,
+    )
 
 
-@pytest.mark.parametrize("target", [SSB_ICRF, EARTH_EME2000, EARTH_GCRF,
-                                    MOON_FIXED, MOON_EQUATOR])
+@pytest.mark.parametrize(
+    "target", [SSB_ICRF, EARTH_EME2000, EARTH_GCRF, MOON_FIXED, MOON_EQUATOR]
+)
 def test_moon_transform_series_roundtrip(target):
     times = tell.abstime(["2025-01-01T00:00:00", "2025-01-02T00:00:00"])
-    pvt = tell.pvtcart([[2000, 100, -500, 0.1, 1.6, -0.2],
-                        [1900, -200, 300, -0.2, 1.5, 0.1]],
-                       times, frame=MOON_ICRF)
+    pvt = tell.pvtcart(
+        [[2000, 100, -500, 0.1, 1.6, -0.2], [1900, -200, 300, -0.2, 1.5, 0.1]],
+        times,
+        frame=MOON_ICRF,
+    )
     restored = tell.transform_pvt(tell.transform_pvt(pvt, target), MOON_ICRF)
     assert restored.frame == MOON_ICRF
     assert np.all(restored.time == pvt.time)
-    np.testing.assert_allclose(restored.position_vector.to_value(u.m),
-                               pvt.position_vector.to_value(u.m), rtol=0, atol=1e-2)
-    np.testing.assert_allclose(restored.velocity_vector.to_value(u.m / u.s),
-                               pvt.velocity_vector.to_value(u.m / u.s), rtol=0, atol=1e-5)
+    np.testing.assert_allclose(
+        restored.position_vector.to_value(u.m),
+        pvt.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-2,
+    )
+    np.testing.assert_allclose(
+        restored.velocity_vector.to_value(u.m / u.s),
+        pvt.velocity_vector.to_value(u.m / u.s),
+        rtol=0,
+        atol=1e-5,
+    )
 
 
 def test_moon_fixed_transport_velocity():
-    fixed = tell.pvtcart([1737.4, 0, 0, 0, 0, 0], tell.abstime("2025-01-01"),
-                         frame=MOON_FIXED)
+    fixed = tell.pvtcart(
+        [1737.4, 0, 0, 0, 0, 0], tell.abstime("2025-01-01"), frame=MOON_FIXED
+    )
     inertial = tell.transform_pvt(fixed, MOON_ICRF)
     velocity = np.linalg.norm(inertial.velocity_vector.to_value(u.m / u.s))
     assert 4 < velocity < 5
@@ -267,8 +332,11 @@ def test_moon_equator_axes_and_rotation():
     for epoch in ("2025-01-01", "2026-01-01"):
         date = convert._abstime_to_okad(tell.abstime(epoch))
         transform = equator.getTransformTo(icrf, date)
-        pole = moon.getBodyOrientedFrame().getTransformTo(icrf, date).getRotation().applyTo(
-            Vector3D.PLUS_K
+        pole = (
+            moon.getBodyOrientedFrame()
+            .getTransformTo(icrf, date)
+            .getRotation()
+            .applyTo(Vector3D.PLUS_K)
         )
         node = Vector3D.crossProduct(Vector3D.PLUS_K, pole).normalize()
         x_axis = transform.getRotation().applyTo(Vector3D.PLUS_I)
@@ -286,8 +354,9 @@ def test_moon_icrf_field_date():
 
     from tellurion.ork import convert
 
-    state = tell.pvtcart([2000, 0, 0, 0, 1.6, 0], tell.abstime("2025-01-01"),
-                         frame=MOON_ICRF)
+    state = tell.pvtcart(
+        [2000, 0, 0, 0, 1.6, 0], tell.abstime("2025-01-01"), frame=MOON_ICRF
+    )
     moon_frame = tell.resolve_orekit_frame(MOON_ICRF)
     date = convert._abstime_to_okad(state.time)
     field_date = FieldAbsoluteDate(Binary64Field.getInstance(), date)
@@ -299,11 +368,16 @@ def test_moon_icrf_field_date():
 
 
 def test_earth_orbit_helpers_reject_moon_frame():
-    state = tell.pvtcart([2000, 0, 0, 0, 1.6, 0], tell.abstime("2025-01-01"),
-                         frame=MOON_ICRF)
-    for action in (lambda: tell.prepare(state, 1 * u.min),
-                   lambda: tell.propagate(state, 1 * u.min),
-                   state.kepler, state.circular, state.equinoctial,
-                   lambda: tell.ntw(state, state)):
+    state = tell.pvtcart(
+        [2000, 0, 0, 0, 1.6, 0], tell.abstime("2025-01-01"), frame=MOON_ICRF
+    )
+    for action in (
+        lambda: tell.prepare(state, 1 * u.min),
+        lambda: tell.propagate(state, 1 * u.min),
+        state.kepler,
+        state.circular,
+        state.equinoctial,
+        lambda: tell.ntw(state, state),
+    ):
         with pytest.raises(ValueError, match="frame does not match"):
             action()

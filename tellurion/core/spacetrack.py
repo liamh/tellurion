@@ -20,6 +20,7 @@ import tellurion.astro.time as atime
 # sentgen = tell.prepare(isssent['SENTINEL 3A'], 1*u.day)
 # tell.magdiff(sentgen['pvt0'].cartesian, sent_badpvt.cartesian)
 
+
 def _spacetrack(module="spacetrack"):
     """Import the optional spacetrack package, or one of its modules."""
     try:
@@ -79,8 +80,7 @@ class MeanElementSetT:
         else:
             tle = [[lines[i] for i in idx] for lines in self.tle]
         els = {k: v[idx] for k, v in self.els.items()}
-        return MeanElementSetT(els, self.time[idx], tle, self.model,
-                               self.scdata)
+        return MeanElementSetT(els, self.time[idx], tle, self.model, self.scdata)
 
     # Equal by value and mutable, so unhashable (as Python would make it
     # anyway for a class defining __eq__ alone)
@@ -91,10 +91,14 @@ class MeanElementSetT:
             return NotImplemented
         # A TLE may be held as a list or a tuple of its two lines
         return (
-            [list(lines) if isinstance(lines, (list, tuple)) else lines
-             for lines in self.tle]
-            == [list(lines) if isinstance(lines, (list, tuple)) else lines
-                for lines in other.tle]
+            [
+                list(lines) if isinstance(lines, (list, tuple)) else lines
+                for lines in self.tle
+            ]
+            == [
+                list(lines) if isinstance(lines, (list, tuple)) else lines
+                for lines in other.tle
+            ]
             and self.model == other.model
             and self.scdata == other.scdata
         )
@@ -155,8 +159,7 @@ def _meanelset(records, scalar=False):
             for k in sats[0][0]
         }
         time = Time([s[1] for s in sats])
-        tle = [[r["TLE_LINE1"] for r in records],
-               [r["TLE_LINE2"] for r in records]]
+        tle = [[r["TLE_LINE1"] for r in records], [r["TLE_LINE2"] for r in records]]
     model = last.get("MEAN_ELEMENT_THEORY") or "SGP4"
     return MeanElementSetT(els, time, tle, model, stscdata(last))
 
@@ -204,22 +207,25 @@ def spacetrack_query(class_="gp", stclient=None, recent=30, **predicates):
 
     Examples
     --------
-    >>> import spacetrack.operators as op                    # doctest: +SKIP
-    >>> tell.spacetrack_query(object_name=op.like("SENTINEL"),
-    ...                       limit=5)                       # doctest: +SKIP
-    >>> tell.spacetrack_query(periapsis=op.less_than(500),
-    ...     apoapsis=op.greater_than(35000), recent=7)       # doctest: +SKIP
-    >>> tell.spacetrack_query(norad_cat_id=15875,
-    ...                       recent=None)                   # doctest: +SKIP
-    >>> tell.spacetrack_query("gp_history", norad_cat_id=25544,
-    ...     epoch=op.inclusive_range(t0, t1))                # doctest: +SKIP
+    >>> import spacetrack.operators as op  # doctest: +SKIP
+    >>> tell.spacetrack_query(
+    ...     object_name=op.like("SENTINEL"), limit=5
+    ... )  # doctest: +SKIP
+    >>> tell.spacetrack_query(
+    ...     periapsis=op.less_than(500), apoapsis=op.greater_than(35000), recent=7
+    ... )  # doctest: +SKIP
+    >>> tell.spacetrack_query(norad_cat_id=15875, recent=None)  # doctest: +SKIP
+    >>> tell.spacetrack_query(
+    ...     "gp_history", norad_cat_id=25544, epoch=op.inclusive_range(t0, t1)
+    ... )  # doctest: +SKIP
     """
     op = _spacetrack("spacetrack.operators")
     if stclient is None:
         stclient = get_stclient()
     if class_ == "gp" and recent is not None and "epoch" not in predicates:
-        cutoff = (datetime.datetime.now(datetime.timezone.utc)
-                  .replace(tzinfo=None) - datetime.timedelta(days=recent))
+        cutoff = datetime.datetime.now(datetime.timezone.utc).replace(
+            tzinfo=None
+        ) - datetime.timedelta(days=recent)
         predicates["epoch"] = op.greater_than(cutoff)
     records = getattr(stclient, class_)(**predicates)
     if isinstance(records, str):
@@ -249,8 +255,9 @@ def spacetrack_latest(satnums, stclient=None, recent=None):
     dict of {int: `MeanElementSetT`}
         Keyed by NORAD ID, each a single (scalar-time) element set.
     """
-    return spacetrack_query("gp", stclient, recent, norad_cat_id=satnums,
-                            orderby="epoch desc")
+    return spacetrack_query(
+        "gp", stclient, recent, norad_cat_id=satnums, orderby="epoch desc"
+    )
 
 
 def spacetrack_history(satnums, start, end, stclient=None, in_orbit=False):
@@ -278,16 +285,19 @@ def spacetrack_history(satnums, start, end, stclient=None, in_orbit=False):
     if in_orbit:
         if stclient is None:
             stclient = get_stclient()
-        cat = spacetrack_query("satcat", stclient, norad_cat_id=satnums,
-                               current="Y", decay=None)
+        cat = spacetrack_query(
+            "satcat", stclient, norad_cat_id=satnums, current="Y", decay=None
+        )
         satnums = [int(r["NORAD_CAT_ID"]) for r in cat]
         if not satnums:
             return {}
     op = _spacetrack("spacetrack.operators")
-    rng = op.inclusive_range(*[atime.abstime(t).utc.to_datetime()
-                               for t in (start, end)])
-    return spacetrack_query("gp_history", stclient, norad_cat_id=satnums,
-                            epoch=rng, orderby="epoch asc")
+    rng = op.inclusive_range(
+        *[atime.abstime(t).utc.to_datetime() for t in (start, end)]
+    )
+    return spacetrack_query(
+        "gp_history", stclient, norad_cat_id=satnums, epoch=rng, orderby="epoch asc"
+    )
 
 
 _prompted_client = None
@@ -301,6 +311,7 @@ def get_stclient():
     session, define it in your Python startup file::
 
          import spacetrack
+
          stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
 
     Otherwise you are prompted for a username and password once; that
@@ -315,6 +326,7 @@ def get_stclient():
         st_identity = input("Enter space-track.org username/email: ")
         st_password = getpass.getpass("Enter space-track.org password: ")
         _prompted_client = _spacetrack().SpaceTrackClient(
-            identity=st_identity, password=st_password)
+            identity=st_identity, password=st_password
+        )
         del st_password
     return _prompted_client

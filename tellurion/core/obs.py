@@ -8,7 +8,15 @@ from astropy.time import Time
 from tellurion.astro import quantity_utils as quant, units
 from tellurion.core.geog import Station, _require_station
 
-obsdict1 = {"azim": "angle", "elev": "angle", "range": "length", "rangerate": "speed", "rtasc": "angle", "decl": "angle"}
+obsdict1 = {
+    "azim": "angle",
+    "elev": "angle",
+    "range": "length",
+    "rangerate": "speed",
+    "rtasc": "angle",
+    "decl": "angle",
+}
+
 
 class EarthObservationT(NamedTuple):
     """Measurements made from a `~tellurion.Station` at an epoch or epochs."""
@@ -18,8 +26,17 @@ class EarthObservationT(NamedTuple):
     time: Time
 
 
-def azelrange(azim, elev, rnge, station, obstime, unitlookup=units.prefunits,
-              convunits=units.prefunits, *, rangerate=None):
+def azelrange(
+    azim,
+    elev,
+    rnge,
+    station,
+    obstime,
+    unitlookup=units.prefunits,
+    convunits=units.prefunits,
+    *,
+    rangerate=None,
+):
     """Create an Earth observation from angular quantities and optional range.
 
     ``station`` is a `~tellurion.Station` and ``obstime`` an Astropy Time.
@@ -30,9 +47,16 @@ def azelrange(azim, elev, rnge, station, obstime, unitlookup=units.prefunits,
     speed, positive when range increases; it is not a full velocity vector.
     """
     _require_station(station)
-    values = {key: value for key, value in
-              (("azim", azim), ("elev", elev), ("range", rnge),
-               ("rangerate", rangerate)) if value is not None}
+    values = {
+        key: value
+        for key, value in (
+            ("azim", azim),
+            ("elev", elev),
+            ("range", rnge),
+            ("rangerate", rangerate),
+        )
+        if value is not None
+    }
     if not values:
         raise ValueError("at least one observation value is required")
     if isinstance(rangerate, u.Quantity):

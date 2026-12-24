@@ -28,7 +28,7 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     propagator = DSSTPropagator(integrator, propagation_type)
     propagator.setInitialState(initial_state)
 
-    degree, order = (forceenv.gravity_degree_order or (0, 0))
+    degree, order = forceenv.gravity_degree_order or (0, 0)
     if degree >= 2:
         propagator.addForceModel(
             DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized)
@@ -55,8 +55,16 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     return ork0, propagator
 
 
-def dsstprep(initstate, proptime, events, forceenv, reftime, output,
-             state_type="mean", integrator_options=None):
+def dsstprep(
+    initstate,
+    proptime,
+    events,
+    forceenv,
+    reftime,
+    output,
+    state_type="mean",
+    integrator_options=None,
+):
     """Prepare the DSST propagator."""
     options = integrator_options or IntegratorOptions()
 
