@@ -9,7 +9,6 @@ import numpy as np
 from tellurion.astro import units
 from tellurion.core.geodetic import lla
 
-
 HEIGHTS = ("orthometric", "ellipsoidal")
 
 

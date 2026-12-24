@@ -1,6 +1,9 @@
 import collections.abc
 
-from tellurion.ork import ensure_orekit_initialized
+from tellurion.astro import units
+from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.posvel import PositionVelocityT
+from tellurion.ork import convert, ensure_orekit_initialized, prop
 
 ensure_orekit_initialized()
 
@@ -8,11 +11,6 @@ from org.orekit.attitudes import LofOffset
 from org.orekit.frames import LOFType
 from org.orekit.orbits import CartesianOrbit
 from org.orekit.propagation import SpacecraftState
-
-from tellurion.astro import units
-from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.posvel import PositionVelocityT
-from tellurion.ork import convert, prop
 
 
 def ntw(relsc, refsc, unitlookup=units.prefunits):

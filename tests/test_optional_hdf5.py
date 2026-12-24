@@ -1,6 +1,8 @@
 import sys
 import unittest.mock as mock
+
 import pytest
+
 
 def test_hdf5_modules_load_when_available():
     """HDF5 modules import when the optional dependency is installed."""
@@ -8,8 +10,8 @@ def test_hdf5_modules_load_when_available():
         "astropy_hdf5io",
         reason="astropy_hdf5io is an optional HDF5 dependency",
     )
-    import tellurion.core.posvel_hdf5  # noqa: F401
-    import tellurion.core.element_hdf5  # noqa: F401
+    import tellurion.core.element_hdf5
+    import tellurion.core.posvel_hdf5
     import tellurion.core.spacetrack_hdf5  # noqa: F401
 
 def test_hdf5_modules_skipped_when_unavailable():
@@ -25,7 +27,7 @@ def test_hdf5_modules_skipped_when_unavailable():
     }
     # Also block any already-cached submodules of fsc
     for key in list(sys.modules.keys()):
-        if key.startswith("fsc") or key.startswith("astropy_hdf5io"):
+        if key.startswith(("fsc", "astropy_hdf5io")):
             blocked[key] = None
 
     # Remove the tellurion hdf5 submodules so they re-import inside the block
@@ -52,7 +54,7 @@ def test_hdf5_modules_skipped_when_unavailable():
             imported_element = False
 
         try:
-            import tellurion.core.spacetrack_hdf5
+            import tellurion.core.spacetrack_hdf5  # noqa: F401
             imported_spacetrack = True
         except ImportError:
             imported_spacetrack = False
@@ -71,7 +73,7 @@ def test_tellurion_init_try_block():
         "fsc.hdf5_io": None,
     }
     for key in list(sys.modules.keys()):
-        if key.startswith("fsc") or key.startswith("astropy_hdf5io"):
+        if key.startswith(("fsc", "astropy_hdf5io")):
             blocked[key] = None
 
     with mock.patch.dict(sys.modules, blocked):

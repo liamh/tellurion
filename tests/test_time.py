@@ -3,13 +3,14 @@ Comprehensive test suite for time module.
 
 Tests time handling with AstroPy-style conventions.
 """
-import pytest
-import numpy as np
-import astropy.units as u
+import datetime
+
 import astropy.time
 import astropy.timeseries
-import datetime
-from numpy.testing import assert_allclose, assert_array_equal
+import astropy.units as u
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
 
 # Import the module to test
 from tellurion.astro import time as atime
@@ -367,7 +368,7 @@ class TestTimeSeriesFunctions:
         )
 
         with pytest.warns(UserWarning, match="Times are not all equal"):
-            result = atime.hcat(ts1, ts2)
+            atime.hcat(ts1, ts2)
 
     def test_fromtime_with_reftime(self):
         """Test fromtime with explicit reference time."""

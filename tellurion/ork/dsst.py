@@ -1,4 +1,11 @@
-from tellurion.ork import ensure_orekit_initialized
+from tellurion.core import IntegratorOptions
+from tellurion.ork import convert, ensure_orekit_initialized, force
+from tellurion.ork.prop import (
+    _additional,
+    _build_integrator,
+    _convert_to_orbit,
+    _make_generator,
+)
 
 ensure_orekit_initialized()
 
@@ -9,12 +16,6 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
     DSSTSolarRadiationPressure,
     DSSTTesseral,
     DSSTZonal,
-)
-
-from tellurion.core import IntegratorOptions
-from tellurion.ork import convert, force
-from tellurion.ork.prop import (
-    _additional, _build_integrator, _convert_to_orbit, _make_generator,
 )
 
 
@@ -80,7 +81,7 @@ def dsstprep(initstate, proptime, events, forceenv, reftime, output,
     gge = ephgen.getGeneratedEphemeris()
 
     # Replace propfn to use interpolation for subsequent queries
-    generator["propfn"] = lambda propto: gge.propagate(propto)
+    generator["propfn"] = gge.propagate
     generator["mindate"] = gge.getMinDate()
     generator["maxdate"] = gge.getMaxDate()
 
@@ -93,7 +94,7 @@ def dsstprep(initstate, proptime, events, forceenv, reftime, output,
         mean_propagator.propagate(generator["epoch"], final_date)
         mean_eph = mean_ephgen.getGeneratedEphemeris()
         generator["osculating propfn"] = generator["propfn"]
-        generator["propfn"] = lambda date: mean_eph.propagate(date)
+        generator["propfn"] = mean_eph.propagate
         generator["mindate"] = mean_eph.getMinDate()
         generator["maxdate"] = mean_eph.getMaxDate()
         generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))

@@ -26,7 +26,7 @@ def _mean_element_set_to_hdf5(self, hdf5_handle):
     to_hdf5(self.time, hdf5_handle.create_group("time"))
 
     # tle: two ASCII TLE line strings, or two lists of them for a series
-    for name, lines in zip(("tle_line1", "tle_line2"), self.tle):
+    for name, lines in zip(("tle_line1", "tle_line2"), self.tle, strict=True):
         hdf5_handle.attrs[name] = (lines if isinstance(lines, str)
                                    else [str(x) for x in lines])
 

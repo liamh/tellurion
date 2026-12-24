@@ -1,19 +1,17 @@
-from tellurion.ork import ensure_orekit_initialized
-
-ensure_orekit_initialized()
-
-from org.orekit.estimation.iod import IodLambert
-
 from tellurion.astro import quantity_utils as qu
 from tellurion.core import posvel
 from tellurion.core.frame import FrameKind
-from tellurion.ork import convert, force
+from tellurion.ork import convert, ensure_orekit_initialized, force
 from tellurion.ork.frame import (
     _same_origin,
     describe_orekit_frame,
     resolve_orekit_frame,
     transform_state,
 )
+
+ensure_orekit_initialized()
+
+from org.orekit.estimation.iod import IodLambert
 
 # Currently does not get long-period solutions
 # This should be possible in Orekit 14: https://forum.orekit.org/t/orekit-lambert-solver/4265/16

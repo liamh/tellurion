@@ -89,8 +89,9 @@ def test_integrator_options_reject_unused_controls(propagator, kwargs):
 @pytest.mark.parametrize("kind", ["numerical", "dsst", "brouwer-lyddane",
                                    "keplerian", "sgp4"])
 def test_propagator_construction_does_not_run(kind, leo1, ell2, monkeypatch):
-    from tellurion.ork import dsst, prop
     from org.orekit.propagation import PropagationType
+
+    from tellurion.ork import dsst, prop
 
     def forbidden(*args, **kwargs):
         raise AssertionError("construction must not propagate")
@@ -369,8 +370,9 @@ class TestBrouwerLyddanePropagator:
 
     @pytest.mark.propagation_fast
     def test_state_type_and_initial_state(self, ell2):
-        from tellurion.ork import convert
         from org.orekit.propagation.analytical import BrouwerLyddanePropagator
+
+        from tellurion.ork import convert
 
         forceenv = tell.setgravity(5, 0)
         assert isinstance(forceenv, tell.ForceEnvironment)
@@ -934,7 +936,7 @@ class TestDSSTPropagator:
         from tellurion.ork import convert
 
         descending = tell.kepler(
-                
+
       {
           "altper": 160 * u.km,
           "altapo": 20250 * u.km,

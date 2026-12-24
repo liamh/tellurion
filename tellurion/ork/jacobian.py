@@ -1,6 +1,7 @@
 import numpy as np
 
 from tellurion.ork import ensure_orekit_initialized
+from tellurion.ork.force import drag_parameter_columns
 
 ensure_orekit_initialized()
 
@@ -13,7 +14,8 @@ from org.hipparchus.linear import MatrixUtils
 def _add_stm(propagator, dimension=6):
     """Request that the state-transition matrix be added to the
     propagation computation; dimension = 6 without mass, 7 with
-    mass. Returns the harvester."""
+    mass. Returns the harvester.
+    """
     initstm = MatrixUtils.createRealIdentityMatrix(dimension)
     # or could be None if dimension = 6
     return propagator.setupMatricesComputation("STM", initstm, None)
@@ -21,7 +23,8 @@ def _add_stm(propagator, dimension=6):
 
 def stm(harvester, finalstate):
     """Return the computed state-transition matrix with dimensions in
-    3x3 blocks [[none, seconds],[1/seconds, none]]."""
+    3x3 blocks [[none, seconds],[1/seconds, none]].
+    """
     return np.array(harvester.getStateTransitionMatrix(finalstate).getData())
 
 
@@ -32,8 +35,6 @@ def pjac(harvester, finalstate, forceenv):
     ``'drag coefficient'`` and ``'drag area'``; see
     `tellurion.ork.force.drag_parameter_columns`.
     """
-    from tellurion.ork.force import drag_parameter_columns
-
     columns = drag_parameter_columns(
         forceenv, [str(name) for name in harvester.getJacobiansColumnsNames()])
     names = tuple(name for name, _ in columns)

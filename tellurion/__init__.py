@@ -1,19 +1,15 @@
 """Top-level Tellurion public API."""
 
-from importlib import import_module as _import_module, util as _importlib_util
-from importlib.metadata import PackageNotFoundError, version as _version
 import ast
 import inspect
 import sys
 from functools import wraps
+from importlib import import_module as _import_module, util as _importlib_util
+from importlib.metadata import PackageNotFoundError, version as _version
 from pathlib import Path
 
 import numpy as np
 from astropy.table import conf as table_conf
-
-# Configure printing
-table_conf.format_size_threshold = 3
-np.set_printoptions(suppress=True, precision=4, linewidth=np.inf)
 
 import tellurion.core as _core
 from tellurion.astro import (
@@ -27,14 +23,14 @@ from tellurion.astro import (
     make_quantity,
     normalizeangle,
     orkunits,
-    prefunits,
     prefnumabstime,
+    prefunits,
     quantity_to_array,
     quantity_to_dict,
     rev,
     revolution,
-    siunits,
     sifloat,
+    siunits,
     striptime,
     tc,
     time_concat,
@@ -46,17 +42,16 @@ from tellurion.astro import (
 from tellurion.core import (
     DEFAULT_EARTH_MODEL,
     DEFAULT_EARTH_MU,
-    FrameDescriptor,
-    FrameKind,
-    ForceEnvironment,
-    DragOptions,
-    IntegratorOptions,
-    MultibodyIntegratorOptions,
     PVT,
+    DragOptions,
     EarthObservationT,
     ElementSetT,
-    Station,
+    ForceEnvironment,
+    FrameDescriptor,
+    FrameKind,
+    IntegratorOptions,
     MeanElementSetT,
+    MultibodyIntegratorOptions,
     PositionBase,
     PositionT,
     PositionVelocityT,
@@ -64,19 +59,20 @@ from tellurion.core import (
     PropagationEphemeris,
     PropagationResult,
     PropagationSample,
+    Station,
     azelrange,
-    circular,
     circeltma_names,
     circeltta_names,
     circtimeelements,
+    circular,
     earth_fixed_to_geodetic,
     elev,
     equeltma_names,
     equeltta_names,
     equinoctial,
     equtimeelements,
-    gnuserid,
     geodetic_to_earth_fixed,
+    gnuserid,
     horizons,
     iscircels,
     isequels,
@@ -84,24 +80,28 @@ from tellurion.core import (
     kepeltma_names,
     kepeltta_names,
     kepler,
-    plane_names,
-    location,
     lla,
+    location,
     magdiff,
-    oempvt,
     obsdict1,
+    oempvt,
+    plane_names,
     pvtcart,
-    spherical_angle_names,
     satdata,
     sfdict,
     spacetrack_history,
     spacetrack_latest,
     spacetrack_query,
+    spherical_angle_names,
     statefnval,
     stscdata,
     timeelements,
     userid,
 )
+
+# Configure printing
+table_conf.format_size_threshold = 3
+np.set_printoptions(suppress=True, precision=4, linewidth=np.inf)
 
 try:
     __version__ = _version("tellurion")
@@ -178,8 +178,8 @@ def orekit_available():
     """Return True if orekit-jpype bridge module is importable."""
     try:
         ork = _import_module("tellurion.ork")
-        return bool(getattr(ork, "orekit_available")())
-    except Exception:
+        return bool(ork.orekit_available())
+    except ImportError:
         return bool(_importlib_util.find_spec("orekit_jpype") is not None)
 
 
@@ -311,20 +311,18 @@ def __getattr__(name):
 
 
 __all__ = [
-    "__version__",
     "DEFAULT_EARTH_MODEL",
     "DEFAULT_EARTH_MU",
-    "ElementSetT",
-    "Station",
-    "EarthObservationT",
+    "PVT",
     "DragOptions",
+    "EarthObservationT",
+    "ElementSetT",
+    "ForceEnvironment",
     "FrameDescriptor",
     "FrameKind",
-    "ForceEnvironment",
     "IntegratorOptions",
-    "MultibodyIntegratorOptions",
     "MeanElementSetT",
-    "PVT",
+    "MultibodyIntegratorOptions",
     "PositionBase",
     "PositionT",
     "PositionVelocityT",
@@ -332,29 +330,31 @@ __all__ = [
     "PropagationEphemeris",
     "PropagationResult",
     "PropagationSample",
+    "Station",
+    "__version__",
     "abstime",
     "azelrange",
     "change_units",
-    "circular",
     "circeltma_names",
     "circeltta_names",
     "circtimeelements",
+    "circular",
     "dragforce",
     "earth_fixed_to_geodetic",
-    "elev",
     "elementval",
+    "elev",
     "equeltma_names",
     "equeltta_names",
     "equinoctial",
     "equtimeelements",
     "from_array",
     "fromtime",
-    "gnuserid",
     "geodetic_to_earth_fixed",
     "geoid_height",
-    "horizons",
+    "gnuserid",
     "gravconstunits",
     "hcat",
+    "horizons",
     "hstack",
     "init_orekit",
     "inv_lvlh",
@@ -365,65 +365,64 @@ __all__ = [
     "kepeltma_names",
     "kepeltta_names",
     "kepler",
-    "plane_names",
     "kepleranalytic",
     "lambert",
+    "lla",
     "location",
     "lvlh",
-    "lla",
     "magdiff",
     "make_quantity",
     "normalizeangle",
     "ntw",
-    "orkunits",
     "obsdict1",
-    "prefunits",
-    "oempvt",
     "observation_to_position",
+    "oempvt",
     "orekit_available",
+    "orkunits",
+    "plane_names",
     "prefnumabstime",
+    "prefunits",
     "prepare",
     "propagate",
     "pvt",
     "pvtcart",
-    "spherical_angle_names",
-    "resolve_orekit_frame",
     "quantity_to_array",
     "quantity_to_dict",
+    "resolve_orekit_frame",
     "rev",
     "revolution",
-    "setgravity",
-    "siderealtime",
     "satdata",
+    "setgravity",
     "sfdict",
-    "siunits",
+    "siderealtime",
     "sifloat",
+    "site_state",
+    "siunits",
     "sma",
     "spacetrack_history",
     "spacetrack_latest",
     "spacetrack_query",
-    "statefnval",
+    "spherical_angle_names",
     "state_to_observation",
-    "site_state",
-    "stscdata",
+    "statefnval",
     "striptime",
+    "stscdata",
     "tc",
+    "time_concat",
     "timeelements",
     "timerange",
-    "time_concat",
     "timesec",
+    "to_array",
+    "tq",
     "transform_pvt",
     "transform_state",
-    "to_array",
     "tselements",
-    "tq",
     "userid",
     "vstack",
 ]
 
-for _opt_name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5"):
-    if hasattr(_core, _opt_name):
-        __all__.append(_opt_name)
+__all__ += [_name for _name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5")
+            if hasattr(_core, _name)]
 
 class _SourceDefault:
     """A default value shown as it is written in the source, e.g. ``force.deffe``."""
@@ -441,7 +440,8 @@ _PLAIN_VALUES = (str, int, float, bool, type(None))
 def _module_constants(tree):
     """Plain values a module's source gives its names: literal assignments,
     and names imported from modules that are already loaded (so nothing is
-    imported, and the JVM is not started)."""
+    imported, and the JVM is not started).
+    """
     constants = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 \
@@ -463,7 +463,8 @@ def _module_constants(tree):
 
 def _default_from_source(node, constants):
     """A default's value if it is a literal or a plain-valued module name,
-    otherwise its source text."""
+    otherwise its source text.
+    """
     if isinstance(node, ast.Name) and node.id in constants:
         return constants[node.id]
     try:

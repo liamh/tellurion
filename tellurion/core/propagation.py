@@ -1,15 +1,15 @@
 """Result types for one-step propagation."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
+import numpy as np
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
-import numpy as np
 
-from .posvel import PositionVelocityT
-from .frame import FrameDescriptor
 from . import pvhelper
+from .frame import FrameDescriptor
+from .posvel import PositionVelocityT
 
 
 @dataclass

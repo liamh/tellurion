@@ -17,8 +17,9 @@ Requires stclient to be configured in your IPython startup script:
 Or set it up directly here before running.
 """
 import pathlib
-import astropy_hdf5io       # registers astropy serializers
+
 from fsc.hdf5_io import save
+
 import tellurion as tell
 
 DATA_DIR = pathlib.Path(__file__).parent / 'data'

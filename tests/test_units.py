@@ -1,11 +1,10 @@
 # Run with pytest -q test_astro.py
 
-import datetime
-import numpy as np
 import astropy.units as u
-from munch import Munch
+import numpy as np
 
 import tellurion as tell
+
 
 def test_angnorm():
     np.testing.assert_allclose(tell.normalizeangle(225*u.deg, u.rev/2), -135*u.deg)

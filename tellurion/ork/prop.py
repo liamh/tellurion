@@ -57,10 +57,31 @@ Adding new event detectors requires defining three support functions:
 import numbers
 
 import astropy.units as u
-from astropy.time import Time
 import numpy as np
+from astropy.time import Time
 
+import tellurion.astro.time as atime
+from tellurion.core import (
+    IntegratorOptions,
+    MeanElementSetT,
+    PositionVelocityT,
+    PropagationDerivatives,
+    PropagationEphemeris,
+    PropagationResult,
+    PropagationSample,
+    element,
+)
+from tellurion.core.propagation import _as_series
 from tellurion.ork import ensure_orekit_initialized
+from tellurion.ork.element import (
+    _circularorbit,
+    _equinoctialorbit,
+    _keporb_from_components,
+)
+
+from . import convert, force, jacobian, multibody
+from .event import prop as event
+from .frame import _validate_pvt_frame, describe_orekit_frame, resolve_orekit_frame
 
 ensure_orekit_initialized()
 
@@ -69,7 +90,7 @@ from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
 from org.orekit.attitudes import FrameAlignedProvider
 from org.orekit.errors import OrekitException, OrekitMessages
 from org.orekit.orbits import CartesianOrbit, OrbitType
-from org.orekit.propagation import Propagator, PropagationType, SpacecraftState
+from org.orekit.propagation import PropagationType, Propagator, SpacecraftState
 from org.orekit.propagation.analytical import (
     AbstractAnalyticalPropagator,
     BrouwerLyddanePropagator,
@@ -83,23 +104,6 @@ from org.orekit.utils import (
     AbsolutePVCoordinates,
     TimeStampedPVCoordinates,
 )
-
-import tellurion.astro.time as atime
-from tellurion.core import (
-    IntegratorOptions, MeanElementSetT, PositionVelocityT,
-    PropagationDerivatives, PropagationEphemeris, PropagationResult,
-    PropagationSample, element,
-)
-from tellurion.core.propagation import _as_series
-from tellurion.ork.element import (
-    _circularorbit,
-    _equinoctialorbit,
-    _keporb_from_components,
-)
-
-from . import convert, force, jacobian
-from .frame import _validate_pvt_frame, describe_orekit_frame, resolve_orekit_frame
-from .event import prop as event
 
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
 
@@ -173,8 +177,6 @@ def prepare(
             raise ValueError("point-mass bodies require the multibody propagator")
         propagator = "multibody"
     if propagator == "multibody":
-        from . import multibody
-
         return multibody._prepare(initstate, proptime, forceenv, events,
                                   state_type, integrator_options, output, reftime)
     events = event._event_options(events, defev["altitude"])
@@ -193,7 +195,8 @@ def prepare(
 
     # Lazy import for dsst to avoid circular dependency
     if propagator == "dsst":
-        from .dsst import dsstprep
+        # Imported here: ork.dsst imports prop
+        from .dsst import dsstprep  # noqa: PLC0415
 
         propagator_funcs["dsst"] = dsstprep
 
@@ -394,7 +397,7 @@ def _build_keplerian(initstate, forceenv):
 def kaprep(initstate, proptime, events, forceenv, reftime, output):
     """Prepare the Keplerian (two-body) analytic propagator"""
     ork0, propagator = _build_keplerian(initstate, forceenv)
-    generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
+    generator = _make_generator(ork0, propagator.propagate)
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
     return generator
@@ -438,7 +441,8 @@ _FALLBACK_DAMPING = 0.5
 def _with_mean_conversion(options, build):
     """Call ``build(converter)`` with the Brouwer-Lyddane mean converter(s)
     the options select, retrying with damping if an undamped conversion
-    fails and the damping was not chosen."""
+    fails and the damping was not chosen.
+    """
     dampings = ((1.0, _FALLBACK_DAMPING) if options.mean_conversion_damping is None
                 else (options.mean_conversion_damping,))
     for attempt, damping in enumerate(dampings, 1):
@@ -504,7 +508,7 @@ def blprep(initstate, proptime, events, forceenv, reftime, output,
     options = integrator_options or IntegratorOptions()
     ork0, propagator = _build_brouwer_lyddane(initstate, forceenv, options)
     provider = forceenv.gravity_unnormalized
-    generator = _make_generator(ork0, lambda propto: propagator.propagate(propto))
+    generator = _make_generator(ork0, propagator.propagate)
     generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
     if state_type == "mean":
@@ -576,9 +580,8 @@ def niprep(initstate, proptime, events, forceenv, reftime, output,
     )
     _additional(events, propagator, generator, proptime, forceenv, reftime, output)
     gge = ephgen.getGeneratedEphemeris()
-    generator["propfn"] = lambda propto: gge.propagate(
-        propto
-    )  # interpolate in the previous integration result
+    # Interpolate in the previous integration result
+    generator["propfn"] = gge.propagate
     generator["mindate"] = gge.getMinDate()
     generator["maxdate"] = gge.getMaxDate()
 
@@ -611,7 +614,8 @@ def _configure_propagation(events, propagator, forceenv, log_altitude=False,
 def _execute_propagation(generator, span, events, configuration, reftime, output,
                          forceenv):
     """Run a configured propagator for ``span`` seconds and collect its
-    final metadata."""
+    final metadata.
+    """
     detlogs, harvester, compute_pjac = configuration
     ss = generator["propfn"](generator["epoch"].shiftedBy(span))
     generator["final"] = {"state": ss, "pvt": convert._pvt(ss)}
@@ -658,7 +662,7 @@ def _additional(events, propagator, generator, proptime, forceenv, reftime, outp
         view = ephgen.getGeneratedEphemeris()
         if query is None:
             def query(source):
-                return lambda date: source.propagate(date)
+                return source.propagate
         generator["propfn"] = _stop_bounded(query(view), generator, span)
 
 
@@ -761,8 +765,6 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
                 or integrator_options is not None or callback is not None):
             raise ValueError("construction options cannot be used with a prepared generator")
         if generator.get("kind") == "multibody":
-            from . import multibody
-
             return multibody._prepared(
                 generator, reltimes, True if include_init is None else include_init,
                 reftime, output, frame,
@@ -786,8 +788,6 @@ def propagate(generator=None, reltimes=None, include_init=None, reftime="epoch",
             raise ValueError("point-mass bodies require the multibody propagator")
         propagator = "multibody"
     if propagator == "multibody":
-        from . import multibody
-
         return multibody._one_step(
             generator, reltimes, include_init, reftime, output, forceenv, events,
             state_type, integrator_options, mode, callback, frame,
@@ -824,7 +824,8 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     elif propagator == "brouwer-lyddane":
         orbit, engine = _build_brouwer_lyddane(initstate, forceenv, options)
     elif propagator == "dsst":
-        from .dsst import _build_dsst
+        # Imported here: ork.dsst imports prop
+        from .dsst import _build_dsst  # noqa: PLC0415
 
         orbit, engine = _build_dsst(initstate, forceenv, options, PropagationType.OSCULATING)
         engine.setResetAtEnd(True)
@@ -885,8 +886,6 @@ def _propagate_one_step(initstate, reltimes, include_init, reftime, output,
     event._check_initial_altitude(events, initial, forceenv.earth)
     mean_initial = None
     if mean_engine is not None:
-        from .dsst import DSSTPropagator
-
         mean_initial = DSSTPropagator.computeMeanState(
             initial, mean_engine.getAttitudeProvider(), mean_engine.getAllForceModels()
         )
@@ -1097,7 +1096,6 @@ def _propagate_prepared(generator, reltimes, include_init=True, reftime="epoch",
     (penumbra, or partial eclipse, or ``"s"`` (full sun).
 
     """
-
     # Compute the reference time `reft`, an astropy.time.Time, then
     # create all the absolute times
     if reftime == "epoch" and generator.get("epoch"):

@@ -1,0 +1,12 @@
+# Install with `pre-commit install`; run on everything with
+# `pre-commit run --all-files`. Keep the ruff version in step with the
+# `dev` extra in pyproject.toml and with .github/workflows/lint.yaml.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.0
+    hooks:
+      - id: ruff-check
+        args: ["--fix", "--show-fixes"]
+        # The package and its tests; docs, demos and applications are not
+        # checked yet (#53)
+        files: ^(tellurion|tests)/

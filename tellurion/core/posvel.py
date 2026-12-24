@@ -6,18 +6,24 @@ position, velocity, and time information. It supports lazy conversion between
 Cartesian and spherical coordinate systems.
 """
 import abc
+import importlib
 
 import astropy.table.row
 import astropy.time
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import CartesianRepresentation, SphericalRepresentation
+from astropy.coordinates import (
+    CartesianDifferential,
+    CartesianRepresentation,
+    SphericalDifferential,
+    SphericalRepresentation,
+)
 from astropy.timeseries import TimeSeries
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
-from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core import pvhelper
+from tellurion.core.frame import FrameDescriptor, FrameKind
 
 # Quantity.tovector is defined in tellurion.astro.units, imported above
 
@@ -64,7 +70,8 @@ def _is_scalar_data(data):
 
 def _data_rows(data):
     """The number of states in Cartesian or spherical coordinates, or None
-    for a single state."""
+    for a single state.
+    """
     return None if _is_scalar_data(data) else data.shape[0]
 
 
@@ -200,6 +207,7 @@ class PositionBase(abc.ABC):
     PositionT : Position without velocity information
     PositionVelocityT : Position with velocity information
     """
+
     time: astropy.time.Time = None
     """The date and time of the position (optional)"""
     frame: FrameDescriptor = None
@@ -300,7 +308,8 @@ class PositionBase(abc.ABC):
     def __eq__(self, other):
         """Whether two states hold the same times, coordinates, frame and
         ``aux``. Coordinates are compared exactly after conversion to SI
-        units; a cached spherical form is ignored. Returns a single bool."""
+        units; a cached spherical form is ignored. Returns a single bool.
+        """
         if type(other) is not type(self):
             return NotImplemented
         if self.isscalar != other.isscalar or self.frame != other.frame:
@@ -548,7 +557,8 @@ class PositionBase(abc.ABC):
 
     def transform_to(self, target_frame):
         """Transform this position or state to a supported frame at its epoch."""
-        from tellurion.ork.frame import transform_state
+        # Imported here: starts the JVM: only on use (#27)
+        from tellurion.ork.frame import transform_state  # noqa: PLC0415
 
         return transform_state(self, target_frame)
 
@@ -569,7 +579,6 @@ class PositionBase(abc.ABC):
         `~astropy.units.Quantity`
             Spherical coordinates in sph() format
         """
-        pass
 
     @abc.abstractmethod
     def _spherical_to_cartesian(self, spherical):
@@ -588,7 +597,6 @@ class PositionBase(abc.ABC):
         `~astropy.units.Quantity`
             Cartesian coordinates (format depends on subclass)
         """
-        pass
 
     @abc.abstractmethod
     def copy(self):
@@ -602,7 +610,6 @@ class PositionBase(abc.ABC):
         PositionBase
             A new independent copy
         """
-        pass
 
     def timeorder(self):
         """
@@ -678,7 +685,7 @@ class PositionBase(abc.ABC):
         aux = {
             key: np.concatenate([
                 np.atleast_1d(np.asarray(item.aux[key])) if key in item.aux
-                else np.full(count, "") for item, count in zip(parts, rows)
+                else np.full(count, "") for item, count in zip(parts, rows, strict=True)
             ])
             for key in keys
         }
@@ -848,7 +855,6 @@ class PositionBase(abc.ABC):
         >>> ts.colnames  # 'time' is unchanged
         ['time', 'Satellite position', 'Satellite velocity']
         """
-
         if self.isscalar:
             raise ValueError("Cannot generate ephemeris from scalar")
         if coordinate_type not in ("cartesian", "spherical"):
@@ -1169,6 +1175,7 @@ class PositionVelocityT(PositionBase):
     PositionT : Position without velocity information
     pvtcart : Helper function to create position/velocity objects
     """
+
     def __init__(
         self, time, aux=None, cartesian=None, spherical=None, pv=None, frame=None
     ):
@@ -1236,8 +1243,6 @@ class PositionVelocityT(PositionBase):
             Structured quantity with the frame's angle names, ``distance``, and
             their time derivatives (suffix ``_r``)
         """
-        from astropy.coordinates import CartesianDifferential, SphericalDifferential
-
         position = CartesianRepresentation(cartesian[pvhelper._eph_pos], xyz_axis=-1)
         velocity = CartesianDifferential(cartesian[pvhelper._eph_vel], xyz_axis=-1)
         sph = position.with_differentials(velocity).represent_as(
@@ -1263,8 +1268,6 @@ class PositionVelocityT(PositionBase):
         `~astropy.units.Quantity`
             Structured Cartesian state with position and velocity fields
         """
-        from astropy.coordinates import CartesianDifferential, SphericalDifferential
-
         lon, lat = _present_angle_names(spherical)
         rates = SphericalDifferential(d_lon=spherical[lon + "_r"],
                                       d_lat=spherical[lat + "_r"],
@@ -1329,9 +1332,7 @@ class PositionVelocityT(PositionBase):
 
     def kepler(self, forceenv=None, mean_time_element=True):
         """Convert this Cartesian state to a Keplerian element set."""
-        from importlib import import_module
-
-        ork_element = import_module("tellurion.ork.element")
+        ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
             kwargs["forceenv"] = forceenv
@@ -1339,9 +1340,7 @@ class PositionVelocityT(PositionBase):
 
     def equinoctial(self, forceenv=None, mean_time_element=True):
         """Convert this Cartesian state to an equinoctial element set."""
-        from importlib import import_module
-
-        ork_element = import_module("tellurion.ork.element")
+        ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
             kwargs["forceenv"] = forceenv
@@ -1349,9 +1348,7 @@ class PositionVelocityT(PositionBase):
 
     def circular(self, forceenv=None, mean_time_element=True):
         """Convert this Cartesian state to a circular element set."""
-        from importlib import import_module
-
-        ork_element = import_module("tellurion.ork.element")
+        ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
             kwargs["forceenv"] = forceenv

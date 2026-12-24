@@ -10,6 +10,7 @@ from astropy.table import QTable
 from astropy.time import Time
 
 import tellurion as tell
+
 horizons_reader = importlib.import_module("tellurion.core.horizons")
 
 

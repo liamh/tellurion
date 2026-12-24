@@ -1,19 +1,22 @@
 """Orekit frame lookup and state transformations."""
 
+import re
 from functools import lru_cache
 
-import re
-
-import jpype
 import astropy.units as u
+import jpype
 import numpy as np
 
+from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.posvel import PositionT, PositionVelocityT
 from tellurion.ork import ensure_orekit_initialized
+
+from . import convert
 
 ensure_orekit_initialized()
 
-from org.orekit.bodies import CelestialBodyFactory
 from org.hipparchus.geometry.euclidean.threed import Vector3D
+from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.frames import (
     FieldTransform,
     Frame,
@@ -22,14 +25,8 @@ from org.orekit.frames import (
     Transform,
     TransformProvider,
 )
-from org.orekit.time import FieldAbsoluteDate
+from org.orekit.time import AbsoluteDate, FieldAbsoluteDate
 from org.orekit.utils import IERSConventions
-
-from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.posvel import PositionT, PositionVelocityT
-
-from . import convert
-
 
 _EARTH = {"earth"}
 _SSB = {"solar system barycenter", "solar-system barycenter", "ssb"}
@@ -163,8 +160,6 @@ def describe_orekit_frame(frame):
 
 def _same_origin(frame, other):
     """Whether two Orekit frames share an origin, tested at J2000."""
-    from org.orekit.time import AbsoluteDate
-
     transform = frame.getTransformTo(other, AbsoluteDate.J2000_EPOCH)
     return transform.getTranslation().getNorm() < 1.0
 

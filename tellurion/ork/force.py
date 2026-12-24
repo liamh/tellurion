@@ -6,6 +6,7 @@ import astropy.units as u
 import numpy as np
 
 from tellurion.core.force import DragOptions, ForceEnvironment
+from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
@@ -26,11 +27,7 @@ from org.orekit.models.earth.atmosphere import (
 )
 from org.orekit.models.earth.atmosphere.data import CssiSpaceWeatherData
 from org.orekit.time import TimeScalarFunction, TimeScalesFactory
-
-# from .
 from org.orekit.utils import Constants, IERSConventions
-
-from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 
 MOON_FLATTENING = 0.0012
 
@@ -327,7 +324,8 @@ def _drag_driver(drag_force, name):
 
 def compute_drag_pjac(forceenv):
     """Boolean indicating whether the atmospheric drag parameters Jacobian
-    should be calculated."""
+    should be calculated.
+    """
     drag = _view_environment(forceenv).drag_force
     return drag is not None and any(
         driver.isSelected() for driver in drag.getParametersDrivers()

@@ -1,8 +1,8 @@
 """Numerical controls for Earth-orbit propagation."""
 
-from dataclasses import dataclass, field
 import math
 import numbers
+from dataclasses import dataclass, field
 
 import astropy.units as u
 

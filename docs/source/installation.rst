@@ -167,7 +167,27 @@ If you want to contribute or modify the code:
    cd tellurion
    pip install -e ".[dev]"
 
-This installs additional development dependencies like pytest and sphinx.
+This installs additional development dependencies like pytest, ruff and
+pre-commit. Install the pre-commit hook so ruff checks your changes before
+each commit:
+
+.. code-block:: bash
+
+   pre-commit install
+
+Code style
+~~~~~~~~~~
+
+Tellurion follows Astropy's ruff configuration. ``pyproject.toml`` holds the
+rules and the permanent exceptions, with the reason for each; ``.ruff.toml``
+lists rules that are ignored only until their violations are fixed. CI runs
+the same check as::
+
+   ruff check tellurion tests
+
+To find a rule worth fixing next, run
+``ruff check --select ALL --statistics tellurion``, fix its violations and
+remove it from ``.ruff.toml``.
 
 .. _hdf5-installation:
 

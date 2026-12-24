@@ -1,10 +1,10 @@
 """Immutable configuration for propagation force environments."""
 
+import math
+import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
-import math
-import numbers
 
 import astropy.units as u
 
@@ -153,7 +153,8 @@ class ForceEnvironment(Mapping):
 
     @cached_property
     def _resolved_view(self):
-        from tellurion.ork.force import _build_environment
+        # Imported here: starts the JVM: only on use (#27)
+        from tellurion.ork.force import _build_environment  # noqa: PLC0415
 
         if self.point_mass_bodies is not None:
             raise ValueError("multibody environments cannot be represented as legacy dictionaries")

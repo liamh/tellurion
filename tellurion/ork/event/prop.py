@@ -6,13 +6,13 @@ import numpy as np
 from tellurion.core.geog import Station
 from tellurion.ork import ensure_orekit_initialized
 
+from . import eclipse, util, visibility
+
 ensure_orekit_initialized()
 
 from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import AltitudeDetector, EventsLogger
 from org.orekit.propagation.events.handlers import StopOnIncreasing
-
-from . import eclipse, util, visibility
 
 
 def _event_options(events, default_altitude=None):
@@ -108,7 +108,7 @@ def _register_detectors(detlogs, events, generator):
         generator["event detectors"]["eclipse"] = detlogs["eclipse"][0]
     generator["event detectors"]["visibility"] = {
         station.name: detector
-        for station, (detector, _) in zip(events["visibility"], detlogs["visibility"])
+        for station, (detector, _) in zip(events["visibility"], detlogs["visibility"], strict=True)
     }
 
 # Replace _ephemeris with _evstates, which does not convert the pvt, just generates the event states
@@ -116,7 +116,8 @@ def _evstates(generator, spacecraft_states):
     """Create the aux dictionary with event states: for each event, a list
     with one label per state, which `PositionBase.aux` stores as an array
     (or as one label for a single state). A state without a label for an
-    event gets an empty string."""
+    event gets an empty string.
+    """
     if type(spacecraft_states) is SpacecraftState:
         spacecraft_states = [spacecraft_states]
 

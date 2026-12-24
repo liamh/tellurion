@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import astropy.units as u
 import numpy as np
 import pytest
-import astropy.units as u
 
 import tellurion as tell
 from tellurion.core import FrameKind

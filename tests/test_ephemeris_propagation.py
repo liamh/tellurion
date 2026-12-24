@@ -1,9 +1,9 @@
 """Short-arc tests for reusable one-step ephemerides."""
 
 import astropy.units as u
-from astropy.timeseries import TimeSeries
 import numpy as np
 import pytest
+from astropy.timeseries import TimeSeries
 
 import tellurion as tell
 

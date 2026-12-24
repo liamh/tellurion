@@ -85,7 +85,7 @@ def test_series_hdf5_roundtrip(tmp_path):
 
 
 def test_series_len_getitem_iter():
-    c = _client([_rec(25544, "ISS", "2026-01-0%dT00:00:00.000000" % d,
+    c = _client([_rec(25544, "ISS", f"2026-01-0{d}T00:00:00.000000",
                       inc=str(50 + d)) for d in (1, 2, 3)])
     ser = tell.spacetrack_history(25544, "2026-01-01", "2026-01-04", c)[25544]
     assert len(ser) == 3

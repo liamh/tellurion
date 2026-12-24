@@ -3,7 +3,7 @@
 from importlib import import_module, util as importlib_util
 from threading import Lock
 
-__all__ = ["init_orekit", "ensure_orekit_initialized", "orekit_available"]
+__all__ = ["ensure_orekit_initialized", "init_orekit", "orekit_available"]
 
 _INIT_LOCK = Lock()
 _VM_INITIALIZED = False

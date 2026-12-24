@@ -13,6 +13,10 @@ import astropy.units as u
 import erfa
 import numpy as np
 
+import tellurion.astro.time as atime
+from tellurion.astro import quantity_utils as quant, units as tunits
+from tellurion.core import posvel
+from tellurion.core.frame import FrameDescriptor
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
@@ -25,11 +29,6 @@ from org.orekit.time import (
     TimeScalesFactory,
 )
 from org.orekit.utils import TimeStampedPVCoordinates
-
-import tellurion.astro.time as atime
-from tellurion.astro import quantity_utils as quant
-from tellurion.astro import units as tunits
-from tellurion.core import posvel
 
 posvelsiu = u.StructuredUnit((u.meter, u.meter / u.second))
 
@@ -64,8 +63,8 @@ def _pvt(object, additional=None, frame=None):
 
 def _frame_descriptor(object, frame):
     """The descriptor for ``frame``, or for the Orekit objects' own frame."""
-    from tellurion.core.frame import FrameDescriptor
-    from tellurion.ork.frame import describe_orekit_frame
+    # Imported here: ork.frame imports convert
+    from tellurion.ork.frame import describe_orekit_frame  # noqa: PLC0415
 
     if isinstance(frame, FrameDescriptor):
         return frame
@@ -85,7 +84,8 @@ def _pvt_untagged(object, additional=None):
 
     def orkpv(obj):
         """Extract the position and velocity from the Orekit object
-        and return a tuple of them."""
+        and return a tuple of them.
+        """
 
         def _quant_from_v3d(arg, unit):
             return quant.make_quantity(
@@ -147,7 +147,6 @@ def _pvt_from_coordinates(obj, time, frame):
     PositionVelocityT
         Position, velocity, and time data
     """
-
     if (isinstance(time, collections.abc.Iterable)
             and not (isinstance(time, astropy.time.Time) and time.isscalar)):
         pv_list = [obj.getPVCoordinates(_abstime_to_okad(tm), frame) for tm in time]
@@ -162,7 +161,8 @@ def _pvt_from_coordinates(obj, time, frame):
 def _tspvc(pvt):
     """Convert tuple (posvel.pv(), astropy.time.Time) or ephemeris row
     to Orekit TimeStampedPVCoordinates or posvel.pv() to
-    PVCoordinates"""
+    PVCoordinates
+    """
     vecp = Vector3D(pvt.position_vector.si.value.tolist())
     if pvt.has_velocity:
         vecv = Vector3D(pvt.velocity_vector.si.value.tolist())
@@ -183,7 +183,8 @@ _NS_DIGITS = 9
 
 def _abstime_from_okad(dates):
     """Convert an Orekit AbsoluteDate, or a sequence of them, to an Astropy
-    Time in UTC (an array for a sequence)."""
+    Time in UTC (an array for a sequence).
+    """
     scalar = not isinstance(dates, (list, tuple))
     utc = TimeScalesFactory.getUTC()
     fields = {key: [] for key in ("year", "month", "day", "hour", "minute", "second")}
@@ -207,7 +208,8 @@ def _abstime_from_okad(dates):
 def _abstime_to_okad(t):
     """Convert an Astropy Time (scalar or array), `datetime.datetime` or
     `numpy.datetime64` to an Orekit AbsoluteDate, or a list of them for an
-    array. Naive datetimes are taken as UTC."""
+    array. Naive datetimes are taken as UTC.
+    """
     if isinstance(t, (datetime.datetime, np.datetime64)):
         t = atime.abstime(t)
     if not isinstance(t, astropy.time.Time):

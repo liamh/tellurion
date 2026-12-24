@@ -1,15 +1,15 @@
 """Common utility functions to be called by various specific events"""
 
-from tellurion.ork import ensure_orekit_initialized
+import itertools
+
+from tellurion.core.propagation import _as_series
+from tellurion.ork import convert, ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EventsLogger
 from org.orekit.propagation.events.handlers import ContinueOnEvent
 from org.orekit.utils import TimeStampedPVCoordinates
-
-from tellurion.core.propagation import _as_series
-from tellurion.ork import convert
 
 # Largest intervals (s) between checks of an event's switching function.
 # Orekit's default, 600 s, lets a state shorter than that (a LEO pass at a
@@ -46,7 +46,7 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
          transition_pairs('ups')
          [['up', 'pu'], ['ps', 'sp']]
         """
-        sp = [a+b for a, b in zip(string, string[1:])]
+        sp = [a + b for a, b in itertools.pairwise(string)]
         return [[pr, pr[::-1]] for pr in sp]
 
     def _pvt_from_logger(logger, column_label, inc_dec_labels):

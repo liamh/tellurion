@@ -68,7 +68,8 @@ class MeanElementSetT:
 
     def __getitem__(self, key):
         """Index a series like a numpy array: an integer gives a scalar
-        element set, a slice, index list or boolean mask gives a series."""
+        element set, a slice, index list or boolean mask gives a series.
+        """
         if self.time.isscalar:
             raise TypeError("a scalar MeanElementSetT is not subscriptable")
         idx = np.arange(len(self.time))[key]
@@ -80,6 +81,10 @@ class MeanElementSetT:
         els = {k: v[idx] for k, v in self.els.items()}
         return MeanElementSetT(els, self.time[idx], tle, self.model,
                                self.scdata)
+
+    # Equal by value and mutable, so unhashable (as Python would make it
+    # anyway for a class defining __eq__ alone)
+    __hash__ = None
 
     def __eq__(self, other):
         if not isinstance(other, MeanElementSetT):
@@ -136,7 +141,8 @@ def stscdata(stdata):
 def _meanelset(records, scalar=False):
     """Combine the gp records of one object into a `MeanElementSetT`,
     sorted by increasing epoch.  A single record gives a scalar set if
-    ``scalar`` is true, else a length-1 series."""
+    ``scalar`` is true, else a length-1 series.
+    """
     records = sorted(records, key=lambda r: r["EPOCH"])
     sats = [satdata(r) for r in records]
     last = records[-1]

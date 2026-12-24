@@ -8,11 +8,11 @@ add a column `sunlight` that shows the sunlight state (`u`= umbra,
 
 from tellurion.ork import ensure_orekit_initialized
 
+from . import util
+
 ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EclipseDetector
-
-from . import util
 
 ############################################
 ### Required by the propagator (prop.py) ###
@@ -25,7 +25,8 @@ def _mkdetlog(events, propagator, forceenv, occluder="earth"):
     """
     def mkdet(propagator, forceenv, umbra, occluder="earth"):
         """Make an eclipse detector for either umbra (`umbra=True`) or
-        penumbra (`umbra=False`) and add it to the `propagator`."""
+        penumbra (`umbra=False`) and add it to the `propagator`.
+        """
         detector = EclipseDetector(forceenv.sun, forceenv.sun_radius.si.value,
                                    forceenv.body(occluder)).withMaxCheck(util._ECLIPSE_MAX_CHECK)
         detector = detector.withUmbra() if umbra else detector.withPenumbra()

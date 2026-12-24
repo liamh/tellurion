@@ -1,16 +1,22 @@
 """Observations from a ground station on Earth."""
 
-import collections
+from typing import NamedTuple
 
 import astropy.units as u
+from astropy.time import Time
 
 from tellurion.astro import quantity_utils as quant, units
-from tellurion.core.geog import _require_station
+from tellurion.core.geog import Station, _require_station
 
 obsdict1 = {"azim": "angle", "elev": "angle", "range": "length", "rangerate": "speed", "rtasc": "angle", "decl": "angle"}
 
-EarthObservationT = collections.namedtuple("EarthObservationT", "station obs time")
-EarthObservationT.__doc__ = """Measurements made from a `~tellurion.Station` at an epoch or epochs."""
+class EarthObservationT(NamedTuple):
+    """Measurements made from a `~tellurion.Station` at an epoch or epochs."""
+
+    station: Station
+    obs: u.Quantity
+    time: Time
+
 
 def azelrange(azim, elev, rnge, station, obstime, unitlookup=units.prefunits,
               convunits=units.prefunits, *, rangerate=None):

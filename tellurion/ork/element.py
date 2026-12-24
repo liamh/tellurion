@@ -6,7 +6,16 @@ import astropy.units as u
 import numpy as np
 from astropy.timeseries import TimeSeries
 
-from tellurion.ork import ensure_orekit_initialized
+from tellurion.astro import units
+from tellurion.core import element, posvel
+from tellurion.ork import convert, ensure_orekit_initialized, force
+from tellurion.ork.frame import (
+    _same_origin,
+    _validate_pvt_frame,
+    describe_orekit_frame,
+    resolve_orekit_frame,
+    transform_state,
+)
 
 ensure_orekit_initialized()
 
@@ -17,17 +26,6 @@ from org.orekit.orbits import (
     KeplerianOrbit,
     OrbitType,
     PositionAngleType,
-)
-
-from tellurion.astro import units
-from tellurion.core import element, posvel
-from tellurion.ork import convert, force
-from tellurion.ork.frame import (
-    _same_origin,
-    _validate_pvt_frame,
-    describe_orekit_frame,
-    resolve_orekit_frame,
-    transform_state,
 )
 
 ###########################################
@@ -139,7 +137,8 @@ def tselements(ephem, elements, forceenv=force.deffe):
     return TimeSeries(
         time=ephem.time,
         data=[
-            dict(zip(elements, elementval(ephrow, elements, forceenv=forceenv)))
+            dict(zip(elements, elementval(ephrow, elements, forceenv=forceenv),
+                     strict=True))
             for ephrow in ephem.pvt()
         ],
     )
@@ -171,7 +170,8 @@ def _keplerianorbit(oes, forceenv=force.deffe):
 
 def _keporb_from_components(oes, epoch, fe=force.deffe):
     """Make a org.orekit.orbits.KeplerianOrbit from orbital elements
-    as a u.Quantity or Dict"""
+    as a u.Quantity or Dict
+    """
     fe = force._view_environment(fe)
     oessi = oes.si.value
     if "ma" in oessi.dtype.names:
@@ -429,12 +429,13 @@ def _cartesian_orbits(state, forceenv):
 
 def _elements_from_state(state, forceenv, orbit_type, names):
     """Element values from a state or series, as a dict of Quantities (one
-    array per element for a series), and the times."""
+    array per element for a series), and the times.
+    """
     orbits, time = _cartesian_orbits(state, forceenv)
     values = [elementval(orbit_type.convertType(orbit), names, forceenv=forceenv)
               for orbit in orbits]
     if time.isscalar:
-        return dict(zip(names, values[0])), time
+        return dict(zip(names, values[0], strict=True)), time
     return {name: u.Quantity([row[index] for row in values])
             for index, name in enumerate(names)}, time
 

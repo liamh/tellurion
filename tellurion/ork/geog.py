@@ -2,34 +2,34 @@
 and conversions between states and azimuth/elevation/range observations.
 """
 
-from functools import lru_cache
+from functools import cache, lru_cache
 
 import astropy.coordinates as coord
 import astropy.units as u
 import numpy as np
 
-from tellurion.ork import ensure_orekit_initialized
+import tellurion.astro.time as atime
+from tellurion.astro import quantity_utils as quant, units
+from tellurion.core import obs
+from tellurion.core.geodetic import (
+    DEFAULT_EARTH_MODEL,
+    EARTH_MODELS,
+    normalize_earth_model,
+)
+from tellurion.core.geog import _require_station
+from tellurion.core.posvel import PositionT
+from tellurion.ork import convert, ensure_orekit_initialized, force, frame
 
 ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.bodies import GeodeticPoint
+from org.orekit.errors import OrekitException
 from org.orekit.forces.gravity.potential import GravityFieldFactory
 from org.orekit.frames import FramesFactory, TopocentricFrame
 from org.orekit.models.earth import Geoid, ReferenceEllipsoid
 from org.orekit.time import AbsoluteDate
 from org.orekit.utils import IERSConventions, PVCoordinates
-
-import tellurion.astro.time as atime
-from tellurion.astro import quantity_utils as quant, units
-from tellurion.core import obs
-from tellurion.core.geodetic import (
-    DEFAULT_EARTH_MODEL, EARTH_MODELS, normalize_earth_model,
-)
-from tellurion.core.geog import _require_station
-from tellurion.core.posvel import PositionT
-from tellurion.ork import convert, force, frame
-
 
 _GEOID_MAX_DEGREE = 360
 
@@ -43,12 +43,12 @@ def _geoid_field():
         try:
             GravityFieldFactory.getNormalizedProvider(middle, middle)
             low = middle
-        except Exception:
+        except OrekitException:
             high = middle - 1
     return GravityFieldFactory.getNormalizedProvider(low, low)
 
 
-@lru_cache(maxsize=None)
+@cache
 def _geoid(earth_model):
     itrf = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
     ellipsoid = (ReferenceEllipsoid.getWgs84(itrf) if earth_model == "wgs84"
@@ -217,7 +217,8 @@ def observation_to_position(observation, unitlookup=units.prefunits, forceenv=fo
         xyz = position(azimuth, elevation, distance, observation.time)
     else:
         xyz = np.array([position(az, el, rng, time) for az, el, rng, time in
-                        zip(azimuth, elevation, distance, observation.time)])
+                        zip(azimuth, elevation, distance, observation.time,
+                            strict=True)])
     return PositionT(time=observation.time,
                      cartesian=quant.change_units(xyz * u.m, unitlookup),
                      frame=frame.describe_orekit_frame(forceenv.celestial_frame))

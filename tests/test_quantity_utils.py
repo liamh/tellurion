@@ -9,20 +9,20 @@ These tests cover:
 - Edge cases and error conditions
 """
 
-import pytest
-import numpy as np
-from numpy.testing import assert_array_equal, assert_array_almost_equal
 import astropy.units as u
+import numpy as np
+import pytest
 from astropy.coordinates import Angle, Distance
+from numpy.testing import assert_array_equal
 
 # Import the functions to test
 from tellurion.astro.quantity_utils import (
-    make_quantity,
     change_units,
     hstack,
-    vstack,
-    quantity_to_dict,
+    make_quantity,
     quantity_to_array,
+    quantity_to_dict,
+    vstack,
 )
 
 

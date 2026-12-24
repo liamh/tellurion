@@ -8,6 +8,8 @@ from astropy.coordinates import Angle
 from astropy.time import Time
 
 from tellurion.astro import quantity_utils as quant, units as tunits
+from tellurion.core.force import ForceEnvironment
+from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 
 # ----------------------------
 # State function values
@@ -56,7 +58,7 @@ def sfdict(sfvbl):
     """Make a state function dictionary of the state function variables."""
     keys = ["name", "description", "phystype", "orkunit", "getter"]
     return dict(zip([ev[0] for ev in sfvbl],
-                    [dict(zip(keys, ev)) for ev in sfvbl]))
+                    [dict(zip(keys, ev, strict=True)) for ev in sfvbl], strict=True))
 
 
 # ----------------------------
@@ -171,9 +173,6 @@ _PLANE_RTOL = 1e-9
 
 def _plane_constants(forceenv):
     """Gravitational parameter and equatorial radius, in SI, for ``forceenv``."""
-    from tellurion.core.force import ForceEnvironment
-    from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
-
     if forceenv is None:
         return DEFAULT_EARTH_MU.si.value, earth_model_parameters(DEFAULT_EARTH_MODEL)[0]
     if isinstance(forceenv, ForceEnvironment):
@@ -191,7 +190,6 @@ def _plane(given, mu, radius):
     ``given`` maps names in `plane_names` to SI values. Returns SI values
     for all of them, after checking that every given value agrees.
     """
-    angles = u.dimensionless_angles()
     a = e = rp = ra = None
     a_from = None
     for name in ("sma", "memo", "period"):

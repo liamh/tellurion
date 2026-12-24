@@ -14,28 +14,29 @@ and __eq__ based on tle, model, and scdata only.
 """
 # Skip entire module if astropy_hdf5io is not installed
 import pytest
+
 astropy_hdf5io = pytest.importorskip("astropy_hdf5io")
 fsc_hdf5_io = pytest.importorskip("fsc.hdf5_io")
 pytestmark = pytest.mark.hdf5
 import os
 import pathlib
 import tempfile
-import numpy as np
-import astropy.units as u
-import astropy.time
 
-from fsc.hdf5_io import save, load
-import astropy_hdf5io        # registers Quantity, Time, etc.
+import astropy.time
+import astropy.units as u
+import numpy as np
+from fsc.hdf5_io import load, save
+
 import tellurion as tell
 
 # ---------------------------------------------------------------------------
-# Pre-recorded fixture (optional – only used if the file exists)
+# Pre-recorded fixture (optional; only used if the file exists)
 # ---------------------------------------------------------------------------
 _DATA_DIR = pathlib.Path(__file__).parent / 'data'
 _FIXTURE_FILE = _DATA_DIR / 'spacetrack_fixtures.h5'
 
 # ---------------------------------------------------------------------------
-# Hard-coded reference data – Sentinel-3A TLE from 2024-11-01 (public domain)
+# Hard-coded reference data: Sentinel-3A TLE from 2024-11-01 (public domain)
 # ---------------------------------------------------------------------------
 _TLE_LINE1 = '1 41335U 16011A   24306.50000000  .00000072  00000-0  45678-4 0  9993'
 _TLE_LINE2 = '2 41335  98.5693 312.3456 0001234  90.1234 270.0123 14.26734567456789'
@@ -395,7 +396,7 @@ class TestSpacetrackHdf5Fixture:
     def test_fixture_roundtrip(self):
         """Objects loaded from fixture survive a second round-trip unchanged."""
         data = load(str(_FIXTURE_FILE))
-        for name, obj in data.items():
+        for obj in data.values():
             reloaded = _roundtrip(obj)
             assert reloaded == obj        # uses tle/model/scdata equality
             assert reloaded.scdata['catid'] == obj.scdata['catid']

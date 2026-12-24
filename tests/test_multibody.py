@@ -1,6 +1,6 @@
+import astropy.units as u
 import numpy as np
 import pytest
-import astropy.units as u
 from astropy.coordinates import EarthLocation
 
 import tellurion as tell
@@ -292,6 +292,7 @@ def test_multibody_stm_matches_finite_differences(leo_eci, target, direction):
 def test_multibody_stm_transforms_both_endpoints(leo_eci):
     from jpype import JArray, JDouble
     from org.orekit.utils import CartesianDerivativesFilter
+
     from tellurion.ork import convert
 
     time = 20 * u.min
@@ -435,7 +436,7 @@ def test_multibody_events_match_prepared_and_sample_labels(leo_eci, direction, m
         assert list(query.aux["eclipse"]) == [samples[i].aux["eclipse"] for i in [3, 0, 3]]
         for transition, label in ((result.events["sun transition"], "eclipse"),
                                   (result.events["visibility"]["Station"], "Station visibility")):
-            for time, expected in zip(transition.time, transition.aux[label]):
+            for time, expected in zip(transition.time, transition.aux[label], strict=True):
                 before = result.trajectory.at(time - 3 * u.s).states.aux[label]
                 after = result.trajectory.at(time + 3 * u.s).states.aux[label]
                 assert before + after == expected
@@ -486,6 +487,7 @@ def test_altitude_stop_uses_selected_ellipsoid(model, propagator):
     from org.orekit.bodies import GeodeticPoint
     from org.orekit.frames import FramesFactory
     from org.orekit.utils import TimeStampedPVCoordinates
+
     from tellurion.ork import convert, force
 
     earth_env = tell.ForceEnvironment(earth_model=model)

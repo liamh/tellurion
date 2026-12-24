@@ -5,27 +5,29 @@ Tests HDF5 serialization and deserialization of PositionT and PositionVelocityT 
 """
 # Skip entire module if astropy_hdf5io is not installed
 import pytest
+
 astropy_hdf5io = pytest.importorskip("astropy_hdf5io")
 fsc_hdf5_io = pytest.importorskip("fsc.hdf5_io")
 pytestmark = pytest.mark.hdf5
-import numpy as np
-import astropy.units as u
-import astropy.time
-from numpy.testing import assert_allclose, assert_array_equal
-import tempfile
 import os
+import tempfile
 
-# Import the modules to test
-from tellurion.core import FrameDescriptor, FrameKind, posvel
-from tellurion.core import posvel_hdf5  # This registers the HDF5 serializers
-from tellurion.astro import units
-
-# Import HDF5 save/load functions
-from fsc.hdf5_io import save, load
+import astropy.time
+import astropy.units as u
 
 # Import astropy-hdf5io to register AstroPy serializers
-import astropy_hdf5io
+import numpy as np
 
+# Import HDF5 save/load functions
+from fsc.hdf5_io import load, save
+from numpy.testing import assert_allclose
+
+# Import the modules to test
+from tellurion.core import (
+    FrameDescriptor,
+    FrameKind,
+    posvel,  # This registers the HDF5 serializers
+)
 
 # Test data: satellite states (km, km/s, MJD)
 # Same data as in test_posvel.py for consistency
@@ -186,7 +188,7 @@ class TestPositionTHDF5:
         try:
             # Multiple save/load cycles
             current_pt = pt
-            for i in range(3):
+            for _ in range(3):
                 save(current_pt, filename)
                 current_pt = load(filename)
 
@@ -650,7 +652,7 @@ class TestErrorHandling:
             f.write("This is not an HDF5 file")
 
         try:
-            with pytest.raises(Exception):  # Should raise some kind of error
+            with pytest.raises(OSError):  # h5py can't open it
                 load(filename)
         finally:
             os.unlink(filename)

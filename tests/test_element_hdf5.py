@@ -7,21 +7,23 @@
 
 # Skip entire module if astropy_hdf5io is not installed
 import pytest
+
 astropy_hdf5io = pytest.importorskip("astropy_hdf5io")
 fsc_hdf5_io = pytest.importorskip("fsc.hdf5_io")
 pytestmark = pytest.mark.hdf5
-import tempfile
 import os
-import numpy as np
+import tempfile
+
 import astropy.units as u
-from astropy.time import Time
-import tellurion as tell
-from tellurion.core.element import ElementSetT
-# Import HDF5 save/load functions
-from fsc.hdf5_io import save, load
 
 # Import astropy-hdf5io to register AstroPy serializers
-import astropy_hdf5io
+import numpy as np
+
+# Import HDF5 save/load functions
+from fsc.hdf5_io import load, save
+
+import tellurion as tell
+from tellurion.core.element import ElementSetT
 
 # -----------------------------------------------------------------------
 # Shared orbit fixtures
@@ -148,9 +150,9 @@ class TestElementSetTHdf5:
         est = _leo1_est()
         loaded = _roundtrip(est)
         for name in est.elements.dtype.names:
-            assert loaded.elements[name].unit.is_equivalent(est.elements[name].unit), \
-                f"unit for field '{name}' changed: " \
-                f"{loaded.elements[name].unit} vs {est.elements[name].unit}"
+            assert loaded.elements[name].unit.is_equivalent(est.elements[name].unit), (
+                f"unit for field '{name}' changed: "
+                f"{loaded.elements[name].unit} vs {est.elements[name].unit}")
 
     def test_roundtrip_pvt_unchanged(self):
         """The PVT derived from the loaded element set should match the original."""

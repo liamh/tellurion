@@ -2,23 +2,25 @@
 """Shared test fixtures for orbit and element tests."""
 
 from __future__ import annotations
-import numpy as np
-import astropy.units as u
-import tellurion as tell
-import pytest
+
 import os
 from pathlib import Path
 
+import astropy.units as u
+import pytest
+
+import tellurion as tell
 
 
 def keppvt(dictels, time):
     """From the dictionary of element values, compute the Kepler
     elements (sma, ecc, inc, argper, raan, and ma or ta), the PVT
-    transformation of those elements, and the spherical coordinates."""
+    transformation of those elements, and the spherical coordinates.
+    """
     d = {'els': dictels}
     d['kep'] = tell.kepler(d['els'], time)
     d['pvt'] = tell.pvt(d['kep'])
-    d['pvt'].spherical
+    d['pvt'].spherical  # noqa: B018 (computes and caches it)
     return d
 
 

@@ -8,10 +8,10 @@
 # represent an equatorial orbit.
 
 import astropy.units as u
-from astropy.coordinates import EarthLocation
-from astropy.timeseries import TimeSeries
 import numpy as np
 import pytest
+from astropy.coordinates import EarthLocation
+from astropy.timeseries import TimeSeries
 
 import tellurion as tell
 

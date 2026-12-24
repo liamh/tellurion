@@ -99,7 +99,7 @@ def _cartesianpv(posvel, isscalar, given=units.prefunits, convert=units.prefunit
     return quant.change_units(quant.make_quantity(pv, pvunit, scalar, given), convert)
 
 
-def _sphericalpv(sph_position, sph_velocity=None, labels=["rtasc","decl","distance"],
+def _sphericalpv(sph_position, sph_velocity=None, labels=("rtasc", "decl", "distance"),
                  unitlookup=units.prefunits):
     """Make a spherical coordinate set for position and velocity
 
@@ -112,18 +112,19 @@ def _sphericalpv(sph_position, sph_velocity=None, labels=["rtasc","decl","distan
         labels: Field names for the coordinates
         unitlookup: Unit lookup dictionary
 
-    Returns:
+    Returns
+    -------
         Structured quantity with spherical coordinates.
     """
     isscalar = np.ndim(sph_position[0]) == 0
-    posdict = dict(zip(labels, sph_position))
+    posdict = dict(zip(labels, sph_position, strict=True))
     if sph_velocity:
         # Include velocity components
         labels_r = [sym+"_r" for sym in labels]
-        veldict = dict(zip(labels_r, sph_velocity))
-        unt = dict(zip(labels+labels_r, _sphpospt+_sphvelpt))
+        veldict = dict(zip(labels_r, sph_velocity, strict=True))
+        unt = dict(zip([*labels, *labels_r], _sphpospt + _sphvelpt, strict=True))
         return quant.make_quantity(posdict | veldict, unt, isscalar, unitlookup)
     else:
         # Position only
-        unt = dict(zip(labels, _sphpospt))
+        unt = dict(zip(labels, _sphpospt, strict=True))
         return quant.make_quantity(posdict, unt, isscalar, unitlookup)

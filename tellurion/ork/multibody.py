@@ -1,20 +1,8 @@
 """Absolute-PV point-mass propagation in barycentric ICRF."""
 
 import astropy.units as u
-from astropy.time import Time
 import numpy as np
-
-from tellurion.ork import ensure_orekit_initialized
-
-ensure_orekit_initialized()
-
-from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
-from java.lang import NullPointerException
-from org.orekit.bodies import CelestialBodyFactory
-from org.orekit.forces.gravity import SingleBodyAbsoluteAttraction
-from org.orekit.propagation import SpacecraftState
-from org.orekit.propagation.numerical import NumericalPropagator
-from org.orekit.utils import AbsolutePVCoordinates, CartesianDerivativesFilter, TimeStampedPVCoordinates
+from astropy.time import Time
 from jpype import JArray, JDouble
 
 import tellurion.astro.time as atime
@@ -27,10 +15,25 @@ from tellurion.core import (
     PropagationResult,
     PropagationSample,
 )
+from tellurion.core.force import ForceEnvironment
 from tellurion.core.propagation import _as_series
-from tellurion.ork import convert, force, jacobian
+from tellurion.ork import convert, ensure_orekit_initialized, force, jacobian
 from tellurion.ork.event import prop as event
 from tellurion.ork.frame import resolve_orekit_frame, transform_pvt
+
+ensure_orekit_initialized()
+
+from java.lang import NullPointerException
+from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
+from org.orekit.bodies import CelestialBodyFactory
+from org.orekit.forces.gravity import SingleBodyAbsoluteAttraction
+from org.orekit.propagation import SpacecraftState
+from org.orekit.propagation.numerical import NumericalPropagator
+from org.orekit.utils import (
+    AbsolutePVCoordinates,
+    CartesianDerivativesFilter,
+    TimeStampedPVCoordinates,
+)
 
 SSB_ICRF = FrameDescriptor("Solar System Barycenter", "ICRF")
 
@@ -45,7 +48,6 @@ def _body(name):
 
 
 def _validate(env, events, state_type, options):
-    from tellurion.core.force import ForceEnvironment
 
     if not isinstance(env, ForceEnvironment) or env.point_mass_bodies is None:
         raise ValueError(
@@ -199,7 +201,8 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     engine, start = _build(initial, env, options)
-    from tellurion.ork.prop import _proptime_seconds
+    # Imported here: ork.prop imports multibody
+    from tellurion.ork.prop import _proptime_seconds  # noqa: PLC0415
 
     epoch = start.getDate()
     span = _proptime_seconds(duration, epoch)

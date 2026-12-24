@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Astropy-style ruff configuration: Astropy's rule families and permanent
+  exceptions in `pyproject.toml`, rules still to fix in `.ruff.toml`, a
+  pre-commit hook, and a CI job running `ruff check tellurion tests`. The
+  `dev` extra installs ruff and pre-commit instead of black and flake8.
+  `tellurion/astro` is excluded until #24 (#53).
+
 - `tell.lambert`, `tell.ntw`, `tell.inv_ntw`, `tell.lvlh`, `tell.inv_lvlh`
   and `tell.timerange` are top-level wrappers listed in `__all__`, with
   their implementations' signatures and docstrings (#64).
@@ -180,6 +186,12 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- Pairing sequences of different lengths raises instead of silently
+  dropping the extra items, in `tselements`, visibility events, station
+  observations, `magdiff`, spherical coordinates and state functions (#53).
+- `orekit_available` caught every exception from importing `tellurion.ork`;
+  it catches only `ImportError`. Finding the geoid's gravity field caught
+  every exception; it catches only `OrekitException` (#53).
 - `location` and `elev` caught every exception, including
   `KeyboardInterrupt`, and the elevation request had no timeout. They catch
   only network and lookup failures, and give up after 30 seconds (#64).

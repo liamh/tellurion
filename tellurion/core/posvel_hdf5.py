@@ -7,7 +7,7 @@ Simply import this module after importing astropy_hdf5io to enable serialization
 
 import h5py
 import numpy as np
-from fsc.hdf5_io import subscribe_hdf5
+from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
 
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.posvel import PositionT, PositionVelocityT
@@ -38,9 +38,8 @@ def _read_frame_descriptor(hdf5_handle):
 
 def _write_aux(state, hdf5_handle):
     """Store ``aux``: labels as string attributes, one per key (an array of
-    strings for a series), and other values as HDF5 objects."""
-    from fsc.hdf5_io import to_hdf5
-
+    strings for a series), and other values as HDF5 objects.
+    """
     hdf5_handle.attrs["has_aux"] = bool(state.aux)
     if not state.aux:
         return
@@ -62,9 +61,8 @@ def _write_aux(state, hdf5_handle):
 
 def _read_aux(hdf5_handle):
     """Load ``aux``, including files written when a series stored its labels
-    as one space-separated string per key."""
-    from fsc.hdf5_io import from_hdf5
-
+    as one space-separated string per key.
+    """
     aux = {}
     if not hdf5_handle.attrs.get("has_aux", False):
         return aux
@@ -106,7 +104,6 @@ def _position_t_to_hdf5(self, hdf5_handle):
     hdf5_handle["type_tag"] = "tellurion.core.posvel.PositionT"
 
     # Store the cartesian coordinates
-    from fsc.hdf5_io import to_hdf5
     to_hdf5(self.cartesian, hdf5_handle.create_group("cartesian"))
 
     # Store time if present
@@ -146,8 +143,6 @@ class _PositionTDeserializer:
         PositionT
             Reconstructed PositionT object
         """
-        from fsc.hdf5_io import from_hdf5
-
         # Load cartesian coordinates
         cartesian = from_hdf5(hdf5_handle["cartesian"])
 
@@ -184,7 +179,6 @@ def _position_velocity_t_to_hdf5(self, hdf5_handle):
     hdf5_handle["type_tag"] = "tellurion.core.posvel.PositionVelocityT"
 
     # Store the cartesian state vector (position + velocity)
-    from fsc.hdf5_io import to_hdf5
     to_hdf5(self.cartesian, hdf5_handle.create_group("cartesian"))
 
     # Store time if present
@@ -224,8 +218,6 @@ class _PositionVelocityTDeserializer:
         PositionVelocityT
             Reconstructed PositionVelocityT object
         """
-        from fsc.hdf5_io import from_hdf5
-
         # Load cartesian state vector
         cartesian = from_hdf5(hdf5_handle["cartesian"])
 

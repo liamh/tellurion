@@ -13,10 +13,11 @@ import pytest
 from astropy.timeseries import TimeSeries
 from numpy.testing import assert_allclose
 
-# Import the module to test
-from tellurion.core import FrameDescriptor, FrameKind, posvel
 from tellurion.astro import units as tell_units
 
+# Import the module to test
+from tellurion.core import FrameDescriptor, FrameKind, posvel
+from tellurion.core.posvel import PositionT, PositionVelocityT, spherical_angle_names
 
 # Test data: satellite states (km, km/s, MJD)
 # Dump data in SI at full precision
@@ -789,7 +790,6 @@ def test_concatenate_merges_aux_without_times():
 # Spherical <-> Cartesian conversions (issue #35)
 # -----------------------------------------------------------------------
 
-from tellurion.core.posvel import PositionT, PositionVelocityT, spherical_angle_names
 
 TIMES2 = astropy.time.Time([60676.0, 60676.01], format="mjd")
 EME2000 = FrameDescriptor("Earth", "EME2000", FrameKind.INERTIAL)

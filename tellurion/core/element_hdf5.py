@@ -18,6 +18,7 @@ import astropy.units as u
 import numpy as np
 from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
 
+from tellurion.astro import quantity_utils as quant
 from tellurion.core.element import ElementSetT
 
 ##################################################
@@ -94,7 +95,6 @@ class _ElementSetTDeserializer:
             fields[name] = np.asarray(fld_grp["value"][()], dtype=float)
             units[name] = u.Unit(fld_grp.attrs["unit"])
 
-        from tellurion.astro import quantity_utils as quant
 
         els = quant.make_quantity(fields, units, t.isscalar)
 

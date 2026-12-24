@@ -306,7 +306,7 @@ def test_event_labels_match_osculating(ell2, sgp4_state, kind, mode):
 @pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
 def test_mean_output_stops_at_physical_altitude(kind, mode):
     initial = tell.kepler(
-        
+
             {
   "altper": 160 * u.km,
   "altapo": 20250 * u.km,

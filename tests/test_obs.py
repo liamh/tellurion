@@ -1,8 +1,9 @@
-import numpy as np
-import astropy.units as u
 import astropy.coordinates as coord
-import tellurion as tell
+import astropy.units as u
+import numpy as np
 import pytest
+
+import tellurion as tell
 
 newyear = tell.abstime('2025-01-01T00:00:00')
 prop5m1h = np.linspace(5.0*u.minute, 60.0*u.minute, 12) # Step every 5 minutes for an hour
@@ -113,7 +114,7 @@ EGM96 = {"Greenwich": (51.4769, -0.0005, 45.80), "McDonald": (30.6717, -104.0217
 
 @pytest.mark.parametrize("model", ["iers2010", "wgs84", "WGS84"])
 def test_geoid_height_matches_egm96(model):
-    latitude, longitude, expected = (np.array(values) for values in zip(*EGM96.values()))
+    latitude, longitude, expected = (np.array(values) for values in zip(*EGM96.values(), strict=True))
     points = tell.lla(latitude*u.deg, longitude*u.deg, 0*u.m)
     actual = tell.geoid_height(points, earth_model=model)
     assert actual.shape == (4,)
@@ -267,6 +268,7 @@ def test_observation_uses_declared_frame():
 
 def test_observation_geometry_east_and_zenith():
     from org.hipparchus.geometry.euclidean.threed import Vector3D
+
     from tellurion.ork import force
 
     env = force._view_environment(force.deffe)
@@ -423,6 +425,7 @@ def test_location_geometry_shared_with_multibody_environment(model):
 
 def test_earth_model_selection_does_not_change_gravity_field():
     from org.orekit.utils import Constants
+
     from tellurion.ork import force
 
     iers = force._resolve_environment(tell.ForceEnvironment(2, 0, earth_model="iers2010"))

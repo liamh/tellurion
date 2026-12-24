@@ -8,17 +8,15 @@ yes visibility) and end by 'yn' (yes visibility to no visibility).
 See example `demod` in `demos/obsdemo.py`.
 """
 
-from tellurion.ork import ensure_orekit_initialized
+from tellurion.core.geog import Station
+from tellurion.ork import ensure_orekit_initialized, geog
+
+from . import util
 
 ensure_orekit_initialized()
 
 from org.orekit.frames import TopocentricFrame
 from org.orekit.propagation.events import ElevationDetector
-
-from tellurion.ork import geog
-from tellurion.core.geog import Station
-
-from . import util
 
 ############################################
 ### Required by the propagator (prop.py) ###
@@ -41,7 +39,8 @@ def _mkdetlog(events, propagator, forceenv):
 
     def single(obsloc, observer_body="earth"):
         """Make a visibility detector and logger for a single location
-        and add it to the `propagator`."""
+        and add it to the `propagator`.
+        """
         earth = forceenv.body(observer_body)
         tf = TopocentricFrame(earth, geog._geodetic_point(obsloc, earth), obsloc.name)
         detector = (ElevationDetector(tf)
@@ -57,7 +56,7 @@ def _gentrans(detlogs, events, generator, reftime, output="et"):
 
     def transtable(obsloc, logger):
         """Add a column with the visibility transitions for a single station."""
-        colname = " ".join([obsloc.name, _column_label])
+        colname = f"{obsloc.name} {_column_label}"
         if logger:
             pvt = util._event_transition_table(
                 [logger], colname, _states, reftime,
@@ -70,10 +69,12 @@ def _gentrans(detlogs, events, generator, reftime, output="et"):
 
     locations = events[_column_label]
     names = [ol.name for ol in locations]
-    generator["event detectors"][_column_label] = dict(zip(names, [dl[0] for dl in detlogs]))
+    generator["event detectors"][_column_label] = dict(zip(names, [dl[0] for dl in detlogs], strict=True))
     # Make a dict of the visibility transition ephemerides for all the locations
     generator[_column_label] \
-        = dict(zip(names, [transtable(ol, dl[1]) for (ol, dl) in zip(locations, detlogs)]))
+        = dict(zip(names, [transtable(ol, dl[1])
+                          for (ol, dl) in zip(locations, detlogs, strict=True)],
+                   strict=True))
     return generator
 
 def _statechar(detectors, spacecraft_state):
@@ -82,7 +83,7 @@ def _statechar(detectors, spacecraft_state):
         dvis = []
         for name, det in detectors.items():
             visst = det.g(spacecraft_state)
-            colname = " ".join([name, _column_label])
+            colname = f"{name} {_column_label}"
             dvis.append((colname, util._label_positive_count([visst], _states)))
         return dvis
     return None

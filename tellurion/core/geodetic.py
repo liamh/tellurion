@@ -4,6 +4,9 @@ import astropy.units as u
 import erfa
 import numpy as np
 
+from tellurion.core.frame import FrameDescriptor, FrameKind
+from tellurion.core.posvel import PositionBase
+
 DEFAULT_EARTH_MODEL = "iers2010"
 """The Earth reference ellipsoid used when ``earth_model`` is not given."""
 
@@ -61,7 +64,7 @@ def lla(latitude, longitude, altitude):
         raise ValueError("latitude must be between -90 and 90 degrees")
     names = ("latitude", "longitude", "altitude")
     values = np.empty(lat_values.shape, dtype=[(name, float) for name in names])
-    for name, value in zip(names, (lat_values, lon_values, alt_values)):
+    for name, value in zip(names, (lat_values, lon_values, alt_values), strict=True):
         values[name] = value
     return u.Quantity(values, unit=u.StructuredUnit((u.deg, u.deg, u.m), names=names))
 
@@ -92,7 +95,6 @@ def geodetic_to_earth_fixed(coordinates, *, earth_model=DEFAULT_EARTH_MODEL):
 
 
 def _is_earth_fixed(descriptor):
-    from tellurion.core.frame import FrameKind
 
     return (descriptor is not None and descriptor.kind == FrameKind.BODY_FIXED
             and descriptor.origin.casefold() == "earth"
@@ -124,8 +126,6 @@ def earth_fixed_to_geodetic(position, *, earth_model=DEFAULT_EARTH_MODEL):
     ``longitude`` differ from the geocentric spherical ``lat`` and ``lon`` of
     the Earth-fixed state.
     """
-    from tellurion.core.posvel import PositionBase
-
     if isinstance(position, PositionBase):
         if position.frame is None:
             raise ValueError(
@@ -133,8 +133,8 @@ def earth_fixed_to_geodetic(position, *, earth_model=DEFAULT_EARTH_MODEL):
                 "can be transformed to the Earth-fixed frame"
             )
         if not _is_earth_fixed(position.frame):
-            from tellurion.core.frame import FrameDescriptor, FrameKind
-            from tellurion.ork.frame import transform_state
+            # Imported here: starts the JVM: only on use (#27)
+            from tellurion.ork.frame import transform_state  # noqa: PLC0415
 
             position = transform_state(
                 position, FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED))

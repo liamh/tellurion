@@ -1,9 +1,9 @@
 import sys
 
-import numpy as np
-import pytest
 import astropy.time
 import astropy.units as u
+import numpy as np
+import pytest
 
 import tellurion as tell
 import tellurion.core.oem as oem_reader

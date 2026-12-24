@@ -3,19 +3,24 @@
 
 # Run with pytest -q test_element.py
 
-import astropy.units as u
 import importlib
 from pathlib import Path
 from types import SimpleNamespace
 
+import astropy.units as u
 import numpy as np
 import pytest
-import tellurion as tell
 from astropy.time import Time
-from tellurion.core.element import (ElementSetT, iskepels,
-                                    isequels, iscircels,
-                                    equeltma_names, equeltta_names,
-                                    circeltma_names, circeltta_names)
+
+import tellurion as tell
+from tellurion.core.element import (
+    ElementSetT,
+    circeltma_names,
+    equeltma_names,
+    iscircels,
+    isequels,
+    iskepels,
+)
 
 # conftest.py is auto-discovered by pytest, so fixtures are available
 

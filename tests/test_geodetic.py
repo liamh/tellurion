@@ -188,6 +188,7 @@ def test_earth_model_is_specified_the_same_way_everywhere():
 def test_ground_track_matches_environment_when_earth_model_is_passed(model):
     """Passing forceenv.earth_model gives the altitude Orekit's Earth uses."""
     from org.hipparchus.geometry.euclidean.threed import Vector3D
+
     from tellurion.ork import convert, force
 
     env = tell.setgravity(2, 0, earth_model=model)
@@ -212,6 +213,7 @@ def test_geodetic_conversions_match_orekit(model):
     from org.hipparchus.geometry.euclidean.threed import Vector3D
     from org.orekit.bodies import GeodeticPoint
     from org.orekit.time import AbsoluteDate
+
     from tellurion.ork import force
 
     earth = force._view_environment(tell.ForceEnvironment(earth_model=model)).earth

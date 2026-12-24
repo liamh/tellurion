@@ -88,9 +88,8 @@ def test_session_stclient_is_used(monkeypatch):
 
 
 def test_spacetrack_is_imported_only_when_used():
-    subprocess.run([sys.executable, "-c",
-                    "import sys, tellurion\n"
-                    "assert 'spacetrack' not in sys.modules\n"], check=True)
+    code = "import sys, tellurion\nassert 'spacetrack' not in sys.modules\n"
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_missing_spacetrack_says_how_to_install(monkeypatch):
