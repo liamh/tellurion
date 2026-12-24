@@ -9,8 +9,14 @@ The Colab and download links are built from the latest release, and install
 that release in Colab. The development documentation may show tutorials that
 use newer features.
 
-Orbital State
--------------
+States and elements
+-------------------
+
+:doc:`tutorials/orbital_state`
+   Represent a spacecraft's position, velocity and time, in Cartesian and
+   spherical coordinates, and hold states at several times.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbital_state.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbital_state.ipynb>`__
 
 :doc:`tutorials/orbital_state_conversion`
    Create orbital states and convert between state representations and elements.
@@ -37,6 +43,7 @@ Trajectory design
    :maxdepth: 1
    :hidden:
 
+   tutorials/orbital_state
    tutorials/orbital_state_conversion
    tutorials/stm1
    tutorials/lambert1
