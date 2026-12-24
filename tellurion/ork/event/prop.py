@@ -1,7 +1,6 @@
 """Add events to propagator and generate ephemeris"""
 
 import astropy.units as u
-import funcy
 import numpy as np
 
 from tellurion.core.geog import Station
@@ -114,21 +113,23 @@ def _register_detectors(detlogs, events, generator):
 
 # Replace _ephemeris with _evstates, which does not convert the pvt, just generates the event states
 def _evstates(generator, spacecraft_states):
-    """Create the aux dictionary with event states."""
+    """Create the aux dictionary with event states: for each event, a list
+    with one label per state, which `PositionBase.aux` stores as an array
+    (or as one label for a single state). A state without a label for an
+    event gets an empty string."""
     if type(spacecraft_states) is SpacecraftState:
         spacecraft_states = [spacecraft_states]
-    def aa(event):
-        if event:
-            if type(event) is list:
-                new = dict(event)
-            else:
-                new = {event[0]: event[1]}
-        else:
-            new = {}
-        return new
+
+    def labels(event):
+        if not event:
+            return {}
+        return dict(event) if type(event) is list else {event[0]: event[1]}
+
     ed = generator["event detectors"]
-    d = funcy.merge_with(" ".join, *[aa(eclipse._statechar(ed.get(eclipse._column_label), ss)) \
-                                     for ss in spacecraft_states]) | \
-        funcy.merge_with(" ".join, *[aa(visibility._statechar(ed.get(visibility._column_label), ss)) \
-                                     for ss in spacecraft_states])
-    return d
+    per_state = [
+        labels(eclipse._statechar(ed.get(eclipse._column_label), ss))
+        | labels(visibility._statechar(ed.get(visibility._column_label), ss))
+        for ss in spacecraft_states
+    ]
+    keys = dict.fromkeys(key for state in per_state for key in state)
+    return {key: [state.get(key, "") for state in per_state] for key in keys}

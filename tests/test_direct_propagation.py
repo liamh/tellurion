@@ -287,7 +287,7 @@ def test_callback_samples_match_direct(leo1, kind, output):
         assert deriv.time.isscalar
         assert np.allclose(deriv.stm, expected.derivatives.stm[i], rtol=1e-9, atol=1e-9)
         if output == "pvt":
-            assert state.aux["eclipse"] == expected.states.aux["eclipse"].split()[i]
+            assert state.aux["eclipse"] == expected.states.aux["eclipse"][i]
         else:
             assert state["eclipse"][0] == expected.states["eclipse"][i]
     assert result.mode == "callback"
@@ -329,7 +329,7 @@ def test_callback_visibility_labels_and_transitions(leo1):
                             events=events, mode="callback",
                             callback=lambda state, deriv: labels.append(
                                 state.aux["Station visibility"]))
-    assert labels == expected.states.aux["Station visibility"].split()
+    assert labels == list(expected.states.aux["Station visibility"])
     actual_transition = result.events["visibility"]["Station"]
     expected_transition = expected.events["visibility"]["Station"]
     assert actual_transition is not None
@@ -505,7 +505,7 @@ def test_result_pvt_and_lazy_ephemeris(leo1, mode, output, monkeypatch):
     pvt = result.pvt()
     assert pvt.time.size == 3
     assert pvt.frame == result.frame
-    assert len(pvt.aux["eclipse"].split()) == 3
+    assert len(pvt.aux["eclipse"]) == 3
     assert result.derivatives.stm.shape == (3, 6, 6)
     original = tell.PositionVelocityT.ephemeris
     calls = []
@@ -522,7 +522,7 @@ def test_result_pvt_and_lazy_ephemeris(leo1, mode, output, monkeypatch):
     assert "elapsed" not in table.colnames
     assert "pos_x" in table.colnames and "vel_z" in table.colnames
     assert table["pos_x"].info.format == "%.3f"
-    assert table["eclipse"].tolist() == pvt.aux["eclipse"].split()
+    assert table["eclipse"].tolist() == list(pvt.aux["eclipse"])
     assert np.allclose((table.time - pvt.time).to_value(u.s), 0, atol=1e-6)
     spherical = result.ephemeris(coordinate_type="spherical", reftime=None)
     assert "rtasc" in spherical.colnames

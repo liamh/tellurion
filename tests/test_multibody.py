@@ -412,8 +412,8 @@ def test_multibody_events_match_prepared_and_sample_labels(leo_eci, direction, m
     assert result.termination_reason == "completed"
     assert "eclipse" in prepared.aux and "Station visibility" in prepared.aux
     samples = callbacks if mode == "callback" else list(result.pvt())
-    assert [s.aux["eclipse"] for s in samples] == prepared.aux["eclipse"].split()
-    assert [s.aux["Station visibility"] for s in samples] == prepared.aux["Station visibility"].split()
+    assert [s.aux["eclipse"] for s in samples] == list(prepared.aux["eclipse"])
+    assert [s.aux["Station visibility"] for s in samples] == list(prepared.aux["Station visibility"])
     for key in ("sun transition",):
         assert gen[key] is not None
         assert result.events[key].frame == EARTH_EME2000
@@ -432,10 +432,10 @@ def test_multibody_events_match_prepared_and_sample_labels(leo_eci, direction, m
     )
     if mode == "ephemeris":
         query = result.trajectory.at(times[[3, 0, 3]]).states
-        assert query.aux["eclipse"].split() == [samples[i].aux["eclipse"] for i in [3, 0, 3]]
+        assert list(query.aux["eclipse"]) == [samples[i].aux["eclipse"] for i in [3, 0, 3]]
         for transition, label in ((result.events["sun transition"], "eclipse"),
                                   (result.events["visibility"]["Station"], "Station visibility")):
-            for time, expected in zip(transition.time, transition.aux[label].split()):
+            for time, expected in zip(transition.time, transition.aux[label]):
                 before = result.trajectory.at(time - 3 * u.s).states.aux[label]
                 after = result.trajectory.at(time + 3 * u.s).states.aux[label]
                 assert before + after == expected

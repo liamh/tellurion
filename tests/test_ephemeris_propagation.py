@@ -184,8 +184,8 @@ def test_ephemeris_event_labels_and_transitions(leo1, kind):
     assert transitions is not None
     count = transitions.time.size
     query = result.trajectory.at([100, 60, 20, 60]*u.min)
-    expected_labels = direct.states.aux["eclipse"].split()
-    assert query.states.aux["eclipse"].split() == [
+    expected_labels = list(direct.states.aux["eclipse"])
+    assert list(query.states.aux["eclipse"]) == [
         expected_labels[4], expected_labels[2], expected_labels[0], expected_labels[2],
     ]
     assert result.events["sun transition"].time.size == count

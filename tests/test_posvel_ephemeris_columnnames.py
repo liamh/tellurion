@@ -228,7 +228,7 @@ def test_dynamic_name_prefixes_spherical_names(position_velocity, position_only)
 
 def test_aux_columns_remain_with_custom_and_prefixed_names(position_velocity):
     position_velocity.name = "Probe"
-    position_velocity.aux["flag"] = "ready now"
+    position_velocity.aux["flag"] = ["ready", "now"]
     ts = position_velocity.ephemeris(
         elapsed=False, reftime=None, columnnames=["place", "motion"]
     )

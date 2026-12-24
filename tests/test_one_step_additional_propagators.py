@@ -289,14 +289,14 @@ def test_event_labels_match_osculating(ell2, sgp4_state, kind, mode):
         callback=callback,
         **kwargs,
     )
-    labels = received if mode == "callback" else result.pvt().aux["eclipse"].split()
-    assert labels == osc.pvt().aux["eclipse"].split()
+    labels = received if mode == "callback" else list(result.pvt().aux["eclipse"])
+    assert labels == list(osc.pvt().aux["eclipse"])
     assert (
         result.events["sun transition"].time.size
         == osc.events["sun transition"].time.size
     )
     if mode == "ephemeris":
-        assert result.trajectory.at([90, 30] * u.min).states.aux["eclipse"].split() == [
+        assert result.trajectory.at([90, 30] * u.min).states.aux["eclipse"].tolist() == [
             labels[2],
             labels[0],
         ]

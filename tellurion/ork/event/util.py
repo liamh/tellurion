@@ -69,8 +69,8 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
             pvt = convert._pvt(states)
             if frame_descriptor is not None:
                 pvt.frame = frame_descriptor
-            pvt.aux = {column_label: " ".join([inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
-                                   for ev in loggedevents])}
+            pvt.aux = {column_label: [inc_dec_labels[0] if ev.isIncreasing()
+                                      else inc_dec_labels[1] for ev in loggedevents]}
             return pvt
 
     # Absent loggers (e.g. umbra when only penumbra is detected) have no

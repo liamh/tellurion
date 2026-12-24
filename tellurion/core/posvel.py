@@ -6,12 +6,10 @@ position, velocity, and time information. It supports lazy conversion between
 Cartesian and spherical coordinate systems.
 """
 import abc
-import dataclasses
 
 import astropy.table.row
 import astropy.time
 import astropy.units as u
-import funcy
 import numpy as np
 from astropy.coordinates import CartesianRepresentation, SphericalRepresentation
 from astropy.timeseries import TimeSeries
@@ -65,11 +63,101 @@ def _is_scalar_data(data):
     return data.ndim == 1
 
 
+def _data_rows(data):
+    """The number of states in Cartesian or spherical coordinates, or None
+    for a single state."""
+    return None if _is_scalar_data(data) else data.shape[0]
+
+
+def _aux_value(key, value, rows):
+    """Normalize one ``aux`` entry for a single state (``rows`` None) or a
+    series of ``rows`` states.
+
+    A single state holds one label. A series holds a one-dimensional array
+    with one label per state, indexed like ``time``.
+    """
+    if rows is None:
+        if isinstance(value, (list, tuple, np.ndarray)):
+            array = np.asarray(value)
+            if array.size != 1:
+                raise ValueError(
+                    f"aux[{key!r}] of a single state must be one value, "
+                    f"not {array.size}")
+            value = array.reshape(())[()]
+        return value.item() if isinstance(value, np.generic) else value
+    if isinstance(value, str):
+        raise TypeError(
+            f"aux[{key!r}] of a series must be a sequence with one value per "
+            f"state, not a string; for space-separated labels use "
+            f"{key!r}: labels.split()")
+    array = np.array(value)
+    if array.ndim != 1 or array.shape[0] != rows:
+        raise ValueError(
+            f"aux[{key!r}] has {array.size} value(s) for {rows} states; it "
+            "must have one value per state")
+    return array
+
+
+def _aux_equal(first, second):
+    """Whether two ``aux`` dicts have the same keys and values."""
+    if first.keys() != second.keys():
+        return False
+    return all(np.array_equal(np.asarray(first[key]), np.asarray(second[key]))
+               for key in first)
+
+
+class AuxDict(dict):
+    """The ``aux`` dict of a state or series.
+
+    Each value set is checked and normalized: for a series, to a NumPy
+    array with one entry per state; for a single state, to one value.
+    ``==`` compares whole arrays and returns a single bool, so
+    ``a.aux == b.aux`` works as for a plain dict.
+    """
+
+    __hash__ = None
+
+    def __init__(self, items=(), rows=None):
+        super().__init__()
+        self._rows = rows
+        for key, value in dict(items).items():
+            self[key] = value
+
+    def __setitem__(self, key, value):
+        if "_rows" in self.__dict__:  # unpickling sets items before state
+            value = _aux_value(key, value, self._rows)
+        super().__setitem__(key, value)
+
+    def update(self, *args, **kwargs):
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def __eq__(self, other):
+        if not isinstance(other, dict):
+            return NotImplemented
+        return _aux_equal(self, other)
+
+    def __ne__(self, other):
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    def copy(self):
+        """A copy that shares no arrays with this one."""
+        return AuxDict({key: value.copy() if isinstance(value, np.ndarray) else value
+                        for key, value in self.items()}, self._rows)
+
+
+
+
 ##################################################
 ####  Base class for position-bearing objects ####
 ##################################################
 
-@dataclasses.dataclass
 class PositionBase(abc.ABC):
     """
     Base class for objects with cartesian and/or spherical position information.
@@ -83,7 +171,9 @@ class PositionBase(abc.ABC):
     time : `~astropy.time.Time` or None
         The date and time of the position
     aux : dict, optional
-        Discrete attributes (e.g., in sunlight)
+        Discrete attributes (e.g., in sunlight): for a series, each value is
+        a sequence with one entry per state, stored as a NumPy array; for a
+        single state, one value
     cartesian : `~astropy.units.Quantity`, optional
         Cartesian coordinates (either position only or position+velocity)
     spherical : `~astropy.units.Quantity`, optional
@@ -97,7 +187,8 @@ class PositionBase(abc.ABC):
     time : `~astropy.time.Time`
         The date and time of the position
     aux : dict
-        Discrete attributes (e.g., in sunlight)
+        Discrete attributes (e.g., in sunlight), one array entry per state
+        for a series; see `aux`
     isscalar : bool
         True if this represents a single epoch rather than multiple
 
@@ -114,12 +205,11 @@ class PositionBase(abc.ABC):
     """The date and time of the position (optional)"""
     frame: FrameDescriptor = None
     """Coordinate-frame metadata, if known"""
-    aux: dict = dataclasses.field(default_factory=dict)
-    """Discrete attributes (labels, flags, metadata, etc.)"""
-    _cartesian: u.Quantity = dataclasses.field(default=None, init=False, repr=False)
+    _cartesian: u.Quantity = None
     """Internal storage for Cartesian coordinates"""
-    _spherical: u.Quantity = dataclasses.field(default=None, init=False, repr=False)
+    _spherical: u.Quantity = None
     """Internal storage for spherical coordinates"""
+    __hash__ = None  # mutable, so unhashable, like a list
 
     def __init__(
         self, time, aux=None, cartesian=None, spherical=None, pv=None, frame=None
@@ -145,13 +235,14 @@ class PositionBase(abc.ABC):
         Raises
         ------
         ValueError
-            If both cartesian and spherical are specified, or if neither is specified
+            If both cartesian and spherical are specified, or if neither is
+            specified; if the number of times differs from the number of
+            states; or if an ``aux`` entry has the wrong length
         """
         self.time = time
         if frame is not None and not isinstance(frame, FrameDescriptor):
             raise TypeError("frame must be a FrameDescriptor or None")
         self.frame = frame
-        self.aux = aux if aux is not None else {}
 
         # Handle legacy pv parameter
         if pv is not None and cartesian is None:
@@ -167,11 +258,93 @@ class PositionBase(abc.ABC):
             self._check_spherical(spherical)
         self._cartesian = cartesian
         self._spherical = spherical
-        # A single state has a scalar time; without a time, look at the data.
+        rows = _data_rows(cartesian if cartesian is not None else spherical)
         if self.time is not None:
-            self.isscalar = self.time.isscalar
+            times = None if self.time.isscalar else len(self.time)
+            if times != rows:
+                have = "a scalar time" if times is None else f"{times} time(s)"
+                need = "a single state" if rows is None else f"a series of {rows}"
+                raise ValueError(
+                    f"{have} for {need}: give a scalar time for a single "
+                    "state, and one time per state for a series")
+        self.isscalar = rows is None
+        self.aux = aux if aux is not None else {}
+
+    @property
+    def aux(self):
+        """Discrete attributes, such as event labels, as a dict.
+
+        For a series, each value is a one-dimensional NumPy array with one
+        entry per state, indexed like ``time``; for a single state, each
+        value is one entry. For example, eclipse labels are
+        ``array(['s', 'p', 'u'])`` for three states and ``'s'`` for one.
+        Assigning a dict, or setting an entry, checks the length and
+        converts sequences to arrays. ``==`` between two ``aux`` dicts
+        compares whole arrays and returns a single bool.
+        """
+        return self._aux
+
+    @aux.setter
+    def aux(self, value):
+        self._aux = AuxDict(value or {}, None if self.isscalar else self._rows())
+
+    def _rows(self):
+        """The number of states, from the coordinates."""
+        data = self._cartesian if self._cartesian is not None else self._spherical
+        rows = _data_rows(data)
+        return 1 if rows is None else rows
+
+    def _copy_aux(self):
+        """A copy of ``aux`` that shares no arrays with this object."""
+        return self._aux.copy()
+
+    def __eq__(self, other):
+        """Whether two states hold the same times, coordinates, frame and
+        ``aux``. Coordinates are compared exactly after conversion to SI
+        units; a cached spherical form is ignored. Returns a single bool."""
+        if type(other) is not type(self):
+            return NotImplemented
+        if self.isscalar != other.isscalar or self.frame != other.frame:
+            return False
+        if not self.isscalar and len(self) != len(other):
+            return False
+        if (self.time is None) != (other.time is None):
+            return False
+        if self.time is not None and not np.all(self.time == other.time):
+            return False
+        for name, unit in (("position_vector", u.m), ("velocity_vector", u.m / u.s)):
+            mine, theirs = getattr(self, name), getattr(other, name)
+            if (mine is None) != (theirs is None):
+                return False
+            if mine is not None and not np.array_equal(mine.to_value(unit),
+                                                       theirs.to_value(unit)):
+                return False
+        return self.aux == other.aux
+
+    def __repr__(self):
+        name = type(self).__name__
+        parts = [] if self.isscalar else [f"{len(self)} states"]
+        if self.time is None:
+            parts.append("time=None")
+        elif self.time.isscalar:
+            parts.append(f"time={self.time.isot} {self.time.scale.upper()}")
         else:
-            self.isscalar = _is_scalar_data(cartesian if cartesian is not None else spherical)
+            parts.append(f"time={self.time[0].isot} to {self.time[-1].isot} "
+                         f"{self.time.scale.upper()}")
+        frame = "None" if self.frame is None else f"{self.frame.origin} {self.frame.axes}"
+        parts.append(f"frame={frame}")
+
+        def show(quantity):
+            text = np.array2string(quantity.value, precision=6, threshold=6,
+                                   separator=", ", max_line_width=10**6)
+            return f"{' '.join(text.split())} {quantity.unit}"
+
+        parts.append(f"position={show(self.position_vector)}")
+        if self.has_velocity:
+            parts.append(f"velocity={show(self.velocity_vector)}")
+        if self.aux:
+            parts.append(f"aux keys={list(self.aux)}")
+        return f"{name}({', '.join(parts)})"
 
     def _check_spherical(self, spherical):
         """Reject spherical coordinates whose names do not suit the frame."""
@@ -204,8 +377,7 @@ class PositionBase(abc.ABC):
         """
         if self.isscalar:
             raise TypeError(f"object of type '{type(self).__name__}' has no len()")
-        else:
-            return len(self.time)
+        return self._rows()
 
     def __getitem__(self, index):
         """
@@ -235,14 +407,12 @@ class PositionBase(abc.ABC):
         if self.isscalar:
             raise TypeError(f"'{type(self).__name__}' scalar object "
                             "is not subscriptable")
-        else:
-            return type(self)( # or equivalently self.__class__
-                time=self.time[index],
-                cartesian=self.cartesian[index],
-                frame=self.frame,
-                aux={k: v.split(" ")[index] for k, v in self.aux.items()}
-                if self.aux else {}
-            )
+        return type(self)(
+            time=None if self.time is None else self.time[index],
+            cartesian=self.cartesian[index],
+            frame=self.frame,
+            aux={key: value[index] for key, value in self.aux.items()},
+        )
 
     @property
     def cartesian(self):
@@ -470,36 +640,10 @@ class PositionBase(abc.ABC):
         >>> pvt_unordered = pvtcart(states_shuffled, None)
         >>> pvt_ordered = pvt_unordered.timeorder()
         """
-        if self.time is None or self.time.isscalar:
+        if self.time is None or self.isscalar:
             return self.copy()
-        sorted_items = sorted(self, key=lambda x: x.time)
-        return self._from_sorted_list(sorted_items)
-
-    def _from_sorted_list(self, sorted_list):
-        """
-        Create instance from a sorted list of single-time instances.
-
-        Parameters
-        ----------
-        sorted_list : list
-            List of single-epoch instances, already sorted
-
-        Returns
-        -------
-        PositionBase
-            Combined instance with all epochs
-
-        Raises
-        ------
-        ValueError
-            If sorted_list is empty
-        """
-        if not sorted_list:
-            raise ValueError("Cannot create from empty list")
-        if len(sorted_list) == 1:
-            return sorted_list[0]
-
-        return sorted_list[0].copy().concatenate(list(sorted_list[1:]))
+        # A stable sort keeps states with equal times in their order
+        return self[self.time.argsort(kind="stable")]
 
     def concatenate(self, other):
         """
@@ -520,8 +664,16 @@ class PositionBase(abc.ABC):
 
         Raises
         ------
+        TypeError
+            If any object is of a different type from this one
         ValueError
-            If any object has a different frame from this one
+            If any object has a different frame from this one, or if some
+            objects have times and others don't
+
+        Notes
+        -----
+        An ``aux`` key missing from some of the objects is filled with
+        empty strings for their states.
 
         Examples
         --------
@@ -534,24 +686,38 @@ class PositionBase(abc.ABC):
         others = list(other) if isinstance(other, list) else [other]
         if not others:
             return self
+        if any(type(item) is not type(self) for item in others):
+            raise TypeError(f"Can only concatenate {type(self).__name__} objects")
         if any(item.frame != self.frame for item in others):
             raise ValueError("Cannot concatenate states with different frames")
         parts = [self, *others]
+        timed = [item.time is not None for item in parts]
+        if any(timed) and not all(timed):
+            raise ValueError("Cannot concatenate states with and without times")
+        rows = [1 if item.isscalar else len(item) for item in parts]
 
-        self._cartesian = np.concatenate([item.cartesian.tovector() for item in parts])
+        keys = list(dict.fromkeys(key for item in parts for key in item.aux))
+        aux = {
+            key: np.concatenate([
+                np.atleast_1d(np.asarray(item.aux[key])) if key in item.aux
+                else np.full(count, "") for item, count in zip(parts, rows)
+            ])
+            for key in keys
+        }
+        # A single state becomes one row: (3,) -> (1, 3) for positions,
+        # () -> (1,) for structured states
+        self._cartesian = np.concatenate(
+            [item.cartesian[np.newaxis] if item.isscalar else item.cartesian
+             for item in parts])
         self._spherical = None  # Clear cached spherical coordinates
-
-        times = [item.time for item in parts if item.time is not None]
-        if len(times) == 1:
-            self.time = times[0]
-        elif times:
+        if all(timed):
             # np.concatenate keeps each Time's full two-part precision and
             # converts to the first one's scale.
-            self.time = np.concatenate([t.reshape(1) if t.isscalar else t for t in times])
-        if self.time is not None:
-            self.isscalar = self.time.isscalar
-
-        self.aux = funcy.merge_with(" ".join, *(item.aux for item in parts))
+            self.time = np.concatenate(
+                [item.time.reshape(1) if item.time.isscalar else item.time
+                 for item in parts])
+        self.isscalar = False
+        self.aux = aux
         return self
 
     def merge(self, other):
@@ -653,8 +819,8 @@ class PositionBase(abc.ABC):
         reftime : str, optional
             Reference time format (default: 'epoch')
         coordinate_type: str, optional
-            One of 'cartesian', 'spherical', or 'both' [not yet functional]
-            (default: 'cartesian')
+            'cartesian' (default) or 'spherical'; any other value raises
+            `ValueError`.
         columnnames : list of str, optional
             Names for data columns only: [position, velocity] when velocity
             is present, or [position] for position-only objects. The time
@@ -707,6 +873,10 @@ class PositionBase(abc.ABC):
 
         if self.isscalar:
             raise ValueError("Cannot generate ephemeris from scalar")
+        if coordinate_type not in ("cartesian", "spherical"):
+            raise ValueError(
+                "coordinate_type must be 'cartesian' or 'spherical', not "
+                f"{coordinate_type!r}")
 
         # Determine column names based on velocity presence.
         has_velocity = self.has_velocity
@@ -784,8 +954,8 @@ class PositionBase(abc.ABC):
                 ts[name].info.format = pvformats[1]
 
         # Add aux attributes if present
-        for key in self.aux:
-            ts[key] = self.aux[key].split(" ")
+        for key, value in self.aux.items():
+            ts[key] = value
 
         # Add elapsed time column
         if elapsed:
@@ -805,7 +975,6 @@ class PositionBase(abc.ABC):
 ####   PositionT: Position with optional time ####
 ##################################################
 
-@dataclasses.dataclass
 class PositionT(PositionBase):
     """
     Position in space with optional time (no velocity information).
@@ -938,14 +1107,14 @@ class PositionT(PositionBase):
         if self._cartesian is not None:
             return PositionT(
                 time=self.time.copy() if self.time is not None else None,
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 cartesian=self.cartesian.copy(),
                 frame=self.frame,
             )
         else:
             return PositionT(
                 time=self.time.copy() if self.time is not None else None,
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 spherical=self.spherical.copy(),
                 frame=self.frame,
             )
@@ -974,7 +1143,6 @@ class PositionT(PositionBase):
 ####   PositionVelocityT: Full state vector   ####
 ##################################################
 
-@dataclasses.dataclass
 class PositionVelocityT(PositionBase):
     """
     Orbital state vector with position, velocity, and time.
@@ -1090,7 +1258,7 @@ class PositionVelocityT(PositionBase):
         >>> pos.has_velocity
         False
         """
-        return PositionT(time=self.time, aux=self.aux.copy(),
+        return PositionT(time=self.time, aux=self._copy_aux(),
                          cartesian=self.position_vector, frame=self.frame)
 
     _spherical_has_velocity = True
@@ -1172,16 +1340,16 @@ class PositionVelocityT(PositionBase):
         # unnecessary computation
         if self._cartesian is not None:
             return PositionVelocityT(
-                time=self.time.copy(),
+                time=self.time.copy() if self.time is not None else None,
                 cartesian=self.cartesian.copy(),
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 frame=self.frame,
             )
         else:
             return PositionVelocityT(
-                time=self.time.copy(),
+                time=self.time.copy() if self.time is not None else None,
                 spherical=self.spherical.copy(),
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 frame=self.frame,
             )
 

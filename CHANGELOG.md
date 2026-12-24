@@ -55,6 +55,23 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- **Breaking:** `aux` of a state series holds a NumPy array per key, with
+  one entry per state, instead of one space-separated string; a single
+  state holds one entry. Event labels are `array(['s', 'p', 'u'])` rather
+  than `'s p u'`: drop any `.split()` on them. Labels may now contain spaces
+  or be empty. `aux` checks the length of each entry, rejects a string for
+  a series, and `==` between two `aux` dicts still returns one bool. HDF5
+  files with the old string labels still load (#60).
+- **Breaking:** `PositionT`, `PositionVelocityT` and `ElementSetT` reject a
+  number of times that differs from the number of states, such as 2 times
+  for 3 states, which were accepted before (#60).
+- **Breaking:** `concatenate` and `merge` reject objects of a different type,
+  and mixing objects with and without times; an `aux` key missing from some
+  objects is filled with empty strings instead of misaligning rows (#60).
+- `ephemeris(coordinate_type=...)` accepts only `"cartesian"` and
+  `"spherical"`; a misspelt value gave spherical output before (#60).
+- `timeorder` sorts with one stable `argsort` instead of building one object
+  per row (#60).
 - **Breaking:** spherical angle fields are named by frame kind. Inertial
   and untagged states keep `rtasc` and `decl`; Earth-fixed, local orbital
   and custom frames use `lon` and `lat` (with `lon_r`, `lat_r`), which are
@@ -110,6 +127,18 @@ that heading to the version and date and start a new empty
 - **Breaking:** `allplane`; `kepler` now does its work (#8).
 
 ### Fixed
+- Slicing a series with `aux` left lists in it, so `ephemeris()` and
+  `concatenate` then failed (#60).
+- Equality of state objects: `p == p.copy()` raised for a series, and for a
+  single state the result changed once `.spherical` was computed. `==` now
+  compares times, frame, coordinates and `aux`, and returns one bool;
+  `ElementSetT ==` returns one bool for a series too. The state `repr`
+  shows coordinates. State objects are unhashable, as mutable objects (#60).
+- States without a time: `len`, indexing and `PositionVelocityT.copy()`
+  crashed, and concatenating two such states left a two-row object marked
+  scalar (#60).
+- Concatenating two single `PositionT` states without structured
+  coordinates gave a flat 6-vector instead of two rows (#60).
 - `ntw` and `lvlh` paired secondary and reference states silently,
   truncating to the shorter series and ignoring their epochs. They and their
   inverses now require one reference per state at the same epoch, and raise

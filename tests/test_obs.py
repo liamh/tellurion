@@ -202,7 +202,8 @@ def test_lla_and_earthlocation_stations_agree(model, leo1):
     result = tell.propagate(target, [5, 10] * u.min, output="pvt", forceenv=env,
                             propagator="keplerian",
                             events={"altitude": 125*u.km, "eclipse": [], "visibility": stations})
-    assert result.states.aux["station0 visibility"] == result.states.aux["station1 visibility"]
+    assert list(result.states.aux["station0 visibility"]) == \
+        list(result.states.aux["station1 visibility"])
 
 
 def test_lla_station_uses_environment_ellipsoid_but_earthlocation_is_fixed():

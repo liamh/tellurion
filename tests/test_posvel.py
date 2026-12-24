@@ -533,7 +533,7 @@ class TestAuxAttributes:
         """Test that aux attributes appear in ephemeris."""
         states = SATELLITE_STATES[:3]
         pvt = posvel.pvtcart(states, None)
-        pvt.aux = {'label': 'sat1 sat2 sat3'}
+        pvt.aux = {'label': ['sat1', 'sat2', 'sat3']}
 
         ts = pvt.ephemeris()
 
@@ -781,7 +781,7 @@ def test_concatenate_merges_aux_without_times():
     first.time = second.time = None
     first.aux, second.aux = {"name": "a"}, {"name": "b"}
     combined = first.concatenate(second)
-    assert combined.aux == {"name": "a b"}
+    assert combined.aux == {"name": ["a", "b"]}
     assert len(combined.cartesian) == 2
 
 
@@ -830,7 +830,7 @@ def test_spherical_angle_names_follow_frame(frame, angles):
 @pytest.mark.parametrize("frame", [None, EME2000, ITRF, LVLH])
 @pytest.mark.parametrize("series", [True, False])
 def test_pvt_cartesian_spherical_cartesian(frame, series):
-    pvt = _pvt(frame, series, aux={"label": "a b" if series else "a"})
+    pvt = _pvt(frame, series, aux={"label": ["a", "b"] if series else "a"})
     back = PositionVelocityT(time=pvt.time, spherical=pvt.spherical, frame=pvt.frame,
                              aux=pvt.aux)
     _close_cartesian(back, pvt)
@@ -867,7 +867,7 @@ def test_spherical_cartesian_spherical_in_si_units():
 
 
 def test_spherical_indexing_copy_and_slicing():
-    pvt = PositionVelocityT(time=TIMES2, spherical=_pvt().spherical, aux={"k": "x y"})
+    pvt = PositionVelocityT(time=TIMES2, spherical=_pvt().spherical, aux={"k": ["x", "y"]})
     assert pvt[1].isscalar and pvt[1].aux == {"k": "y"}
     _close_cartesian(pvt[1], _pvt()[1])
     _close_cartesian(pvt[0:1], _pvt()[0:1])

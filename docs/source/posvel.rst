@@ -444,6 +444,9 @@ Combine data from multiple sources::
     # Merge and sort by time (returns new object)
     pvt_combined = pvt1.merge(pvt2)
 
+All the objects must be of the same type and frame, and either all have
+times or none do.
+
 Time Ordering
 -------------
 
@@ -451,6 +454,47 @@ Sort ephemerides by time::
 
     # If data is out of order
     pvt_ordered = pvt.timeorder()
+
+The sort is stable: states with equal times keep their order.
+
+Times and states
+----------------
+
+A single state has a scalar time, and a series has one time per state.
+Anything else, such as two times for three states, raises ``ValueError``.
+A state may also have no time (``time=None``); its length and indexing then
+come from the coordinates.
+
+.. _aux-attributes:
+
+Auxiliary attributes
+--------------------
+
+``aux`` holds discrete attributes of each state, such as the event labels
+added by propagation (see :ref:`event`). It is a dict. For a series,
+each value is a NumPy array with one entry per state, indexed like ``time``.
+For a single state, each value is one entry::
+
+    result = tell.propagate(gen, times, output="pvt")
+    result.aux["eclipse"]          # array(['s', 'p', 'u', ...])
+    result[0].aux["eclipse"]       # 's'
+    result[1:3].aux["eclipse"]     # array(['p', 'u'])
+
+Slicing, sorting and concatenation keep each label with its state. When
+concatenated objects don't all have a key, the missing entries are empty
+strings. Assigning a dict to ``aux`` checks that each value has one entry per
+state. A string is rejected for a series: in Tellurion 0.1, labels were stored
+as one space-separated string, so code that called
+``aux["eclipse"].split()`` should drop the ``.split()``.
+
+Comparing states
+----------------
+
+``==`` compares type, times, frame, coordinates (exactly, in SI units) and
+``aux``, and returns a single ``True`` or ``False``, for a single state or a
+series. ``pvt == pvt.copy()`` is ``True``. A cached spherical form is not
+compared. State objects are mutable, so they are not hashable, and can't be
+used as set members or dict keys.
 
 Array Conversion
 ================

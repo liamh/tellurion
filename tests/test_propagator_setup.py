@@ -227,9 +227,9 @@ def test_backward_eclipse_events_match_prepare(leo1, propagator):
     result = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt",
                             **options)
     # aux holds one space-separated label per row
-    labels = dict(zip(expected.time.isot, expected.aux["eclipse"].split(),
+    labels = dict(zip(expected.time.isot, expected.aux["eclipse"],
                       strict=True))
-    actual = dict(zip(result.states.time.isot, result.states.aux["eclipse"].split(),
+    actual = dict(zip(result.states.time.isot, result.states.aux["eclipse"],
                       strict=True))
     assert actual == labels
     one_step = result.events["sun transition"].time

@@ -769,8 +769,8 @@ class TestEclipseDetection:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_keplerian_vang1_eclipse(self, vang1):
@@ -789,8 +789,8 @@ class TestEclipseDetection:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_bl_leo1_eclipse(self, leo1):
@@ -818,8 +818,8 @@ class TestEclipseDetection:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_bl_vang1_eclipse(self, vang1):
@@ -844,8 +844,8 @@ class TestEclipseDetection:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_numerical_leo1_eclipse(self, leo1):
@@ -873,8 +873,8 @@ class TestEclipseDetection:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_numerical_ell2_eclipse(self, ell2):
@@ -899,8 +899,8 @@ class TestEclipseDetection:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_eclipse_sunlight_values(self, leo1):
@@ -915,10 +915,10 @@ class TestEclipseDetection:
         )
 
         # Sunlight status should be one of: 'u' (umbra), 'p' (penumbra), 's' (full sun)
-        assert "eclipse" in result.aux and isinstance(result.aux["eclipse"], str)
+        assert "eclipse" in result.aux and isinstance(result.aux["eclipse"], np.ndarray)
 
         # Extract distinct non-space characters
-        sunlight_statuses = set(result.aux["eclipse"].replace(" ", ""))
+        sunlight_statuses = set(result.aux["eclipse"])
         valid_statuses = {"u", "p", "s"}
 
         assert sunlight_statuses.issubset(valid_statuses), (
@@ -1279,8 +1279,8 @@ class TestDSSTPropagator:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_dsst_vang1_eclipse(self, vang1):
@@ -1305,8 +1305,8 @@ class TestDSSTPropagator:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_dsst_ell2_eclipse(self, ell2):
@@ -1331,8 +1331,8 @@ class TestDSSTPropagator:
         assert result is not None
         assert (
             "eclipse" in result.aux
-            and isinstance(result.aux["eclipse"], str)
-            and len(result.aux["eclipse"]) == 33
+            and isinstance(result.aux["eclipse"], np.ndarray)
+            and len(result.aux["eclipse"]) == 17
         )
 
     def test_dsst_no_eclipse_events(self, leo1):

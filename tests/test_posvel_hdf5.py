@@ -675,7 +675,7 @@ class TestIntegrationWorkflows:
 
             # Load and modify
             loaded_pvt = load(initial_file)
-            loaded_pvt.aux['mission'] = 'ISS'
+            loaded_pvt.aux['mission'] = ['ISS'] * len(loaded_pvt)
 
             # Save modified
             save(loaded_pvt, modified_file)

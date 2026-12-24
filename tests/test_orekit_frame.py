@@ -182,7 +182,7 @@ def test_transform_state_position_and_pvt_series(count):
     states = np.array([[7000, -1200, 500, 1, 7, -0.5],
                        [7010, -1150, 470, 0.9, 7.1, -0.4]])[:count]
     pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
-    pvt.aux = {"label": " ".join(["sample"] * count)}
+    pvt.aux = {"label": ["sample"] * count}
     pvt.name = "satellite"
     transformed = tell.transform_state(state=pvt, target_frame=SSB_ICRF)
     position = pvt.position

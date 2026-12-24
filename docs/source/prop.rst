@@ -1194,12 +1194,12 @@ The ephemeris will include an ``'eclipse'`` column with status at each time:
 * ``'s'`` — full sunlight
 * ``'p'`` — penumbra (partial eclipse)
 * ``'u'`` — umbra (total eclipse)
-* Space characters separate time steps
 
-**Example:**
+The labels are also in the ``aux`` dict of a PVT result, as an array with one
+label per state (see :ref:`aux-attributes`)::
 
     result = tell.propagate(gen, times, output='pvt')
-    print(result.aux['eclipse'])  # 's p p u u p p s s'
+    print(result.aux['eclipse'])  # ['s' 'p' 'p' 'u' 'u' 'p' 'p' 's' 's']
 
 The generator's ``'sun transition'`` entry contains the times of eclipse
 transitions::

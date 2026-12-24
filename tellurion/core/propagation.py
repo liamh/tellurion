@@ -179,7 +179,7 @@ def _as_series(pvt):
         return pvt
     series = PositionVelocityT(
         time=Time([pvt.time]), cartesian=pvt.cartesian.reshape(1),
-        frame=pvt.frame, aux=pvt.aux.copy(),
+        frame=pvt.frame, aux={key: [value] for key, value in pvt.aux.items()},
     )
     if hasattr(pvt, "name"):
         series.name = pvt.name

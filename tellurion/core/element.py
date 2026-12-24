@@ -69,16 +69,36 @@ class ElementSetT:
     def __init__(self, elements, time):
         if not isinstance(time, Time):
             raise TypeError(f"time must be an astropy Time, got {type(time)}")
+        shape = np.shape(elements)
+        if time.shape != shape:
+            have = "a scalar time" if time.isscalar else f"{time.size} time(s)"
+            need = ("a single element set" if shape == ()
+                    else f"a series of {shape[0] if len(shape) == 1 else shape}")
+            raise ValueError(
+                f"{have} for {need}: give a scalar time for a single element "
+                "set, and one time per set for a series")
         self.elements = elements
         self.time = time
+
+    __hash__ = None  # mutable, so unhashable, like a list
 
     def __repr__(self):
         return f"ElementSetT(elements={self.elements!r}, time={self.time!r})"
 
     def __eq__(self, other):
+        """Whether both hold the same elements and times; a single bool."""
         if not isinstance(other, ElementSetT):
             return NotImplemented
-        return (np.all(self.elements == other.elements) and self.time == other.time)
+        if (np.shape(self.elements) != np.shape(other.elements)
+                or self.time.shape != other.time.shape):
+            return False
+        mine = getattr(self.elements, "dtype", None)
+        theirs = getattr(other.elements, "dtype", None)
+        names = [getattr(dtype, "names", None) or () for dtype in (mine, theirs)]
+        if names[0] != names[1]:
+            return False
+        return bool(np.all(self.elements == other.elements)
+                    and np.all(self.time == other.time))
 
     def __iter__(self):
         yield self.elements
