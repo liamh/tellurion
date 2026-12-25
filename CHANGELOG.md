@@ -11,6 +11,13 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- `tests/test_user_guide.py` runs the user guide's executed examples with
+  the other tests, each page's blocks in order and offline, so a broken
+  example fails a test, not only the documentation build. The contributor
+  guide says how to write examples so that they run (#123).
+
 ### Fixed
 
 - `elementval` and `tselements` give equinoctial or circular elements from
