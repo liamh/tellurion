@@ -264,7 +264,15 @@ def observation_to_position(*args, **kwargs):
 
 
 def elementval(*args, **kwargs):
-    """Compute orbital element values from a state representation."""
+    """Compute orbital element values from a state representation.
+
+    ``elementval(orbstate, elt, earthrad=None, forceenv=...)``. ``elt`` is a
+    name or a list of names. An element set gives elements of its own type. A
+    Cartesian state gives Keplerian elements, or equinoctial or circular ones
+    when the names need them, such as ``"ex"`` or ``"cex"``. Names from more
+    than one of those types in one request raise `ValueError`, except names
+    the types share (``sma``, ``inc``, ``raan``).
+    """
     return _ork_attr("elementval")(*args, **kwargs)
 
 
@@ -284,7 +292,12 @@ def kepleranalytic(*args, **kwargs):
 
 
 def tselements(*args, **kwargs):
-    """Build a TimeSeries of orbital elements from one or more states."""
+    """Build a TimeSeries of orbital elements from one or more states.
+
+    ``tselements(ephem, elements, forceenv=...)``. ``ephem`` is an ephemeris
+    table and ``elements`` a list of names, of one element type, chosen for
+    each state as `elementval` does.
+    """
     return _ork_attr("tselements")(*args, **kwargs)
 
 
