@@ -22,8 +22,8 @@
 # predictions, expresses it in the relative frame of the
 # {doc}`Relative motion <relative_motion>` tutorial, where it matches a classic
 # closed form, and uses it to carry an uncertainty forward. It follows the
-# {doc}`Propagation basics <propagation_basics>` and *Relative motion*
-# tutorials.
+# {doc}`Propagation basics <propagation_basics>` and
+# {doc}`Relative motion <relative_motion>` tutorials.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the
@@ -159,9 +159,10 @@ np.testing.assert_allclose(np.diff(np.log10(errors)), 2, atol=0.01)
 # %% [markdown]
 # ## In relative coordinates
 #
-# In inertial coordinates the STM's entries are hard to interpret. In the
-# LVLH frame of the reference trajectory, from the *Relative motion*
-# tutorial, they have direct meanings: radial, along-track and cross-track.
+# In inertial coordinates the STM's entries are hard to interpret. In the LVLH
+# frame of the reference trajectory, from the
+# {doc}`Relative motion <relative_motion>` tutorial, they have direct meanings:
+# radial, along-track and cross-track.
 #
 # The change from an inertial offset to an LVLH relative state is linear and
 # depends only on the reference state, so it is a 6 × 6 matrix $T(t)$, which
@@ -233,12 +234,12 @@ for state, matrix in zip(states, phi_lvlh, strict=True):
     np.testing.assert_allclose(matrix, expected, atol=1e-9 * np.abs(expected).max())
 
 # %% [markdown]
-# They agree to about a part in $10^{10}$ at every sample. The entries now
-# read directly. Row 2, column 1 is the along-track change per metre of
-# initial radial offset: after one orbit it is $-12\pi$, the 37.7 km a
-# 1 km radial offset drifts back each orbit in the *Relative motion*
-# tutorial. The cross-track motion (rows and columns 3 and 6) is separate
-# from the in-plane motion, and simply oscillates.
+# They agree to about a part in $10^{10}$ at every sample. The entries now read
+# directly. Row 2, column 1 is the along-track change per metre of initial
+# radial offset: after one orbit it is $-12\pi$, the 37.7 km a 1 km radial
+# offset drifts back each orbit in the {doc}`Relative motion <relative_motion>`
+# tutorial. The cross-track motion (rows and columns 3 and 6) is separate from
+# the in-plane motion, and simply oscillates.
 
 # %%
 np.testing.assert_allclose(phi_lvlh[-1][1, 0], -12 * np.pi)

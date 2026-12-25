@@ -270,9 +270,9 @@ print("\n".join(f"{model:5} {rate:.0f}" for model, rate in rates.items()))
 # %% [markdown]
 # ### Drag in relative coordinates
 #
-# Where does drag put the spacecraft? The LVLH frame of the *Relative
-# motion* tutorial answers this, with the drag-free spacecraft as the
-# reference:
+# Where does drag put the spacecraft? The LVLH frame of the
+# {doc}`Relative motion <relative_motion>` tutorial answers this, with the
+# drag-free spacecraft as the reference:
 
 # %%
 relative = tell.lvlh(dragged, no_drag, tell.siunits)
@@ -294,8 +294,8 @@ offset[-1]
 # $$S \approx -\tfrac{3}{4}\, n\, \dot a\, t^2.$$
 #
 # Radially, the spacecraft is lower by the decay $\dot a\,t$, plus the
-# curvature of the LVLH coordinates, $S^2 / 2a$, from the *Relative motion*
-# tutorial:
+# curvature of the LVLH coordinates, $S^2 / 2a$, from the
+# {doc}`Relative motion <relative_motion>` tutorial:
 
 # %%
 t = seconds[-1] * u.s

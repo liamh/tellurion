@@ -221,6 +221,11 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- Every mention of a published tutorial in another tutorial is now a link,
+  not just the first; this also links State transition matrix's
+  introductory mention of *Relative motion*, which was missed. The
+  tutorials page's sidebar groups the tutorials under the same headings
+  as the page (#49, #48).
 - **Breaking:** `spacetrack` is an optional dependency, installed with
   `pip install "tellurion[spacetrack]"` and imported only when a
   space-track function is called, like `oem` and `horizons` (#64).

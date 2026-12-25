@@ -341,8 +341,8 @@ np.testing.assert_allclose(predicted[:3], actual, rtol=1e-3, atol=0.1)
 #
 # - Multibody propagation models point masses only: no gravity field,
 #   drag or radiation pressure.
-# - The initial state needs a frame: states from `oempvt` and `horizons`
-#   have one; tag others with `frame=` (see the *Frames and time*
+# - The initial state needs a frame: states from `oempvt` and `horizons` have
+#   one; tag others with `frame=` (see the {doc}`Frames and time <frames_time>`
 #   tutorial).
 # - Eclipse, altitude and ground-station events work as in the
 #   {doc}`Events and lifetime <events_lifetime>` tutorial.

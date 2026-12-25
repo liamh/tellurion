@@ -44,7 +44,7 @@ if "google.colab" in sys.modules or "COLAB_RELEASE_TAG" in os.environ:
 # %% [markdown]
 # ## Setup
 #
-# As in the *State transition matrix* tutorial,
+# As in the {doc}`State transition matrix <state_transition_matrix>` tutorial,
 # STMs are easiest to read in the LVLH frame of the reference trajectory:
 # radial R, along-track S and cross-track W. `lvlh_matrix` gives the 6 × 6
 # matrix $T(t)$ from inertial offsets to LVLH relative states, so that
@@ -121,13 +121,13 @@ assert abs(two_body[2, 0]) < 1e-6
 assert abs(j2[2, 0]) > 0.1
 
 # %% [markdown]
-# The reason is the node regression of the *Numerical propagation and
-# perturbations* tutorial. Its rate,
-# $\dot\Omega = -\frac{3}{2} n J_2 (R/p)^2 \cos i$, varies with the orbit's
-# size as $a^{-7/2}$. A spacecraft starting 1 m higher has a semimajor axis
-# 2 m larger, so its plane turns slightly more slowly, and the two planes
-# drift apart. The cross-track offset oscillates once an orbit, with an
-# amplitude that grows by about $a \sin i \,\Delta\dot\Omega\, t$:
+# The reason is the node regression of the
+# {doc}`Numerical propagation and perturbations <numerical_propagation>`
+# tutorial. Its rate, $\dot\Omega = -\frac{3}{2} n J_2 (R/p)^2 \cos i$, varies
+# with the orbit's size as $a^{-7/2}$. A spacecraft starting 1 m higher has a
+# semimajor axis 2 m larger, so its plane turns slightly more slowly, and the
+# two planes drift apart. The cross-track offset oscillates once an orbit, with
+# an amplitude that grows by about $a \sin i \,\Delta\dot\Omega\, t$:
 
 # %%
 three_days = np.arange(0, 3 * 1440 + 1, 10) * u.min

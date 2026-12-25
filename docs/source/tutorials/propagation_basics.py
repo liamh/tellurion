@@ -76,9 +76,10 @@ result
 
 # %% [markdown]
 # The result is a {py:class}`~tellurion.PropagationResult`. `.pvt()` gives the
-# states: the initial state, then one per requested time. These are the
-# hourly states of the *Orbital state* tutorial, which the *Orbital elements
-# and conversion* tutorial computed by advancing the mean anomaly by hand.
+# states: the initial state, then one per requested time. These are the hourly
+# states of the {doc}`Orbital state <orbital_state>` tutorial, which the
+# {doc}`Orbital elements and conversion <orbital_elements>` tutorial computed
+# by advancing the mean anomaly by hand.
 
 # %%
 states = result.pvt()
@@ -185,7 +186,7 @@ np.testing.assert_allclose(
 # %% [markdown]
 # A Cartesian state must be in the propagator's frame, EME2000 by default. A
 # state in another frame, such as the Earth-fixed frame, is rejected; transform
-# it first, as in the *Frames and time* tutorial.
+# it first, as in the {doc}`Frames and time <frames_time>` tutorial.
 
 # %%
 itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)

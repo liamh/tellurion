@@ -63,7 +63,7 @@ import tellurion as tell
 #
 # {py:func}`~tellurion.kepler` makes an {py:class}`~tellurion.ElementSetT`
 # from a dictionary of elements and an epoch. This is the elliptical orbit
-# from the *Orbital state* tutorial:
+# from the {doc}`Orbital state <orbital_state>` tutorial:
 
 # %%
 epoch = tell.abstime("2026-01-01 08:05:00")
@@ -98,7 +98,7 @@ orbit.elements["period"].to(u.hour)
 # `.pvt()` converts an element set to a
 # {py:class}`~tellurion.PositionVelocityT`. Mean anomaly 0° is perigee, and
 # with `raan` and `argper` both 0° the perigee is on the $x$ axis: this is the
-# state the *Orbital state* tutorial started with.
+# state the {doc}`Orbital state <orbital_state>` tutorial started with.
 
 # %%
 state = orbit.pvt()
@@ -374,7 +374,7 @@ tell.elementval(iss_circular, "sma")
 # Element values may be arrays, with one time per value. On a two-body orbit
 # only the mean anomaly changes with time, growing at the mean motion, so a
 # series of element sets with advancing mean anomaly traces the orbit. These
-# are the hourly states of the *Orbital state* tutorial:
+# are the hourly states of the {doc}`Orbital state <orbital_state>` tutorial:
 
 # %%
 times = tell.abstime(np.arange(6) * u.hour, epoch)

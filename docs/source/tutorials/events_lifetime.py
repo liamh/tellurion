@@ -175,9 +175,10 @@ assert len(merged) == len(samples) + len(transitions)
 #
 # The altitude event stops propagation when the spacecraft comes down to the
 # limit. With drag, that is how long the orbit lasts, its *lifetime*. The
-# sample orbit `leo3` is a circular orbit at about 220 km, low enough for
-# drag to bring it down within days. Ask for a sample every hour for 20
-# days, with the drag of the *Numerical propagation and perturbations*
+# sample orbit `leo3` is a circular orbit at about 220 km, low enough for drag
+# to bring it down within days. Ask for a sample every hour for 20 days, with
+# the drag of the
+# {doc}`Numerical propagation and perturbations <numerical_propagation>`
 # tutorial:
 
 # %%

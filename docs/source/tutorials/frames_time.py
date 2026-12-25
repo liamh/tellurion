@@ -122,8 +122,9 @@ speed, speed_fixed
 #
 # A geostationary orbit turns once per sidereal day, with the Earth, so in the
 # Earth-fixed frame it should hardly move. Here is the `geo1` sample orbit
-# every 6 hours for a day, built as in the *Orbital elements and conversion*
-# tutorial by advancing the mean anomaly:
+# every 6 hours for a day, built as in the
+# {doc}`Orbital elements and conversion <orbital_elements>` tutorial by
+# advancing the mean anomaly:
 
 # %%
 geo = tell.sample_orbit("geo1")
@@ -178,7 +179,7 @@ geo_geodetic
 # %% [markdown]
 # The result is a structured Quantity with `latitude`, `longitude` and
 # `altitude`. The geostationary altitude, about 35,786 km, matches the one in
-# the *Orbital elements and conversion* tutorial.
+# the {doc}`Orbital elements and conversion <orbital_elements>` tutorial.
 
 # %%
 np.testing.assert_allclose(geo_geodetic["altitude"].to_value(u.km), 35786.03, atol=0.2)
