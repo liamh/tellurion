@@ -63,8 +63,8 @@ def init_orekit():
             return
         if _INIT_ERROR is not None:
             raise RuntimeError(
-                "Orekit initialization previously failed. "
-                "Restart your Python session after fixing your Java/Orekit setup."
+                f"Orekit initialization previously failed: {_INIT_ERROR} "
+                "Restart your Python session after fixing the problem."
             ) from _INIT_ERROR
         try:
             import orekit_jpype as orekit
@@ -80,8 +80,16 @@ def init_orekit():
             _VM_INITIALIZED = True
         except Exception as exc:
             _INIT_ERROR = exc
+            # Imported here: importing tellurion must not load ork submodules
+            from tellurion.ork.orekit_data import OrekitDataError
+
+            if isinstance(exc, OrekitDataError):
+                # The data, not Java, is the problem; its message says why
+                raise RuntimeError(
+                    f"Failed to initialize Orekit JVM/data: {exc}"
+                ) from exc
             raise RuntimeError(
-                "Failed to initialize Orekit JVM/data. "
+                f"Failed to initialize Orekit JVM/data: {exc}. "
                 "Install/configure Java + orekit-jpype, then call "
                 "`tellurion.ork.init_orekit()`."
             ) from exc
