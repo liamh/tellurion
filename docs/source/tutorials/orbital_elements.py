@@ -17,10 +17,10 @@
 #
 # A position and velocity say where a spacecraft is and how it is moving.
 # *Orbital elements* describe the same thing as the orbit itself: its size,
-# shape and orientation, and where on it the spacecraft is. This tutorial
-# shows how to define element sets in Tellurion, convert them to and from
-# states, and choose between the kinds of elements. It follows the *Orbital
-# state* tutorial.
+# shape and orientation, and where on it the spacecraft is. This tutorial shows
+# how to define element sets in Tellurion, convert them to and from states, and
+# choose between the kinds of elements. It follows the
+# {doc}`Orbital state <orbital_state>` tutorial.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the
@@ -110,7 +110,7 @@ state
 # %% [markdown]
 # The state is tagged with its frame, EME2000: element sets have no frame of
 # their own, and are taken to be in that Earth-centred inertial frame. (The
-# *Frames and time* tutorial covers frames.)
+# {doc}`Frames and time <frames_time>` tutorial covers frames.)
 
 # %%
 state.frame
@@ -395,8 +395,8 @@ np.linalg.norm(states.position_vector, axis=-1)
 
 # %% [markdown]
 # Advancing the mean anomaly like this is all that two-body (Keplerian)
-# propagation does; the *Propagation basics* tutorial does it, and much more,
-# with {py:func}`~tellurion.propagate`.
+# propagation does; the {doc}`Propagation basics <propagation_basics>` tutorial
+# does it, and much more, with {py:func}`~tellurion.propagate`.
 #
 # {py:func}`~tellurion.tselements` computes elements over an ephemeris table.
 # The perigee and apogee altitudes stay fixed while the true anomaly grows,
@@ -433,9 +433,10 @@ for name, built in (
 # %% [markdown]
 # ## Next
 #
-# - *Frames and time*: tag states with their reference frame, transform
-#   between frames, and use other time scales.
-# - *Propagation basics*: propagate an orbit to other times.
+# - {doc}`Frames and time <frames_time>`: tag states with their reference
+#   frame, transform between frames, and use other time scales.
+# - {doc}`Propagation basics <propagation_basics>`: propagate an orbit to other
+#   times.
 #
 # The [Orbital Elements](https://tellurion.readthedocs.io/en/production/element.html)
 # user guide covers everything here in more detail.

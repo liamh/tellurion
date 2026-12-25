@@ -18,11 +18,13 @@
 # *Propagation* computes a spacecraft's state at other times from its state
 # at one time. This tutorial uses the simplest propagator, two-body
 # (Keplerian) motion, to show how propagation works in Tellurion: giving the
-# initial state and the times, reading the result, the three propagation
-# modes and when to use each, propagating backward, and selecting states
-# from the result. Everything here works the same way with the other
-# propagators, which later tutorials introduce. It follows the *Orbital
-# state*, *Orbital elements and conversion* and *Frames and time* tutorials.
+# initial state and the times, reading the result, the three propagation modes
+# and when to use each, propagating backward, and selecting states from the
+# result. Everything here works the same way with the other propagators, which
+# later tutorials introduce. It follows the
+# {doc}`Orbital state <orbital_state>`,
+# {doc}`Orbital elements and conversion <orbital_elements>` and
+# {doc}`Frames and time <frames_time>` tutorials.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the
@@ -90,9 +92,10 @@ states.time, distances
 
 # %% [markdown]
 # Without `propagator=`, Tellurion chooses a numerical propagator, which can
-# model many more forces; the *Numerical propagators and perturbations*
-# tutorial covers it. Two-body motion is exact for its simple model, very
-# fast, and is a good first approximation for any orbit.
+# model many more forces; the
+# {doc}`Numerical propagation and perturbations <numerical_propagation>`
+# tutorial covers it. Two-body motion is exact for its simple model, very fast,
+# and is a good first approximation for any orbit.
 #
 # ## Reading the result
 #
@@ -121,9 +124,10 @@ table
 
 # %% [markdown]
 # Without `output="pvt"`, `result.states` is this table straight away. A
-# {py:class}`~tellurion.PositionVelocityT` is better for further calculation,
-# a table for looking at and saving; the *Working with results* tutorial
-# covers tables in more detail.
+# {py:class}`~tellurion.PositionVelocityT` is better for further calculation, a
+# table for looking at and saving; the
+# {doc}`Working with results <working_with_results>` tutorial covers tables in
+# more detail.
 #
 # ## One time or several
 #
@@ -238,10 +242,10 @@ np.testing.assert_allclose(
 farthest["distance"], orbit.elements["radapo"]
 
 # %% [markdown]
-# The second argument, `derivatives`, carries the state transition matrix
-# when it is requested; the *State transition matrix* tutorial uses it. The
-# result of a callback run has the initial and final states, but no others,
-# so `.pvt()` raises an error.
+# The second argument, `derivatives`, carries the state transition matrix when
+# it is requested; the {doc}`State transition matrix <state_transition_matrix>`
+# tutorial uses it. The result of a callback run has the initial and final
+# states, but no others, so `.pvt()` raises an error.
 #
 # ### Ephemeris mode
 #
@@ -343,11 +347,12 @@ table.meta["frame"]
 # %% [markdown]
 # ## Next
 #
-# - *Working with results*: tables of states and elements, combining and
-#   plotting them, and saving to files.
-# - *Relative motion*: one spacecraft's motion seen from another.
-# - *Numerical propagators and perturbations*: the forces that two-body
-#   motion leaves out.
+# - {doc}`Working with results <working_with_results>`: tables of states and
+#   elements, combining and plotting them, and saving to files.
+# - {doc}`Relative motion <relative_motion>`: one spacecraft's motion seen from
+#   another.
+# - {doc}`Numerical propagation and perturbations <numerical_propagation>`: the
+#   forces that two-body motion leaves out.
 #
 # The [Orbit Propagation](https://tellurion.readthedocs.io/en/production/prop.html)
 # user guide covers everything here in more detail, including the two-step

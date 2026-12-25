@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Tutorials link to each other: the first mention of another published
+  tutorial, and each one in a "Next" list, is a `{doc}` link. The Colab
+  build's `tools/rtd_links.py` turns these into links to the production
+  docs, and a test checks that every link names a published tutorial
+  (#89).
+
 - A "Numerical propagation and perturbations" tutorial, in a new
   "Perturbations and events" group: force environments and propagators,
   compared over a day of the `leo1` sample orbit; how much each degree of

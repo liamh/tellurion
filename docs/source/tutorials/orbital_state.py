@@ -53,7 +53,8 @@ import tellurion as tell
 #
 # A state needs a time. {py:func}`~tellurion.abstime` makes an Astropy
 # {py:class}`~astropy.time.Time`; a string is read as UTC. (Time scales and
-# reference frames are the subject of the *Frames and time* tutorial.)
+# reference frames are the subject of the {doc}`Frames and time <frames_time>`
+# tutorial.)
 
 # %%
 epoch = tell.abstime("2026-01-01 08:05:00")
@@ -204,8 +205,8 @@ fix.spherical.to_dict()
 #
 # One object can hold a whole series of states. Each row of the array is a
 # state, and `times` gives one time per row. These states are the orbit above
-# every hour for five hours; the *Propagation basics* tutorial shows how to
-# compute them.
+# every hour for five hours; the {doc}`Propagation basics <propagation_basics>`
+# tutorial shows how to compute them.
 
 # %%
 times = tell.abstime(np.arange(6) * u.hour, epoch)
@@ -302,10 +303,11 @@ ell2
 # %% [markdown]
 # ## Next
 #
-# - *Orbital elements and conversion*: describe the same orbit by its shape,
-#   size and orientation instead of position and velocity.
-# - *Frames and time*: tag states with their reference frame, transform
-#   between frames, and use other time scales.
+# - {doc}`Orbital elements and conversion <orbital_elements>`: describe the
+#   same orbit by its shape, size and orientation instead of position and
+#   velocity.
+# - {doc}`Frames and time <frames_time>`: tag states with their reference
+#   frame, transform between frames, and use other time scales.
 #
 # The [Position, Velocity, and Time](https://tellurion.readthedocs.io/en/production/posvel.html)
 # user guide covers everything here in more detail.

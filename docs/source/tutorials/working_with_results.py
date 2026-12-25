@@ -15,10 +15,11 @@
 #
 # [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/working_with_results.ipynb)
 #
-# Propagation gives series of states. This tutorial shows what to do with
-# them: slice and combine series, build and extend tables, plot them, compare
-# two sets of states, convert to plain arrays, and save results to a file and
-# load them again. It follows the *Propagation basics* tutorial.
+# Propagation gives series of states. This tutorial shows what to do with them:
+# slice and combine series, build and extend tables, plot them, compare two
+# sets of states, convert to plain arrays, and save results to a file and load
+# them again. It follows the {doc}`Propagation basics <propagation_basics>`
+# tutorial.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion with its `hdf5` extra, which
@@ -180,12 +181,13 @@ plt.show()
 # %% [markdown]
 # ## Comparing states
 #
-# {py:func}`~tellurion.magdiff` gives the size of the difference between
-# pairs of vectors, such as the positions of two series at the same times.
-# Here is the ISS-like sample orbit `leo1`, propagated for three hours three
-# ways: with two-body motion, numerically with the same point-mass gravity,
-# and numerically with the Earth's oblateness (the $J_2$ term) added. The
-# *Numerical propagators and perturbations* tutorial explains these.
+# {py:func}`~tellurion.magdiff` gives the size of the difference between pairs
+# of vectors, such as the positions of two series at the same times. Here is
+# the ISS-like sample orbit `leo1`, propagated for three hours three ways: with
+# two-body motion, numerically with the same point-mass gravity, and
+# numerically with the Earth's oblateness (the $J_2$ term) added. The
+# {doc}`Numerical propagation and perturbations <numerical_propagation>`
+# tutorial explains these.
 
 # %%
 leo = tell.sample_orbit("leo1")
@@ -297,9 +299,10 @@ folder.cleanup()
 #
 # ## Next
 #
-# - *Relative motion*: one spacecraft's motion seen from another.
-# - *State transition matrix*: how a small change in the initial state
-#   changes later states.
+# - {doc}`Relative motion <relative_motion>`: one spacecraft's motion seen from
+#   another.
+# - {doc}`State transition matrix <state_transition_matrix>`: how a small
+#   change in the initial state changes later states.
 #
 # The [Position, Velocity, and Time](https://tellurion.readthedocs.io/en/production/posvel.html)
 # and [Structured Quantities](https://tellurion.readthedocs.io/en/production/structured_quantities.html)
