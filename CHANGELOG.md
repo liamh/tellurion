@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Pair separation" tutorial, the first in a new Applications group,
+  rewritten from `application/pairsep.py` for the current API: a 0.5 m/s
+  release push for five orbits against the Clohessy-Wiltshire drift
+  (within 0.3%), the push for 100 km in a day (0.386 m/s, 99.6 km
+  propagated), differential drag between objects with 1 and 2 m² growing
+  with the square of time (99 km after 5 days, 398 km after 10), and a
+  payload and stage from 220 km reaching the altitude limit after 65.9 h
+  and 16.7 h, close to the ratio of their areas (#89).
+
 - A "Mean and osculating elements" tutorial: DSST osculating and mean
   elements of `leo2` over a day (the osculating semimajor axis swings
   4.4 km, the mean one is constant); the mean node rate against the J2

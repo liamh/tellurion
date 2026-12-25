@@ -128,6 +128,17 @@ Trajectory design
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/lambert1.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/lambert1.ipynb>`__
 
+Applications
+------------
+
+:doc:`tutorials/pair_separation`
+   How two spacecraft released together drift apart: a release push checked
+   against the Clohessy-Wiltshire drift, the push for a chosen separation,
+   differential drag growing with the square of time, and a payload and
+   stage coming down.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/pair_separation.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/pair_separation.ipynb>`__
+
 .. toctree::
    :maxdepth: 1
    :hidden:
@@ -147,3 +158,4 @@ Trajectory design
    tutorials/sgp4
    tutorials/mean_osculating
    tutorials/lambert1
+   tutorials/pair_separation
