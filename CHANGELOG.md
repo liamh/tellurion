@@ -13,6 +13,9 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A contributor guide, `CONTRIBUTING.md`: branches, checks, where
+  examples and tutorials go, and how to write and publish a tutorial (#49).
+
 - A "Pair separation" tutorial, the first in a new Applications group,
   rewritten from `application/pairsep.py` for the current API: a 0.5 m/s
   release push for five orbits against the Clohessy-Wiltshire drift
