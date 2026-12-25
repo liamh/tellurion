@@ -94,8 +94,8 @@ Conventions:
 - **Use the sample orbits** (`tell.sample_orbit`) when a standard orbit
   will do, and the one-step propagation API where it is clearer.
 - **Link to other tutorials** with `` {doc}`Title <topic>` ``, with the
-  whole link on one line: the first mention of a published tutorial, and
-  each one in "Next". Write a tutorial that isn't published yet in
+  whole link on one line, at every mention of a published tutorial,
+  including "Next". Write a tutorial that isn't published yet in
   italics, and turn its mentions into links when it is published. Link
   to functions with `` {py:func}`~tellurion.name` ``, and to user-guide
   pages with full `https://tellurion.readthedocs.io/en/production/...`
