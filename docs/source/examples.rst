@@ -58,10 +58,12 @@ Motion and sensitivity
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/relative_motion.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/relative_motion.ipynb>`__
 
-:doc:`tutorials/stm1`
-   Compute an STM, check a sensitivity prediction, and transport a covariance.
-   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/stm1.ipynb>`__ |
-   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/stm1.ipynb>`__
+:doc:`tutorials/state_transition_matrix`
+   Request and read the state transition matrix, check its predictions,
+   express it in LVLH coordinates where it matches the Clohessy–Wiltshire
+   solution, and carry an uncertainty forward.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/state_transition_matrix.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/state_transition_matrix.ipynb>`__
 
 Trajectory design
 -----------------
@@ -81,5 +83,5 @@ Trajectory design
    tutorials/propagation_basics
    tutorials/working_with_results
    tutorials/relative_motion
-   tutorials/stm1
+   tutorials/state_transition_matrix
    tutorials/lambert1
