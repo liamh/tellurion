@@ -56,7 +56,7 @@ import tellurion as tell
 # ## A series of states
 #
 # Start with the elliptical sample orbit `ell2`, propagated every hour for
-# five hours as in the *Propagation basics* tutorial:
+# five hours as in the {doc}`Propagation basics <propagation_basics>` tutorial:
 
 # %%
 orbit = tell.sample_orbit("ell2")

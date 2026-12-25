@@ -95,10 +95,11 @@ ax.set_title("The pushed satellite, relative to the other, for five orbits")
 plt.show()
 
 # %% [markdown]
-# Pushed forward, the satellite ends up *behind*. The push raises its orbit,
-# a higher orbit is slower, and each orbit it loops up and falls further
-# back. The Clohessy-Wiltshire equations of the *Relative motion* tutorial
-# give the motion after an along-track push $\Delta v$ as
+# Pushed forward, the satellite ends up *behind*. The push raises its orbit, a
+# higher orbit is slower, and each orbit it loops up and falls further back.
+# The Clohessy-Wiltshire equations of the
+# {doc}`Relative motion <relative_motion>` tutorial give the motion after an
+# along-track push $\Delta v$ as
 #
 # $$
 # x = \frac{2\Delta v}{n}(1 - \cos nt), \qquad
@@ -150,9 +151,10 @@ np.testing.assert_allclose(apart.to_value(u.km), 100, rtol=0.02)
 # %% [markdown]
 # ## Differential drag
 #
-# Now release the pair with no push, but make them different: the same
-# mass, 100 kg, and drag coefficient, 2.2, but one with twice the frontal
-# area of the other. As in the *Numerical propagation and perturbations*
+# Now release the pair with no push, but make them different: the same mass,
+# 100 kg, and drag coefficient, 2.2, but one with twice the frontal area of the
+# other. As in the
+# {doc}`Numerical propagation and perturbations <numerical_propagation>`
 # tutorial, `setgravity` takes the mass and `dragforce` the area and drag
 # coefficient, so each object has its own force environment:
 
@@ -201,10 +203,10 @@ assert 3.6 < at_10 / at_5 < 4.4  # twice the time, four times the lead
 # %% [markdown]
 # ## Down to reentry
 #
-# Released low, at 220 km in the sample orbit `leo3`, a payload with 1 m²
-# and its spent stage with 4 m² come down within days. Propagation stops at
-# the altitude limit, 125 km by default, as in the *Events and lifetime*
-# tutorial:
+# Released low, at 220 km in the sample orbit `leo3`, a payload with 1 m² and
+# its spent stage with 4 m² come down within days. Propagation stops at the
+# altitude limit, 125 km by default, as in the
+# {doc}`Events and lifetime <events_lifetime>` tutorial:
 
 # %%
 low = tell.pvt(tell.sample_orbit("leo3"))
@@ -225,8 +227,8 @@ assert 3.5 < ratio < 4.5
 
 # %% [markdown]
 # The lifetimes are in nearly the ratio of the ballistic coefficients
-# $C_D A / m$, as the *Events and lifetime* tutorial found. When the stage
-# comes down, the payload is far away:
+# $C_D A / m$, as the {doc}`Events and lifetime <events_lifetime>` tutorial
+# found. When the stage comes down, the payload is far away:
 
 # %%
 stage_end = decays["stage"].final_state

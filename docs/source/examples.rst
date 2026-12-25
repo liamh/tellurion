@@ -142,20 +142,57 @@ Applications
 .. toctree::
    :maxdepth: 1
    :hidden:
+   :caption: States and elements
 
    tutorials/orbital_state
    tutorials/orbital_elements
    tutorials/frames_time
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Propagation basics
+
    tutorials/propagation_basics
    tutorials/working_with_results
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Motion and sensitivity
+
    tutorials/relative_motion
    tutorials/state_transition_matrix
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Perturbations and events
+
    tutorials/numerical_propagation
    tutorials/force_model_sensitivity
    tutorials/events_lifetime
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Further propagation
+
    tutorials/multibody
    tutorials/ground_tracks
    tutorials/sgp4
    tutorials/mean_osculating
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Trajectory design
+
    tutorials/lambert1
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Applications
+
    tutorials/pair_separation

@@ -181,7 +181,7 @@ from_spherical.cartesian
 # The angle names depend on the kind of frame the state is in: right
 # ascension and declination for an inertial frame, as here, and longitude and
 # latitude otherwise. This state has no frame recorded (`frame=None`); the
-# *Frames and time* tutorial shows how to tag one.
+# {doc}`Frames and time <frames_time>` tutorial shows how to tag one.
 
 # %% [markdown]
 # ## Position only

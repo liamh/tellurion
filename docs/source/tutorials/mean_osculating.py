@@ -108,10 +108,11 @@ assert np.ptp(mean["sma"]) < 1 * u.m
 # %% [markdown]
 # ## Secular rates
 #
-# What remains in the mean elements are the *secular* changes, steady
-# drifts. The node regresses at the rate of the *Numerical propagation and
-# perturbations* tutorial, $\dot\Omega = -\tfrac32 n J_2 (R/p)^2 \cos i$,
-# and the mean node shows it directly:
+# What remains in the mean elements are the *secular* changes, steady drifts.
+# The node regresses at the rate of the
+# {doc}`Numerical propagation and perturbations <numerical_propagation>`
+# tutorial, $\dot\Omega = -\tfrac32 n J_2 (R/p)^2 \cos i$, and the mean node
+# shows it directly:
 
 # %%
 days = day.to_value(u.day)
