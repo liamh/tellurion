@@ -82,6 +82,13 @@ Perturbations and events
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/force_model_sensitivity.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/force_model_sensitivity.ipynb>`__
 
+:doc:`tutorials/events_lifetime`
+   Record eclipse transitions, merge them with regular samples, check the
+   umbra's duration against the beta-angle formula, and find how long a low
+   orbit lasts under drag.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/events_lifetime.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/events_lifetime.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -103,4 +110,5 @@ Trajectory design
    tutorials/state_transition_matrix
    tutorials/numerical_propagation
    tutorials/force_model_sensitivity
+   tutorials/events_lifetime
    tutorials/lambert1

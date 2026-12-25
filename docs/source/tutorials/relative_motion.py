@@ -512,8 +512,8 @@ assert separation.min() > 105.5
 #   states.
 # - {doc}`Numerical propagation and perturbations <numerical_propagation>`: the
 #   relative effect of drag between two spacecraft, in these frames.
-# - *Events and lifetime*: events such as closest approaches, found during
-#   propagation rather than by searching samples afterwards.
+# - {doc}`Events and lifetime <events_lifetime>`: events found during
+#   propagation, such as eclipses and the altitude limit.
 #
 # The [relative frames](https://tellurion.readthedocs.io/en/production/posvel.html#relative-frames)
 # section of the user guide covers these functions in more detail.

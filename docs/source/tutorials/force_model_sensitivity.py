@@ -343,7 +343,8 @@ print(f"after three days: {from_state[-1, 1] / 1000:.1f} km from the state,"
 #
 # ## Next
 #
-# - *Events and lifetime*: stopping when drag brings the orbit down.
+# - {doc}`Events and lifetime <events_lifetime>`: stopping when drag brings the
+#   orbit down.
 # - *Multibody*: STMs for cislunar trajectories.
 #
 # The [Requesting Derivatives](https://tellurion.readthedocs.io/en/production/prop.html#prop-one-step-derivatives)

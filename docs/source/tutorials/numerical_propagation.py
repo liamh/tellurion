@@ -367,7 +367,8 @@ assert errors[-1] < 1 * u.cm
 # - {doc}`Sensitivity to force-model parameters <force_model_sensitivity>`: the
 #   state transition matrix with these forces, and the sensitivity to the drag
 #   coefficient.
-# - *Events and lifetime*: stopping when drag brings the orbit down.
+# - {doc}`Events and lifetime <events_lifetime>`: stopping when drag brings the
+#   orbit down.
 # - *Mean and osculating elements*: DSST and mean elements for long arcs.
 #
 # The [Force Environments](https://tellurion.readthedocs.io/en/production/prop.html#force-environments)
