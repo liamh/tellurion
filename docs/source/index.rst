@@ -1,49 +1,53 @@
 .. Tellurion documentation master file
 
-Welcome to Tellurion's documentation
-====================================
+Tellurion
+=========
 
-Tellurion is a package for astrodynamics and space navigation. Input and results use
-`AstroPy <https://www.astropy.org>`__ objects, and orbit computations are performed by `Orekit <https://www.orekit.org/>`__.
+Tellurion is a package for astrodynamics and space navigation. Input and
+results use `AstroPy <https://www.astropy.org>`__ objects, and orbit
+computations are performed by `Orekit <https://www.orekit.org/>`__.
 
-.. toctree::
-   :maxdepth: 2
-   :caption: User Guide
+Getting Started
+---------------
 
-   posvel
-   element
-   prop
-   observations
-   spacetrack
-   lambert
-   installation
-   structured_quantities
-   astropy_extensions
-   hdf5_serialization
+Install Tellurion and take your first steps: :doc:`getting_started`.
 
-.. toctree::
-   :maxdepth: 2
-   :caption: Learn
+User Guide
+----------
 
-   examples
+Orbital states, frames and elements; propagation and trajectory design;
+ground stations and observations; data sources such as space-track.org, JPL
+Horizons and CCSDS OEM files; and how Tellurion extends AstroPy:
+:doc:`user_guide`.
 
-.. toctree::
-   :maxdepth: 1
-   :caption: API Reference
+Tutorials
+---------
 
-   api
+Worked examples, from orbital states to multibody propagation and
+applications, each runnable in Google Colab: :doc:`examples`.
 
-See the :doc:`installation` page to get started.
-
-Quick example
+API Reference
 -------------
 
-.. code-block:: python
+Every function and class: :doc:`api`.
 
-   import tellurion as tell
+Contributing
+------------
+
+How changes are made and checked, and how to write a tutorial:
+:doc:`contributing`.
+
+.. toctree::
+   :hidden:
+
+   getting_started
+   user_guide
+   examples
+   api
+   contributing
 
 Indices and tables
-==================
+------------------
 
 * :ref:`genindex`
 * :ref:`modindex`

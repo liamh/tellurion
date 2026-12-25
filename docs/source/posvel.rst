@@ -118,6 +118,8 @@ The reference identifier is descriptive metadata, not the reference
 spacecraft trajectory; transformations to or from a local orbital frame
 still require that reference state.
 
+.. _oem-files:
+
 Reading CCSDS OEM files
 -----------------------
 
@@ -139,6 +141,8 @@ Known origins and axes are classified; unknown values are retained in a
 custom frame descriptor, so reading does not depend on Orekit supporting that
 frame. An unknown descriptor cannot necessarily be transformed by
 :func:`tellurion.transform_pvt`.
+
+.. _horizons-queries:
 
 Querying JPL Horizons
 ---------------------

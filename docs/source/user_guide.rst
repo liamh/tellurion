@@ -1,0 +1,44 @@
+User Guide
+==========
+
+How Tellurion represents orbital states and computes with them, page by
+page. For worked examples from start to finish, see the :doc:`examples`; for
+every function and class, see the :doc:`api`.
+
+.. toctree::
+   :maxdepth: 1
+   :caption: States, frames and elements
+
+   posvel
+   element
+   structured_quantities
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Propagation and design
+
+   prop
+   lambert
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Observations
+
+   observations
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Data sources and files
+
+   spacetrack
+   hdf5_serialization
+
+States from JPL Horizons and from CCSDS OEM files are covered in
+:ref:`horizons-queries` and :ref:`oem-files`, and propagating from them in
+:ref:`prop-horizons-oem`.
+
+.. toctree::
+   :maxdepth: 1
+   :caption: AstroPy integration
+
+   astropy_extensions
