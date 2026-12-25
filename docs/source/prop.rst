@@ -325,7 +325,9 @@ These are osculating-state derivatives.
 
 See :doc:`tutorials/state_transition_matrix` for an STM sensitivity check,
 the STM in LVLH coordinates compared with the Clohessy–Wiltshire solution,
-and a covariance transport example.
+and a covariance transport example, and
+:doc:`tutorials/force_model_sensitivity` for the STM with J2, a checked
+drag-coefficient Jacobian, and an augmented covariance.
 
 Two-Step Propagation
 --------------------
