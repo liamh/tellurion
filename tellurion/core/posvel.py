@@ -5,30 +5,175 @@ This module provides classes for representing satellite orbital states with
 position, velocity, and time information. It supports lazy conversion between
 Cartesian and spherical coordinate systems.
 """
+
 import abc
-import dataclasses
+import importlib
 
 import astropy.table.row
 import astropy.time
 import astropy.units as u
-import funcy
 import numpy as np
-from astropy.coordinates import CartesianRepresentation, SphericalRepresentation
+from astropy.coordinates import (
+    CartesianDifferential,
+    CartesianRepresentation,
+    SphericalDifferential,
+    SphericalRepresentation,
+)
 from astropy.timeseries import TimeSeries
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
-from tellurion.core.frame import FrameDescriptor
 from tellurion.core import pvhelper
+from tellurion.core.frame import FrameDescriptor, FrameKind
 
-# Make the scalar structured quantity a singleton vector
-u.Quantity.tovector = lambda self: u.Quantity([self]) if self.isscalar else self
+# Quantity.tovector is defined in tellurion.astro.units, imported above
+
+INERTIAL_ANGLE_NAMES = ("rtasc", "decl")
+"""Spherical angle names in an inertial or untagged frame: right ascension
+and declination."""
+
+FRAME_ANGLE_NAMES = ("lon", "lat")
+"""Spherical angle names in any other frame (Earth-fixed, local orbital,
+custom): spherical longitude and latitude. In the Earth-fixed frame these are
+geocentric, unlike the geodetic ``longitude`` and ``latitude`` of `lla`."""
+
+
+def spherical_angle_names(frame):
+    """The names of the two spherical angles for states in ``frame``.
+
+    Right ascension and declination (``rtasc``, ``decl``) apply to inertial
+    frames, and to untagged states (``frame`` is None). Every other frame
+    uses spherical longitude and latitude (``lon``, ``lat``). The distance
+    is always ``distance``, and time derivatives add the suffix ``_r``.
+    """
+    if frame is None or frame.kind is FrameKind.INERTIAL:
+        return INERTIAL_ANGLE_NAMES
+    return FRAME_ANGLE_NAMES
+
+
+def _present_angle_names(spherical):
+    """The angle names used by an existing spherical quantity."""
+    names = spherical.dtype.names or ()
+    for angles in (INERTIAL_ANGLE_NAMES, FRAME_ANGLE_NAMES):
+        if set(angles) <= set(names):
+            return angles
+    raise ValueError(
+        "spherical coordinates need the angles ('rtasc', 'decl') or ('lon', 'lat') "
+        f"and 'distance'; got fields {names}"
+    )
+
+
+def _is_scalar_data(data):
+    """Whether Cartesian or spherical coordinates hold a single state."""
+    if data.dtype.names:
+        return data.shape == ()
+    return data.ndim == 1
+
+
+def _data_rows(data):
+    """The number of states in Cartesian or spherical coordinates, or None
+    for a single state.
+    """
+    return None if _is_scalar_data(data) else data.shape[0]
+
+
+def _aux_value(key, value, rows):
+    """Normalize one ``aux`` entry for a single state (``rows`` None) or a
+    series of ``rows`` states.
+
+    A single state holds one label. A series holds a one-dimensional array
+    with one label per state, indexed like ``time``.
+    """
+    if rows is None:
+        if isinstance(value, (list, tuple, np.ndarray)):
+            array = np.asarray(value)
+            if array.size != 1:
+                raise ValueError(
+                    f"aux[{key!r}] of a single state must be one value, "
+                    f"not {array.size}"
+                )
+            value = array.reshape(())[()]
+        return value.item() if isinstance(value, np.generic) else value
+    if isinstance(value, str):
+        raise TypeError(
+            f"aux[{key!r}] of a series must be a sequence with one value per "
+            f"state, not a string; for space-separated labels use "
+            f"{key!r}: labels.split()"
+        )
+    array = np.array(value)
+    if array.ndim != 1 or array.shape[0] != rows:
+        raise ValueError(
+            f"aux[{key!r}] has {array.size} value(s) for {rows} states; it "
+            "must have one value per state"
+        )
+    return array
+
+
+def _aux_equal(first, second):
+    """Whether two ``aux`` dicts have the same keys and values."""
+    if first.keys() != second.keys():
+        return False
+    return all(
+        np.array_equal(np.asarray(first[key]), np.asarray(second[key])) for key in first
+    )
+
+
+class AuxDict(dict):
+    """The ``aux`` dict of a state or series.
+
+    Each value set is checked and normalized: for a series, to a NumPy
+    array with one entry per state; for a single state, to one value.
+    ``==`` compares whole arrays and returns a single bool, so
+    ``a.aux == b.aux`` works as for a plain dict.
+    """
+
+    __hash__ = None
+
+    def __init__(self, items=(), rows=None):
+        super().__init__()
+        self._rows = rows
+        for key, value in dict(items).items():
+            self[key] = value
+
+    def __setitem__(self, key, value):
+        if "_rows" in self.__dict__:  # unpickling sets items before state
+            value = _aux_value(key, value, self._rows)
+        super().__setitem__(key, value)
+
+    def update(self, *args, **kwargs):
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def __eq__(self, other):
+        if not isinstance(other, dict):
+            return NotImplemented
+        return _aux_equal(self, other)
+
+    def __ne__(self, other):
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    def copy(self):
+        """A copy that shares no arrays with this one."""
+        return AuxDict(
+            {
+                key: value.copy() if isinstance(value, np.ndarray) else value
+                for key, value in self.items()
+            },
+            self._rows,
+        )
+
 
 ##################################################
 ####  Base class for position-bearing objects ####
 ##################################################
 
-@dataclasses.dataclass
+
 class PositionBase(abc.ABC):
     """
     Base class for objects with cartesian and/or spherical position information.
@@ -42,11 +187,14 @@ class PositionBase(abc.ABC):
     time : `~astropy.time.Time` or None
         The date and time of the position
     aux : dict, optional
-        Discrete attributes (e.g., in sunlight)
+        Discrete attributes (e.g., in sunlight): for a series, each value is
+        a sequence with one entry per state, stored as a NumPy array; for a
+        single state, one value
     cartesian : `~astropy.units.Quantity`, optional
         Cartesian coordinates (either position only or position+velocity)
     spherical : `~astropy.units.Quantity`, optional
-        Spherical coordinates (right ascension, declination, distance)
+        Spherical coordinates: two angles and distance, named by the frame
+        (see `spherical_angle_names`)
     pv : `~astropy.units.Quantity`, optional
         Legacy parameter name for cartesian (for backwards compatibility)
 
@@ -55,7 +203,8 @@ class PositionBase(abc.ABC):
     time : `~astropy.time.Time`
         The date and time of the position
     aux : dict
-        Discrete attributes (e.g., in sunlight)
+        Discrete attributes (e.g., in sunlight), one array entry per state
+        for a series; see `aux`
     isscalar : bool
         True if this represents a single epoch rather than multiple
 
@@ -68,16 +217,16 @@ class PositionBase(abc.ABC):
     PositionT : Position without velocity information
     PositionVelocityT : Position with velocity information
     """
+
     time: astropy.time.Time = None
     """The date and time of the position (optional)"""
     frame: FrameDescriptor = None
     """Coordinate-frame metadata, if known"""
-    aux: dict = dataclasses.field(default_factory=dict)
-    """Discrete attributes (labels, flags, metadata, etc.)"""
-    _cartesian: u.Quantity = dataclasses.field(default=None, init=False, repr=False)
+    _cartesian: u.Quantity = None
     """Internal storage for Cartesian coordinates"""
-    _spherical: u.Quantity = dataclasses.field(default=None, init=False, repr=False)
+    _spherical: u.Quantity = None
     """Internal storage for spherical coordinates"""
+    __hash__ = None  # mutable, so unhashable, like a list
 
     def __init__(
         self, time, aux=None, cartesian=None, spherical=None, pv=None, frame=None
@@ -103,15 +252,14 @@ class PositionBase(abc.ABC):
         Raises
         ------
         ValueError
-            If both cartesian and spherical are specified, or if neither is specified
+            If both cartesian and spherical are specified, or if neither is
+            specified; if the number of times differs from the number of
+            states; or if an ``aux`` entry has the wrong length
         """
         self.time = time
         if frame is not None and not isinstance(frame, FrameDescriptor):
             raise TypeError("frame must be a FrameDescriptor or None")
         self.frame = frame
-        # Handle None time
-        self.isscalar = self.time.isscalar if self.time is not None else True
-        self.aux = aux if aux is not None else {}
 
         # Handle legacy pv parameter
         if pv is not None and cartesian is None:
@@ -123,8 +271,130 @@ class PositionBase(abc.ABC):
         if cartesian is None and spherical is None:
             raise ValueError("Must specify either cartesian or spherical coordinates")
 
+        if spherical is not None:
+            self._check_spherical(spherical)
         self._cartesian = cartesian
         self._spherical = spherical
+        rows = _data_rows(cartesian if cartesian is not None else spherical)
+        if self.time is not None:
+            times = None if self.time.isscalar else len(self.time)
+            if times != rows:
+                have = "a scalar time" if times is None else f"{times} time(s)"
+                need = "a single state" if rows is None else f"a series of {rows}"
+                raise ValueError(
+                    f"{have} for {need}: give a scalar time for a single "
+                    "state, and one time per state for a series"
+                )
+        self.isscalar = rows is None
+        self.aux = aux if aux is not None else {}
+
+    @property
+    def aux(self):
+        """Discrete attributes, such as event labels, as a dict.
+
+        For a series, each value is a one-dimensional NumPy array with one
+        entry per state, indexed like ``time``; for a single state, each
+        value is one entry. For example, eclipse labels are
+        ``array(['s', 'p', 'u'])`` for three states and ``'s'`` for one.
+        Assigning a dict, or setting an entry, checks the length and
+        converts sequences to arrays. ``==`` between two ``aux`` dicts
+        compares whole arrays and returns a single bool.
+        """
+        return self._aux
+
+    @aux.setter
+    def aux(self, value):
+        self._aux = AuxDict(value or {}, None if self.isscalar else self._rows())
+
+    def _rows(self):
+        """The number of states, from the coordinates."""
+        data = self._cartesian if self._cartesian is not None else self._spherical
+        rows = _data_rows(data)
+        return 1 if rows is None else rows
+
+    def _copy_aux(self):
+        """A copy of ``aux`` that shares no arrays with this object."""
+        return self._aux.copy()
+
+    def __eq__(self, other):
+        """Whether two states hold the same times, coordinates, frame and
+        ``aux``. Coordinates are compared exactly after conversion to SI
+        units; a cached spherical form is ignored. Returns a single bool.
+        """
+        if type(other) is not type(self):
+            return NotImplemented
+        if self.isscalar != other.isscalar or self.frame != other.frame:
+            return False
+        if not self.isscalar and len(self) != len(other):
+            return False
+        if (self.time is None) != (other.time is None):
+            return False
+        if self.time is not None and not np.all(self.time == other.time):
+            return False
+        for name, unit in (("position_vector", u.m), ("velocity_vector", u.m / u.s)):
+            mine, theirs = getattr(self, name), getattr(other, name)
+            if (mine is None) != (theirs is None):
+                return False
+            if mine is not None and not np.array_equal(
+                mine.to_value(unit), theirs.to_value(unit)
+            ):
+                return False
+        return self.aux == other.aux
+
+    def __repr__(self):
+        name = type(self).__name__
+        parts = [] if self.isscalar else [f"{len(self)} states"]
+        if self.time is None:
+            parts.append("time=None")
+        elif self.time.isscalar:
+            parts.append(f"time={self.time.isot} {self.time.scale.upper()}")
+        else:
+            parts.append(
+                f"time={self.time[0].isot} to {self.time[-1].isot} "
+                f"{self.time.scale.upper()}"
+            )
+        frame = (
+            "None" if self.frame is None else f"{self.frame.origin} {self.frame.axes}"
+        )
+        parts.append(f"frame={frame}")
+
+        def show(quantity):
+            text = np.array2string(
+                quantity.value,
+                precision=6,
+                threshold=6,
+                separator=", ",
+                max_line_width=10**6,
+            )
+            return f"{' '.join(text.split())} {quantity.unit}"
+
+        parts.append(f"position={show(self.position_vector)}")
+        if self.has_velocity:
+            parts.append(f"velocity={show(self.velocity_vector)}")
+        if self.aux:
+            parts.append(f"aux keys={list(self.aux)}")
+        return f"{name}({', '.join(parts)})"
+
+    def _check_spherical(self, spherical):
+        """Reject spherical coordinates whose names do not suit the frame."""
+        expected = spherical_angle_names(self.frame)
+        names = (*expected, "distance")
+        if self._spherical_has_velocity:
+            names += tuple(name + "_r" for name in names)
+        if set(spherical.dtype.names or ()) != set(names):
+            kind = (
+                "untagged"
+                if self.frame is None
+                else self.frame.kind.name.lower().replace("_", "-")
+            )
+            raise ValueError(
+                "spherical coordinates for a state in "
+                f"a{'n' if kind[0] in 'aeiou' else ''} {kind} frame must have the "
+                f"fields {names}; got {spherical.dtype.names}. "
+                "Right ascension and declination ('rtasc', 'decl') apply only to "
+                "inertial and untagged states; other frames use spherical longitude "
+                "and latitude ('lon', 'lat')."
+            )
 
     def __len__(self):
         """
@@ -142,8 +412,7 @@ class PositionBase(abc.ABC):
         """
         if self.isscalar:
             raise TypeError(f"object of type '{type(self).__name__}' has no len()")
-        else:
-            return len(self.time)
+        return self._rows()
 
     def __getitem__(self, index):
         """
@@ -171,16 +440,15 @@ class PositionBase(abc.ABC):
         >>> subset = pvt[2:5]  # Get slice
         """
         if self.isscalar:
-            raise TypeError(f"'{type(self).__name__}' scalar object "
-                            "is not subscriptable")
-        else:
-            return type(self)( # or equivalently self.__class__
-                time=self.time[index],
-                cartesian=self.cartesian[index],
-                frame=self.frame,
-                aux={k: v.split(" ")[index] for k, v in self.aux.items()}
-                if self.aux else {}
+            raise TypeError(
+                f"'{type(self).__name__}' scalar object is not subscriptable"
             )
+        return type(self)(
+            time=None if self.time is None else self.time[index],
+            cartesian=self.cartesian[index],
+            frame=self.frame,
+            aux={key: value[index] for key, value in self.aux.items()},
+        )
 
     @property
     def cartesian(self):
@@ -214,13 +482,27 @@ class PositionBase(abc.ABC):
         """
         Spherical coordinates (lazily evaluated from Cartesian if needed).
 
+        The angles are ``rtasc`` and ``decl`` (right ascension and
+        declination) for an inertial or untagged state, and ``lon`` and
+        ``lat`` (spherical, so geocentric in the Earth-fixed frame, unlike the
+        geodetic ``longitude`` and ``latitude`` of `~tellurion.lla`) in any
+        other frame; see `spherical_angle_names`. Then ``distance``, and with
+        velocity the time derivatives with suffix ``_r``.
+
         Returns
         -------
         `~astropy.units.Quantity`
             Spherical coordinates with structured dtype
         """
+        if self._spherical is not None and _present_angle_names(
+            self._spherical
+        ) != spherical_angle_names(self.frame):
+            # The frame tag changed since these were computed; rename by recomputing.
+            if self._cartesian is None:
+                self._cartesian = self._spherical_to_cartesian(self._spherical)
+            self._spherical = None
         if self._spherical is None:
-            self._spherical = self._cartesian_to_spherical(self._cartesian)
+            self._spherical = self._cartesian_to_spherical(self.cartesian)
         return self._spherical
 
     @spherical.setter
@@ -231,8 +513,10 @@ class PositionBase(abc.ABC):
         Parameters
         ----------
         value : `~astropy.units.Quantity`
-            Spherical coordinates to set
+            Spherical coordinates to set; the angle names must suit the
+            frame (see `spherical_angle_names`)
         """
+        self._check_spherical(value)
         self._spherical = value
         self._cartesian = None
 
@@ -255,8 +539,11 @@ class PositionBase(abc.ABC):
         """
         cart = self.cartesian
         # Check if it's a structured quantity with position/velocity fields
-        if hasattr(cart, "dtype") and cart.dtype.names \
-           and pvhelper._eph_pos in cart.dtype.names:
+        if (
+            hasattr(cart, "dtype")
+            and cart.dtype.names
+            and pvhelper._eph_pos in cart.dtype.names
+        ):
             return cart[pvhelper._eph_pos]
         else:
             return cart
@@ -281,8 +568,11 @@ class PositionBase(abc.ABC):
         True
         """
         cart = self.cartesian
-        if hasattr(cart, "dtype") and hasattr(cart.dtype, "names") \
-           and cart.dtype.names is not None:
+        if (
+            hasattr(cart, "dtype")
+            and hasattr(cart.dtype, "names")
+            and cart.dtype.names is not None
+        ):
             return pvhelper._eph_vel in cart.dtype.names
         return False
 
@@ -299,6 +589,13 @@ class PositionBase(abc.ABC):
         if self.has_velocity:
             return self.cartesian[pvhelper._eph_vel]
         return None
+
+    def transform_to(self, target_frame):
+        """Transform this position or state to a supported frame at its epoch."""
+        # Imported here: starts the JVM: only on use (#27)
+        from tellurion.ork.frame import transform_state  # noqa: PLC0415
+
+        return transform_state(self, target_frame)
 
     @abc.abstractmethod
     def _cartesian_to_spherical(self, cartesian):
@@ -317,7 +614,6 @@ class PositionBase(abc.ABC):
         `~astropy.units.Quantity`
             Spherical coordinates in sph() format
         """
-        pass
 
     @abc.abstractmethod
     def _spherical_to_cartesian(self, spherical):
@@ -336,7 +632,6 @@ class PositionBase(abc.ABC):
         `~astropy.units.Quantity`
             Cartesian coordinates (format depends on subclass)
         """
-        pass
 
     @abc.abstractmethod
     def copy(self):
@@ -350,28 +645,6 @@ class PositionBase(abc.ABC):
         PositionBase
             A new independent copy
         """
-        pass
-
-    @abc.abstractmethod
-    def _make_instance(self, time, cartesian, aux):
-        """
-        Factory method to create a new instance of the correct type.
-
-        Parameters
-        ----------
-        time : `~astropy.time.Time`
-            Time object
-        cartesian : `~astropy.units.Quantity`
-            Cartesian coordinates
-        aux : dict
-            Auxiliary attributes dictionary
-
-        Returns
-        -------
-        PositionBase
-            New instance of the appropriate subclass
-        """
-        pass
 
     def timeorder(self):
         """
@@ -387,54 +660,40 @@ class PositionBase(abc.ABC):
         >>> pvt_unordered = pvtcart(states_shuffled, None)
         >>> pvt_ordered = pvt_unordered.timeorder()
         """
-        if self.time is None or self.time.isscalar:
+        if self.time is None or self.isscalar:
             return self.copy()
-        sorted_items = sorted(self, key=lambda x: x.time)
-        return self._from_sorted_list(sorted_items)
-
-    def _from_sorted_list(self, sorted_list):
-        """
-        Create instance from a sorted list of single-time instances.
-
-        Parameters
-        ----------
-        sorted_list : list
-            List of single-epoch instances, already sorted
-
-        Returns
-        -------
-        PositionBase
-            Combined instance with all epochs
-
-        Raises
-        ------
-        ValueError
-            If sorted_list is empty
-        """
-        if not sorted_list:
-            raise ValueError("Cannot create from empty list")
-        if len(sorted_list) == 1:
-            return sorted_list[0]
-
-        # Concatenate all items
-        result = sorted_list[0].copy()
-        for item in sorted_list[1:]:
-            result = result.concatenate(item)
-        return result
+        # A stable sort keeps states with equal times in their order
+        return self[self.time.argsort(kind="stable")]
 
     def concatenate(self, other):
         """
-        Concatenate rows from another object onto the end of this object.
+        Concatenate rows from other objects onto the end of this object.
+
+        All rows are joined in one pass, so the cost is linear in the total
+        number of rows however many objects are given.
 
         Parameters
         ----------
         other : PositionBase or list of PositionBase
-        Another instance of the same type, or a list of instances
+            Another instance of the same type, or a list of instances
 
         Returns
         -------
         PositionBase
-        self (modified in place)
+            self (modified in place)
+
+        Raises
+        ------
+        TypeError
+            If any object is of a different type from this one
+        ValueError
+            If any object has a different frame from this one, or if some
+            objects have times and others don't
+
+        Notes
+        -----
+        An ``aux`` key missing from some of the objects is filled with
+        empty strings for their states.
 
         Examples
         --------
@@ -444,32 +703,51 @@ class PositionBase(abc.ABC):
         >>> len(pvt1)
         10
         """
-        if type(other) is list:
-            if other:
-                return self.concatenate(other[0]).concatenate(other[1:])
-            else:
-                return self
-        if self.frame != other.frame:
+        others = list(other) if isinstance(other, list) else [other]
+        if not others:
+            return self
+        if any(type(item) is not type(self) for item in others):
+            raise TypeError(f"Can only concatenate {type(self).__name__} objects")
+        if any(item.frame != self.frame for item in others):
             raise ValueError("Cannot concatenate states with different frames")
+        parts = [self, *others]
+        timed = [item.time is not None for item in parts]
+        if any(timed) and not all(timed):
+            raise ValueError("Cannot concatenate states with and without times")
+        rows = [1 if item.isscalar else len(item) for item in parts]
 
-        # Concatenate cartesian coordinates
-        self._cartesian = np.concatenate((self.cartesian.tovector(),
-                                          other.cartesian.tovector()))
+        keys = list(dict.fromkeys(key for item in parts for key in item.aux))
+        aux = {
+            key: np.concatenate(
+                [
+                    np.atleast_1d(np.asarray(item.aux[key]))
+                    if key in item.aux
+                    else np.full(count, "")
+                    for item, count in zip(parts, rows, strict=True)
+                ]
+            )
+            for key in keys
+        }
+        # A single state becomes one row: (3,) -> (1, 3) for positions,
+        # () -> (1,) for structured states
+        self._cartesian = np.concatenate(
+            [
+                item.cartesian[np.newaxis] if item.isscalar else item.cartesian
+                for item in parts
+            ]
+        )
         self._spherical = None  # Clear cached spherical coordinates
-
-        # Concatenate time
-        if self.time is None and other.time is None:
-            self.time = None
-        elif self.time is None:
-            self.time = other.time
-        elif other.time is None:
-            pass  # Keep self.time
-        else:
-            # Use atime.abstime which handles Time concatenation properly
-            self.time = atime.abstime([self.time, other.time])
-            # Merge aux attributes
-            self.aux = funcy.merge_with(" ".join, self.aux, other.aux)
-            self.isscalar = False
+        if all(timed):
+            # np.concatenate keeps each Time's full two-part precision and
+            # converts to the first one's scale.
+            self.time = np.concatenate(
+                [
+                    item.time.reshape(1) if item.time.isscalar else item.time
+                    for item in parts
+                ]
+            )
+        self.isscalar = False
+        self.aux = aux
         return self
 
     def merge(self, other):
@@ -492,29 +770,44 @@ class PositionBase(abc.ABC):
         """
         return self.copy().concatenate(other).timeorder()
 
-    def to_array(self, time_format=atime.prefnumabstime):
-        """Convert to a NumPy array using SI units. The resulting
-        array can be read back in with `pvtcart()`.
+    def to_array(
+        self,
+        time_format=atime.prefnumabstime,
+        *,
+        specunits=units.prefunits,
+        time_scale="utc",
+    ):
+        """Convert to a NumPy array. The resulting array can be read back
+        with `pvtcart()`, whose defaults match these.
 
         Parameters
         ----------
         time_format : str, optional
-            Format for time column (default: 'mjd'). If array will
-            be saved in printed form, set to full precision for
-            accurate times: `np.set_printoptions(precision=17,
-            suppress=True)`.
+            Format for the time column (default: 'mjd'). A float64 MJD
+            resolves about 1 µs at current epochs. If the array will be
+            saved in printed form, print it at full precision:
+            ``np.set_printoptions(precision=17, suppress=True)``.
+        specunits : dict, optional
+            Units for the position and velocity columns, looked up by
+            physical type ("length", "speed"). Default is `prefunits`
+            (km and km/s), the same default `pvtcart` assumes. Use
+            ``tell.siunits`` for m and m/s.
+        time_scale : str, optional
+            Time scale of the time column (default: 'utc'). The array does
+            not record it; pass the same ``time_scale`` to `pvtcart`.
 
         Returns
         -------
         ndarray
-            For `PositionT`: shape (N, 4) with columns [px, py, pz, time]
+            For `PositionT`: shape (N, 4) with columns [px, py, pz, time].
             For `PositionVelocityT`: shape (N, 7) with columns
-            [px, py, pz, vx, vy, vz, time]
-            All physical quantities are in SI units (meters, meters/second).
+            [px, py, pz, vx, vy, vz, time].
+            Without a time, the time column is omitted and a single state
+            is one-dimensional.
 
         Notes
         -----
-        Auxiliary attributes are not included in the array output.
+        Auxiliary attributes and the frame are not included in the array.
 
         Examples
         --------
@@ -522,48 +815,40 @@ class PositionBase(abc.ABC):
         >>> arr = pvt.to_array()
         >>> arr.shape
         (1, 7)
-        >>> arr[0, :3]  # position in meters
-        array([5740132683.5, 3314067150. ,          0. ])
+        >>> arr[0, :3]  # position in km
+        array([5740.1326835, 3314.06715  ,    0.       ])
 
-        >>> np.save('arr.npy', arr) # Save to a file
-        >>> pvt_reload = tell.pvtcart(np.load('arr.npy', arr), None) # Reload in new Python
+        >>> np.save("arr.npy", arr)  # Save to a file
+        >>> pvt_reload = tell.pvtcart(np.load("arr.npy"), None)  # Reload
+
+        In SI units:
+
+        >>> arr = pvt.to_array(specunits=tell.siunits)
+        >>> pvt_reload = tell.pvtcart(arr, None, tell.siunits)
         """
-        pos = self.position_vector
-        has_velocity = self.has_velocity
-
+        columns = [np.asarray(self.position_vector.to_value(specunits["length"]))]
+        if self.has_velocity:
+            columns.append(
+                np.asarray(
+                    self.cartesian[pvhelper._eph_vel].to_value(specunits["speed"])
+                )
+            )
         if self.time is None:
-            # No time information - return as-is without reshaping
-            if has_velocity:
-                vel = self.cartesian[pvhelper._eph_vel]
-                return np.hstack((pos.si.value, vel.si.value))
-            else:
-                # Just return the position values directly
-                return pos.si.value
-        else:
-            # Has time - ensure 2D output
-            if self.time.shape == ():
-                time_array = np.array([[self.time.to_value(time_format)]])
-                # Reshape position to 2D
-                pos_vals = pos.si.value.reshape(1, -1)
-            else:
-                time_array = self.time.to_value(time_format).reshape(-1, 1)
-                pos_vals = pos.si.value.reshape(-1, 3) if pos.si.value.ndim == 1 \
-                    else pos.si.value
+            return np.hstack(columns)
+        columns = [np.atleast_2d(column) for column in columns]
+        times = atime.to_array(self.time, time_format, time_scale)
+        columns.append(times.reshape(-1, 1))
+        return np.hstack(columns)
 
-            if has_velocity:
-                vel = self.cartesian[pvhelper._eph_vel]
-                if self.time.shape == ():
-                    vel_vals = vel.si.value.reshape(1, -1)
-                else:
-                    vel_vals = vel.si.value.reshape(-1, 3) if vel.si.value.ndim == 1 \
-                        else vel.si.value
-                return np.hstack((pos_vals, vel_vals, time_array))
-            else:
-                return np.hstack((pos_vals, time_array))
-
-    def ephemeris(self, elapsed=True, reftime="epoch", coordinate_type="cartesian",
-                  columnnames=None, components=None,
-                  pvformats=(pvhelper._pos_format, pvhelper._vel_format)):
+    def ephemeris(
+        self,
+        elapsed=True,
+        reftime="epoch",
+        coordinate_type="cartesian",
+        columnnames=None,
+        components=None,
+        pvformats=(pvhelper._pos_format, pvhelper._vel_format),
+    ):
         """
         Create an AstroPy time series.
 
@@ -578,8 +863,8 @@ class PositionBase(abc.ABC):
         reftime : str, optional
             Reference time format (default: 'epoch')
         coordinate_type: str, optional
-            One of 'cartesian', 'spherical', or 'both' [not yet functional]
-            (default: 'cartesian')
+            'cartesian' (default) or 'spherical'; any other value raises
+            `ValueError`.
         columnnames : list of str, optional
             Names for data columns only: [position, velocity] when velocity
             is present, or [position] for position-only objects. The time
@@ -602,7 +887,9 @@ class PositionBase(abc.ABC):
         Returns
         -------
         `~astropy.timeseries.TimeSeries`
-            AstroPy time series with the data
+            AstroPy time series with the data. Its ``meta["frame"]`` is the
+            states' frame descriptor, or ``None``; ``.pvt()`` on the table
+            or one of its rows restores it.
 
         Examples
         --------
@@ -610,9 +897,10 @@ class PositionBase(abc.ABC):
         >>> ts = pvt.ephemeris()
         >>> print(ts)
 
-        Ephemeris in spherical coordinates (right ascension, declination, etc.)
+        Ephemeris in spherical coordinates (angle names follow the frame; see
+        `spherical_angle_names`)
 
-        >>> pvt.ephemeris(coordinate_type='spherical')
+        >>> pvt.ephemeris(coordinate_type="spherical")
 
         Create ephemeris without elapsed time column:
 
@@ -620,26 +908,33 @@ class PositionBase(abc.ABC):
 
         With custom column names:
 
-        >>> ts = pvt.ephemeris(columnnames=['pos', 'vel'])
+        >>> ts = pvt.ephemeris(columnnames=["pos", "vel"])
 
         Prefix the default position and velocity names:
 
-        >>> pvt.name = 'Satellite'
+        >>> pvt.name = "Satellite"
         >>> ts = pvt.ephemeris()
         >>> ts.colnames  # 'time' is unchanged
         ['time', 'Satellite position', 'Satellite velocity']
         """
-
         if self.isscalar:
             raise ValueError("Cannot generate ephemeris from scalar")
+        if coordinate_type not in ("cartesian", "spherical"):
+            raise ValueError(
+                "coordinate_type must be 'cartesian' or 'spherical', not "
+                f"{coordinate_type!r}"
+            )
 
         # Determine column names based on velocity presence.
         has_velocity = self.has_velocity
         expected_names = 2 if has_velocity else 1
         custom_columnnames = columnnames is not None
         if not custom_columnnames:
-            columnnames = ([pvhelper._eph_pos, pvhelper._eph_vel] if has_velocity
-                           else [pvhelper._eph_pos])
+            columnnames = (
+                [pvhelper._eph_pos, pvhelper._eph_vel]
+                if has_velocity
+                else [pvhelper._eph_pos]
+            )
         elif len(columnnames) != expected_names:
             expected = "[position, velocity]" if has_velocity else "[position]"
             count_noun = "name" if expected_names == 1 else "names"
@@ -662,13 +957,15 @@ class PositionBase(abc.ABC):
         data_names = [prefix_column(name) for name in columnnames]
 
         ts = TimeSeries(time=self.time)
+        ts.meta["frame"] = self.frame
         if coordinate_type == "cartesian":
             pos = self.position_vector
             vel = self.velocity_vector
             # Keep the historical split layout for default position-only
             # output while honoring explicit components=False and custom names.
             split_components = (
-                components if components is not None
+                components
+                if components is not None
                 else not custom_columnnames and not has_velocity
             )
             if split_components:
@@ -695,8 +992,7 @@ class PositionBase(abc.ABC):
             velocity_fields = fields[3:] if has_velocity else ()
 
             def spherical_column_name(data_name, field):
-                base_name = (f"{data_name}_{field}" if custom_columnnames
-                             else field)
+                base_name = f"{data_name}_{field}" if custom_columnnames else field
                 return prefix_column(base_name)
 
             for field in position_fields:
@@ -709,8 +1005,8 @@ class PositionBase(abc.ABC):
                 ts[name].info.format = pvformats[1]
 
         # Add aux attributes if present
-        for key in self.aux:
-            ts[key] = self.aux[key].split(" ")
+        for key, value in self.aux.items():
+            ts[key] = value
 
         # Add elapsed time column
         if elapsed:
@@ -724,13 +1020,14 @@ class PositionBase(abc.ABC):
 
         return ts
 
+
 # END class PositionBase()
 
 ##################################################
 ####   PositionT: Position with optional time ####
 ##################################################
 
-@dataclasses.dataclass
+
 class PositionT(PositionBase):
     """
     Position in space with optional time (no velocity information).
@@ -747,7 +1044,8 @@ class PositionT(PositionBase):
     cartesian : `~astropy.units.Quantity`, optional
         Cartesian position as a 3-vector or N×3 array
     spherical : `~astropy.units.Quantity`, optional
-        Spherical position (right ascension, declination, distance)
+        Spherical position: two angles and distance, named by the frame
+        (see `spherical_angle_names`)
     pv : `~astropy.units.Quantity`, optional
         Legacy parameter name for cartesian (for backwards compatibility)
 
@@ -770,19 +1068,26 @@ class PositionT(PositionBase):
     >>> import astropy.units as u
     >>> import numpy as np
     >>> pos_cart = np.array([5740132.6835, 3314067.15, 0.0]) * u.km
-    >>> time = astropy.time.Time(60676.0, format='mjd')
+    >>> time = astropy.time.Time(60676.0, format="mjd")
     >>> pos = PositionT(time=time, cartesian=pos_cart)
 
     Access spherical coordinates (computed lazily):
 
     >>> sph = pos.spherical
-    >>> print(sph['rtasc'], sph['decl'], sph['distance'])
+    >>> print(sph["rtasc"], sph["decl"], sph["distance"])
 
     Create from multiple positions:
 
-    >>> positions = np.array([[5740132.6835, 3314067.15, 0.0],
-    ...                       [4581815.8086, 4512263.1753, 1616826.6336]]) * u.km
-    >>> times = astropy.time.Time([60676.0, 60676.0035], format='mjd')
+    >>> positions = (
+    ...     np.array(
+    ...         [
+    ...             [5740132.6835, 3314067.15, 0.0],
+    ...             [4581815.8086, 4512263.1753, 1616826.6336],
+    ...         ]
+    ...     )
+    ...     * u.km
+    ... )
+    >>> times = astropy.time.Time([60676.0, 60676.0035], format="mjd")
     >>> pos_series = PositionT(time=times, cartesian=positions)
     >>> len(pos_series)
     2
@@ -799,75 +1104,54 @@ class PositionT(PositionBase):
         """Initialize PositionT, passing pv parameter to parent."""
         super().__init__(time, aux, cartesian, spherical, pv, frame)
 
+    _spherical_has_velocity = False
+
     def _cartesian_to_spherical(self, cartesian):
         """
-        Convert Cartesian state vector to spherical coordinates.
+        Convert a Cartesian position to spherical coordinates.
 
         Parameters
         ----------
         cartesian : `~astropy.units.Quantity`
-            Cartesian position vector(s)
+            Cartesian position vector(s), shape ``(3,)`` or ``(N, 3)``, or the
+            structured equivalent with a ``position`` field
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Spherical state vector using sph() format with structured dtype
+            Structured quantity with the frame's angle names and ``distance``
         """
-        from astropy.coordinates import SphericalRepresentation
-
-        pos = cartesian
-        if self.isscalar:
-            # Create CartesianRepresentation with position
-            cart_repr = CartesianRepresentation(x=pos[0], y=pos[1], z=pos[2])
-        else:
-            # Create CartesianRepresentation with position
-            cart_repr = CartesianRepresentation(x=pos[:, 0], y=pos[:, 1], z=pos[:, 2])
-
-        # Convert to spherical representation
-        sph_repr = cart_repr.represent_as(SphericalRepresentation)
-
-        # Convert to the format expected by sph() function
-        # SphericalRepresentation uses (lon, lat, distance) format
-        # which corresponds to (right ascension, declination, distance)
-        sphrepr = [sph_repr.lon, sph_repr.lat, sph_repr.distance]
-        ret = pvhelper._sphericalpv(sphrepr, None, labels=["rtasc", "decl", "distance"])
+        if cartesian.dtype.names:
+            cartesian = cartesian[pvhelper._eph_pos]
+        sph = CartesianRepresentation(cartesian, xyz_axis=-1).represent_as(
+            SphericalRepresentation
+        )
+        ret = pvhelper._sphericalpv(
+            [sph.lon, sph.lat, sph.distance],
+            None,
+            labels=[*spherical_angle_names(self.frame), "distance"],
+        )
         return quant.change_units(ret, unit_lookup=units.prefunits)
-
 
     def _spherical_to_cartesian(self, spherical):
         """
-        Convert spherical coordinates to Cartesian state vector.
+        Convert spherical coordinates to a Cartesian position.
 
         Parameters
         ----------
         spherical : `~astropy.units.Quantity`
-            Spherical state vector in sph() format
+            Structured quantity with two angles and ``distance``
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Cartesian position vector(s)
+            Cartesian position, shape ``(3,)`` for one state or ``(N, 3)``
         """
-
-        # Extract spherical position and velocity from the structured quantity
-        rtasc = spherical["rtasc"]          # right ascension (longitude)
-        decl = spherical["decl"]            # declination (latitude)
-        distance = spherical["distance"]    # radial distance
-
-        # Create SphericalRepresentation with position
-        # Note: SphericalRepresentation expects (lon, lat, distance)
-        sph_repr = SphericalRepresentation(
-            lon=rtasc,
-            lat=decl,
-            distance=distance
+        lon, lat = _present_angle_names(spherical)
+        sph = SphericalRepresentation(
+            lon=spherical[lon], lat=spherical[lat], distance=spherical["distance"]
         )
-
-        # Convert to Cartesian representation (this handles both position and velocity)
-        # cart_repr = sph_repr.represent_as(CartesianRepresentation)
-        raise ValueError("This has never been tested")
-        # sq = pvhelper._cartesianpv(cart_repr.xyz, unit_lookup=units.prefunits)
-        # Create the structured quantity
-        # return sq
+        return sph.to_cartesian().get_xyz(xyz_axis=-1).to(units.prefunits["length"])
 
     def copy(self):
         """
@@ -882,49 +1166,30 @@ class PositionT(PositionBase):
         --------
         >>> pos1 = PositionT(time=time, cartesian=pos)
         >>> pos2 = pos1.copy()
-        >>> pos2.aux['label'] = 'modified'  # doesn't affect pos1
+        >>> pos2.aux["label"] = "modified"  # doesn't affect pos1
         """
-        # Only copy the attribute that's currently defined to avoid unnecessary computation
+        # Copy only the representation that is defined, to avoid computing the other
         if self._cartesian is not None:
             return PositionT(
                 time=self.time.copy() if self.time is not None else None,
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 cartesian=self.cartesian.copy(),
                 frame=self.frame,
             )
         else:
             return PositionT(
                 time=self.time.copy() if self.time is not None else None,
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 spherical=self.spherical.copy(),
                 frame=self.frame,
             )
 
-    def _make_instance(self, time, cartesian, aux):
-        """
-        Factory method to create a new PositionT instance.
-
-        Parameters
-        ----------
-        time : `~astropy.time.Time`
-            Time object
-        cartesian : `~astropy.units.Quantity`
-            Cartesian coordinates
-        aux : dict
-            Auxiliary attributes dictionary
-
-        Returns
-        -------
-        PositionT
-            New PositionT instance
-        """
-        return PositionT(time=time, cartesian=cartesian, aux=aux, frame=self.frame)
 
 ##################################################
 ####   PositionVelocityT: Full state vector   ####
 ##################################################
 
-@dataclasses.dataclass
+
 class PositionVelocityT(PositionBase):
     """
     Orbital state vector with position, velocity, and time.
@@ -966,20 +1231,38 @@ class PositionVelocityT(PositionBase):
 
     >>> import numpy as np
     >>> import astropy.time as atime
-    >>> state = np.array([5740132.6835, 3314067.15, 0.0,
-    ...                   -2750.8268, 4764.5718, 5501.6537])
-    >>> time = atime.Time(60676.0, format='mjd')
+    >>> state = np.array(
+    ...     [5740.1326835, 3314.06715, 0.0, -2.7508268, 4.7645718, 5.5016537]
+    ... )  # km, km/s
+    >>> time = atime.Time(60676.0, format="mjd")
     >>> pvt = pvtcart(state, time)
     >>> print(pvt.cartesian)
 
     Create from multiple states with time in array:
 
-    >>> states = np.array([
-    ...     [5740132.6835, 3314067.15, 0.0, -2750.8268, 4764.5718, 5501.6537, 60676.0],
-    ...     [4581815.8086, 4512263.1753, 1616826.6336, -4891.449, 3141.5916, 5166.4227,
-    60676.0035]
-    ... ])
-    >>> pvt_series = pvtcart(states, None)
+    >>> states = np.array(
+    ...     [
+    ...         [
+    ...             5740132.6835,
+    ...             3314067.15,
+    ...             0.0,
+    ...             -2750.8268,
+    ...             4764.5718,
+    ...             5501.6537,
+    ...             60676.0,
+    ...         ],
+    ...         [
+    ...             4581815.8086,
+    ...             4512263.1753,
+    ...             1616826.6336,
+    ...             -4891.449,
+    ...             3141.5916,
+    ...             5166.4227,
+    ...             60676.0035,
+    ...         ],
+    ...     ]
+    ... )
+    >>> pvt_series = pvtcart(states, None, siunits)  # m, m/s, MJD (UTC)
     >>> ephemeris = pvt_series.ephemeris()
 
     Extract position only:
@@ -993,6 +1276,7 @@ class PositionVelocityT(PositionBase):
     PositionT : Position without velocity information
     pvtcart : Helper function to create position/velocity objects
     """
+
     def __init__(
         self, time, aux=None, cartesian=None, spherical=None, pv=None, frame=None
     ):
@@ -1040,129 +1324,78 @@ class PositionVelocityT(PositionBase):
         >>> pos.has_velocity
         False
         """
-        return PositionT(time=self.time, aux=self.aux.copy(),
-                         cartesian=self.position_vector, frame=self.frame)
+        return PositionT(
+            time=self.time,
+            aux=self._copy_aux(),
+            cartesian=self.position_vector,
+            frame=self.frame,
+        )
+
+    _spherical_has_velocity = True
 
     def _cartesian_to_spherical(self, cartesian):
         """
-        Convert Cartesian state vector to spherical coordinates.
+        Convert a Cartesian state to spherical coordinates and their rates.
 
         Parameters
         ----------
         cartesian : `~astropy.units.Quantity`
-            Cartesian state vector with position and velocity components
+            Structured Cartesian state with position and velocity fields
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Spherical state vector using sph() format
+            Structured quantity with the frame's angle names, ``distance``, and
+            their time derivatives (suffix ``_r``)
         """
-        from astropy.coordinates import (
-            CartesianDifferential,
-            SphericalDifferential,
-            SphericalRepresentation,
+        position = CartesianRepresentation(cartesian[pvhelper._eph_pos], xyz_axis=-1)
+        velocity = CartesianDifferential(cartesian[pvhelper._eph_vel], xyz_axis=-1)
+        sph = position.with_differentials(velocity).represent_as(
+            SphericalRepresentation, differential_class=SphericalDifferential
         )
-
-        # Extract position and velocity from the structured quantity
-        pos = cartesian[pvhelper._eph_pos]  # position 3-vector
-        vel = cartesian[pvhelper._eph_vel]  # velocity 3-vector
-
-        # Check actual dimensionality of pos, not just isscalar flag
-        if pos.ndim == 1 and pos.shape[0] == 3:
-            # 1D array with 3 elements - single position vector
-            cart_repr = CartesianRepresentation(x=pos[0], y=pos[1], z=pos[2])
-            cart_diff = CartesianDifferential(d_x=vel[0], d_y=vel[1], d_z=vel[2])
-        elif pos.ndim == 2:
-            # 2D array - multiple positions
-            cart_repr = CartesianRepresentation(x=pos[:, 0], y=pos[:, 1], z=pos[:, 2])
-            cart_diff = CartesianDifferential(d_x=vel[:, 0], d_y=vel[:, 1],
-                                              d_z=vel[:, 2])
-        else:
-            # Fallback - assume scalar
-            cart_repr = CartesianRepresentation(x=pos[0], y=pos[1], z=pos[2])
-            cart_diff = CartesianDifferential(d_x=vel[0], d_y=vel[1], d_z=vel[2])
-
-        # Add the differential to the representation
-        cart_repr = cart_repr.with_differentials(cart_diff)
-
-        # Convert to spherical representation (this handles both position and velocity)
-        sph_repr = cart_repr.represent_as(SphericalRepresentation,
-                                          differential_class=SphericalDifferential)
-
-        # Extract the spherical differential
-        sph_diff = sph_repr.differentials["s"]  # 's' is the time unit key
-
-        # Convert to the format expected by sph() function
-        # SphericalRepresentation uses (lon, lat, distance) format
-        # which corresponds to (right ascension, declination, distance)
-        sphrepr = [sph_repr.lon, sph_repr.lat, sph_repr.distance]
-        sphrate = [sph_diff.d_lon, sph_diff.d_lat, sph_diff.d_distance]
-        ret = pvhelper._sphericalpv(sphrepr, sphrate,
-                                    labels=["rtasc", "decl", "distance"])
+        rates = sph.differentials["s"]
+        ret = pvhelper._sphericalpv(
+            [sph.lon, sph.lat, sph.distance],
+            [rates.d_lon, rates.d_lat, rates.d_distance],
+            labels=[*spherical_angle_names(self.frame), "distance"],
+        )
         return quant.change_units(ret, unit_lookup=units.prefunits)
-
 
     def _spherical_to_cartesian(self, spherical):
         """
-        Convert spherical coordinates to Cartesian state vector.
+        Convert spherical coordinates and their rates to a Cartesian state.
 
         Parameters
         ----------
         spherical : `~astropy.units.Quantity`
-            Spherical state vector in sph() format
+            Structured quantity with two angles, ``distance`` and their time
+            derivatives (suffix ``_r``)
 
         Returns
         -------
         `~astropy.units.Quantity`
-            Cartesian state vector with position and velocity components
+            Structured Cartesian state with position and velocity fields
         """
-        from astropy.coordinates import (
-            CartesianDifferential,
-            SphericalDifferential,
-            SphericalRepresentation,
+        lon, lat = _present_angle_names(spherical)
+        rates = SphericalDifferential(
+            d_lon=spherical[lon + "_r"],
+            d_lat=spherical[lat + "_r"],
+            d_distance=spherical["distance_r"],
         )
-
-        # Extract spherical position and velocity from the structured quantity
-        rtasc = spherical["rtasc"]          # right ascension (longitude)
-        decl = spherical["decl"]            # declination (latitude)
-        distance = spherical["distance"]    # radial distance
-        rtasc_r = spherical["rtasc_r"]      # d(right ascension)/dt
-        decl_r = spherical["decl_r"]        # d(declination)/dt
-        distance_r = spherical["distance_r"] # d(distance)/dt
-
-        # Create SphericalRepresentation with position
-        # Note: SphericalRepresentation expects (lon, lat, distance)
-        sph_repr = SphericalRepresentation(
-            lon=rtasc,
-            lat=decl,
-            distance=distance
+        sph = SphericalRepresentation(
+            lon=spherical[lon],
+            lat=spherical[lat],
+            distance=spherical["distance"],
+            differentials=rates,
         )
-
-        # Create SphericalDifferential with velocity
-        sph_diff = SphericalDifferential(
-            d_lon=rtasc_r,
-            d_lat=decl_r,
-            d_distance=distance_r
+        cart = sph.represent_as(
+            CartesianRepresentation, differential_class=CartesianDifferential
         )
-
-        # Add the differential to the representation
-        sph_repr = sph_repr.with_differentials(sph_diff)
-
-        # Convert to Cartesian representation (this handles both position and velocity)
-        cart_repr = sph_repr.represent_as(CartesianRepresentation,
-                                          differential_class=CartesianDifferential)
-
-        # Extract the Cartesian differential
-        cart_diff = cart_repr.differentials["s"]  # 's' is the time unit key
-
-        raise ValueError("This has never been tested")
-
-        # Extract position and velocity as 3-vectors
-        posvel = [cart_repr.x, cart_repr.y, cart_repr.z, \
-                  cart_diff.d_x, cart_diff.d_y, cart_diff.d_z]
-
-        # Create the structured quantity
-        return pvhelper._cartesianpv(np.array(posvel), None, units.prefunits)
+        position = cart.get_xyz(xyz_axis=-1).to(units.prefunits["length"])
+        velocity = (
+            cart.differentials["s"].get_d_xyz(xyz_axis=-1).to(units.prefunits["speed"])
+        )
+        return pvhelper._cartesianpv((position, velocity), None)
 
     def copy(self):
         """
@@ -1178,46 +1411,24 @@ class PositionVelocityT(PositionBase):
         >>> import tellurion as tell
         >>> pvt1 = tell.pvtcart(state, time)
         >>> pvt2 = pvt1.copy()
-        >>> pvt2.aux['label'] = 'modified'  # doesn't affect pvt1
+        >>> pvt2.aux["label"] = "modified"  # doesn't affect pvt1
         """
         # Only copy the attribute that's currently defined to avoid
         # unnecessary computation
         if self._cartesian is not None:
             return PositionVelocityT(
-                time=self.time.copy(),
+                time=self.time.copy() if self.time is not None else None,
                 cartesian=self.cartesian.copy(),
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 frame=self.frame,
             )
         else:
             return PositionVelocityT(
-                time=self.time.copy(),
+                time=self.time.copy() if self.time is not None else None,
                 spherical=self.spherical.copy(),
-                aux=self.aux.copy(),
+                aux=self._copy_aux(),
                 frame=self.frame,
             )
-
-    def _make_instance(self, time, cartesian, aux):
-        """
-        Factory method to create a new PositionVelocityT instance.
-
-        Parameters
-        ----------
-        time : `~astropy.time.Time`
-            Time object
-        cartesian : `~astropy.units.Quantity`
-            Cartesian coordinates
-        aux : dict
-            Auxiliary attributes dictionary
-
-        Returns
-        -------
-        PositionVelocityT
-            New PositionVelocityT instance
-        """
-        return PositionVelocityT(
-            time=time, cartesian=cartesian, aux=aux, frame=self.frame
-        )
 
     def pvt(self):
         """
@@ -1237,9 +1448,7 @@ class PositionVelocityT(PositionBase):
 
     def kepler(self, forceenv=None, mean_time_element=True):
         """Convert this Cartesian state to a Keplerian element set."""
-        from importlib import import_module
-
-        ork_element = import_module("tellurion.ork.element")
+        ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
             kwargs["forceenv"] = forceenv
@@ -1247,9 +1456,7 @@ class PositionVelocityT(PositionBase):
 
     def equinoctial(self, forceenv=None, mean_time_element=True):
         """Convert this Cartesian state to an equinoctial element set."""
-        from importlib import import_module
-
-        ork_element = import_module("tellurion.ork.element")
+        ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
             kwargs["forceenv"] = forceenv
@@ -1257,13 +1464,12 @@ class PositionVelocityT(PositionBase):
 
     def circular(self, forceenv=None, mean_time_element=True):
         """Convert this Cartesian state to a circular element set."""
-        from importlib import import_module
-
-        ork_element = import_module("tellurion.ork.element")
+        ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
             kwargs["forceenv"] = forceenv
         return ork_element._circular(self, **kwargs)
+
 
 # END class PositionVelocityT
 
@@ -1271,7 +1477,16 @@ class PositionVelocityT(PositionBase):
 ####    Make PositionT,  PositionVelocityT    ####
 ##################################################
 
-def pvtcart(pv, time, specunits=units.prefunits, frame=None):
+
+def pvtcart(
+    pv,
+    time,
+    specunits=units.prefunits,
+    frame=None,
+    *,
+    time_format=atime.prefnumabstime,
+    time_scale="utc",
+):
     """
     Define a PositionVelocityT or PositionT by its Cartesian components.
 
@@ -1286,16 +1501,31 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
         - N×6 array: multiple states → returns `PositionVelocityT`
         - N×4 array: positions with time as last column → returns `PositionT`
         - N×7 array: states with time as last column → returns `PositionVelocityT`
-        - list of arrays: each element is processed as above
+        - list of numbers, or list of equal-length lists: as the array above
+        - `~astropy.units.Quantity` with length units, of width 3 (N×3),
+          or a list of 3 length Quantities, or of 3 length and 3 speed
+          Quantities: units are converted
+        - tuple ``(position, velocity)`` or ``(position,)`` of arrays or
+          Quantities, or a list of such tuples, one per state
+
+        A Quantity array can't mix position and velocity units; pass a
+        ``(position, velocity)`` tuple instead.
 
     time : `~astropy.time.Time` or None
-        Time(s) associated with the state(s). If None and `pv` has 4 or 7 columns,
-        the last column is interpreted as time in MJD format.
+        Time(s) associated with the state(s). If `pv` has 4 or 7 columns,
+        the last column is the time, read with ``time_format`` and
+        ``time_scale``.
     specunits : dict, optional
-        The units to be assigned to the numbers in `pv`. Default is `prefunits`
-        which expects km and km/s.
+        The units to be assigned to plain numbers in `pv`. Default is
+        `prefunits`, which expects km and km/s. Quantities keep their own
+        units.
     frame : FrameDescriptor, optional
         Coordinate-frame metadata. If omitted, the frame is unspecified.
+    time_format : str, optional
+        Format of a time column (default: 'mjd').
+    time_scale : str, optional
+        Time scale of a time column (default: 'utc'). `to_array` uses the
+        same defaults, so its output reads back unchanged.
 
     Returns
     -------
@@ -1307,23 +1537,41 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
     Single state with explicit time:
 
     >>> import tellurion as tell
-    >>> state = np.array([5740132.6835, 3314067.15, 0.0,
-    ...                   -2750.8268, 4764.5718, 5501.6537])
-    >>> time = tell.abstime('2025-01-01T00:00:00')
+    >>> state = np.array(
+    ...     [5740.1326835, 3314.06715, 0.0, -2.7508268, 4.7645718, 5.5016537]
+    ... )  # km, km/s
+    >>> time = tell.abstime("2025-01-01T00:00:00")
     >>> pvt = tell.pvtcart(state, time)
 
     Multiple states with time in array:
 
-    >>> states = np.array([
-    ...     [5740132.6835, 3314067.15, 0.0, -2750.8268, 4764.5718, 5501.6537, 60676.0],
-    ...     [4581815.8086, 4512263.1753, 1616826.6336, -4891.449, 3141.5916, 5166.4227,
-             60676.0035]
-    ... ])
-    >>> pvt = tell.pvtcart(states, None)
+    >>> states = np.array(
+    ...     [
+    ...         [
+    ...             5740132.6835,
+    ...             3314067.15,
+    ...             0.0,
+    ...             -2750.8268,
+    ...             4764.5718,
+    ...             5501.6537,
+    ...             60676.0,
+    ...         ],
+    ...         [
+    ...             4581815.8086,
+    ...             4512263.1753,
+    ...             1616826.6336,
+    ...             -4891.449,
+    ...             3141.5916,
+    ...             5166.4227,
+    ...             60676.0035,
+    ...         ],
+    ...     ]
+    ... )
+    >>> pvt = tell.pvtcart(states, None, tell.siunits)  # m, m/s, MJD (UTC)
 
-    Position only:
+    Position only, as a Quantity:
 
-    >>> pos = np.array([5740132.6835, 3314067.15, 0.0])
+    >>> pos = np.array([5740132.6835, 3314067.15, 0.0]) * u.m
     >>> pt = tell.pvtcart(pos, time)
     >>> pt.has_velocity
     False
@@ -1332,7 +1580,7 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
 
     >>> prop = tell.propagate(demoa.propa.gen, prop5m1h, include_init=True,
                output='pvt')
-    >>> new = tell.pvtcart(prop.to_array(), None, tell.siunits)
+    >>> new = tell.pvtcart(prop.to_array(), None)
 
     With one-step propagation, use the result's PVT directly. A time
     sequence includes the initial state by default:
@@ -1345,33 +1593,37 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
     PositionT : Position without velocity
     PositionVelocityT : Position with velocity
     """
-    if isinstance(pv, list):
-        # Check if it's a list of lists/arrays (multiple states)
-        # or a flat list (single state)
-        if pv and hasattr(pv[0], "__len__") and not isinstance(pv[0], str):
-            # List of states - recursively process each
-            cart = quant.vstack([pvhelper._cartesianpv(pv1, True, specunits,
-                                                       units.prefunits) \
-                                 for pv1 in pv])
-            is_single_state = False
-        else:
-            # Flat list of numbers - treat as single state vector
-            cart = pvhelper._cartesianpv(pv, True, specunits, units.prefunits)
-            is_single_state = True
-    else:
-        is_single_state = False
-        if isinstance(pv, np.ndarray):
-            width = pv.shape[pv.ndim-1]
-            if width==4 or width==7:
-                # Handle both 1D and 2D cases
-                if pv.ndim == 1:
-                    # Single state (1D array with time)
-                    is_single_state = True
-                    time = atime.from_array(np.array([pv[width-1]]))
-                else:
-                    # Multiple states with time as last column
-                    time = atime.from_array(pv[:,width-1])
-        cart = pvhelper._cartesianpv(pv, None, specunits, units.prefunits)
+    if (
+        isinstance(pv, list)
+        and pv
+        and all(
+            isinstance(x, tuple) or (isinstance(x, u.Quantity) and x.ndim > 0)
+            for x in pv
+        )
+    ):
+        # One state per element, e.g. (position, velocity) tuples
+        cart = quant.vstack(
+            [pvhelper._cartesianpv(pv1, True, specunits, units.prefunits) for pv1 in pv]
+        )
+        has_velocity = pvhelper._eph_vel in (cart.dtype.names or ())
+        result_class = PositionVelocityT if has_velocity else PositionT
+        return result_class(time=atime.abstime(time), cartesian=cart, frame=frame)
+    pv = pvhelper._normalize_cartesian_input(pv)
+    is_single_state = False
+    if isinstance(pv, np.ndarray):
+        width = pv.shape[-1]
+        if width in (4, 7):
+            times = atime.from_array(
+                np.atleast_1d(pv[..., width - 1]), time_format, time_scale
+            )
+            if pv.ndim == 1:
+                is_single_state = True
+                time = times[0]
+            else:
+                time = times
+    elif isinstance(pv, tuple):
+        is_single_state = np.ndim(pv[0]) == 1
+    cart = pvhelper._cartesianpv(pv, None, specunits, units.prefunits)
 
     # Create the appropriate object
     if cart.dtype.names and pvhelper._eph_vel in cart.dtype.names:
@@ -1386,6 +1638,7 @@ def pvtcart(pv, time, specunits=units.prefunits, frame=None):
         result.isscalar = True
 
     return result
+
 
 def _pvtattr(object, isscalar):
     """
@@ -1404,7 +1657,9 @@ def _pvtattr(object, isscalar):
     Returns
     -------
     PositionVelocityT or PositionT
-        Appropriate object based on whether velocity is present
+        Appropriate object based on whether velocity is present. Its frame
+        is the table's ``meta["frame"]`` (a row's table's), as written by
+        `PositionBase.ephemeris`, or ``None`` if there is none.
 
     Raises
     ------
@@ -1417,20 +1672,32 @@ def _pvtattr(object, isscalar):
     AstroPy's TimeSeries and Table Row classes.
     """
 
-    def hasthing (object, thing):
-        return hasattr(object,thing) or (hasattr(object,"colnames")
-                                         and thing in object.colnames)
+    def hasthing(object, thing):
+        return hasattr(object, thing) or (
+            hasattr(object, "colnames") and thing in object.colnames
+        )
 
-    if hasthing(object,pvhelper._eph_time) and hasthing(object,pvhelper._eph_pos):
-        if hasthing(object,pvhelper._eph_vel):
-            cart = pvhelper._cartesianpv((object[pvhelper._eph_pos],
-                                          object[pvhelper._eph_vel]), isscalar)
-            return PositionVelocityT(time=object[pvhelper._eph_time], cartesian=cart)
+    if hasthing(object, pvhelper._eph_time) and hasthing(object, pvhelper._eph_pos):
+        table = getattr(object, "table", object)  # a Row's table
+        frame = getattr(table, "meta", {}).get("frame")
+        if hasthing(object, pvhelper._eph_vel):
+            cart = pvhelper._cartesianpv(
+                (object[pvhelper._eph_pos], object[pvhelper._eph_vel]), isscalar
+            )
+            return PositionVelocityT(
+                time=object[pvhelper._eph_time], cartesian=cart, frame=frame
+            )
         else:
-            return PositionT(time=object[pvhelper._eph_time],
-                             cartesian=object[pvhelper._eph_pos])
+            return PositionT(
+                time=object[pvhelper._eph_time],
+                cartesian=object[pvhelper._eph_pos],
+                frame=frame,
+            )
     else:
-        raise ValueError("Cannot make a PositionVelocityT or PositionT from this object")
+        raise ValueError(
+            "Cannot make a PositionVelocityT or PositionT from this object"
+        )
+
 
 # Monkey-patch .pvt() methods onto AstroPy classes
 astropy.timeseries.TimeSeries.pvt = lambda self: _pvtattr(self, False)

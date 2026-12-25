@@ -17,6 +17,10 @@ Core State and Time
 * :func:`tellurion.pvtcart`
 * :class:`tellurion.PositionT`
 * :class:`tellurion.PositionVelocityT`
+* :func:`tellurion.lla`
+* :func:`tellurion.geodetic_to_earth_fixed`
+* :func:`tellurion.earth_fixed_to_geodetic`
+* :func:`tellurion.transform_state`
   
       
 Orbital Elements
@@ -26,6 +30,8 @@ Orbital Elements
 * :func:`tellurion.equinoctial`
 * :func:`tellurion.circular`
 * :func:`tellurion.elementval`
+* :func:`tellurion.sample_orbit`
+* :data:`tellurion.SAMPLE_ORBITS`
 
 Propagation and Force Models
 =============================
@@ -36,6 +42,17 @@ Propagation and Force Models
 * :class:`tellurion.DragOptions`
 * :func:`tellurion.setgravity`
 * :func:`tellurion.dragforce`
+
+Ground Stations and Observations
+================================
+
+* :class:`tellurion.Station`
+* :func:`tellurion.geoid_height`
+* :func:`tellurion.site_state`
+* :func:`tellurion.siderealtime`
+* :func:`tellurion.azelrange`
+* :func:`tellurion.state_to_observation`
+* :func:`tellurion.observation_to_position`
 
 Lambert and Transfer Analysis
 =============================

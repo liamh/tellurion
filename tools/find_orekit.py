@@ -1,3 +1,9 @@
+"""Find Orekit objects and other values that cannot be saved to HDF5.
+
+A debugging helper: walk nested dicts, munches, lists and tuples, and print
+the key path of each Java object or function found, or strip them out.
+"""
+
 import types
 import jpype
 from collections.abc import Mapping, Sequence
@@ -10,7 +16,7 @@ def _is_orekit_object(obj):
         return False
 
 def _is_unsaveable(obj):
-    """Return True if obj cannot be serialised to HDF5."""
+    """Return True if obj cannot be serialized to HDF5."""
     return (
         _is_orekit_object(obj)
         or isinstance(obj, (
@@ -24,7 +30,7 @@ def _is_unsaveable(obj):
 def strip_orekit(obj):
     """
     Recursively walk a munch/dict/list/tuple and remove any objects that
-    cannot be serialised to HDF5 (Orekit/JPype objects and functions/lambdas),
+    cannot be serialized to HDF5 (Orekit/JPype objects and functions/lambdas),
     replacing them with None.
     """
     if _is_unsaveable(obj):

@@ -3,20 +3,22 @@
 import os
 import shutil
 import tempfile
-import urllib.error
 import urllib.request
 import zipfile
 from importlib import resources
 from pathlib import Path
 
 DATA_URLS = tuple(
-    f"https://gitlab.orekit.org/orekit/orekit-data/-/archive/{b}/"
-    f"orekit-data-{b}.zip"
+    f"https://gitlab.orekit.org/orekit/orekit-data/-/archive/{b}/orekit-data-{b}.zip"
     for b in ("main", "master")
 )
 DATA_URL = DATA_URLS[0]
 ENV_VAR = "TELLURION_OREKIT_DATA"
 _MARKERS = ("tai-utc.dat", "UTC-TAI.history")
+
+
+class OrekitDataError(RuntimeError):
+    """The Orekit data could not be found, downloaded or used."""
 
 
 def _valid(path):
@@ -41,6 +43,19 @@ def cache_dir():
     return Path(base) / "tellurion"
 
 
+def _check_members(archive, root):
+    """Refuse an archive with a member that would land outside ``root``.
+
+    `zipfile` already strips such paths on extraction; refusing makes a
+    malformed or hostile archive an error rather than a silent rewrite.
+    """
+    root = root.resolve()
+    for name in archive.namelist():
+        target = (root / name).resolve()
+        if not target.is_relative_to(root):
+            raise OrekitDataError(f"Orekit data archive has an unsafe path: {name!r}")
+
+
 def download_orekit_data(dest=None, url=None):
     """Download and extract Orekit data into ``dest``; return its path."""
     dest = Path(dest) if dest else cache_dir() / "orekit-data"
@@ -54,17 +69,20 @@ def download_orekit_data(dest=None, url=None):
                     with open(zpath, "wb") as f:
                         shutil.copyfileobj(resp, f)
                 break
-            except urllib.error.URLError as exc:
+            except OSError as exc:
+                # URLError, HTTPError and timeouts are all OSErrors: try the
+                # next URL whichever way this one failed
                 last_exc = exc
         else:
-            raise RuntimeError(
+            raise OrekitDataError(
                 f"Could not download Orekit data from {DATA_URLS}"
             ) from last_exc
         with zipfile.ZipFile(zpath) as z:
+            _check_members(z, Path(tmp))
             z.extractall(tmp)
         roots = [p for p in Path(tmp).iterdir() if p.is_dir()]
         if len(roots) != 1 or not _valid(roots[0]):
-            raise RuntimeError("Downloaded archive does not contain Orekit data")
+            raise OrekitDataError("Downloaded archive does not contain Orekit data")
         if dest.exists():
             shutil.rmtree(dest)
         shutil.move(str(roots[0]), str(dest))
@@ -79,7 +97,13 @@ def orekit_data_path():
     """
     env = os.environ.get(ENV_VAR)
     if env:
-        return Path(env)
+        path = Path(env).expanduser()
+        if not _valid(path):
+            raise OrekitDataError(
+                f"{ENV_VAR}={env!r} is not an Orekit data directory: it must be "
+                f"a directory containing {' or '.join(_MARKERS)}"
+            )
+        return path
     bundled = bundled_data_path()
     if bundled is not None:
         return bundled

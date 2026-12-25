@@ -1,91 +1,109 @@
-"""Computation of GeodeticPoint and ECI computation of site vectors
-and angles & range observation eciobs()
+"""Ground stations: fixed observing sites on the Earth's surface."""
 
-"""
+import dataclasses
 
-from dataclasses import dataclass, field
-
-# Site vector calculation
 import astropy.coordinates as coord
 import astropy.units as u
 import numpy as np
 
 from tellurion.astro import units
-from tellurion.core import geonames
+from tellurion.core.geodetic import lla
+
+HEIGHTS = ("orthometric", "ellipsoidal")
 
 
-@dataclass(frozen=True)
-class GeodeticLocation:
-    """Geodetic coordinates interpreted on the selected Orekit Earth ellipsoid.
+@dataclasses.dataclass(frozen=True)
+class Station:
+    """A named observing site fixed to the Earth.
 
-    Latitude and longitude must be scalar angles, and height a scalar length
-    measured above the ellipsoid, not mean sea level.
+    Parameters
+    ----------
+    location : Quantity or astropy.coordinates.EarthLocation
+        A scalar geodetic quantity from `~tellurion.lla`, or a scalar Astropy
+        ``EarthLocation``. Geodetic coordinates are placed on the force
+        environment's ``earth_model`` each time the station is used. An
+        ``EarthLocation`` keeps its Earth-fixed Cartesian coordinates, so its
+        physical position does not depend on ``earth_model``.
+    name : str
+        Nonempty name, used to label observations and visibility results.
+    minimum_elevation : Angle or float
+        Elevation above which the station can see an object, for visibility
+        events; a number uses the preferred angle unit. Must be in
+        [-90, 90] degrees.
+    height : {"orthometric", "ellipsoidal"}
+        What the LLA ``altitude`` field measures. ``"orthometric"`` (the
+        default for an LLA location) is height above the geoid, which is
+        what "elevation above sea level" usually means; it is converted to
+        ellipsoidal height with `~tellurion.geoid_height`. ``"ellipsoidal"``
+        is height above the ``earth_model`` ellipsoid, as from GNSS. Must not
+        be given for an ``EarthLocation``, for which it is ``None``.
     """
 
-    latitude: u.Quantity
-    longitude: u.Quantity
-    height: u.Quantity = field(default_factory=lambda: 0 * u.m)
+    location: object
+    name: str = "Unnamed"
+    minimum_elevation: coord.Angle = dataclasses.field(
+        default_factory=lambda: coord.Angle(10.0, u.deg)
+    )
+    height: str | None = None
 
     def __post_init__(self):
+        object.__setattr__(self, "location", _normalize_location(self.location))
+        if isinstance(self.location, coord.EarthLocation):
+            if self.height is not None:
+                raise ValueError(
+                    "height applies only to an LLA location; an "
+                    "EarthLocation is already Cartesian"
+                )
+        else:
+            height = "orthometric" if self.height is None else self.height
+            if not isinstance(height, str) or height.strip().casefold() not in HEIGHTS:
+                raise ValueError("height must be 'orthometric' or 'ellipsoidal'")
+            object.__setattr__(self, "height", height.strip().casefold())
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("station name must be a nonempty string")
+        elevation = self.minimum_elevation
+        if not isinstance(elevation, u.Quantity):
+            elevation = elevation * units.prefunits["angle"]
         try:
-            latitude = coord.Latitude(self.latitude)
-            longitude = coord.Longitude(self.longitude)
-            height = u.Quantity(self.height).to(u.m)
-        except (TypeError, ValueError, u.UnitConversionError) as exc:
-            raise ValueError("latitude, longitude and height require angular and length units") from exc
-        if (not latitude.isscalar or not longitude.isscalar or not height.isscalar
-                or not all(np.isfinite(v) for v in (latitude.radian, longitude.radian, height.value))):
-            raise ValueError("geodetic coordinates must be finite scalars")
-        object.__setattr__(self, "latitude", latitude)
-        object.__setattr__(self, "longitude", longitude)
-        object.__setattr__(self, "height", height)
+            elevation = coord.Angle(elevation)
+        except u.UnitTypeError as exc:
+            raise ValueError("minimum_elevation must be an angle") from exc
+        if (
+            not elevation.isscalar
+            or not np.isfinite(elevation.degree)
+            or not -90 <= elevation.degree <= 90
+        ):
+            raise ValueError(
+                "minimum_elevation must be a finite angle between -90 and 90 degrees"
+            )
+        object.__setattr__(self, "minimum_elevation", elevation)
 
 
-@dataclass(frozen=True)
-class EarthLocationInput:
-    """Astropy EarthLocation and its interpretation by Orekit.
-
-    ``cartesian`` preserves Earth-fixed Cartesian coordinates. ``geodetic``
-    preserves the latitude, longitude and height from Astropy's ellipsoid.
-    """
-
-    location: coord.EarthLocation
-    conversion: str = "cartesian"
-
-    def __post_init__(self):
-        if not isinstance(self.location, coord.EarthLocation) or not self.location.isscalar:
-            raise ValueError("location must be a scalar Astropy EarthLocation")
-        if self.conversion not in ("cartesian", "geodetic"):
-            raise ValueError("conversion must be 'cartesian' or 'geodetic'")
-        xyz = np.array([q.to_value(u.m) for q in self.location.to_geocentric()])
+def _normalize_location(location):
+    """Validate a station location: scalar LLA quantity or EarthLocation."""
+    if isinstance(location, coord.EarthLocation):
+        if not location.isscalar:
+            raise ValueError("EarthLocation must be scalar")
+        xyz = np.array([q.to_value(u.m) for q in location.to_geocentric()])
         if not np.all(np.isfinite(xyz)) or not np.any(xyz):
-            raise ValueError("EarthLocation must have finite, nonzero Cartesian coordinates")
+            raise ValueError("EarthLocation must have finite, nonzero coordinates")
+        return location
+    if (
+        isinstance(location, u.Quantity)
+        and location.dtype.names is not None
+        and set(location.dtype.names) == {"latitude", "longitude", "altitude"}
+    ):
+        result = lla(location["latitude"], location["longitude"], location["altitude"])
+        if not result.isscalar:
+            raise ValueError("station location must be scalar")
+        return result
+    raise TypeError(
+        "station location must be an LLA quantity from tell.lla "
+        "or an astropy EarthLocation"
+    )
 
 
-def observer_location(location, name="Unnamed", minimum_elevation=coord.Angle(10.0, u.deg)):
-    """Define an observer's location; location is an
-    `astropy.coordinates.earth.EarthLocation`, `GeodeticLocation`, or
-    `EarthLocationInput`. The `minimum_elevation` is used for visibility
-    calculation; if a number is specified, angle preferred units
-    `prefunits['angle']` are assumed.
-    """
-    if type(minimum_elevation) is coord.Angle:
-        me = minimum_elevation
-    else:
-        me = coord.Angle(minimum_elevation, units.prefunits["angle"])
-    return {"location": location, "name": name, "minelev": me}
-
-# List of sites: astropy.coordinates.EarthLocation.get_site_names()
-
-def earthloc(lon, lat, elevation=None):
-    """Make an earth location; if elev=None (default), look it up."""
-    longi = coord.Angle(lon)
-    latit = coord.Angle(lat)
-    if elevation is None:
-        try:
-            elevation = geonames.elev(latit.value, longi.value)*u.m
-        except:
-            elevation = 0.0*u.m
-    return coord.EarthLocation.from_geodetic(lon=longi, lat=latit, height=elevation.si)
-
-nullisland = earthloc(0*u.deg, 0*u.deg, 0*u.m)
+def _require_station(station):
+    if not isinstance(station, Station):
+        raise TypeError("station must be a tell.Station")
+    return station

@@ -1,0 +1,253 @@
+.. _observations:
+
+Ground Stations and Observations
+================================
+
+A **ground station** is a named site fixed to the Earth's surface. From it, a
+satellite can be observed (azimuth, elevation, range, range rate), and its
+visibility can be detected during propagation. Every station-based
+calculation in Tellurion takes a :class:`~tellurion.Station`.
+
+A station is not a satellite state. To express a *satellite's* position in
+Earth-fixed coordinates or as a ground track, see :ref:`prop-earth-fixed`.
+
+.. _ground-stations:
+
+Defining a Station
+------------------
+
+Create a :class:`~tellurion.Station` from a location, a name, and optionally
+a minimum elevation (default 10°) used for visibility::
+
+    import astropy.units as u
+    import tellurion as tell
+
+    # Latitude, longitude, and height above sea level (orthometric).
+    mcdonald = tell.Station(tell.lla(30.6717*u.deg, -104.0217*u.deg, 2075*u.m),
+                            "McDonald")
+
+    # Height above the ellipsoid, for example from a GNSS receiver
+    # (illustrative values).
+    antenna = tell.Station(tell.lla(38.9*u.deg, -77.0*u.deg, -20*u.m),
+                           "Antenna", minimum_elevation=30*u.deg,
+                           height="ellipsoidal")
+
+The location is one of:
+
+* A scalar geodetic quantity from :func:`tellurion.lla`. Its ``altitude``
+  field is read as the kind of height named by ``height`` (see
+  :ref:`station-height`). The point is placed on the ``earth_model`` of the
+  force environment passed to each calculation (IERS 2010 by default; see
+  :ref:`earth-model`).
+* A scalar Astropy ``EarthLocation``. Its Earth-fixed Cartesian coordinates
+  are kept, so its position does not depend on ``earth_model``, and
+  ``height`` must not be given. To place a station at known Earth-fixed
+  Cartesian coordinates, use ``EarthLocation.from_geocentric(x, y, z)``.
+  Coordinates are taken to be in Orekit's ITRF, with no frame or datum
+  transformation. Be careful with ``EarthLocation.of_site``; see
+  :ref:`astropy-sites`.
+
+A station is immutable and validated when it is created: the name must be a
+nonempty string, and ``minimum_elevation`` an angle from -90° to 90° (a plain
+number uses the preferred angle unit). The fields are ``location``, ``name``,
+``minimum_elevation`` and ``height``.
+
+.. _station-height:
+
+Station height: orthometric or ellipsoidal
+------------------------------------------
+
+There are two common ways to give a station's height, and they differ by
+tens of meters:
+
+* **Orthometric height** *H* is height above the geoid, the equipotential
+  surface that approximates mean sea level. Survey benchmarks, maps,
+  observatory listings and "elevation above sea level" are orthometric.
+* **Ellipsoidal height** *h* is height above the reference ellipsoid
+  (``earth_model``). GNSS receivers report ellipsoidal height, and it is the
+  ``altitude`` of :func:`tellurion.lla` everywhere else in Tellurion (see
+  :ref:`geodetic-coordinates`).
+
+They are related by *h* = *H* + *N*, where *N* is the geoid height (the
+undulation), between about -106 m and +85 m worldwide: for example +46 m at
+Greenwich and -22 m at McDonald Observatory.
+
+``Station`` assumes **orthometric** height for an LLA location, because that
+is what most published coordinates give. Pass ``height="ellipsoidal"`` when
+the height is above the ellipsoid. An orthometric height is converted when
+the station is used, on the force environment's ``earth_model``, using
+:func:`~tellurion.geoid_height`. You can also compute *N* directly::
+
+    point = tell.lla(51.4769*u.deg, -0.0005*u.deg, 46*u.m)
+    n = tell.geoid_height(point)              # about 46.6 m, on IERS 2010
+    h = point["altitude"] + n                 # ellipsoidal height
+
+``geoid_height`` uses only latitude and longitude, accepts any array shape,
+and takes the same ``earth_model`` keyword as the geodetic conversion
+functions. The geoid is computed by Orekit from the highest-degree gravity
+field in the Orekit data (EIGEN-6S, to degree 240, in the standard data
+set), tide-free. It agrees with EGM96 to about 1 m. National vertical datums
+such as NAVD88 also differ from a global geoid by up to about 1 m, so
+heights are good to roughly a meter; use an ellipsoidal height from GNSS
+when better accuracy is needed.
+
+A height error moves the station vertically: for an object 1000 km away,
+30 m changes range by up to 30 m and direction by up to about 6 arcseconds.
+It is negligible for visibility predictions.
+
+.. _astropy-sites:
+
+Sites from Astropy's registry
+-----------------------------
+
+``EarthLocation.of_site(name)`` looks up an observatory in Astropy's site
+registry and builds the location with ``EarthLocation.from_geodetic``, which
+treats the registry's height as ellipsoidal height on WGS84. Most registry
+heights come from the IRAF observatory database and other listings that give
+height above sea level, so those sites are placed too low or too high by the
+local geoid height, tens of meters. A few entries do give ellipsoidal height.
+Each entry's source is in ``location.info.meta["source"]``, but the registry
+does not record which kind of height it is, so Tellurion cannot correct it.
+
+For accurate work, take coordinates from an authoritative source and state
+the kind of height::
+
+    # The registry gives McDonald at 2075 m (IRAF, above sea level) but
+    # places it 2075 m above the ellipsoid, about 22 m too high.
+    mcdonald = tell.Station(tell.lla(30.6717*u.deg, -104.0217*u.deg, 2075*u.m),
+                            "McDonald", height="orthometric")
+
+``of_site`` remains acceptable where tens of meters do not matter, such as
+visibility predictions.
+
+Station position and sidereal time
+----------------------------------
+
+:func:`~tellurion.site_state` gives the station's position and velocity in
+the environment's celestial (inertial) frame at the requested times. The
+station is fixed on the Earth, so its inertial position changes as the Earth
+rotates and its velocity is the rotation velocity::
+
+    times = tell.abstime("2025-01-01T00:00:00") + [0, 10, 20]*u.min
+    site = tell.site_state(mcdonald, times, unitlookup=tell.siunits)
+    print(site.name)             # "McDonald"
+    print(site.position_vector)  # m
+    print(site.velocity_vector)  # m/s
+
+:func:`~tellurion.siderealtime` gives Greenwich mean sidereal time, or local
+mean sidereal time when a station is given. Local sidereal time is Greenwich
+sidereal time plus the station's east longitude (negative to the west), as in
+Astropy's ``Time.sidereal_time("mean", longitude=...)``::
+
+    gst = tell.siderealtime(times)
+    lst = tell.siderealtime(times, antenna)
+
+Observations
+------------
+
+An **Earth observation** is a measurement made from a station. It has an
+epoch and may contain any subset of:
+
+* **Azimuth** (``azim``): angle around the local horizon, measured clockwise
+  from north.
+* **Elevation** (``elev``): angle above the local horizon. Negative
+  elevations are allowed.
+* **Range** (``range``): straight-line distance from the station to the
+  object.
+* **Range rate** (``rangerate``): rate of change of range, positive when the
+  object is moving away (increasing range).
+
+These are instantaneous geometric quantities: they do not include light
+time, atmospheric refraction, or a visibility/occultation test. A range rate
+is only the line-of-sight component of relative velocity; it is not a full
+velocity vector.
+
+:func:`~tellurion.azelrange` creates an :class:`~tellurion.EarthObservationT`
+whose ``station``, ``obs`` and ``time`` fields hold the station, the
+measurements as a structured quantity, and their epoch or epochs. Pass
+``None`` for measurements that are not present; scalar values can be
+broadcast over a sequence of epochs::
+
+    epoch = tell.abstime("2025-01-01T00:00:00")
+    measured = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, antenna, epoch)
+
+    # A range-rate-only Doppler measurement.
+    doppler = tell.azelrange(None, None, None, antenna, epoch,
+                             rangerate=-320*u.m/u.s)
+
+Observation to position
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:func:`~tellurion.observation_to_position` requires azimuth, elevation and
+range. It returns a :class:`~tellurion.PositionT` tagged with the
+environment's celestial frame, in preferred position units by default
+(``unitlookup=tell.siunits`` requests meters). Any range rate is ignored,
+because a line-of-sight rate does not determine the full velocity::
+
+    position = tell.observation_to_position(measured)
+    print(position.frame)
+
+Scalar measurements may be broadcast across an observation time series;
+otherwise their shapes must match the time series.
+
+State to observation
+~~~~~~~~~~~~~~~~~~~~
+
+:func:`~tellurion.state_to_observation` computes what a station sees of a
+scalar or series :class:`~tellurion.PositionT` or
+:class:`~tellurion.PositionVelocityT`. Azimuth, elevation and range are
+computed for either; if velocity is present, range rate is also computed,
+accounting for the station's motion with the rotating Earth::
+
+    pvt = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], epoch,
+                       frame=tell.FrameDescriptor("Earth", "EME2000"))
+    computed = tell.state_to_observation(pvt, antenna)
+    print(computed.obs["range"], computed.obs["rangerate"])
+
+The state's frame descriptor is resolved and used, so an inertial,
+barycentric, lunar or :ref:`Earth-fixed <earth-fixed-frame>` state all give
+the same observation. An untagged state is assumed to be in the
+environment's celestial frame; tag states explicitly if they use another
+frame. Unsupported frame descriptors raise an error.
+
+This is geometric range rate, not a modeled Doppler frequency. Azimuth and
+elevation rates are not currently returned, so telescope slew-rate
+comparisons require a separate calculation.
+
+.. _station-visibility:
+
+Visibility events
+-----------------
+
+Pass a sequence of stations in ``events["visibility"]`` to detect when a
+propagated satellite rises above or sets below each station's
+``minimum_elevation``. Station names must be unique::
+
+    events = {
+        "altitude": 125*u.km,
+        "eclipse": [],
+        "visibility": [mcdonald, antenna],
+    }
+    result = tell.propagate(initial_state, times, events=events,
+                            propagator="numerical", output="pvt")
+    print(result.events["visibility"]["McDonald"])
+
+Transition records are keyed by station name, and samples carry a
+``"<name> visibility"`` label. See :ref:`event` for event behavior.
+
+API Reference
+-------------
+
+.. autoclass:: tellurion.Station
+
+.. autofunction:: tellurion.geoid_height
+
+.. autofunction:: tellurion.site_state
+
+.. autofunction:: tellurion.siderealtime
+
+.. autofunction:: tellurion.azelrange
+
+.. autofunction:: tellurion.state_to_observation
+
+.. autofunction:: tellurion.observation_to_position

@@ -1,14 +1,11 @@
 """Lazy Orekit/JVM initialization and symbol loading for tellurion.ork."""
 
-import ast
 from importlib import import_module, util as importlib_util
-from pathlib import Path
 from threading import Lock
 
-__all__ = ["init_orekit", "ensure_orekit_initialized", "orekit_available"]
+__all__ = ["ensure_orekit_initialized", "init_orekit", "orekit_available"]
 
 _INIT_LOCK = Lock()
-_SYMBOL_LOCK = Lock()
 _VM_INITIALIZED = False
 _INIT_ERROR = None
 
@@ -22,17 +19,38 @@ _OREKIT_TOPLEVEL_SUBMODULES = (
     "iod",
     "jacobian",
     "multibody",
-    "obs",
     "prop",
     "relative",
 )
-_OREKIT_SCAN_MODULES = _OREKIT_TOPLEVEL_SUBMODULES + (
-    "event.eclipse",
-    "event.prop",
-    "event.util",
-    "event.visibility",
-)
-_OREKIT_SYMBOL_TO_MODULES = None
+#: The public Orekit-backed names and the submodule defining each. Only
+#: these are reachable as ``tellurion.ork.<name>`` (and ``tellurion.<name>``);
+#: everything else stays inside its submodule.
+_EXPORTS = {
+    "deffe": "force",
+    "dragforce": "force",
+    "kepleranalytic": "force",
+    "setgravity": "force",
+    "elementval": "element",
+    "pvt": "element",
+    "sma": "element",
+    "tselements": "element",
+    "resolve_orekit_frame": "frame",
+    "transform_pvt": "frame",
+    "transform_state": "frame",
+    "geoid_height": "geog",
+    "observation_to_position": "geog",
+    "siderealtime": "geog",
+    "site_state": "geog",
+    "state_to_observation": "geog",
+    "lambert": "iod",
+    "prepare": "prop",
+    "propagate": "prop",
+    "timerange": "prop",
+    "inv_lvlh": "relative",
+    "inv_ntw": "relative",
+    "lvlh": "relative",
+    "ntw": "relative",
+}
 
 
 def init_orekit():
@@ -45,8 +63,8 @@ def init_orekit():
             return
         if _INIT_ERROR is not None:
             raise RuntimeError(
-                "Orekit initialization previously failed. "
-                "Restart your Python session after fixing your Java/Orekit setup."
+                f"Orekit initialization previously failed: {_INIT_ERROR} "
+                "Restart your Python session after fixing the problem."
             ) from _INIT_ERROR
         try:
             import orekit_jpype as orekit
@@ -62,8 +80,16 @@ def init_orekit():
             _VM_INITIALIZED = True
         except Exception as exc:
             _INIT_ERROR = exc
+            # Imported here: importing tellurion must not load ork submodules
+            from tellurion.ork.orekit_data import OrekitDataError
+
+            if isinstance(exc, OrekitDataError):
+                # The data, not Java, is the problem; its message says why
+                raise RuntimeError(
+                    f"Failed to initialize Orekit JVM/data: {exc}"
+                ) from exc
             raise RuntimeError(
-                "Failed to initialize Orekit JVM/data. "
+                f"Failed to initialize Orekit JVM/data: {exc}. "
                 "Install/configure Java + orekit-jpype, then call "
                 "`tellurion.ork.init_orekit()`."
             ) from exc
@@ -86,51 +112,13 @@ def _import_ork_submodule(name):
     return module
 
 
-def _discover_exportable_symbols():
-    exportable = {}
-    base_dir = Path(__file__).resolve().parent
-    for module_name in _OREKIT_SCAN_MODULES:
-        module_path = base_dir / (module_name.replace(".", "/") + ".py")
-        if not module_path.exists():
-            continue
-        tree = ast.parse(module_path.read_text(encoding="utf-8"))
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if not node.name.startswith("_"):
-                    exportable.setdefault(node.name, []).append(module_name)
-            elif isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and not target.id.startswith("_"):
-                        exportable.setdefault(target.id, []).append(module_name)
-            elif isinstance(node, ast.AnnAssign):
-                target = node.target
-                if isinstance(target, ast.Name) and not target.id.startswith("_"):
-                    exportable.setdefault(target.id, []).append(module_name)
-    return exportable
-
-
 def __getattr__(name):
-    global _OREKIT_SYMBOL_TO_MODULES
-
     if name in _OREKIT_TOPLEVEL_SUBMODULES:
         return _import_ork_submodule(name)
-
-    if _OREKIT_SYMBOL_TO_MODULES is None:
-        with _SYMBOL_LOCK:
-            if _OREKIT_SYMBOL_TO_MODULES is None:
-                _OREKIT_SYMBOL_TO_MODULES = _discover_exportable_symbols()
-
-    module_names = _OREKIT_SYMBOL_TO_MODULES.get(name)
-    if module_names is None:
+    module_name = _EXPORTS.get(name)
+    if module_name is None:
         raise AttributeError(f"module 'tellurion.ork' has no attribute '{name}'")
-
     ensure_orekit_initialized()
-    for module_name in module_names:
-        module = _import_ork_submodule(module_name)
-        try:
-            value = getattr(module, name)
-        except AttributeError:
-            continue
-        globals()[name] = value
-        return value
-    raise AttributeError(f"module 'tellurion.ork' has no attribute '{name}'")
+    value = getattr(_import_ork_submodule(module_name), name)
+    globals()[name] = value
+    return value

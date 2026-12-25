@@ -1,10 +1,12 @@
 name: Convert and Sync Colab Notebooks
 
+# The Colab notebooks install the released package, so they are built from
+# production only. A manual run on another branch builds and executes the
+# notebooks without deploying them.
 on:
   push:
     branches:
       - production
-      - develop
   workflow_dispatch: # Allows manual triggering from GitHub's Actions tab
 
 permissions:
@@ -20,25 +22,26 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
 
-      - name: Install Jupytext and Dependencies
+      - name: Install Tellurion and notebook dependencies
         run: |
-          pip install jupytext jupyter_client ipykernel
+          pip install ".[hdf5,oem]" matplotlib jupytext jupyter_client ipykernel nbclient
           python -m ipykernel install --user --name python3 --display-name "Python 3"
 
-      - name: Convert percent-scripts to ipynb
-        run: |
-          jupytext --to ipynb --set-kernel python3 docs/source/tutorials/*.py
+      # Converts every published tutorial (see tools/tutorials.py), pins its
+      # Colab setup cell to the released version, and executes it
+      - name: Build and execute the notebooks
+        run: python tools/tutorials.py build build/colab
 
       - name: Convert Sphinx roles to Read the Docs links
-        run: python tools/rtd_links.py docs/source/tutorials/*.ipynb
+        run: python tools/rtd_links.py build/colab/*.ipynb
 
       - name: Deploy converted notebooks to colab-notebooks branch
+        if: github.ref == 'refs/heads/production'
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs/source/tutorials
+          publish_dir: ./build/colab
           destination_dir: .
           publish_branch: colab-notebooks
-          exclude_assets: '*.py'

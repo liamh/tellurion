@@ -1,6 +1,9 @@
 """Common utility functions to be called by various specific events"""
 
-from tellurion.ork import ensure_orekit_initialized
+import itertools
+
+from tellurion.core.propagation import _as_series
+from tellurion.ork import convert, ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
@@ -8,14 +11,22 @@ from org.orekit.propagation.events import EventsLogger
 from org.orekit.propagation.events.handlers import ContinueOnEvent
 from org.orekit.utils import TimeStampedPVCoordinates
 
-from tellurion.core.propagation import _as_series
-from tellurion.ork import convert
+# Largest intervals (s) between checks of an event's switching function.
+# Orekit's default, 600 s, lets a state shorter than that (a LEO pass at a
+# high minimum elevation lasts a minute or two) fall between two checks and
+# go undetected. A state shorter than the interval may still be missed.
+# Visibility needs a short interval; eclipses and dips below the altitude
+# limit last minutes, and a short interval is costly for DSST, whose
+# switching-function evaluations are expensive.
+_VISIBILITY_MAX_CHECK = 10.0
+_ECLIPSE_MAX_CHECK = 60.0
+_ALTITUDE_MAX_CHECK = 60.0
 
 
 def _make_evdet(propagator, detector, continue_prop=True):
     """Make an event detector and add it to the propagator"""
     logger = EventsLogger()
-    if continue_prop: # Continue propagating even after first event is detected
+    if continue_prop:  # Continue propagating even after first event is detected
         handled = detector.withHandler(ContinueOnEvent())
     else:
         handled = detector.withHandler()
@@ -23,8 +34,15 @@ def _make_evdet(propagator, detector, continue_prop=True):
     propagator.addEventDetector(loggeddet)
     return logger
 
-def _event_transition_table(loggers, column_label, state_labels, reftime="epoch",
-                            output_frame=None, frame_descriptor=None):
+
+def _event_transition_table(
+    loggers,
+    column_label,
+    state_labels,
+    reftime="epoch",
+    output_frame=None,
+    frame_descriptor=None,
+):
     """Create an ephemeris PVT with the event added to the aux dict"""
 
     def transition_pairs(string):
@@ -35,7 +53,7 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
          transition_pairs('ups')
          [['up', 'pu'], ['ps', 'sp']]
         """
-        sp = [a+b for a, b in zip(string, string[1:])]
+        sp = [a + b for a, b in itertools.pairwise(string)]
         return [[pr, pr[::-1]] for pr in sp]
 
     def _pvt_from_logger(logger, column_label, inc_dec_labels):
@@ -47,7 +65,8 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
             states = [ev.getState() for ev in loggedevents]
             if output_frame is not None:
                 states = [
-                    state.getPVCoordinates(output_frame) if state.isOrbitDefined()
+                    state.getPVCoordinates(output_frame)
+                    if state.isOrbitDefined()
                     else TimeStampedPVCoordinates(
                         state.getDate(),
                         state.getAbsPVA().getPosition(state.getDate(), output_frame),
@@ -58,21 +77,28 @@ def _event_transition_table(loggers, column_label, state_labels, reftime="epoch"
             pvt = convert._pvt(states)
             if frame_descriptor is not None:
                 pvt.frame = frame_descriptor
-            pvt.aux = {column_label: " ".join([inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
-                                   for ev in loggedevents])}
+            pvt.aux = {
+                column_label: [
+                    inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
+                    for ev in loggedevents
+                ]
+            }
             return pvt
 
+    # Absent loggers (e.g. umbra when only penumbra is detected) have no
+    # transition pair in `state_labels`; drop them before pairing.
+    loggers = [lg for lg in (loggers or []) if lg is not None]
     if loggers:
         trprs = transition_pairs(state_labels)
         pvtlist = []
-        for (lg, idl) in zip(loggers, trprs):
-            if lg is not None:
-                pvtl = _pvt_from_logger(lg, column_label, idl)
-                if pvtl is not None:
-                    pvtlist.append(pvtl)
+        for lg, idl in zip(loggers, trprs, strict=True):
+            pvtl = _pvt_from_logger(lg, column_label, idl)
+            if pvtl is not None:
+                pvtlist.append(pvtl)
         if pvtlist:
             return _as_series(pvtlist[0].merge(pvtlist[1:]))
 
+
 def _label_positive_count(detectors, labels):
-    """Determine the appropriate event label by the number of positive counts among the detectors."""
-    return(labels[sum(1 for x in detectors if x is not None and x > 0.0)])
+    """The event label for the number of detectors with a positive value."""
+    return labels[sum(1 for x in detectors if x is not None and x > 0.0)]

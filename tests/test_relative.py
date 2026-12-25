@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import astropy.units as u
 import numpy as np
 import pytest
-import astropy.units as u
 
 import tellurion as tell
 from tellurion.core import FrameKind
@@ -37,17 +37,21 @@ def ref(request):
 @pytest.mark.parametrize("func", [tell.ntw, tell.lvlh])
 def test_identical_states_give_zero(ref, func):
     rel = func(ref, ref, tell.siunits)
-    assert np.allclose(np.asarray(rel.position.position_vector.to_array(), dtype=float), 0.0, atol=1e-6)
-    assert np.allclose(np.asarray(rel.velocity_vector.to_array(), dtype=float), 0.0, atol=1e-9)
+    assert np.allclose(
+        np.asarray(rel.position.position_vector.to_array(), dtype=float), 0.0, atol=1e-6
+    )
+    assert np.allclose(
+        np.asarray(rel.velocity_vector.to_array(), dtype=float), 0.0, atol=1e-9
+    )
 
 
 @pytest.mark.parametrize("func", [tell.ntw, tell.lvlh])
 def test_range_is_frame_invariant(ref, func):
     sec = _offset(ref, np.array([1.0, -2.0, 0.5]))
     rel = func(sec, ref, tell.siunits)
-    assert np.linalg.norm(np.asarray(rel.position.position_vector.to_array(), dtype=float)) == pytest.approx(
-        np.linalg.norm([1.0, -2.0, 0.5]), rel=1e-9
-    )
+    assert np.linalg.norm(
+        np.asarray(rel.position.position_vector.to_array(), dtype=float)
+    ) == pytest.approx(np.linalg.norm([1.0, -2.0, 0.5]), rel=1e-9)
 
 
 def test_names(leo1):
@@ -97,12 +101,14 @@ def test_inverse_uses_reference_frame(leo1, fwd, inv, frame):
     sec = _offset(ref, np.array([3.0, -1.0, 2.0]))
     rel = fwd(sec, ref)
     back = inv(rel, ref)
-    assert back.frame == frame
+    # An untagged reference is in the environment's frame, EME2000
+    eme2000 = tell.FrameDescriptor("Earth", "EME2000")
+    assert back.frame == (frame or eme2000)
     assert _pos(back) == pytest.approx(_pos(sec), abs=1e-6)
     assert _vel(back) == pytest.approx(_vel(sec), abs=1e-9)
 
     orekit_ref = prop._to_spacecraft_state(ref)
-    assert inv(rel, orekit_ref).frame is None
+    assert inv(rel, orekit_ref).frame == eme2000
 
 
 @pytest.mark.parametrize(
@@ -140,7 +146,31 @@ def test_time_series_roundtrip(leo1, fwd, inv, frame):
     sec = tell.propagate(gen_sec, steps, True, output="pvt")
     ref.frame = frame
     back = inv(fwd(sec, ref, tell.siunits), ref)
-    assert back.frame == ref.frame
-    assert back[0].frame == ref.frame
+    # An untagged reference is in the environment's frame, EME2000
+    expected = ref.frame or tell.FrameDescriptor("Earth", "EME2000")
+    assert back.frame == expected
+    assert back[0].frame == expected
     assert np.allclose(_pos(back), _pos(sec), atol=1e-6)
     assert np.allclose(_vel(back), _vel(sec), atol=1e-9)
+
+
+def test_long_series_beyond_recursion_limit(leo1):
+    """Issue #21: a series longer than the recursion limit (25 hours at 1 min)."""
+    import sys
+
+    n = 1500
+    assert n > sys.getrecursionlimit()
+    times = np.arange(1, n + 1) * u.min
+    ref = tell.propagate(leo1["pvt"], times, include_init=False, output="pvt").pvt()
+    sec = tell.propagate(
+        _offset(leo1["pvt"], np.array([1.0, 0.0, 0.0])),
+        times,
+        include_init=False,
+        output="pvt",
+    ).pvt()
+    rel = tell.lvlh(sec, ref, tell.siunits)
+    assert len(rel) == n
+    assert np.all(np.diff(rel.time.mjd) > 0)
+    back = tell.inv_lvlh(rel, ref)
+    assert len(back) == n
+    assert np.allclose(_pos(back), _pos(sec), atol=1e-6)

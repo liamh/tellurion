@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by `git blame` and GitHub's blame view.
+# Use locally with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format tellurion and tests with ruff format (#83)
+892ceea9e1f3e2313bb60bcd9efbdd0ba86f032a

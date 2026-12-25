@@ -1,13 +1,15 @@
 """Optional CCSDS Orbit Ephemeris Message support."""
 
 import importlib
+import warnings
 
 import astropy.units as u
 import numpy as np
+from astropy.time import Time
 
+import tellurion.astro.time as atime
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.posvel import pvtcart
-
 
 _OEM_UNITS = {
     "time": u.s,
@@ -48,9 +50,7 @@ def _frame_kind(axes):
 
 
 def _center_name(center):
-    key = " ".join(
-        center.casefold().replace("_", " ").replace("-", " ").split()
-    )
+    key = " ".join(center.casefold().replace("_", " ").replace("-", " ").split())
     aliases = {
         "earth": "Earth",
         "earth barycenter": "Earth Barycenter",
@@ -97,7 +97,11 @@ def oempvt(file):
             "install it with `pip install tellurion[oem]`"
         ) from exc
 
-    message = oem.OrbitEphemerisMessage.open(file)
+    with warnings.catch_warnings():
+        # The oem package can't represent GPS time and warns; _segment_times
+        # handles it.
+        warnings.filterwarnings("ignore", message="Unsupported TIME_SYSTEM 'gps'")
+        message = oem.OrbitEphemerisMessage.open(file)
     segments = message.segments
     if not segments:
         raise ValueError("OEM file contains no ephemeris segments")
@@ -108,16 +112,14 @@ def oempvt(file):
     for segment in segments:
         center = segment.metadata["CENTER_NAME"]
         axes = segment.metadata["REF_FRAME"]
-        frame = FrameDescriptor(
-            _center_name(center), axes, kind=_frame_kind(axes)
-        )
+        frame = FrameDescriptor(_center_name(center), axes, kind=_frame_kind(axes))
         states = list(segment.states)
         if not states:
             raise ValueError("OEM segment contains no states")
         cartesian = np.asarray(
             [np.concatenate((state.position, state.velocity)) for state in states]
         )
-        times = [state.epoch for state in states]
+        times = _segment_times(segment, states)
         pvt = pvtcart(cartesian, times, _OEM_UNITS, frame=frame)
 
         if current_frame == frame:
@@ -129,3 +131,23 @@ def oempvt(file):
             current_pvt = pvt
     result.append(current_pvt)
     return result[0] if len(result) == 1 else tuple(result)
+
+
+# GPS time runs a fixed 19 s behind TAI.
+_GPS_MINUS_TAI = -19 * u.s
+
+
+def _segment_times(segment, states):
+    """The segment's epochs as an Astropy Time in the file's time system.
+
+    The oem package gives Astropy Times for the scales Astropy has. For
+    others it gives naive datetimes, which would be read as UTC; GPS is
+    converted through TAI, and any other system raises ValueError.
+    """
+    epochs = [state.epoch for state in states]
+    if all(isinstance(epoch, Time) for epoch in epochs):
+        return atime.abstime(epochs)
+    system = segment.metadata["TIME_SYSTEM"].upper()
+    if system == "GPS":
+        return Time(epochs, scale="tai") - _GPS_MINUS_TAI
+    raise ValueError(f"OEM TIME_SYSTEM {system} is not supported")

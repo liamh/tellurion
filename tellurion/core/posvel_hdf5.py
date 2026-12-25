@@ -5,19 +5,25 @@ This module extends astropy-hdf5io to support the custom position/velocity class
 Simply import this module after importing astropy_hdf5io to enable serialization.
 """
 
-from fsc.hdf5_io import subscribe_hdf5
+import h5py
+import numpy as np
+from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
 
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.posvel import PositionT, PositionVelocityT
 
 
+def _write_frame_attrs(frame, hdf5_handle):
+    hdf5_handle.attrs["has_frame"] = frame is not None
+    if frame is not None:
+        hdf5_handle.attrs["frame_origin"] = frame.origin
+        hdf5_handle.attrs["frame_axes"] = frame.axes
+        hdf5_handle.attrs["frame_kind"] = frame.kind.value
+        hdf5_handle.attrs["frame_reference"] = frame.reference or ""
+
+
 def _write_frame_descriptor(state, hdf5_handle):
-    hdf5_handle.attrs["has_frame"] = state.frame is not None
-    if state.frame is not None:
-        hdf5_handle.attrs["frame_origin"] = state.frame.origin
-        hdf5_handle.attrs["frame_axes"] = state.frame.axes
-        hdf5_handle.attrs["frame_kind"] = state.frame.kind.value
-        hdf5_handle.attrs["frame_reference"] = state.frame.reference or ""
+    _write_frame_attrs(state.frame, hdf5_handle)
 
 
 def _read_frame_descriptor(hdf5_handle):
@@ -34,9 +40,91 @@ def _read_frame_descriptor(hdf5_handle):
     )
 
 
+def _write_aux(state, hdf5_handle):
+    """Store ``aux``: labels as string attributes, one per key (an array of
+    strings for a series), and other values as HDF5 objects.
+    """
+    hdf5_handle.attrs["has_aux"] = bool(state.aux)
+    if not state.aux:
+        return
+    aux_group = hdf5_handle.create_group("aux")
+    for key, value in state.aux.items():
+        array = np.asarray(value)
+        if array.dtype.kind in "US":
+            if array.ndim == 0:
+                aux_group.attrs[str(key)] = str(array.item())
+            else:
+                aux_group.attrs.create(
+                    str(key), data=array.astype(object), dtype=h5py.string_dtype()
+                )
+            continue
+        try:
+            to_hdf5(value, aux_group.create_group(str(key)))
+        except (TypeError, ValueError):
+            aux_group.attrs[str(key)] = str(value)
+
+
+def _read_aux(hdf5_handle):
+    """Load ``aux``, including files written when a series stored its labels
+    as one space-separated string per key.
+    """
+    aux = {}
+    if not hdf5_handle.attrs.get("has_aux", False):
+        return aux
+    aux_group = hdf5_handle["aux"]
+    for key in aux_group.keys():
+        try:
+            aux[key] = from_hdf5(aux_group[key])
+        except (TypeError, ValueError, KeyError):
+            pass
+    series = not hdf5_handle.attrs.get("isscalar", True)
+    for key in aux_group.attrs.keys():
+        if key in aux:
+            continue
+        value = aux_group.attrs[key]
+        if isinstance(value, bytes):
+            value = value.decode()
+        if isinstance(value, np.ndarray):
+            value = np.array(
+                [item.decode() if isinstance(item, bytes) else item for item in value],
+                dtype=str,
+            )
+        elif isinstance(value, str) and series:
+            value = value.split(" ")  # the format before per-row arrays
+        aux[key] = value
+    return aux
+
+
+##################################################
+#### HDF5 Support for FrameDescriptor ####
+##################################################
+
+
+def _frame_descriptor_to_hdf5(self, hdf5_handle):
+    """Serialize a FrameDescriptor to HDF5, such as a state table's
+    ``meta["frame"]``, with the same attributes as a state's frame.
+    """
+    hdf5_handle["type_tag"] = "tellurion.core.frame.FrameDescriptor"
+    _write_frame_attrs(self, hdf5_handle)
+
+
+FrameDescriptor.to_hdf5 = _frame_descriptor_to_hdf5
+
+
+@subscribe_hdf5("tellurion.core.frame.FrameDescriptor", check_on_load=False)
+class _FrameDescriptorDeserializer:
+    """Deserializer for FrameDescriptor"""
+
+    @classmethod
+    def from_hdf5(cls, hdf5_handle):
+        """Deserialize a FrameDescriptor from HDF5."""
+        return _read_frame_descriptor(hdf5_handle)
+
+
 ##################################################
 #### HDF5 Support for PositionT ####
 ##################################################
+
 
 def _position_t_to_hdf5(self, hdf5_handle):
     """
@@ -50,7 +138,6 @@ def _position_t_to_hdf5(self, hdf5_handle):
     hdf5_handle["type_tag"] = "tellurion.core.posvel.PositionT"
 
     # Store the cartesian coordinates
-    from fsc.hdf5_io import to_hdf5
     to_hdf5(self.cartesian, hdf5_handle.create_group("cartesian"))
 
     # Store time if present
@@ -60,19 +147,7 @@ def _position_t_to_hdf5(self, hdf5_handle):
     else:
         hdf5_handle.attrs["has_time"] = False
 
-    # Store aux dictionary
-    if self.aux:
-        hdf5_handle.attrs["has_aux"] = True
-        # Store aux as attributes (simple key-value pairs)
-        aux_group = hdf5_handle.create_group("aux")
-        for key, value in self.aux.items():
-            # Try to store as HDF5 object, fallback to string
-            try:
-                to_hdf5(value, aux_group.create_group(str(key)))
-            except (TypeError, ValueError):
-                aux_group.attrs[str(key)] = str(value)
-    else:
-        hdf5_handle.attrs["has_aux"] = False
+    _write_aux(self, hdf5_handle)
 
     # Store the isscalar flag
     hdf5_handle.attrs["isscalar"] = self.isscalar
@@ -102,8 +177,6 @@ class _PositionTDeserializer:
         PositionT
             Reconstructed PositionT object
         """
-        from fsc.hdf5_io import from_hdf5
-
         # Load cartesian coordinates
         cartesian = from_hdf5(hdf5_handle["cartesian"])
 
@@ -113,20 +186,7 @@ class _PositionTDeserializer:
         else:
             time = None
 
-        # Load aux dictionary
-        aux = {}
-        if hdf5_handle.attrs.get("has_aux", False):
-            aux_group = hdf5_handle["aux"]
-            # Try to load from subgroups first
-            for key in aux_group.keys():
-                try:
-                    aux[key] = from_hdf5(aux_group[key])
-                except (TypeError, ValueError, KeyError):
-                    pass
-            # Also load from attributes
-            for key in aux_group.attrs.keys():
-                if key not in aux:
-                    aux[key] = aux_group.attrs[key]
+        aux = _read_aux(hdf5_handle)
 
         # Create the PositionT object
         return PositionT(
@@ -141,6 +201,7 @@ class _PositionTDeserializer:
 #### HDF5 Support for PositionVelocityT ####
 ##################################################
 
+
 def _position_velocity_t_to_hdf5(self, hdf5_handle):
     """
     Serialize PositionVelocityT to HDF5.
@@ -153,7 +214,6 @@ def _position_velocity_t_to_hdf5(self, hdf5_handle):
     hdf5_handle["type_tag"] = "tellurion.core.posvel.PositionVelocityT"
 
     # Store the cartesian state vector (position + velocity)
-    from fsc.hdf5_io import to_hdf5
     to_hdf5(self.cartesian, hdf5_handle.create_group("cartesian"))
 
     # Store time if present
@@ -163,17 +223,7 @@ def _position_velocity_t_to_hdf5(self, hdf5_handle):
     else:
         hdf5_handle.attrs["has_time"] = False
 
-    # Store aux dictionary
-    if self.aux:
-        hdf5_handle.attrs["has_aux"] = True
-        aux_group = hdf5_handle.create_group("aux")
-        for key, value in self.aux.items():
-            try:
-                to_hdf5(value, aux_group.create_group(str(key)))
-            except (TypeError, ValueError):
-                aux_group.attrs[str(key)] = str(value)
-    else:
-        hdf5_handle.attrs["has_aux"] = False
+    _write_aux(self, hdf5_handle)
 
     # Store the isscalar flag
     hdf5_handle.attrs["isscalar"] = self.isscalar
@@ -203,8 +253,6 @@ class _PositionVelocityTDeserializer:
         PositionVelocityT
             Reconstructed PositionVelocityT object
         """
-        from fsc.hdf5_io import from_hdf5
-
         # Load cartesian state vector
         cartesian = from_hdf5(hdf5_handle["cartesian"])
 
@@ -214,20 +262,7 @@ class _PositionVelocityTDeserializer:
         else:
             time = None
 
-        # Load aux dictionary
-        aux = {}
-        if hdf5_handle.attrs.get("has_aux", False):
-            aux_group = hdf5_handle["aux"]
-            # Try to load from subgroups first
-            for key in aux_group.keys():
-                try:
-                    aux[key] = from_hdf5(aux_group[key])
-                except (TypeError, ValueError, KeyError):
-                    pass
-            # Also load from attributes
-            for key in aux_group.attrs.keys():
-                if key not in aux:
-                    aux[key] = aux_group.attrs[key]
+        aux = _read_aux(hdf5_handle)
 
         # Create the PositionVelocityT object
         return PositionVelocityT(

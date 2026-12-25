@@ -251,7 +251,7 @@ def test_brouwer_lyddane_mean_output_stm_uses_physical_states(ell2, mode):
 
 @pytest.mark.parametrize("kind", ["dsst", "brouwer-lyddane", "sgp4", "keplerian"])
 def test_unsupported_drag_jacobian(leo1, sgp4_state, kind):
-    forceenv = tell.dragforce(tell.setgravity(2, 0), "hp", [1.0, True])
+    forceenv = tell.dragforce(tell.setgravity(5, 0), "hp", [1.0, True])
     initial = sgp4_state if kind == "sgp4" else leo1["pvt"]
     with pytest.raises(ValueError, match="derivatives"):
         tell.propagate(initial, 1 * u.min, propagator=kind, forceenv=forceenv)
@@ -289,14 +289,16 @@ def test_event_labels_match_osculating(ell2, sgp4_state, kind, mode):
         callback=callback,
         **kwargs,
     )
-    labels = received if mode == "callback" else result.pvt().aux["eclipse"].split()
-    assert labels == osc.pvt().aux["eclipse"].split()
+    labels = received if mode == "callback" else list(result.pvt().aux["eclipse"])
+    assert labels == list(osc.pvt().aux["eclipse"])
     assert (
         result.events["sun transition"].time.size
         == osc.events["sun transition"].time.size
     )
     if mode == "ephemeris":
-        assert result.trajectory.at([90, 30] * u.min).states.aux["eclipse"].split() == [
+        assert result.trajectory.at([90, 30] * u.min).states.aux[
+            "eclipse"
+        ].tolist() == [
             labels[2],
             labels[0],
         ]
@@ -306,16 +308,14 @@ def test_event_labels_match_osculating(ell2, sgp4_state, kind, mode):
 @pytest.mark.parametrize("mode", ["direct", "callback", "ephemeris"])
 def test_mean_output_stops_at_physical_altitude(kind, mode):
     initial = tell.kepler(
-        tell.allplane(
-            {
-                "altper": 160 * u.km,
-                "altapo": 20250 * u.km,
-                "inc": 28.5 * u.deg,
-                "argper": 0 * u.deg,
-                "raan": 0 * u.deg,
-                "ma": 180 * u.deg,
-            }
-        ),
+        {
+            "altper": 160 * u.km,
+            "altapo": 20250 * u.km,
+            "inc": 28.5 * u.deg,
+            "argper": 0 * u.deg,
+            "raan": 0 * u.deg,
+            "ma": 180 * u.deg,
+        },
         tell.abstime("2026-01-01 08:05:00"),
     ).pvt()
     events = {"altitude": 5000 * u.km, "eclipse": [], "visibility": []}
@@ -466,7 +466,7 @@ def test_initial_sample_matches_initial_state(ell2, sgp4_state, kind, mode):
 
 @pytest.mark.parametrize("output", ["pvt", "et"])
 def test_sgp4_event_positions_are_in_output_frame(sgp4_state, output):
-    station = tell.observer_location(
+    station = tell.Station(
         EarthLocation.from_geodetic(-104 * u.deg, 30 * u.deg), "Station"
     )
     events = {"altitude": 125 * u.km, "eclipse": [True, True], "visibility": [station]}

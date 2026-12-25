@@ -1,3 +1,632 @@
-0.1.2    [2026-12-01] Multibody (cislunar/interplanetary) propagation with events and STMs, ForceEnvironment, frame metadata, selectable Earth ellipsoid, mean/osculating state selection, one-step propagation modes; DSST with geopotential and drag now tested
-0.1.1    [2026-11-22 Sun 16:55] Documentation for relative frames, apply ephemeris column names consistently
-0.1      [2026-10-04] Initial release
+# Changelog
+
+All notable changes to Tellurion are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0,
+a release that breaks the public API increments the minor version.
+
+Add a bullet under **[Unreleased]** with each change; at release time, rename
+that heading to the version and date and start a new empty
+**[Unreleased]** section.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-25
+
+### Added
+
+- A "Quickstart" tutorial, first on the tutorials page and linked from
+  Getting Started: an ISS-like orbit from its elements, its period checked
+  against Kepler's third law, three orbits propagated with J2, and its
+  ground track and altitude plotted (#48).
+
+- A contributor guide, `CONTRIBUTING.md`: branches, checks, where
+  examples and tutorials go, and how to write and publish a tutorial (#49).
+
+- A "Pair separation" tutorial, the first in a new Applications group,
+  rewritten from `application/pairsep.py` for the current API: a 0.5 m/s
+  release push for five orbits against the Clohessy-Wiltshire drift
+  (within 0.3%), the push for 100 km in a day (0.386 m/s, 99.6 km
+  propagated), differential drag between objects with 1 and 2 m² growing
+  with the square of time (99 km after 5 days, 398 km after 10), and a
+  payload and stage from 220 km reaching the altitude limit after 65.9 h
+  and 16.7 h, close to the ratio of their areas (#89).
+
+- A "Mean and osculating elements" tutorial: DSST osculating and mean
+  elements of `leo2` over a day (the osculating semimajor axis swings
+  4.4 km, the mean one is constant); the mean node rate against the J2
+  formula; DSST and Brouwer-Lyddane mean elements of the same state
+  differing; drag decay of 672 m in 30 days, visible in DSST mean
+  elements and hidden in the osculating swing, with longer DSST steps and
+  ephemeris mode; and a Brouwer-Lyddane mean conversion that fails for
+  `leo2` and converges with more iterations (#89).
+
+- A "Propagating published element sets (TLE and SGP4)" tutorial: a
+  recorded Sentinel-3A element set (`sentinel3a.h5`, moved from `demos/`
+  beside the tutorials) propagated with SGP4; the osculating semimajor
+  axis varying by 18 km about the mean one; the inclination matching the
+  element set's in TEME but not in EME2000; a numerical propagation from
+  the element set's elements treated as osculating ending 800 km from
+  SGP4 in a day, against 1.8 km from SGP4's state; and the node advancing
+  at the Sun's rate (#89).
+
+- An "Earth-fixed output and ground tracks" tutorial: transforming
+  propagated states to ITRF, geodetic latitude, longitude and altitude,
+  and plotting ground tracks with Matplotlib. It checks the track's
+  westward shift per orbit against the Earth's rotation and J2's node
+  regression, the highest latitude against the inclination, and the
+  altitude of the circular `leo1` orbit against the Earth's flattening.
+  The `geo1` and `gps1` tracks show a stationary longitude, a repeat
+  after one sidereal day, and the 0.15° latitude wander that precession
+  since J2000 gives an orbit equatorial in EME2000 (#89).
+
+- A "Multibody propagation: Artemis II" tutorial, in a new "Further
+  propagation" group: Orion's published trajectory read from a CCSDS OEM
+  recording (`docs/source/tutorials/data/artemis2_orion.oem`, made from JPL
+  Horizons by `tools/record_orion.py`), the lunar flyby in Moon-centred
+  coordinates, a 16-hour propagation across the flyby within a kilometer of
+  the published trajectory, why a barycentric propagation needs the Sun and
+  Jupiter, finding burns and joins from unexplained velocity changes, and a
+  checked multibody state transition matrix. It takes over `stm1`'s
+  multibody section. The docs and Colab builds install the `oem` extra
+  (#89).
+
+- An "Events and lifetime" tutorial: the `events` dictionary; eclipse
+  transitions for the `leo1` sample orbit, with the umbra's duration
+  checked against the cylindrical-shadow formula and the beta angle;
+  merging transitions with samples; and the lifetime of `leo3` under drag,
+  with the altitude stop, `unreached_times`, and the lifetime's inverse
+  proportion to the drag coefficient. The Relative motion tutorial no
+  longer promises closest-approach events, which Tellurion doesn't detect
+  (#89).
+
+- A "Sensitivity to force-model parameters" tutorial: how J2 changes the
+  state transition matrix of the `leo1` sample orbit, coupling a radial
+  offset into cross-track motion through the node regression, checked
+  against the differential nodal rate; the drag-coefficient and area
+  Jacobians, checked against perturbed propagations (the error grows as
+  the square of the change); and an augmented covariance, in which the
+  drag coefficient's uncertainty grows as t² against the initial state's
+  t. It takes over `stm1`'s force-parameter Jacobian section (#89).
+
+- Tutorials link to each other: the first mention of another published
+  tutorial, and each one in a "Next" list, is a `{doc}` link. The Colab
+  build's `tools/rtd_links.py` turns these into links to the production
+  docs, and a test checks that every link names a published tutorial
+  (#89).
+
+- A "Numerical propagation and perturbations" tutorial, in a new
+  "Perturbations and events" group: force environments and propagators,
+  compared over a day of the `leo1` sample orbit; how much each degree of
+  the gravity field matters; J2's node and perigee rates for `vang1`,
+  checked against the secular formulas; drag's decay, the density models,
+  and the drag paradox in LVLH coordinates, checked against
+  S ≈ −(3/4) n ȧ t²; and choosing integrator tolerances. Brouwer–Lyddane
+  is left out of the comparison until #109 is settled (#89).
+
+- A "State transition matrix" tutorial, replacing `stm1`: requesting and
+  reading the two-body STM for the `leo1` sample orbit, checking its
+  predictions (the error grows as the square of the perturbation), the STM
+  in LVLH coordinates, checked against the closed-form Clohessy–Wiltshire
+  STM, and carrying a covariance forward, with the along-track growth
+  plotted. `stm1`'s drag-parameter Jacobian and multibody STM examples move
+  to the planned *Numerical propagators and perturbations* and *Multibody*
+  tutorials; meanwhile the user guide covers both (#89).
+
+- A "Relative motion" tutorial: LVLH and NTW relative states, checked
+  against Curtis example 7.1 both by recomputing his procedure and against
+  his printed answer, the flight-path-angle rotation between the frames,
+  the inverse transforms, and a leader–follower pair and a 1 km radial
+  offset over three orbits of the `leo1` sample orbit, with the
+  Clohessy–Wiltshire drift and the curvature of LVLH coordinates. The
+  tutorials page's "Propagation" group is renamed "Motion and sensitivity"
+  (#89). It also reproduces Curtis example 7.2's closest approach with
+  ephemeris-mode searching, checked against an independent NumPy
+  Kepler-equation calculation: 109.8 km at 23.74 h, not the 105.5 km at
+  25.75 h the book prints.
+
+- A "Working with results" tutorial: slicing, merging and concatenating
+  series of states, extending, filtering, joining and plotting tables,
+  comparing results with `magdiff`, plain arrays, and saving and loading
+  states, tables and dictionaries with HDF5, with the frame kept. Its Colab
+  setup installs the `hdf5` extra, so the tutorial build now keeps extras
+  when it pins the install (#89).
+
+- A "Propagation basics" tutorial: two-body propagation of the `ell2`
+  sample orbit, reading a `PropagationResult`, single times and sequences
+  and `include_init`, absolute times, element and Cartesian initial states
+  and their frame, the direct, callback and ephemeris modes and when to use
+  each, backward propagation, and selecting states by index and time (#89).
+
+- A "Frames and time" tutorial: frame descriptors, transforming states to
+  the Earth-fixed frame (a geostationary orbit standing still, and the
+  precession that makes it wobble), geodetic coordinates both ways, the
+  GCRF, TEME and barycentric frames, tagging versus transforming, and times,
+  time scales and sidereal time. It uses the `ell2` and `geo1` sample
+  orbits (#89).
+
+- An "Orbital elements and conversion" tutorial: Keplerian elements given
+  several ways (size and shape, altitudes, mean motion), conversion to and
+  from states, mean and true anomaly, angle ranges and checks, equinoctial
+  and circular elements and when to use them, `elementval`, and series of
+  element sets. It uses the `ell2`, `leo2`, `geo1`, `ell1` and `leo1` sample
+  orbits, and replaces the `orbital_state_conversion` tutorial (#89).
+
+- An "Orbital state" tutorial: states in Cartesian and spherical
+  coordinates, units, position-only states, and series of states with
+  ephemeris tables, using the `ell2` sample orbit. It is the first of the
+  tutorial sequence planned in #89, under a new "States and elements"
+  heading on the tutorials page.
+
+- Sample orbits: `tell.sample_orbit(name)` returns one of a fixed set of
+  named orbits (`leo1`, `leo2`, `leo3`, `geo1`, `ell1`, `ell2`, `vang1`,
+  `gps1`) as a Keplerian element set, and `tell.SAMPLE_ORBITS` describes
+  them. The test fixtures are now built from them, and the tutorials will
+  use them. `leo3` is new: a 222 km orbit that decays in about 6 days
+  under drag, for lifetime estimates (#94).
+
+- Every published tutorial runs in the tests (`tests/test_tutorials.py`),
+  which also check its Colab setup cell and its `examples.rst` entry, and
+  the docs build fails if a tutorial raises. `tools/tutorials.py` builds the
+  Colab notebooks from every published tutorial instead of a fixed list, and
+  pins their install to the released version. Colab notebooks are now synced
+  from `production` only, and the unmaintained `cartprop1` tutorial is no
+  longer published (#87).
+
+- Astropy-style ruff configuration: Astropy's rule families and permanent
+  exceptions in `pyproject.toml`, rules still to fix in `.ruff.toml`, and
+  code formatted with `ruff format`. A pre-commit hook and a CI job run
+  `ruff check` and `ruff format --check` on `tellurion` and `tests`; the
+  formatting commit is listed in `.git-blame-ignore-revs`. The `dev` extra
+  installs ruff and pre-commit instead of black and flake8.
+  `tellurion/astro` is excluded until #24 (#53).
+
+- `tell.lambert`, `tell.ntw`, `tell.inv_ntw`, `tell.lvlh`, `tell.inv_lvlh`
+  and `tell.timerange` are top-level wrappers listed in `__all__`, with
+  their implementations' signatures and docstrings (#64).
+- A `spacetrack` extra, `pip install "tellurion[spacetrack]"` (#64).
+
+- Frame descriptors for TEME, true-of-date `TOD` and mean-of-date `MOD`, and
+  for named ITRF realizations such as `ITRF2014` or `ITRF-93`, resolve to
+  Orekit frames. OEM states in these frames can now be transformed, and
+  `earth_fixed_to_geodetic` accepts them (#62).
+- One-step `propagate` propagates backward with every propagator, as it
+  already did for multibody: times may be nonincreasing and at or before the
+  initial epoch, in direct, callback and ephemeris modes, with events (#59).
+- `IntegratorOptions.mean_conversion_damping` sets the damping of Orekit's
+  fixed-point conversion from osculating to Brouwer-Lyddane mean elements.
+  By default, `None`, the conversion is tried undamped and then with damping
+  0.5.
+- Earth-fixed frame `FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)`
+  (IERS 2010, the same frame as the force environment's Earth). Transform
+  propagated states to Earth-centered, Earth-fixed coordinates with
+  `state.transform_to(...)` or `transform_state`.
+- `transform_state` and `PositionT`/`PositionVelocityT.transform_to`, which
+  transform positions as well as full states.
+- Geodetic coordinates: `lla`, `geodetic_to_earth_fixed` and
+  `earth_fixed_to_geodetic`. `earth_fixed_to_geodetic` accepts states in any
+  supported frame, transforming inertial ones to ITRF at each epoch, so a
+  propagation result gives a ground track in one call; untagged states are
+  rejected.
+- `tell.Station(location, name, minimum_elevation, height)`, a validated
+  ground station used by every observation and visibility function. The
+  location is an LLA quantity or an Astropy `EarthLocation`.
+- Orthometric (above sea level) and ellipsoidal station heights, and
+  `geoid_height` to convert between them, using the Orekit gravity field
+  (within about 1 m of EGM96).
+- Range rate in `state_to_observation` when the state has a velocity.
+- Range-rate-only and other partial observations in `azelrange`.
+- `observation_to_position` for series of observations.
+- `DEFAULT_EARTH_MODEL` constant.
+- `DEFAULT_EARTH_MU` constant and `plane_names`, the element names
+  describing an orbit's size and shape.
+- States can be created from spherical coordinates: `PositionT` and
+  `PositionVelocityT` with `spherical=` now convert to Cartesian, for single
+  states and series, in any units (#35).
+- `spherical_angle_names(frame)`, the spherical angle field names for a frame.
+- "Ground Stations and Observations" documentation page, Earth-fixed state
+  and ground-track section, and an Earth-model section.
+
+### Changed
+- The bundled Orekit data is refreshed to orekit-data commit `fb5f027`
+  (December 2026): Earth orientation predictions now run to 2028-01-22,
+  and observed space weather to the start of December 2026.
+- The README, which is also the PyPI description, now says who Tellurion
+  is for and what it does: a features list, installation with the
+  optional extras, a short tested example, and links to the quickstart,
+  tutorials, user guide, API reference and license (#48).
+- The installation guide groups the Orekit data, space-track.org, CCSDS
+  OEM and JPL Horizons under "Data sources". The Orekit data section is
+  written for users: what is installed, what goes stale, and how to use
+  newer data with `TELLURION_OREKIT_DATA`. Refreshing the bundled snapshot
+  moves to the release checklist (#48).
+- Documentation, comments and messages use US spelling throughout (*meter*,
+  *center*, *behavior* and so on); the contributor guide says so (#117).
+- The documentation's top bar has five entries instead of twelve: Getting
+  Started, User Guide, Tutorials, API Reference and Contributing. The new
+  User Guide page groups the user-guide pages under captions (States,
+  frames and elements; Propagation and design; Observations; Data sources
+  and files; AstroPy integration), which the sidebar also shows; the home
+  page describes each section, and the contributor guide is included as a
+  docs page (#48).
+- Every mention of a published tutorial in another tutorial is now a link,
+  not just the first; this also links State transition matrix's
+  introductory mention of *Relative motion*, which was missed. The
+  tutorials page's sidebar groups the tutorials under the same headings
+  as the page (#49, #48).
+- **Breaking:** `spacetrack` is an optional dependency, installed with
+  `pip install "tellurion[spacetrack]"` and imported only when a
+  space-track function is called, like `oem` and `horizons` (#64).
+- `munch` is no longer a runtime dependency; it is in the `dev` extra,
+  for `demos/obsdemo.py`, which now defines the state and propagation it
+  used to import from `demos/propdemo.py` (#89).
+- **Breaking:** `prefunits`, `siunits` and `orkunits` are read-only
+  mappings. Changing `prefunits["length"]` used to leave its `gravconst`
+  unit stale, and changing `siunits` changed `orkunits` too. To use other
+  units, pass your own mapping, such as
+  `tell.gravconstunits({**tell.prefunits, "length": u.m})`;
+  `gravconstunits` now returns a copy instead of changing its argument
+  (#64).
+- **Breaking:** only the public Orekit-backed functions are reachable as
+  `tell.X` and `tellurion.ork.X`, from an explicit list. A scan of the
+  submodules used to export every module-level name, including internal
+  ones such as `posvelsiu`, `unnormcoef`, `kaprep` and `SGP4prep`; these
+  are still available from their submodules (#64).
+- **Breaking:** removed dead code: the `tellurion.astro.quant` module,
+  which nothing imported and which duplicated `quantity_utils`, and
+  `force.celestial`, `prop.blprep_def`, `prop._moon_cartorb` and
+  `PositionBase._make_instance`, which had no callers (#64).
+- `Quantity.tovector` is defined once, in `tellurion.astro.units`, instead
+  of three times (#64).
+- `get_stclient` keeps a client it prompted for inside Tellurion, instead of
+  setting `stclient` in the `__main__` namespace. An `stclient` you define
+  in your session or startup file is still used (#64).
+- `TELLURION_OREKIT_DATA` must name a directory of Orekit data; otherwise
+  initialization says so, instead of failing later (#64).
+- **Breaking:** element-set angles are in [0°, 360°): `raan`, `argper`,
+  anomalies, longitudes and latitude arguments, whether built with
+  `kepler`, `equinoctial` or `circular` or converted from a state, and from
+  `elementval` and `tselements`. `kepler` wrapped `raan` and `argper` to
+  [-180°, 180°) (so `raan=270°` became -90°), and converted elements had
+  Orekit's mixed ranges, including unwrapped circular and equinoctial
+  angles. Inclination is not wrapped (#61).
+- **Breaking:** `kepler`, `equinoctial` and `circular` validate their input,
+  raising `ValueError` for a missing element, both or neither time element
+  (such as `ma` and `ta`), an unknown name, a value of the wrong physical
+  type (such as an inclination in meters), an inclination outside
+  [0°, 180°], or array lengths that don't match each other or the times.
+  Scalars broadcast against arrays, and arrays without a time now have the
+  same one-row-per-set layout as with a time (#61).
+- **Breaking:** `pvt(elset, forceenv)` and `ElementSetT.pvt(forceenv=None)`
+  take a force environment; the unused `dttm` parameter of `pvt` is removed
+  (#61).
+- `.kepler()`, `.equinoctial()` and `.circular()` of a state in another
+  Earth-centered frame, such as GCRF or ITRF, transform it to the
+  environment's frame first, as `earth_fixed_to_geodetic` does, instead of
+  raising "state frame does not match". Element sets stay in the
+  environment's frame (#61).
+- **Breaking:** `aux` of a state series holds a NumPy array per key, with
+  one entry per state, instead of one space-separated string; a single
+  state holds one entry. Event labels are `array(['s', 'p', 'u'])` rather
+  than `'s p u'`: drop any `.split()` on them. Labels may now contain spaces
+  or be empty. `aux` checks the length of each entry, rejects a string for
+  a series, and `==` between two `aux` dicts still returns one bool. HDF5
+  files with the old string labels still load (#60).
+- **Breaking:** `PositionT`, `PositionVelocityT` and `ElementSetT` reject a
+  number of times that differs from the number of states, such as 2 times
+  for 3 states, which were accepted before (#60).
+- **Breaking:** `concatenate` and `merge` reject objects of a different type,
+  and mixing objects with and without times; an `aux` key missing from some
+  objects is filled with empty strings instead of misaligning rows (#60).
+- `ephemeris(coordinate_type=...)` accepts only `"cartesian"` and
+  `"spherical"`; a misspelt value gave spherical output before (#60).
+- `timeorder` sorts with one stable `argsort` instead of building one object
+  per row (#60).
+- **Breaking:** spherical angle fields are named by frame kind. Inertial
+  and untagged states keep `rtasc` and `decl`; Earth-fixed, local orbital
+  and custom frames use `lon` and `lat` (with `lon_r`, `lat_r`), which are
+  geocentric spherical angles, distinct from the geodetic `longitude` and
+  `latitude` of `lla`. Ephemeris columns follow (#35).
+- **Breaking:** observation functions take a `Station`, and are renamed:
+  `state_to_observation` (was `aereci`), `observation_to_position` (was
+  `eciaer`) and `site_state` (was `sitevec`). See [Migration](#migration).
+- **Breaking:** a station given in LLA reads its height as orthometric (above
+  sea level) by default. Pass `height="ellipsoidal"` for height above the
+  ellipsoid, the previous meaning.
+- **Breaking:** `EarthObservationT.loc` is renamed `station`.
+- **Breaking:** `events["visibility"]` takes a sequence of `Station` objects,
+  and station names must be unique.
+- `earth_model` is the one way to choose the ellipsoid, in `ForceEnvironment`
+  and in the geodetic functions. It accepts any letter case and is stored in
+  lowercase.
+- `observation_to_position` returns a `PositionT` tagged with the force
+  environment's celestial frame.
+- `kepler` accepts any two independent quantities for the orbit's size and
+  shape (`sma`, `memo` or `period`; `ecc`; `radper` or `altper`; `radapo` or
+  `altapo`), computes all of them, and stores them in the element set. More
+  may be given if they agree; conflicting values raise `ValueError`. Element
+  sets from `PositionVelocityT.kepler()` include them too. `kepler` takes a
+  `forceenv` keyword for the Earth model used by altitudes.
+- **Breaking:** `PositionT.to_array` and `PositionVelocityT.to_array` write
+  km and km/s by default, the units `pvtcart` assumes, so
+  `pvtcart(state.to_array(), None)` reads the state back unchanged. A new
+  `specunits` keyword chooses the units (`tell.siunits` for the previous m
+  and m/s). Times are written in UTC by default; a `time_scale` keyword
+  chooses another, and `pvtcart` takes the same `time_format` and
+  `time_scale` keywords to read them (#56).
+- `from_array` and `to_array`/`Time.to_array` take a `scale` argument.
+- The `events` dictionary for Earth propagation is validated as for
+  multibody runs: missing keys take their defaults (altitude limit 125 km, no
+  eclipse or visibility events, no STM), `"altitude": None` or `False` turns
+  the limit off, and unknown keys or malformed values raise `ValueError`. The
+  multibody message for an unknown key is now "unsupported event option"
+  (#57).
+- Event conditions are checked at least every 10 s for visibility and every
+  60 s for eclipse and altitude, instead of Orekit's default 600 s (#57).
+- **Breaking:** Earth propagation, like multibody, raises `ValueError` when
+  the initial state is already below the altitude limit (125 km by default),
+  since the run would never stop there. Set `events["altitude"]` to `None` to
+  propagate without the limit (#57).
+
+### Removed
+- **Breaking:** `earthloc`, `observer_location`, `is_station`, `nullisland`,
+  `GeodeticLocation` and `EarthLocationInput`.
+- **Breaking:** the aliases `sitevec`, `eciaer`, `aereci`,
+  `observation_to_state`, `lla_to_cartesian` and `cartesian_to_lla`.
+- The unused `tellurion.ork.obs` module.
+- **Breaking:** `allplane`; `kepler` now does its work (#8).
+- The broken example notebooks in `tellurion/examples/` (their content
+  moves into the docs tutorials, #89), the `docs/docexample.rst` and
+  `docs/layout.text` templates, and the unused `application/unusedasp.py`
+  and `application/oemdata.py`. The debugging helper
+  `application/find_orekit.py` moved to `tools/` (#88).
+- `demos/propdemo.py`, `application/pairsep.py` and the unpublished
+  `cartprop1` and `cartprop2` tutorials, now covered by the tutorials
+  (#89).
+
+### Fixed
+- An Orekit data directory that can't be used, such as a
+  `TELLURION_OREKIT_DATA` without Orekit data, now says so in the error:
+  "Orekit data could not be loaded: … is not an Orekit data directory …".
+  Before, the message said to install Java and orekit-jpype, and the real
+  reason was only in the chained exception. Other initialization failures
+  keep the Java advice and now include their reason. The data errors are
+  `OrekitDataError`, a `RuntimeError` subclass.
+- Ephemeris tables keep their states' frame (#102). `ephemeris()` records
+  it in `table.meta["frame"]`, and `.pvt()` on a table, row or slice tags
+  the states with it, where before they had no frame. That made an
+  Earth-fixed state taken from a table fail geodetic conversion and frame
+  transforms, and `propagate` treat its coordinates as inertial without
+  error. A `FrameDescriptor` HDF5 serializer carries the frame through
+  saved tables.
+- Pairing sequences of different lengths raises instead of silently
+  dropping the extra items, in `tselements`, visibility events, station
+  observations, `magdiff`, spherical coordinates and state functions (#53).
+- `orekit_available` caught every exception from importing `tellurion.ork`;
+  it catches only `ImportError`. Finding the geoid's gravity field caught
+  every exception; it catches only `OrekitException` (#53).
+- `location` and `elev` caught every exception, including
+  `KeyboardInterrupt`, and the elevation request had no timeout. They catch
+  only network and lookup failures, and give up after 30 seconds (#64).
+- A timeout downloading Orekit data skipped the fallback URL; it now tries
+  the next one, as other network errors did. An archive with a path outside
+  the destination is refused (#64).
+- DSST tesseral gravity used the WGS84 Earth angular velocity, unlike every
+  other model, which uses the IERS 2010 value from the force environment.
+  The two are equal today, so results don't change (#64).
+- Element sets as series: `pvt()` of an array element set, and `.kepler()`,
+  `.equinoctial()` and `.circular()` of a state series, raised errors; they
+  now convert row by row (#61).
+- HDF5 saved only single Keplerian element sets: an array set failed to
+  save and an equinoctial or circular set failed to load. Any element set
+  now round-trips with its units (#61).
+- A `MeanElementSetT` loaded from HDF5 was not equal to the saved one,
+  because its TLE came back as a tuple (#61).
+- `statefnval` counted a getter's local variables as parameters, so a
+  one-argument getter with a local variable was called with two (#61).
+- `sma` treated Quantity subclasses, such as `Distance`, as plain numbers
+  and raised (#61).
+- Converting a state without an epoch to elements raised
+  `UnboundLocalError`; it now raises `ValueError` (#61).
+- Slicing a series with `aux` left lists in it, so `ephemeris()` and
+  `concatenate` then failed (#60).
+- Equality of state objects: `p == p.copy()` raised for a series, and for a
+  single state the result changed once `.spherical` was computed. `==` now
+  compares times, frame, coordinates and `aux`, and returns one bool;
+  `ElementSetT ==` returns one bool for a series too. The state `repr`
+  shows coordinates. State objects are unhashable, as mutable objects (#60).
+- States without a time: `len`, indexing and `PositionVelocityT.copy()`
+  crashed, and concatenating two such states left a two-row object marked
+  scalar (#60).
+- Concatenating two single `PositionT` states without structured
+  coordinates gave a flat 6-vector instead of two rows (#60).
+- `ntw` and `lvlh` paired secondary and reference states silently,
+  truncating to the shorter series and ignoring their epochs. They and their
+  inverses now require one reference per state at the same epoch, and raise
+  `ValueError` otherwise, including for a single reference with a series,
+  which crashed (#62).
+- `inv_ntw` and `inv_lvlh` accepted states in the other local frame, giving
+  wrong results, such as 130 m off for `inv_lvlh(ntw(...))`. They now raise
+  `ValueError` for relative states tagged with other axes (#62).
+- `lambert` ignored the frames of its positions, solving GCRF positions as
+  EME2000 and Moon-centered ones about the Earth. It now solves in the frame
+  of the first position, transforms the second into it, rejects frames that
+  are not Earth-centered and inertial, and tags its result. Its return
+  annotation is now one two-row `PositionVelocityT`, as it returns (#62).
+- States converted from Orekit orbits and spacecraft states are tagged with
+  their frame, so relative, Lambert and other results no longer come back
+  without a frame. An untagged or Orekit reference in `inv_ntw` and
+  `inv_lvlh` now gives a result tagged with its frame, EME2000 by default,
+  instead of an untagged one (#62).
+- `siderealtime` with a station subtracted the longitude instead of adding
+  it, giving the wrong local sidereal time everywhere except Greenwich. It now
+  matches Astropy's local mean sidereal time (#63).
+- `pvtcart(state.to_array(), None)` returned positions and velocities 1000
+  times too large, because `to_array` wrote meters and `pvtcart` read
+  kilometers (#56).
+- `from_array`, used by `pvtcart` for time columns, rounded times to the
+  millisecond (430 µs lost on MJD 60310.123456789) and read them as UTC
+  whatever scale they were written in, so a TT state came back 69.184 s off.
+  It now keeps the values as given (#56).
+- `pvtcart` ignored the units of `Quantity` input (7000 km given in meters
+  became 7,000,000 km); they are now converted. A list of `Quantity` scalars
+  no longer raises `UnboundLocalError`. A `Quantity` mixing position and
+  velocity raises `ValueError` pointing to the `(position, velocity)` tuple
+  form (#56).
+- `pvtcart` with N×4 input (position and time) kept the time as a fourth
+  position component; a list of 7-element rows lost its time column; and
+  input of an unsupported width (5, more than 7, 0-d) raised
+  `UnboundLocalError`. Unsupported shapes now raise `ValueError` (#56).
+- Station visibility missed passes shorter than Orekit's default 600 s check
+  interval: over 3 days of a 350 km orbit it found 10 of 20 transitions at a
+  10° minimum elevation and none of 2 at 60° (#57).
+- Penumbra-only eclipse detection (`"eclipse": [False, True]`) recorded no
+  transitions (#57).
+- `prepare` with a negative `proptime` ignored the altitude limit (#57).
+- After `prepare` stopped at the altitude limit, Keplerian, Brouwer-Lyddane
+  and SGP4 generators returned the stop state for any later requested time,
+  and each query logged events again. Queries now use a view of the
+  propagator without event detectors, and times past the stop raise
+  `ValueError` (#57).
+- An `events` dictionary missing `"altitude"`, `"eclipse"` or `"visibility"`
+  raised `KeyError`, and `"altitude": None` crashed one-step propagation
+  (#57).
+- Times passed to Orekit ignored their time scale: an instant in TT, TDB or
+  TAI was read as if its calendar fields were UTC, 69.184 s off for TT. This
+  affected Horizons states (always TDB), OEM files and element sets in TT or
+  TDB, frame transforms, `earth_fixed_to_geodetic`, observations and
+  propagation. Times now cross between Astropy and Orekit as UTC calendar
+  fields to the nanosecond, including inside a leap second, instead of
+  through Python `datetime` (no scale, 1 µs, no leap seconds) (#55).
+- `transform_state` returned Orekit's time, converted back to UTC, instead
+  of the input's time (#55).
+- `abstime` of a list, and `time_concat`, rebuilt times from their values in
+  the first time's format and scale: times in other scales were relabelled
+  (69 s off for TT among UTC), and precision was lost. They now keep full
+  precision and convert to the first time's scale (#55).
+- `abstime` returned `None` for NumPy integers and `float32`, and for any
+  unrecognized input, and could not read timezone-aware `datetime` values.
+  NumPy numbers are now seconds, aware datetimes are converted to UTC, and
+  unrecognized input raises `TypeError` (#55).
+- OEM files with `TIME_SYSTEM = GPS` were read as UTC, 18 s off; other time
+  systems Astropy doesn't have were also read as UTC and now raise
+  `ValueError` (#55).
+- Horizons epochs were read from a single float64 Julian date, about 40 µs
+  off; they now come from the calendar date Horizons prints (#55).
+- `import tellurion` started the JVM and loaded Orekit data (downloading it
+  if none was present), because copying docstrings and signatures onto the
+  top-level functions imported their Orekit implementations. They are now
+  read from source, so the JVM starts at the first Orekit call. Import takes
+  about 0.5 s instead of 1.7 s, and Astropy-only work, including unpickling
+  Tellurion objects, needs no Java. Initialization errors are no longer
+  hidden at import (#27).
+- The signature shown for `propagate` gave `forceenv=force.deffe`; its
+  default is `None` (#27).
+- The Brouwer-Lyddane state transition matrix was wrong: over 30 minutes its
+  errors were comparable to the matrix itself. Tellurion built the
+  propagator from a precomputed mean orbit, and Orekit's STM for such a
+  propagator converts that orbit to mean elements a second time. The
+  propagator is now built from the osculating orbit; the trajectory moves
+  by a few µm, and the STM agrees with finite differences (#58).
+- The drag-area derivative was the derivative with respect to Orekit's
+  global drag factor, which is the area derivative times the area. It is
+  now per m². Parameter Jacobian columns are named `'drag area'` and
+  `'drag coefficient'` instead of Orekit's `'Spanglobal drag factor0'` and
+  `'Spandrag coefficient0'`, and `prepare` stores them under
+  `gen['final']['parameter names']` (#58).
+- `prepare` returned a near-identity STM for DSST, failed with Java errors
+  for an SGP4 STM or DSST drag derivatives, and silently ignored drag
+  derivatives for the Keplerian propagator. Like one-step propagation, it
+  now raises `ValueError` for derivatives a propagator cannot provide (#58).
+- Brouwer-Lyddane propagation failed for some near-circular orbits, such as
+  an HST-like orbit with e = 0.0022, with "unable to compute Brouwer-Lyddane
+  mean parameters". Orekit's undamped conversion to mean elements cycles
+  between two eccentricities there; the conversion now retries with damping
+  0.5, which converges for many such orbits. If it still fails, a
+  `ValueError` says so. An STM for such an orbit needs an undamped
+  conversion inside Orekit that Tellurion cannot change; requesting one now
+  raises `ValueError` before propagation instead of an Orekit error during
+  it.
+- Numerical and DSST propagation computed integrator tolerances for the type
+  of the initial orbit rather than for what they integrate. Keplerian input
+  with a circular orbit failed with "Jacobian matrix for type KEPLERIAN is
+  singular", and other element sets gave results that differed from the same
+  state given as a `PositionVelocityT` (by 98 m after 10 days in one test).
+  Numerical propagation now uses Cartesian tolerances and DSST its own, so
+  every input form gives the same trajectory to within micrometers (#59).
+- Propagator and force environment pairs that cannot work now raise
+  `ValueError` in `prepare` and one-step `propagate`, instead of Java errors:
+  numerical and DSST without a gravity field (`kepleranalytic()`), and
+  Brouwer-Lyddane with a gravity field of degree below 5 (#59).
+- `prepare`'s `proptime` is now read by `abstime`, like `propagate`'s times,
+  for single-body and multibody propagation: a duration, a number of
+  seconds, a duration string such as `"1d 2hr"`, or an absolute time. An
+  absolute `Time`, documented as accepted, raised `TypeError`. Invalid
+  values raise clear errors, and a zero span for numerical or DSST
+  `prepare` raises `ValueError` instead of a Java `NullPointerException`
+  (#59).
+- A state series without times was treated as a single state, so
+  `.spherical` failed on it.
+- Concatenating or merging a long list of states no longer hits the
+  recursion limit (e.g. `lvlh` over more than about 1,000 epochs). All rows
+  are joined in one pass, so the cost is linear rather than quadratic (#21).
+- `concatenate` keeps full time precision when the times have different
+  formats or scales, and merges `aux` even for states without times.
+- `state_to_observation` uses the state's frame instead of always assuming
+  the force environment's inertial frame.
+- `state_to_observation` converts position units; positions in km were
+  previously read as meters.
+- `site_state` accepts a scalar time.
+
+### Migration
+
+| 0.1.2 | Now |
+|---|---|
+| `observer_location(loc, "Name", 10*u.deg)` | `Station(loc, "Name", 10*u.deg)` |
+| `station["minelev"]`, `station["name"]` | `station.minimum_elevation`, `station.name` |
+| `earthloc(lon=..., lat=..., elevation=...)` | `Station(lla(lat, lon, h), "Name")` (h above sea level) |
+| `GeodeticLocation(lat, lon, h)` | `Station(lla(lat, lon, h), "Name", height="ellipsoidal")` |
+| `EarthLocationInput(loc, conversion="cartesian")` | `Station(loc, "Name")` |
+| `sitevec(loc, times, "Name")` | `site_state(station, times)` |
+| `aereci(position, loc)` | `state_to_observation(position, station)` |
+| `eciaer(observation)` | `observation_to_position(observation)` |
+| `azelrange(az, el, rng, loc, time)` | `azelrange(az, el, rng, station, time)` |
+| `observation.loc` | `observation.station` |
+| `kepler(allplane({...}), time)` | `kepler({...}, time)` |
+| `allplane(elements)["altper"]` | `kepler(elements)["altper"]` |
+| `state.to_array()` (m, m/s) | `state.to_array(specunits=tell.siunits)` |
+| `pvtcart(state.to_array(), None, tell.siunits)` | `pvtcart(state.to_array(), None)` |
+| Propagating a state that starts below 125 km | `events={"altitude": None}` |
+
+## [0.1.2] - 2026-12-01
+
+### Added
+- Multibody (cislunar and interplanetary) propagation with events and
+  state-transition matrices.
+- `ForceEnvironment` configuration.
+- Frame metadata for states.
+- Selectable Earth ellipsoid.
+- Mean or osculating state selection.
+- One-step propagation modes.
+
+### Changed
+- DSST with geopotential and drag is now tested.
+
+## [0.1.1] - 2026-11-22
+
+### Added
+- Documentation for relative frames.
+
+### Fixed
+- Ephemeris column names are applied consistently.
+
+## [0.1.0] - 2026-10-04
+
+### Added
+- Initial release.
+
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
+[0.1.2]: https://github.com/liamh/tellurion/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/liamh/tellurion/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/liamh/tellurion/releases/tag/v0.1.0

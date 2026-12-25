@@ -26,9 +26,10 @@ def _mean_element_set_to_hdf5(self, hdf5_handle):
     to_hdf5(self.time, hdf5_handle.create_group("time"))
 
     # tle: two ASCII TLE line strings, or two lists of them for a series
-    for name, lines in zip(("tle_line1", "tle_line2"), self.tle):
-        hdf5_handle.attrs[name] = (lines if isinstance(lines, str)
-                                   else [str(x) for x in lines])
+    for name, lines in zip(("tle_line1", "tle_line2"), self.tle, strict=True):
+        hdf5_handle.attrs[name] = (
+            lines if isinstance(lines, str) else [str(x) for x in lines]
+        )
 
     # model: plain string (e.g. 'SGP4')
     hdf5_handle.attrs["model"] = self.model
@@ -48,8 +49,9 @@ class _MeanElementSetDeserializer:
 
     @classmethod
     def from_hdf5(cls, hdf5_handle):
-        els = {key: from_hdf5(hdf5_handle["els"][key])
-               for key in hdf5_handle["els"].keys()}
+        els = {
+            key: from_hdf5(hdf5_handle["els"][key]) for key in hdf5_handle["els"].keys()
+        }
 
         # Files written before the rename stored the epoch as "t"
         time = from_hdf5(hdf5_handle["time" if "time" in hdf5_handle else "t"])
@@ -60,12 +62,15 @@ class _MeanElementSetDeserializer:
                 return str(val)
             return [x.decode() if isinstance(x, bytes) else str(x) for x in val]
 
-        tle = (_lines("tle_line1"), _lines("tle_line2"))
+        # A list, as _meanelset builds it, so a reloaded set compares equal
+        tle = [_lines("tle_line1"), _lines("tle_line2")]
 
         model = str(hdf5_handle.attrs["model"])
 
-        scdata = {key: hdf5_handle["scdata"].attrs[key]
-                  for key in hdf5_handle["scdata"].attrs.keys()}
+        scdata = {
+            key: hdf5_handle["scdata"].attrs[key]
+            for key in hdf5_handle["scdata"].attrs.keys()
+        }
         if "catid" in scdata:
             scdata["catid"] = int(scdata["catid"])
 

@@ -55,32 +55,65 @@ returns the structured :class:`~astropy.units.Quantity` alone::
 Defining Orbits by Altitude
 ----------------------------
 
-The :func:`~tellurion.allplane` utility creates the other two pairs
-from one pair of the following: ``(sma, ecc)``, ``(radper, radapo)``,
-and ``(altper, altapo)``, so that you can define an orbit in whatever
-form is most natural::
+The orbit's size and shape can be given by any two independent quantities
+from this table, so that you can define an orbit in whatever form is most
+natural. :func:`~tellurion.kepler` computes the rest and stores all of them
+(the names are in ``tell.plane_names``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Quantity
+     - Names
+   * - Size
+     - ``sma`` (semimajor axis), ``memo`` (mean motion) or ``period``
+   * - Shape
+     - ``ecc`` (eccentricity)
+   * - Perigee
+     - ``radper`` (radius) or ``altper`` (altitude)
+   * - Apogee
+     - ``radapo`` (radius) or ``altapo`` (altitude)
+
+Two names for the same row, such as ``sma`` and ``memo``, are not
+independent. More than two quantities may be given, for example a complete
+set copied from another element set, as long as they agree to a relative
+tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
+:class:`ValueError` naming the quantity that disagrees::
 
     # GEO transfer orbit defined by perigee and apogee altitudes
     gto = tell.kepler(
-        tell.allplane({"altper": 350*u.km, "altapo": tell.sma(1.0, altitude=True),
-                       "inc": 0.0*u.deg, "argper": 120.0*u.deg,
-                       "raan": 0.0*u.deg, "ma": 90.0*u.deg}),
+        {"altper": 350*u.km, "altapo": tell.sma(1.0, altitude=True),
+         "inc": 0.0*u.deg, "argper": 120.0*u.deg,
+         "raan": 0.0*u.deg, "ma": 90.0*u.deg},
         tell.abstime('2026-01-01T05:55:00'))
+    gto.elements["ecc"]      # <Quantity 0.72477...>
 
     # Geosynchronous orbit defined by mean motion
     geo = tell.kepler(
-        tell.allplane({"memo": 1.0*u.rev/u.sday, "ecc": 0.0,
-                       "inc": 0.0*u.deg, "argper": 120.0*u.deg,
-                       "raan": 0.0*u.deg, "ma": 0.0*u.deg}),
+        {"memo": 1.0*u.rev/u.sday, "ecc": 0.0,
+         "inc": 0.0*u.deg, "argper": 120.0*u.deg,
+         "raan": 0.0*u.deg, "ma": 0.0*u.deg},
         tell.abstime('2026-01-01T20:30:00'))
+    geo.elements["sma"]      # <Quantity 42164.16962 km>
 
-See :func:`~tellurion.allplane` and :func:`~tellurion.sma`
-for the full list of accepted inputs.
+    # Low orbit by perigee altitude and eccentricity
+    leo = tell.kepler({"altper": 400*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
+                       "argper": 0*u.deg, "raan": 0*u.deg, "ma": 0*u.deg})
+
+A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
+``altapo`` and ``period``. See also :func:`~tellurion.sma`, which converts
+mean motion, period, specific energy or altitude to a semimajor axis.
+
+Mean motion and period use Earth's gravitational parameter,
+``tell.DEFAULT_EARTH_MU`` (the value in Orekit's gravity field), so
+:func:`~tellurion.kepler` does not start the JVM.
 
 For these orbital element conversions, altitude is orbital radius minus the
-selected ellipsoid's equatorial radius; it is not the geodetic altitude of a
-specific position. Pass the same ``forceenv`` to element functions when using
-a non-default Earth model.
+equatorial radius of the force environment's :ref:`Earth model <earth-model>`;
+it is not the geodetic altitude of a specific position. Pass the same
+``forceenv`` to element functions, including :func:`~tellurion.kepler`,
+when using a non-default Earth model.
 
 Element Set Container
 =====================
@@ -155,19 +188,19 @@ of an orbit.
    * - ``argper``
      - Argument of perigee
      - angle
-     - ω; normalised to (−180°, 180°]
+     - ω; in [0°, 360°)
    * - ``raan``
      - Right ascension of the ascending node
      - angle
-     - Ω; normalised to (−180°, 180°]
+     - Ω; in [0°, 360°)
    * - ``ma``
      - Mean anomaly *(time element, mean variant)*
      - angle
-     - M; normalised to (−180°, 180°]
+     - M; in [0°, 360°)
    * - ``ta``
      - True anomaly *(time element, true variant)*
      - angle
-     - f; normalised to (−180°, 180°]
+     - f; in [0°, 360°)
 
 Exactly one of ``ma`` or ``ta`` must be present.
 
@@ -313,6 +346,42 @@ Exactly one of ``mla`` or ``tla`` must be present.
    Circular elements remain singular at zero inclination (the RAAN is
    undefined).  For equatorial near-circular orbits, use equinoctial elements.
 
+.. _element-rules:
+
+Validation, Angle Ranges and Series
+-----------------------------------
+
+:func:`~tellurion.kepler`, :func:`~tellurion.equinoctial` and
+:func:`~tellurion.circular` check what they are given, and raise
+``ValueError`` for:
+
+* a missing element, or both or neither of the two time elements (such as
+  ``ma`` and ``ta``);
+* an unknown element name;
+* a value of the wrong physical type, such as an inclination in meters;
+* an inclination outside [0°, 180°].
+
+**Angle ranges.** Every angle except the inclination is returned in
+[0°, 360°): ``raan``, ``argper``, the anomalies, the longitudes and the
+latitude arguments. This holds whether the set is built directly or
+converted from a state, and for :func:`~tellurion.elementval` and
+:func:`~tellurion.tselements`. (Orekit itself has no single range: its
+Cartesian-to-Keplerian conversion gives (−180°, 180°], and its circular and
+equinoctial conversions don't wrap at all.) The range matches TLEs and CCSDS
+OMM messages.
+
+**Series.** Element values may be one-dimensional arrays, and scalars are
+broadcast against them. With a time series, there must be one value (or a
+scalar) per time. Without a time, the result has the same layout: a
+structured Quantity with one row per set::
+
+    times = tell.abstime(["2026-01-01T00:00:00", "2026-01-01T01:00:00"])
+    kep = tell.kepler({"sma": 7000*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
+                       "raan": 270*u.deg, "argper": 300*u.deg,
+                       "ma": [350, 10]*u.deg}, times)
+    states = kep.pvt()        # a two-state series
+    kep2 = states.kepler()    # a two-set series again
+
 Predicates
 ==========
 
@@ -380,6 +449,25 @@ generic adapters::
    optional ``mean_time_element`` keyword (default ``True``) to select between
    mean and true angle variants.
 
+Frames
+------
+
+Element sets have no frame of their own: they are in the force environment's
+celestial frame, EME2000 by default, which also supplies the gravitational
+parameter. :meth:`~tellurion.ElementSetT.pvt` and :func:`~tellurion.pvt`
+take an optional ``forceenv`` and return a state tagged with that frame.
+
+:meth:`~tellurion.PositionVelocityT.kepler`,
+:meth:`~tellurion.PositionVelocityT.equinoctial` and
+:meth:`~tellurion.PositionVelocityT.circular` transform a state tagged with
+another supported Earth-centered frame, such as GCRF, TEME or the Earth-fixed
+ITRF, to the environment's frame at its own epoch before converting, as
+:func:`~tellurion.earth_fixed_to_geodetic` does. A state centered elsewhere,
+such as the Moon or the solar-system barycenter, raises ``ValueError``,
+because its elements about the Earth would be misleading. A state without a
+frame descriptor is taken to be in the environment's frame. The state needs
+an epoch.
+
 Reading Individual Element Values
 ----------------------------------
 
@@ -431,9 +519,9 @@ GPS-like semisynchronous orbit::
 
     # Define a semisynchronous orbit (GPS-like)
     kep = tell.kepler(
-        tell.allplane({"sma": tell.sma(2.0), "ecc": 0.0,
-                       "inc": 55.0*u.deg, "argper": 0.0*u.deg,
-                       "raan": 120.0*u.deg, "ma": 77.0*u.deg}),
+        {"sma": tell.sma(2.0), "ecc": 0.0,
+         "inc": 55.0*u.deg, "argper": 0.0*u.deg,
+         "raan": 120.0*u.deg, "ma": 77.0*u.deg},
         tell.abstime('2026-01-01T12:20:00'))
 
     # Convert to Cartesian and then to the other element types
@@ -479,6 +567,34 @@ Choosing an Element Type
    * - Numerical propagation internal representation
      - Equinoctial (Orekit's default for numerical integrators)
 
+.. _sample-orbits:
+
+Sample Orbits
+=============
+
+:func:`tellurion.sample_orbit` returns one of a fixed set of named orbits as
+a Keplerian element set. Tellurion's tests and tutorials use the same
+orbits, so examples can be compared across them. The definitions don't
+change; a new orbit gets a new name. :data:`tellurion.SAMPLE_ORBITS`
+describes each one:
+
+.. jupyter-execute::
+
+    import tellurion as tell
+
+    for name, description in tell.SAMPLE_ORBITS.items():
+        print(f"{name:6} {description}")
+
+.. jupyter-execute::
+
+    leo2 = tell.sample_orbit("leo2")
+    leo2.elements.to_dict()
+
+Each call returns a new element set, which converts to a state and propagates
+like any other::
+
+    pvt = tell.pvt(tell.sample_orbit("ell2"))
+
 API Reference
 =============
 
@@ -499,13 +615,19 @@ Constructors
 
 .. autofunction:: tellurion.circular
 
+Sample Orbits
+-------------
+
+.. autofunction:: tellurion.sample_orbit
+
+.. autodata:: tellurion.SAMPLE_ORBITS
+   :no-value:
+
 Helpers
 -------
 
 .. autofunction:: tellurion.abstime
    :no-index:
-
-.. autofunction:: tellurion.allplane
 
 .. autofunction:: tellurion.elementval
 

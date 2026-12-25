@@ -37,6 +37,13 @@ Creating a position-velocity state from Cartesian coordinates::
     print(pvt.cartesian)
     print(pvt.time)
 
+Times can be in any Astropy time scale (UTC, TT, TDB, TAI, ...): a state
+keeps the scale it was given, and Tellurion passes the instant to Orekit
+to the nanosecond, whatever the scale. Strings, naive
+``datetime`` and ``numpy.datetime64`` values given to
+:func:`tellurion.abstime` are read as UTC; a timezone-aware ``datetime`` is
+converted to UTC.
+
 Working with Multiple Epochs
 -----------------------------
 
@@ -111,6 +118,8 @@ The reference identifier is descriptive metadata, not the reference
 spacecraft trajectory; transformations to or from a local orbital frame
 still require that reference state.
 
+.. _oem-files:
+
 Reading CCSDS OEM files
 -----------------------
 
@@ -118,7 +127,10 @@ The optional ``oem`` dependency reads CCSDS Orbital Ephemeris Message files
 in KVN or XML format. Install it with ``pip install "tellurion[oem]"``; the
 dependency is imported only when :func:`tellurion.oempvt` is called. OEM
 segment ``CENTER_NAME`` and ``REF_FRAME`` metadata become the PVT's frame
-descriptor. OEM state units (km and km/s) are retained::
+descriptor. OEM state units (km and km/s) are retained. Epochs keep the
+file's ``TIME_SYSTEM`` (UTC, TT, TDB, TAI, ...); GPS epochs are converted to
+TAI, and a time system Astropy doesn't have, such as MET, raises
+``ValueError``::
 
     pvt = tell.oempvt("trajectory.oem")
     print(pvt.frame)
@@ -130,6 +142,8 @@ custom frame descriptor, so reading does not depend on Orekit supporting that
 frame. An unknown descriptor cannot necessarily be transformed by
 :func:`tellurion.transform_pvt`.
 
+.. _horizons-queries:
+
 Querying JPL Horizons
 ---------------------
 
@@ -138,7 +152,8 @@ from JPL Horizons. Install it with ``pip install "tellurion[horizons]"``.
 The returned PVT uses km and km/s, and its ``frame`` records the requested
 center and reference plane. Horizons vector epochs are TDB; ``start_time`` and ``stop_time`` accept
 anything :func:`tellurion.abstime` does and are sent as ISO 8601 TDB, and the
-returned times display in ISO 8601::
+returned times display in ISO 8601. Epochs are read from Horizons' calendar
+dates (printed to 0.1 ms), so regular steps come out exact::
 
     pvt = tell.horizons(
         target_id="-1024",
@@ -160,10 +175,12 @@ its origin is Earth and its axes are ICRF-aligned.
 Orekit Frame Resolution and Transformation
 ------------------------------------------
 
-Tellurion resolves Earth-centered GCRF and EME2000 and solar-system-barycentric ICRF
-descriptors to Orekit frames. A PVT with a supported descriptor can be
-transformed at its epoch, including the frame-origin translation and its
-contribution to velocity. In Orekit, GCRF and ICRF have aligned axes but
+Tellurion resolves Earth-centered GCRF and EME2000, the Earth-fixed ITRF,
+solar-system-barycentric ICRF, and the Moon-centered frames below. It also
+resolves the Earth-centered TEME, true-of-date ``TOD`` and mean-of-date ``MOD``
+frames (IERS 2010 conventions), which OEM files and SGP4 users may need. A PVT
+with a supported descriptor can be transformed at its epoch, including the frame-origin translation, axis
+rotation, and their contributions to velocity. In Orekit, GCRF and ICRF have aligned axes but
 different origins; GCRF and EME2000 share Earth's center but differ by a
 small frame-bias rotation. Merely changing a descriptor does not transform
 coordinates::
@@ -174,19 +191,127 @@ coordinates::
         "ICRF",
     )
     earth_state = tell.pvtcart(state, time, frame=earth_eme2000)
-    barycentric_state = tell.transform_pvt(earth_state, barycentric_icrf)
-    earth_state_again = tell.transform_pvt(barycentric_state, earth_eme2000)
+    barycentric_state = earth_state.transform_to(barycentric_icrf)
+    earth_state_again = tell.transform_state(barycentric_state, earth_eme2000)
+
+Both interfaces also accept a ``PositionT`` and return a position without
+inventing a velocity. For a ``PositionVelocityT``, the full state is
+transformed. ``transform_pvt`` remains available for PVTs.
+
+.. _earth-fixed-frame:
+
+The Earth-fixed (ECEF) frame rotates with the Earth::
+
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    earth_fixed_state = earth_state.transform_to(itrf)
+
+It resolves to Orekit's ITRF under IERS 2010 conventions, the same
+terrestrial frame used by the force environment's Earth model. ``"ITRS"`` is
+accepted as an alias. A named realization, such as ``"ITRF2014"`` or
+``"ITRF-93"`` from an OEM ``REF_FRAME``, resolves to Orekit's frame for that
+realization. Realizations differ by up to a few decimeters: in 2026, ITRF-93
+is about 13 cm from the default ITRF. The ``BODY_FIXED`` kind is required;
+an ``ITRF`` descriptor of another kind is rejected. A velocity transformed to
+ITRF is
+relative to the rotating Earth, so it differs from the inertial velocity even
+for the same position. See :ref:`prop-earth-fixed` for propagated
+trajectories and ground tracks.
+
+The Moon-centered frames are::
+
+    moon_icrf = tell.FrameDescriptor("Moon", "ICRF")
+    moon_equator = tell.FrameDescriptor(
+        "Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM)
+    moon_fixed = tell.FrameDescriptor(
+        "Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
+    lunar_state = tell.transform_pvt(barycentric_state, moon_equator)
+
+``moon_icrf`` has fixed ICRF-aligned axes and a translating lunar origin.
+``moon_equator`` is Orekit's Moon/inertial frame: its Z axis follows the
+IAU lunar pole, and X follows the normalized cross product of the ICRF Z
+axis and that pole. ICRF Z is close to, but differs by frame bias from, the
+Earth mean pole of J2000 used in the JPL IAU-node-of-epoch definition; neither
+is the instantaneous terrestrial rotation axis.
+The lunar pole and node vary with time, including the approximately 18.6-year
+term, so this frame is not strictly inertial even though Orekit labels it
+pseudo-inertial. ``CUSTOM`` makes that distinction explicit. ``moon_fixed``
+is Orekit's IAU Moon body-oriented frame. Its orientation is not necessarily
+the principal-axis or mean-Earth frame of a particular gravity dataset.
+Moon-centered Horizons states with ``refplane="earth"`` have the equivalent
+``ICRF/Earth-equator`` descriptor and resolve to ``moon_icrf``.
 
 Use :func:`~tellurion.resolve_orekit_frame` to resolve a descriptor directly.
-Unsupported origins, axes, and non-inertial frame kinds are rejected rather
-than inferred. Orekit and its data must be initialized before either helper
-is used.
+Unsupported origins, axes and frame kinds are rejected rather than inferred.
+States that Tellurion computes with Orekit, such as propagated, relative,
+Lambert and station states, are tagged with the frame they were computed in.
+Orekit ephemerides are required for Moon-origin transformations. Frame
+support does not yet enable lunar central-body propagation or lunar orbital
+element conversion; Earth-orbit helpers reject states with mismatched frames.
 
 Coordinate Systems
 ==================
 
 The module supports automatic conversion between Cartesian and spherical
 coordinates. Conversions are performed lazily - only when accessed.
+
+.. _geodetic-coordinates:
+
+Geodetic Coordinates
+--------------------
+
+Geodetic latitude, longitude and altitude (LLA) are another way to write an
+Earth-fixed (ITRF) position, relative to a reference ellipsoid. They apply
+equally to a satellite (see :ref:`prop-earth-fixed`) and to a ground
+station (see :ref:`ground-stations`).
+
+:func:`tellurion.lla` creates a structured quantity containing geodetic
+``latitude``, ``longitude`` and ``altitude`` (height above the ellipsoid).
+It is not a spherical radius or height above mean sea level (orthometric
+height). A :class:`~tellurion.Station` reads the ``altitude`` field as
+orthometric height by default; see :ref:`station-height` and
+:func:`tellurion.geoid_height` for converting between the two. Values must
+have angular and length units and may be scalars or broadcastable arrays.
+The quantity has no frame, epoch or ellipsoid of its own.
+
+Geodetic ``latitude`` and ``longitude`` are not the same as the spherical
+angles ``lat`` and ``lon`` of an Earth-fixed state's ``.spherical``
+coordinates. Those are geocentric, measured from the Earth's center; geodetic
+latitude is the angle of the ellipsoid normal, and differs from geocentric
+latitude by up to 0.19° at mid-latitudes. The longer names are reserved for
+geodetic coordinates. See :ref:`spherical-coordinates`.
+
+:func:`tellurion.geodetic_to_earth_fixed` and
+:func:`tellurion.earth_fixed_to_geodetic` convert between LLA and Earth-fixed
+Cartesian coordinates::
+
+    coordinates = tell.lla(38*u.deg, -77*u.deg, 13*u.m)
+    xyz = tell.geodetic_to_earth_fixed(coordinates, earth_model="wgs84")
+    recovered = tell.earth_fixed_to_geodetic(xyz, earth_model="wgs84")
+
+``earth_fixed_to_geodetic`` also accepts a ``PositionT`` or
+``PositionVelocityT``, scalar or series. A state tagged with the
+:ref:`Earth-fixed frame <earth-fixed-frame>` is converted directly; a state
+in any other supported frame (EME2000, GCRF, barycentric or lunar) is first
+transformed to ITRF at its own epochs, which uses Orekit. An untagged state
+is rejected, because its frame is unknown. A raw length Quantity of shape
+``(..., 3)`` is taken to be Earth-fixed already; it cannot be transformed,
+having no frame or epoch. No datum transformation is performed.
+
+The ``earth_model`` keyword names the reference ellipsoid, ``"iers2010"``
+(default) or ``"wgs84"``, exactly as for ``ForceEnvironment``; see
+:ref:`earth-model`. It is not taken from a force environment or inferred
+from the position or its frame, so to match a propagation that used a
+non-default model, pass ``earth_model=env.earth_model``. The same point has
+different geodetic coordinates on different ellipsoids. ERFA performs the
+ellipsoid conversion, using the same equatorial radius and flattening as
+Tellurion's Orekit Earth model; the Orekit JVM is started only to transform
+a state that is not already Earth-fixed.
+
+.. autofunction:: tellurion.lla
+
+.. autofunction:: tellurion.geodetic_to_earth_fixed
+
+.. autofunction:: tellurion.earth_fixed_to_geodetic
 
 Cartesian Coordinates
 ---------------------
@@ -195,21 +320,66 @@ Position: :math:`(x, y, z)` in meters
 
 Velocity: :math:`(v_x, v_y, v_z)` in meters/second
 
+.. _spherical-coordinates:
+
 Spherical Coordinates
 ---------------------
 
-Position uses right ascension, declination, and distance:
+``state.spherical`` gives a state's position as two angles and a distance in
+its own frame, and for a ``PositionVelocityT`` also their time derivatives.
+It is a coordinate representation only: no frame is changed or inferred. The
+angles' names depend on the kind of frame the state is tagged with, because
+right ascension and declination only make sense in an inertial frame:
 
-* **Right ascension** (rtasc): :math:`\alpha`
-* **Declination** (decl): :math:`\delta`
-* **Distance**: :math:`r`
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 45
 
-Velocity uses time derivatives of spherical coordinates.
+   * - Frame
+     - Angle fields
+     - Meaning
+   * - Inertial (EME2000, GCRF, ICRF), or untagged
+     - ``rtasc``, ``decl``
+     - Right ascension :math:`\alpha` and declination :math:`\delta`
+   * - Earth-fixed (ITRF), local orbital (LVLH, NTW), custom
+     - ``lon``, ``lat``
+     - Spherical longitude and latitude, measured from the frame's origin
 
-.. warning::
-   Spherical coordinate conversion is currently experimental. The round-trip
-   conversion (Cartesian → Spherical → Cartesian) may have numerical precision
-   limitations.
+The distance is always ``distance`` (:math:`r`). With velocity, the time
+derivatives add the suffix ``_r``: ``rtasc_r``, ``decl_r`` and ``distance_r``
+in an inertial frame, or ``lon_r``, ``lat_r`` and ``distance_r`` otherwise.
+The angular rates are rates of change of the angles, not velocity components;
+``distance_r`` is the radial speed. :func:`tellurion.spherical_angle_names`
+returns the angle names for a frame.
+
+.. important::
+   In the Earth-fixed frame, ``lon`` and ``lat`` are **geocentric** spherical
+   angles, measured at the Earth's center. They are not the geodetic
+   ``longitude`` and ``latitude`` given by :func:`tellurion.lla` and
+   :func:`tellurion.earth_fixed_to_geodetic`, which are measured from the
+   reference ellipsoid (geodetic latitude is the angle of the ellipsoid normal,
+   and differs from geocentric latitude by up to 0.19° at mid-latitudes). The
+   short names are always spherical and the long names always geodetic. See
+   :ref:`geodetic-coordinates`.
+
+Angles are returned in degrees, with ``rtasc``/``lon`` in [0°, 360°) and
+``decl``/``lat`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
+radial speed in km/s (see :ref:`units`). A state can also be created from
+spherical coordinates in any units, and its ``.cartesian`` is computed when
+first used::
+
+    pvt = tell.pvtcart(states, None)          # untagged: rtasc, decl
+    sph = pvt.spherical
+    same = tell.PositionVelocityT(time=pvt.time, spherical=sph)
+    same.cartesian                            # agrees with pvt.cartesian
+
+The field names given must suit the frame passed with them, or
+:class:`ValueError` is raised. If a state's ``frame`` is changed afterwards,
+``.spherical`` is recomputed with the new names. At zero distance the angles
+are zero, and at the poles longitude and its rate are undefined; positions
+there still convert correctly.
+
+.. autofunction:: tellurion.spherical_angle_names
 
 .. _ephemeris:
 
@@ -239,6 +409,12 @@ AstroPy TimeSeries and Table Row objects have a ``.pvt()`` method added::
 
     # From a single row
     single_state = ts[0].pvt()
+
+An ephemeris table records the states' frame descriptor in
+``ts.meta["frame"]`` (``None`` for untagged states), and ``.pvt()`` on the
+table, a row or a slice tags the states with it. The frame survives copying,
+slicing, :func:`~tellurion.fromtime` and HDF5 saving. A table built by hand,
+without that entry, gives untagged states.
 
 .. note::
    The ``.pvt()`` method is automatically added to :class:`~astropy.timeseries.TimeSeries`
@@ -278,6 +454,9 @@ Combine data from multiple sources::
     # Merge and sort by time (returns new object)
     pvt_combined = pvt1.merge(pvt2)
 
+All the objects must be of the same type and frame, and either all have
+times or none do.
+
 Time Ordering
 -------------
 
@@ -286,18 +465,66 @@ Sort ephemerides by time::
     # If data is out of order
     pvt_ordered = pvt.timeorder()
 
+The sort is stable: states with equal times keep their order.
+
+Times and states
+----------------
+
+A single state has a scalar time, and a series has one time per state.
+Anything else, such as two times for three states, raises ``ValueError``.
+A state may also have no time (``time=None``); its length and indexing then
+come from the coordinates.
+
+.. _aux-attributes:
+
+Auxiliary attributes
+--------------------
+
+``aux`` holds discrete attributes of each state, such as the event labels
+added by propagation (see :ref:`event`). It is a dict. For a series,
+each value is a NumPy array with one entry per state, indexed like ``time``.
+For a single state, each value is one entry::
+
+    result = tell.propagate(gen, times, output="pvt")
+    result.aux["eclipse"]          # array(['s', 'p', 'u', ...])
+    result[0].aux["eclipse"]       # 's'
+    result[1:3].aux["eclipse"]     # array(['p', 'u'])
+
+Slicing, sorting and concatenation keep each label with its state. When
+concatenated objects don't all have a key, the missing entries are empty
+strings. Assigning a dict to ``aux`` checks that each value has one entry per
+state. A string is rejected for a series: in Tellurion 0.1, labels were stored
+as one space-separated string, so code that called
+``aux["eclipse"].split()`` should drop the ``.split()``.
+
+Comparing states
+----------------
+
+``==`` compares type, times, frame, coordinates (exactly, in SI units) and
+``aux``, and returns a single ``True`` or ``False``, for a single state or a
+series. ``pvt == pvt.copy()`` is ``True``. A cached spherical form is not
+compared. State objects are mutable, so they are not hashable, and can't be
+used as set members or dict keys.
+
 Array Conversion
 ================
 
-Convert to/from numpy arrays::
+Convert to/from numpy arrays. ``to_array`` and ``pvtcart`` have matching
+defaults (km, km/s, and the time as a UTC MJD), so an array reads back
+unchanged::
 
-    # To array (SI units: meters, m/s, MJD)
     arr = pvt.to_array()
     # Shape: (N, 7) for position+velocity+time
     # Or: (N, 4) for position+time only
-
-    # From array
     pvt_new = tell.pvtcart(arr, None)
+
+The array records neither its units nor its time scale. To use others,
+pass the same choices both ways::
+
+    arr = pvt.to_array(specunits=tell.siunits, time_scale="tt")   # m, m/s, TT
+    pvt_new = tell.pvtcart(arr, None, tell.siunits, time_scale="tt")
+
+The frame and auxiliary attributes are not stored in the array.
 
 Example creating and plotting states
 ====================================
@@ -370,16 +597,22 @@ series) of relative states of the secondary to the primary.
 * :func:`tellurion.ntw` — NTW relative frame
 
 The inverse functions convert the relative state(s) and the reference
-state(s) to the inertial state(s) of the secondary. The result inherits
-the frame descriptor of a PVT reference; if the reference has no descriptor
-or is an Orekit state, the result's frame is unspecified.
+state(s) to the inertial state(s) of the secondary. The result is in the
+reference's inertial frame and tagged with it; a reference without a
+descriptor is in the force environment's frame, EME2000 by default. Each
+inverse checks that its input is in its own local axes: passing the output of
+:func:`tellurion.ntw` to :func:`tellurion.inv_lvlh`, or an inertial state to
+either, raises ``ValueError``.
 
 * :func:`tellurion.inv_lvlh` — inverse LVLH/RSW transform (relative -> inertial)
 * :func:`tellurion.inv_ntw` — inverse NTW transform (relative -> inertial)
 
-These functions work with single states or aligned ephemerides; that
-is, the times must match between secondary and reference states, and
-have the same length. The functions have common arguments.
+These functions work with single states or aligned ephemerides: the
+secondary and reference must have one state each at the same epochs.
+Different lengths or epochs raise ``ValueError``, as does a single
+reference state with a series, since the frame moves with the reference.
+Propagate the reference to the secondary's times first. The functions have
+common arguments.
 
 * ``relsc`` is the secondary state (or series).
 * ``refsc`` is the reference or primary inertial state (or series) that

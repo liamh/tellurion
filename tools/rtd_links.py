@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Replace MyST/Sphinx Python roles in notebooks with Read the Docs links.
+"""Replace MyST/Sphinx roles in notebooks with Read the Docs links.
+
+Python roles such as {py:func} become links to the API pages listed in the
+docs' objects.inv; {doc} roles, which link one tutorial to another, become
+links to the pages they name.
 
 Usage: python tools/rtd_links.py docs/source/tutorials/*.ipynb
 """
@@ -10,8 +14,12 @@ import urllib.error
 import urllib.request
 import zlib
 
-DOCS_BASE = "https://tellurion.readthedocs.io/en/latest"
+# The Colab notebooks are built from production, so link to its docs
+DOCS_BASE = "https://tellurion.readthedocs.io/en/production"
 ROLE_RE = re.compile(r"\{(?:py:)?(class|meth|func|attr|mod|exc|data)\}`(~?)([^`]+)`")
+# {doc}`Text <target>` or {doc}`target`; a relative target is a tutorial in
+# docs/source/tutorials, an absolute one (/prop) is relative to docs/source
+DOC_RE = re.compile(r"\{doc\}`(?:([^`<]*?)\s*<([^`>]+)>|([^`<>]+))`")
 INV_LINE = re.compile(r"(.+?)\s+(\S+)\s+(-?\d+)\s+(\S*)\s+(.*)")
 HEADERS = {
     # The default Python-urllib User-Agent is often rejected with 403.
@@ -69,13 +77,23 @@ def make_replacer(inv, missing):
     return repl
 
 
+def doc_links(text, base=DOCS_BASE):
+    """Replace {doc} roles in text with Markdown links to pages under base."""
+    def repl(m):
+        label, target = (m.group(1), m.group(2)) if m.group(2) else (None, m.group(3))
+        target = target.strip()
+        path = target[1:] if target.startswith("/") else f"tutorials/{target}"
+        return f"[{label or target}]({base}/{path}.html)"
+    return DOC_RE.sub(repl, text)
+
+
 def main(paths):
     inv = load_inventory(DOCS_BASE)
     print(f"Loaded {len(inv)} Python objects from {DOCS_BASE}/objects.inv")
     missing = set()
     for path in paths:
         text = open(path, encoding="utf-8").read()
-        new = ROLE_RE.sub(make_replacer(inv, missing), text)
+        new = doc_links(ROLE_RE.sub(make_replacer(inv, missing), text))
         if new != text:
             open(path, "w", encoding="utf-8").write(new)
             print(f"updated: {path}")

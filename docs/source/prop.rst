@@ -62,10 +62,10 @@ instead; direct mode has no reusable trajectory and another one-step call
 must propagate again.
 
 Times may be absolute or relative to the initial epoch (or to ``reftime`` if
-given). For Earth-orbit propagators, supply a scalar or a nonempty
-one-dimensional, nondecreasing sequence at or after the initial epoch.
-Multibody also supports monotonic backwards propagation; see :ref:`multibody`.
-By default, scalar requests exclude the initial
+given). Supply a scalar or a nonempty one-dimensional sequence on one side
+of the initial epoch: nondecreasing and at or after it, or nonincreasing and
+at or before it to propagate backward. This applies to every propagator,
+including multibody. By default, scalar requests exclude the initial
 state and sequence requests include it. Pass ``include_init=True`` or
 ``False`` to override this; ``True`` prepends the initial epoch unless it is
 already the first requested time. A scalar request with ``include_init=False``
@@ -76,8 +76,9 @@ The Earth-orbit propagators interpret initial Cartesian coordinates in their
 propagator frame; a supplied frame descriptor must match that frame. SGP4
 uses a scalar SGP4 mean element set as input and transforms its TEME states
 and event transition positions to the force environment's celestial frame.
-The output frame is available as ``result.frame``, including when the samples
-are an ephemeris table.
+The output frame is available as ``result.frame``. An ephemeris table records
+it too, in ``table.meta["frame"]``, and states taken from the table with
+``.pvt()`` are tagged with it.
 
 For example, select DSST or Brouwer-Lyddane with an explicit state type::
 
@@ -95,6 +96,9 @@ For SGP4, supply a scalar ``MeanElementSetT`` obtained from
     iss = tell.spacetrack_latest(25544, stclient=stclient)[25544]
     sgp4 = tell.propagate(iss, [5, 10]*u.min, mode='ephemeris', output='pvt')
     later = sgp4.trajectory.at(7*u.min).states
+
+See :doc:`tutorials/sgp4` for why SGP4's mean elements aren't osculating ones
+and how to start another propagator from an element set.
 
 In direct and ephemeris modes, ``result.states`` contains reached requested
 samples, or ``None`` if none were reached. If the altitude detector stops
@@ -202,7 +206,7 @@ to the first queried time, even for out-of-order queries. No new events are
 detected by querying; event labels are evaluated
 for the queried states and transition records remain in ``result.events``.
 The requested sample times used in the original call must still be
-nondecreasing, even though later queries may be in any order.
+monotonic, even though later queries may be in any order.
 
 **When to prefer ephemeris mode:** Use it when you need states or derivatives
 at additional times after the run, especially for repeated or out-of-order
@@ -220,6 +224,13 @@ ephemeris mode retains both physical and mean trajectories.
 
 Requesting Derivatives
 ----------------------
+
+For the Cartesian state :math:`x = [r, v]`, the state-transition matrix
+is :math:`\Phi(t,t_0) = \partial x(t)/\partial x(t_0)`. It estimates the
+effect of a small change in the initial state:
+:math:`\delta x(t) \approx \Phi(t,t_0)\,\delta x(t_0)`. Orekit starts the
+matrix at the identity and computes it along the nominal trajectory. Every
+sampled matrix is relative to the initial epoch, not the previous sample.
 
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
 matrices for Keplerian, numerical, Brouwer-Lyddane, or multibody propagation.
@@ -247,6 +258,55 @@ the fixed stop epoch; they do not include event-time sensitivity. If neither
 STM nor parameter derivatives are requested, these values are ``None``; if
 only one is selected, the other matrix field is ``None``.
 
+The following table applies to **one-step** propagation. Parameter-Jacobian
+support, where available, applies to all three modes.
+
+.. list-table:: One-step derivative support
+   :header-rows: 1
+   :widths: 23 14 14 14 35
+
+   * - Propagator
+     - Direct STM
+     - Callback STM
+     - Ephemeris STM
+     - Parameter Jacobian
+   * - Keplerian
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - Numerical
+     - Yes
+     - Yes
+     - Yes
+     - Selected drag parameters
+   * - Brouwer-Lyddane
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - Multibody
+     - Yes
+     - Yes
+     - Yes
+     - No
+   * - DSST
+     - No
+     - No
+     - No
+     - No
+   * - SGP4
+     - No
+     - No
+     - No
+     - No
+
+In direct mode, derivatives are returned for reached samples; callback mode
+delivers them to the callback without retaining the series. Ephemeris mode
+returns derivatives for reached samples and permits later bounded queries.
+The two-step workflow instead exposes final derivatives on the prepared
+generator; see :ref:`prop-two-step-stm`.
+
 One-step DSST and SGP4 reject STM and selected drag-parameter Jacobian
 requests. DSST's currently exposed matrices have not produced reliable
 osculating Cartesian sensitivities in finite-difference checks, and SGP4's
@@ -266,8 +326,37 @@ their units are the state component's SI unit divided by the parameter's
 unit. Only selected drag parameters are supported by this one-step interface.
 These are osculating-state derivatives.
 
+See :doc:`tutorials/state_transition_matrix` for an STM sensitivity check,
+the STM in LVLH coordinates compared with the Clohessy–Wiltshire solution,
+and a covariance transport example, and
+:doc:`tutorials/force_model_sensitivity` for the STM with J2, a checked
+drag-coefficient Jacobian, and an augmented covariance.
+
 Two-Step Propagation
 --------------------
+
+Why use two steps?
+~~~~~~~~~~~~~~~~~~
+
+The two-step API separates preparing a trajectory from sampling it. Call
+:func:`tellurion.prepare` once to configure and propagate over a fixed time
+span, then call :func:`tellurion.propagate` on the returned generator to
+sample that prepared trajectory at one or more sets of times. This is useful
+when the propagation setup is reused for different sample requests, and
+preserves Tellurion's original prepare-then-propagate workflow.
+
+For new code, the one-step API is often simpler: pass an initial state and
+requested times to :func:`tellurion.propagate`. Choose ``mode='direct'`` when
+the requested samples are known and no later trajectory queries are needed,
+``mode='callback'`` to process samples without retaining the series, or
+``mode='ephemeris'`` when you need to query the trajectory later. One-step
+ephemeris mode offers reusable bounded queries without a separate preparation
+call. The two-step API remains useful when you want to prepare once and sample
+the resulting trajectory repeatedly.
+
+The two-step API also has different defaults: it includes the initial state
+when propagating, even for scalar time requests. See
+:ref:`propagation` for the one-step ``include_init`` rules.
 
 Basic Usage
 -----------
@@ -309,6 +398,33 @@ initial state type and force environment::
                       forceenv=tell.setgravity(20, 20))
     gen = tell.prepare(initstate, proptime, propagator='numerical',
                       forceenv=tell.setgravity(20, 20))
+
+Each propagator needs a suitable force environment; other combinations
+raise `ValueError`:
+
+* Keplerian uses only Earth's GM, so any Earth environment works,
+  including ``kepleranalytic()``.
+* Brouwer-Lyddane uses the zonal harmonics :math:`J_2` to :math:`J_5`, so
+  it needs a gravity field of degree 5 or more, e.g. ``setgravity(5, 0)``.
+* Numerical and DSST need a gravity field from ``setgravity()``;
+  ``kepleranalytic()`` has none. ``setgravity(0, 0)`` gives point-mass
+  gravity.
+
+The initial state can be a :class:`~tellurion.PositionVelocityT` or an
+element set (Keplerian, equinoctial or circular), including circular and
+equatorial orbits; SGP4 needs a :class:`~tellurion.MeanElementSetT`.
+
+``proptime`` sets the end of the prepared propagation. It is read by
+:func:`~tellurion.abstime` relative to the initial epoch, like the times
+given to :func:`~tellurion.propagate`: a duration (negative to propagate
+backward), including a number of seconds or a string such as
+``'1d 2hr'``, or an absolute time::
+
+    gen = tell.prepare(initstate, 6*u.hour)
+    gen = tell.prepare(initstate, '2025-01-01T06:00:00')
+
+Numerical and DSST ``prepare`` need a nonzero span; one-step
+:func:`~tellurion.propagate` accepts a zero span with every propagator.
 
 .. _prop-numerical-controls:
 
@@ -355,11 +471,17 @@ numerical, DSST and Brouwer-Lyddane runs.
      - 500
      - Brouwer-Lyddane
      - Maximum iterations allowed for each mean-element conversion.
+   * - ``mean_conversion_damping``
+     - ``None``
+     - Brouwer-Lyddane
+     - Fraction of each correction applied in the conversion, in (0, 1].
+       ``None`` tries 1 (undamped), then 0.5 if that does not converge.
 
 The four integration controls must be finite, positive scalar Astropy
 quantities with time or length units as appropriate, and
 ``min_step <= initial_step <= max_step``. The conversion tolerance must be
-a finite positive number and the iteration limit a positive integer.
+a finite positive number, the iteration limit a positive integer, and the
+damping ``None`` or a number in (0, 1].
 Quantities are stored in seconds or meters. Options are immutable; create a
 new object to change them.
 
@@ -475,16 +597,80 @@ convergence at the expense of conversion precision.
 
 Start with the defaults. If conversion fails, examine the orbit and model
 assumptions as well as the iteration limit; do not assume that increasing
-the limit fixes every failure. If changing either control, compare the
-resulting mean elements and corresponding propagated states at relevant
-epochs with a tighter, converged run. Mean elements are model-specific.
+the limit fixes every failure. For near-circular orbits, see
+`Near-circular orbits`_ below, which also covers the damping. If changing
+any control, compare the resulting mean elements and corresponding
+propagated states at relevant epochs with a tighter, converged run. Mean
+elements are model-specific.
+
+To see how closely a conversion converged, propagate to the initial epoch
+and compare with the initial state; a fully converged mean orbit reproduces
+it. In tests on low Earth orbits, the default tolerance of 1e-5 left
+position differences of 15 to 50 m (up to 100 m with damping 0.25), 1e-8
+a few centimeters, and 1e-10 under a millimeter, with no noticeable change
+in run time::
+
+    check = tell.propagate(initstate, 0*u.s, propagator='brouwer-lyddane',
+                           forceenv=tell.setgravity(5, 0),
+                           integrator_options=options, output='pvt')
+    offset = check.final_state.position_vector - initstate.position_vector
+
+Near-circular orbits
+~~~~~~~~~~~~~~~~~~~~
+
+Orekit converts to mean elements by fixed-point iteration: it adjusts the
+mean elements by the difference between the osculating elements they give
+and the target. For some near-circular orbits, with osculating eccentricity
+of about 0.001 to 0.002 in low Earth orbit, J2's short-period change in
+eccentricity is as large as the eccentricity itself. The undamped iteration
+then cycles between two eccentricities instead of converging. Applying only
+part of each correction, ``mean_conversion_damping``, often converges, to a
+mean orbit that reproduces the osculating one. By default Tellurion tries
+the undamped conversion and then damping 0.5. If neither converges, it
+raises `ValueError`.
+
+If the conversion fails, try in this order:
+
+1. Raise ``mean_conversion_max_iterations``, for example to 2000. With the
+   default damping, this converged for some orbits that failed at 500.
+2. Set a fixed, smaller damping, such as 0.25. Each iteration then corrects
+   less, so it needs more iterations and stops further from the solution
+   at a given tolerance; tighten ``mean_conversion_tolerance`` too, for
+   example to 1e-10. This helps in some cases, but in tests it also failed
+   for an orbit that the default damping converged.
+3. Check the result as described above, by propagating to the initial
+   epoch.
+4. Otherwise use the numerical or DSST propagator. Some states, such as
+   e = 0.0015 at 28.5° inclination in a 540 km orbit, have no
+   Brouwer-Lyddane mean orbit that any damping from 1 to 0.05 finds.
+
+For example::
+
+    options = tell.IntegratorOptions(
+        mean_conversion_max_iterations=2000,
+        mean_conversion_damping=0.25,
+        mean_conversion_tolerance=1e-10,
+    )
+    gen = tell.prepare(initstate, 1*u.day, propagator='brouwer-lyddane',
+                       forceenv=tell.setgravity(5, 0),
+                       integrator_options=options)
+
+This advice comes from tests on about 30 low Earth orbits; it describes
+what tends to help, not what is guaranteed to.
+
+A state transition matrix needs one more conversion, inside Orekit's STM
+computation. It is undamped, with Orekit's own tolerance (1e-13) and
+iteration limit (200), which Tellurion cannot change. When it would not
+converge, requesting ``'stm'`` raises `ValueError` before propagation, even
+if the propagation itself succeeds with damping.
 
 Unsupported options
 ~~~~~~~~~~~~~~~~~~~
 
-Non-default conversion controls are rejected for numerical and DSST runs;
-non-default integration controls are rejected for Brouwer-Lyddane. With
-``propagator='auto'``, this check applies to the selected propagator. Passing
+Non-default conversion controls, including damping, are rejected for
+numerical and DSST runs; non-default integration controls are rejected for
+Brouwer-Lyddane. With ``propagator='auto'``, this check applies to the
+selected propagator. Passing
 any ``IntegratorOptions`` to Keplerian or SGP4 is rejected, even if it
 contains only defaults. Multibody propagation uses separate tolerance and
 step arguments; these options do not apply to it.
@@ -536,8 +722,10 @@ and equatorial orbits.
 **Characteristics:**
 
 * Faster than numerical integration
-* Accounts for :math:`J_2` through :math:`J_5` zonal harmonic perturbations
-* Uses osculating-to-mean element conversion
+* Accounts for :math:`J_2` through :math:`J_5` zonal harmonic perturbations,
+  so it needs a gravity field of degree 5 or more
+* Uses osculating-to-mean element conversion, which can fail for some
+  near-circular orbits; see `Near-circular orbits`_
 * Much more accurate than Keplerian for perturbed orbits
 * Robust handling of singular coordinate cases
 
@@ -582,9 +770,7 @@ DSST (Semi-Analytical)
 
 Semi-analytical propagator using Draper Semi-analytical Satellite
 Theory.  Combines numerical integration with perturbation averaging
-for efficient long-term propagation with full gravity model. Note: the
-DSST model will sometimes crash; the location of this error has not
-been determined.
+for efficient long-term propagation with full gravity model.
 
 **When to use:**
 
@@ -758,17 +944,15 @@ attributes cannot be assigned. Do not mutate objects obtained through legacy
 keys: propagation builds fresh objects from the typed configuration. Prefer
 the typed attributes for new code.
 
-``earth_model`` selects the Earth reference ellipsoid used for ground
-locations, visibility, Earth eclipse and altitude termination. The default is
-``"iers2010"``; ``"wgs84"`` selects the WGS84 reference ellipsoid. Both use
-Orekit's IERS 2010 terrestrial frame; the setting selects a shape, not a
-datum or plate-motion transformation. The same choice applies to Earth-orbit
-and multibody propagation. It does not change the selected gravity field or
-point-mass force model. For example::
-
-    earth_env = tell.setgravity(2, 0, earth_model="wgs84")
-    multibody_env = tell.ForceEnvironment(
-        point_mass_bodies=("Sun", "Earth", "Moon"), earth_model="wgs84")
+``central_body`` defaults to ``"Earth"``. ``"Moon"`` may also be specified
+in a configuration, along with an optional nonempty ``gravity_model`` name,
+but Moon-centered propagation and explicit gravity model selection are not
+implemented yet. Resolving or propagating with either raises ``ValueError``;
+no Earth gravity model is substituted. Moon configurations cannot request
+Earth atmospheric drag or the separate barycentric ``point_mass_bodies`` mode.
+An unset ``gravity_model`` preserves the existing Earth model selection.
+For barycentric point-mass propagation, the default ``central_body`` does not
+select an attraction center; the listed bodies determine the forces.
 
 The default environment and automatic propagator selection are unchanged.
 ``kepleranalytic()`` has no configured gravity field and selects the analytic
@@ -776,10 +960,81 @@ two-body path; the default environment corresponds to ``setgravity(0, 0)``.
 For multibody propagation, configure ``point_mass_bodies`` instead; see
 :ref:`multibody`.
 
+.. _earth-model:
+
+Earth model (reference ellipsoid)
+---------------------------------
+
+The Earth's reference ellipsoid is specified in one way throughout
+Tellurion: an ``earth_model`` name, either ``"iers2010"`` (the default,
+``tell.DEFAULT_EARTH_MODEL``) or ``"wgs84"``. Letter case and surrounding
+spaces are ignored, and the name is stored in lowercase; any other value
+raises ``ValueError``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 30 22 28
+
+   * - Model
+     - Equatorial radius
+     - Flattening
+     - Source
+   * - ``"iers2010"``
+     - 6378136.6 m
+     - 1/298.25642
+     - IERS Conventions (2010)
+   * - ``"wgs84"``
+     - 6378137.0 m
+     - 1/298.257223563
+     - World Geodetic System 1984
+
+The name is given in two places:
+
+* **The force environment**, ``ForceEnvironment(earth_model=...)``, or
+  ``setgravity(..., earth_model=...)`` and ``kepleranalytic(earth_model=...)``.
+  Everything computed with that ``forceenv`` uses it: the ``altitude``,
+  ``eclipse`` and ``visibility`` events, the placement of a
+  :class:`~tellurion.Station` given in LLA, including the geoid used for an
+  orthometric station height (see :ref:`station-height`),
+  station observations, and orbital-element altitudes. It applies equally to
+  Earth-orbit and multibody propagation.
+* **The geodetic functions**,
+  :func:`~tellurion.geodetic_to_earth_fixed`,
+  :func:`~tellurion.earth_fixed_to_geodetic` and
+  :func:`~tellurion.geoid_height`, take their own ``earth_model``
+  keyword (see :ref:`geodetic-coordinates`). They do not use a force
+  environment and do not infer the model from a state or its frame.
+
+The two default to the same model. If you choose a non-default model for
+propagation, pass the environment's value to the conversion functions too, so
+that a ground track's altitude agrees with the altitude events::
+
+    env = tell.setgravity(2, 0, earth_model="wgs84")
+    result = tell.propagate(initial, times, forceenv=env, output="pvt")
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    track = tell.earth_fixed_to_geodetic(result.pvt().transform_to(itrf),
+                                         earth_model=env.earth_model)
+
+The Earth model selects a shape only. The Earth-fixed frame is always
+Orekit's ITRF under IERS 2010 conventions, and no datum or plate-motion
+transformation is applied. It does not change the gravity field or the
+point-mass force model. An Astropy ``EarthLocation`` used as a station keeps
+its Cartesian position whatever the Earth model, because Astropy has already
+converted it with its own ellipsoid (WGS84 unless another was given); see
+:ref:`astropy-sites` for a caveat about heights from ``EarthLocation.of_site``. For
+example, both of these use WGS84 for all Earth geometry::
+
+    earth_env = tell.setgravity(2, 0, earth_model="wgs84")
+    multibody_env = tell.ForceEnvironment(
+        point_mass_bodies=("Sun", "Earth", "Moon"), earth_model="wgs84")
+
 Force Model Recipes
 ===================
 
 Use these practical force-environment recipes as starting points.
+See :doc:`tutorials/numerical_propagation` for what the gravity field and
+drag do to an orbit, a propagator comparison, and choosing integrator
+tolerances.
 
 Two-Body Baseline (fastest)
 ---------------------------
@@ -921,6 +1176,21 @@ An *event* is a transition of some *discrete state* from one value to another. F
 To detect and record states and events during propagation, using the ``events`` dictionary when calling
 :func:`~tellurion.prepare`.
 
+The dictionary takes the keys ``'altitude'``, ``'eclipse'``, ``'visibility'``
+and ``'stm'``; any other key raises ``ValueError``. Missing keys take their
+defaults: for Earth propagation an altitude limit of 125 km, no eclipse or
+visibility events, and no STM. So ``{'eclipse': [True, True]}`` is enough to
+add eclipse detection to the defaults, and ``{}`` is the same as no
+dictionary.
+
+See :doc:`tutorials/events_lifetime` for eclipse transitions merged with
+samples and checked against the beta-angle formula, and for orbital lifetime
+under drag.
+
+Events are found by checking each condition at least every 10 s for
+visibility and every 60 s for eclipse and altitude. A state that lasts less
+than that, such as a visibility pass of a few seconds, can be missed.
+
 Eclipse Detection
 -----------------
 
@@ -938,12 +1208,12 @@ The ephemeris will include an ``'eclipse'`` column with status at each time:
 * ``'s'`` — full sunlight
 * ``'p'`` — penumbra (partial eclipse)
 * ``'u'`` — umbra (total eclipse)
-* Space characters separate time steps
 
-**Example:**
+The labels are also in the ``aux`` dict of a PVT result, as an array with one
+label per state (see :ref:`aux-attributes`)::
 
     result = tell.propagate(gen, times, output='pvt')
-    print(result.aux['eclipse'])  # 's p p u u p p s s'
+    print(result.aux['eclipse'])  # ['s' 'p' 'p' 'u' 'u' 'p' 'p' 's' 's']
 
 The generator's ``'sun transition'`` entry contains the times of eclipse
 transitions::
@@ -960,48 +1230,49 @@ Stop propagation if altitude drops below a threshold::
     gen = tell.prepare(initstate, proptime, events=events)
 
 Propagation will terminate when the satellite reaches the specified geodetic
-altitude above the selected Earth ellipsoid. This replaces the earlier
+altitude above the force environment's :ref:`Earth model <earth-model>`. This replaces the earlier
 spherical-Earth altitude threshold and can change event times, especially
-away from the equator.
+away from the equator. For a negative ``proptime``, propagation backward in
+time stops at the same limit. An initial state already below the limit raises
+``ValueError``, since the run would never cross it. Set ``'altitude'`` to
+``None`` (or ``False``) to propagate without a limit.
+
+If ``prepare`` stopped at the limit, the generator covers only the time up to
+the stop: :func:`~tellurion.propagate` raises ``ValueError`` for later times
+(earlier times, for a backward run). Analytical propagators (Keplerian,
+Brouwer-Lyddane, SGP4) still give states beyond ``proptime`` when there was
+no stop; numerical and DSST generators cover only the prepared span.
+
+.. _ground-station-visibility:
 
 Ground Station Visibility
 --------------------------
 
-Detect visibility from one or more Earth locations::
+Detect when a satellite is above a ground station's minimum elevation. Pass
+a sequence of :class:`~tellurion.Station` objects in ``events["visibility"]``;
+see :ref:`ground-stations` for how to define them::
 
     from astropy.coordinates import EarthLocation
     import astropy.units as u
 
-    # Define ground stations
     stations = [
-        tell.observer_location(tell.GeodeticLocation(45*u.deg, 0*u.deg), "Station 1"),
-        tell.observer_location(tell.GeodeticLocation(-45*u.deg, 180*u.deg), "Station 2"),
+        tell.Station(EarthLocation.of_site("McDonald Observatory"), "McDonald"),
+        tell.Station(tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m),
+                     "Kickapoo", minimum_elevation=30*u.deg),
     ]
 
     events = {
-        'altitude': 125.0*u.km,
+        'altitude': 125*u.km,
         'eclipse': [],
         'visibility': stations
     }
     gen = tell.prepare(initstate, proptime, events=events)
 
-``GeodeticLocation`` supplies latitude, longitude and ellipsoidal height
-directly. The values are interpreted on the selected Orekit Earth ellipsoid;
-height is not height above mean sea level. For an Astropy ``EarthLocation``,
-the default conversion preserves its Earth-fixed Cartesian coordinates and
-uses Orekit's ellipsoid to determine the geodetic point. To retain the earlier
-behavior, explicitly preserve Astropy's geodetic latitude, longitude and
-height instead::
+Station names must be unique. Transition results are indexed by station
+name, for example ``gen["visibility"]["McDonald"]``, and samples carry a
+``"McDonald visibility"`` label. See :ref:`station-visibility` for details.
 
-    astropy_location = EarthLocation.from_geodetic(-104*u.deg, 30*u.deg)
-    legacy_location = tell.EarthLocationInput(astropy_location, conversion="geodetic")
-    station = tell.observer_location(legacy_location, "Station")
-
-The two interpretations can give different physical station positions when
-Astropy and Orekit use different ellipsoids. Cartesian coordinates are
-assumed to be in Orekit's terrestrial frame; no datum or epoch transformation
-is performed. These location types and conversions also apply to Orekit-backed
-station and observation calculations.
+.. _prop-two-step-stm:
 
 State Transition Matrix (STM)
 -----------------------------
@@ -1018,28 +1289,38 @@ setting ``'stm': True`` in the ``events`` dictionary::
     gen = tell.prepare(initstate, proptime, events=events,
                        forceenv=tell.setgravity(20, 20),
                        propagator='numerical')
-    _ = tell.propagate(gen, [proptime], output='pvt')
 
-After propagation, the final STM is available in ``gen['final']``:
+``prepare`` performs propagation, and the final STM is available immediately
+in ``gen['final']``. It describes the actual final state, including an
+altitude stop:
 
 .. code-block:: python
 
     phi = gen['final']['stm']
-    print(phi.shape)  # Typically (6, 6)
+    print(phi.shape)  # (6, 6)
 
 If drag-parameter partial derivatives are enabled in the force model, the
-final parameter Jacobian is also stored in:
+final parameter Jacobian is also stored, with one column per selected
+parameter, named ``'drag coefficient'`` or ``'drag area'``. Area derivatives
+are per m².
 
 .. code-block:: python
 
     pjac = gen['final']['parameters jacobian']
+    names = gen['final']['parameter names']  # e.g. ('drag area',)
+
+Only the numerical propagator provides drag-parameter derivatives, and the
+DSST and SGP4 propagators provide no derivatives; requesting them raises
+`ValueError`.
 
 Use the STM to estimate sensitivity of final Cartesian state to small changes
-in the initial Cartesian state. The two-step output shown here provides final
-derivatives only; for derivatives at requested times in the one-step
-workflows, see :ref:`prop-one-step-derivatives`.
+in the initial Cartesian state. Later calls to ``propagate(gen, ...)`` sample
+the prepared trajectory; they do not replace this matrix with sampled STMs.
+The two-step output shown here provides final derivatives only; for derivatives
+at requested times in the one-step workflows, see
+:ref:`prop-one-step-derivatives`.
 
-See :doc:`tutorials/stm1` for a step-by-step STM workflow.
+See :doc:`tutorials/state_transition_matrix` for a step-by-step STM workflow.
 
 Propagation Output
 ==================
@@ -1074,6 +1355,9 @@ do not represent an instantaneous spacecraft position. Choose osculating
 output when comparing with a numerical trajectory. Brouwer-Lyddane mean
 output is computed by converting each osculating result and may fail if the
 mean-element conversion does not converge.
+
+See :doc:`tutorials/mean_osculating` for plotted mean and osculating
+elements, the difference between theories, and a failed conversion.
 
 This option does not change the interpretation of the initial state.
 Eclipse, visibility and altitude events, their transition states, and event
@@ -1114,6 +1398,62 @@ Native :class:`~tellurion.PositionVelocityT` object with methods for coordinate 
     print(pvt.cartesian)
     print(pvt.spherical)
     kep = pvt.kepler()
+
+.. _prop-earth-fixed:
+
+Earth-Fixed (ECEF) States and Ground Track
+------------------------------------------
+
+Propagators produce states in an inertial frame (``result.frame``, for
+example Earth/EME2000). To express a satellite in Earth-centered,
+Earth-fixed coordinates, transform the states to the
+:ref:`Earth-fixed ITRF frame <earth-fixed-frame>`. Each state is rotated at
+its own epoch::
+
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    result = tell.propagate(initial, np.linspace(0, 90, 31)*u.min,
+                            propagator='numerical',
+                            forceenv=tell.setgravity(2, 0),
+                            mode='direct', output='pvt')
+    earth_fixed = result.pvt().transform_to(itrf)
+    print(earth_fixed.position_vector)  # ECEF position
+    print(earth_fixed.velocity_vector)  # velocity relative to the rotating Earth
+
+The ITRF velocity excludes the Earth's rotation, so its magnitude is not the
+inertial speed. Transform back with ``earth_fixed.transform_to(result.frame)``.
+
+Geodetic latitude, longitude and altitude of the sub-satellite point
+(the ground track) come from :func:`~tellurion.earth_fixed_to_geodetic`;
+see :ref:`geodetic-coordinates`. It accepts the propagated states directly,
+transforming them to ITRF at each epoch, so the explicit transform above is
+only needed when you want the Earth-fixed Cartesian state itself::
+
+    track = tell.earth_fixed_to_geodetic(result.pvt())
+    print(track["latitude"], track["longitude"], track["altitude"])
+
+These are geodetic angles. ``earth_fixed.spherical`` gives different ones:
+geocentric spherical ``lon`` and ``lat``, measured from the Earth's center
+(see :ref:`spherical-coordinates`). Longitudes agree, apart from the range
+(spherical ``lon`` is in [0°, 360°)), but latitudes differ by up to 0.19°.
+
+The states must carry a frame descriptor, as propagation results do; an
+untagged state is rejected rather than guessed, because treating inertial
+coordinates as Earth-fixed would give a wrong longitude. Altitude is above
+the IERS 2010 ellipsoid unless ``earth_model`` is given. If the propagation
+used a non-default :ref:`Earth model <earth-model>`, pass
+``earth_model=env.earth_model`` so the ground track matches the altitude
+events. To keep the ground track with an ephemeris
+table::
+
+    table = result.ephemeris()
+    table["lla"] = track
+
+The ``altitude`` event (see :ref:`event`) uses the same geodetic altitude.
+To compute what a ground station observes of the satellite, see
+:ref:`observations`; that does not require transforming to ITRF first.
+
+See :doc:`tutorials/ground_tracks` for plotted ground tracks, checked against
+the Earth's rotation, the node regression and the Earth's flattening.
 
 Relative Frames
 ---------------
@@ -1296,8 +1636,9 @@ How it works
   and results are tagged with their frame and may be requested in any
   supported frame with ``frame=``.  Supported frames are Earth-centered
   ``FrameDescriptor("Earth", "EME2000")``, ``FrameDescriptor("Earth", "GCRF")``,
-  and barycentric
-  ``FrameDescriptor("Solar System Barycenter", "ICRF")``.
+  barycentric ``FrameDescriptor("Solar System Barycenter", "ICRF")`` and
+  Moon-centered ICRF, lunar equator/node and body-oriented frames; see
+  :ref:`posvel-frames`.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
@@ -1320,9 +1661,9 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity::
     t0 = tell.abstime("2026-04-02T02:00:00")
 
     kep = tell.kepler(
-        tell.allplane({"altper": 200*u.km, "altapo": 400000*u.km,
-                       "inc": 28.5*u.deg, "argper": 0*u.deg,
-                       "raan": 0*u.deg, "ma": 0*u.deg}),
+        {"altper": 200*u.km, "altapo": 400000*u.km,
+         "inc": 28.5*u.deg, "argper": 0*u.deg,
+         "raan": 0*u.deg, "ma": 0*u.deg},
         t0)
     init = tell.pvt(kep)
     init.frame = eci                      # tag the initial state
@@ -1374,7 +1715,7 @@ Use the existing Earth-event options, supplying only those needed::
 
     from astropy.coordinates import EarthLocation
 
-    station = tell.observer_location(
+    station = tell.Station(
         EarthLocation.from_geodetic(-104*u.deg, 30*u.deg), "Station")
     events = {
         "altitude": 125*u.km,
@@ -1388,7 +1729,7 @@ Use the existing Earth-event options, supplying only those needed::
     print(result.events["visibility"]["Station"])
     print(result.termination_reason, result.unreached_times)
 
-Altitude is measured relative to the same selected Earth ellipsoid used by
+Altitude is measured relative to the same :ref:`Earth model <earth-model>` used by
 the Earth-orbit propagators. The run stops on entering the region below the
 threshold, whether propagating forward or backward. A state initially below
 the threshold raises ``ValueError``. An altitude stop shortens the trajectory
@@ -1404,7 +1745,7 @@ generator's SSB/ICRF frame, while ``propagate(..., frame=...)`` selects the
 frame of the returned samples. Transition records are sorted by increasing
 time and their labels describe the change in increasing-time order, even for
 backward propagation. Querying an ephemeris evaluates labels but does not
-detect additional events. Visibility uses Earth observer locations; choosing
+detect additional events. Visibility uses Earth ground stations; choosing
 other eclipse or observer bodies is not yet supported.
 
 Multibody state-transition matrices
@@ -1445,6 +1786,8 @@ with :func:`tellurion.transform_pvt` (including the origin's velocity)::
     earth_view = tell.transform_pvt(cruise, tell.FrameDescriptor("Earth", "EME2000"))
     back = tell.transform_pvt(earth_view, bary)
 
+.. _prop-horizons-oem:
+
 Using Horizons or OEM states
 ----------------------------
 
@@ -1467,6 +1810,10 @@ Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of
 unmodeled forces (thrust, solar radiation pressure, Earth's non-spherical
 field), which is typically what limits cislunar accuracy.
 
+See :doc:`tutorials/multibody` for Orion's Artemis II flyby propagated and
+compared with its published trajectory, the bodies a barycentric propagation
+needs, and the multibody state transition matrix.
+
 Tuning and limitations
 ----------------------
 
@@ -1478,10 +1825,8 @@ Tuning and limitations
   multibody sequence must be monotonic and entirely on one side of the initial
   epoch, allowing backwards propagation with decreasing times. Ephemeris
   queries may be in any order within the resulting bounds.
-* Descriptors that Tellurion cannot resolve (Moon-centered frames and
-  Horizons or OEM frames other than Earth/GCRF, Earth/EME2000 and barycentric
-  ICRF) raise ``ValueError``
-  rather than being guessed.
+* Descriptors that Tellurion cannot resolve raise ``ValueError`` rather than
+  being guessed; see :ref:`posvel-frames` for the supported frames.
 * Earth-orbit force environments do not make the ordinary propagators
   barycentric multibody propagators.
 * Orekit data (ephemerides, in particular DE) must be installed; see
@@ -1511,10 +1856,6 @@ API Reference
 
 .. autoclass:: tellurion.DragOptions
 
-.. autoclass:: tellurion.GeodeticLocation
-
-.. autoclass:: tellurion.EarthLocationInput
-
 .. autofunction:: tellurion.setgravity
 
 .. autofunction:: tellurion.dragforce
@@ -1525,4 +1866,4 @@ API Reference
    | :ref:`posvel` — position-velocity-time objects
    | :ref:`lambert` — Lambert transfer workflows
    | :doc:`tutorials/lambert1` — Lambert transfer tutorial notebook
-   | :doc:`tutorials/stm1` — state transition matrix tutorial notebook
+   | :doc:`tutorials/state_transition_matrix` — state transition matrix tutorial notebook

@@ -1,12 +1,11 @@
 import datetime
 import getpass
+import importlib
 import sys
 
 import astropy.units as u
 import numpy as np
-import spacetrack.operators as op
 from astropy.time import Time
-from spacetrack import SpaceTrackClient
 
 import tellurion.astro.time as atime
 
@@ -21,6 +20,20 @@ import tellurion.astro.time as atime
 # sentgen = tell.prepare(isssent['SENTINEL 3A'], 1*u.day)
 # tell.magdiff(sentgen['pvt0'].cartesian, sent_badpvt.cartesian)
 
+
+def _spacetrack(module="spacetrack"):
+    """Import the optional spacetrack package, or one of its modules."""
+    try:
+        return importlib.import_module(module)
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").split(".")[0] != "spacetrack":
+            raise
+        raise ImportError(
+            "space-track.org queries require the optional 'spacetrack' package; "
+            'install it with `pip install "tellurion[spacetrack]"`'
+        ) from exc
+
+
 class MeanElementSetT:
     """Mean elements, usually defined by fetching from space-track.org.
 
@@ -29,6 +42,10 @@ class MeanElementSetT:
     each value in ``els`` is a vector `~astropy.units.Quantity`, and
     ``tle`` is ``[line1s, line2s]`` where each is a list of strings.
     For a single set, ``tle`` is ``[line1, line2]``.
+
+    ``els["memod"]`` and ``els["memodd"]`` are the TLE fields as
+    space-track gives them: ṅ/2 and n̈/6, not the derivatives of mean
+    motion themselves.
     """
 
     def __init__(self, els, time, tle, model, scdata):
@@ -52,7 +69,8 @@ class MeanElementSetT:
 
     def __getitem__(self, key):
         """Index a series like a numpy array: an integer gives a scalar
-        element set, a slice, index list or boolean mask gives a series."""
+        element set, a slice, index list or boolean mask gives a series.
+        """
         if self.time.isscalar:
             raise TypeError("a scalar MeanElementSetT is not subscriptable")
         idx = np.arange(len(self.time))[key]
@@ -62,14 +80,25 @@ class MeanElementSetT:
         else:
             tle = [[lines[i] for i in idx] for lines in self.tle]
         els = {k: v[idx] for k, v in self.els.items()}
-        return MeanElementSetT(els, self.time[idx], tle, self.model,
-                               self.scdata)
+        return MeanElementSetT(els, self.time[idx], tle, self.model, self.scdata)
+
+    # Equal by value and mutable, so unhashable (as Python would make it
+    # anyway for a class defining __eq__ alone)
+    __hash__ = None
 
     def __eq__(self, other):
         if not isinstance(other, MeanElementSetT):
             return NotImplemented
+        # A TLE may be held as a list or a tuple of its two lines
         return (
-            self.tle == other.tle
+            [
+                list(lines) if isinstance(lines, (list, tuple)) else lines
+                for lines in self.tle
+            ]
+            == [
+                list(lines) if isinstance(lines, (list, tuple)) else lines
+                for lines in other.tle
+            ]
             and self.model == other.model
             and self.scdata == other.scdata
         )
@@ -93,6 +122,7 @@ def satdata(stdict):
         "argper": _num(stdict, "ARG_OF_PERICENTER", u.deg),
         "ma": _num(stdict, "MEAN_ANOMALY", u.deg),
         "memo": _num(stdict, "MEAN_MOTION", u.rev / u.day),
+        # The TLE fields: ṅ/2 and n̈/6, not the derivatives themselves
         "memod": _num(stdict, "MEAN_MOTION_DOT", u.rev / (u.day * u.day)),
         "memodd": _num(stdict, "MEAN_MOTION_DDOT", u.rev / (u.day * u.day * u.day)),
         "period": _num(stdict, "PERIOD", u.min),
@@ -115,7 +145,8 @@ def stscdata(stdata):
 def _meanelset(records, scalar=False):
     """Combine the gp records of one object into a `MeanElementSetT`,
     sorted by increasing epoch.  A single record gives a scalar set if
-    ``scalar`` is true, else a length-1 series."""
+    ``scalar`` is true, else a length-1 series.
+    """
     records = sorted(records, key=lambda r: r["EPOCH"])
     sats = [satdata(r) for r in records]
     last = records[-1]
@@ -128,8 +159,7 @@ def _meanelset(records, scalar=False):
             for k in sats[0][0]
         }
         time = Time([s[1] for s in sats])
-        tle = [[r["TLE_LINE1"] for r in records],
-               [r["TLE_LINE2"] for r in records]]
+        tle = [[r["TLE_LINE1"] for r in records], [r["TLE_LINE2"] for r in records]]
     model = last.get("MEAN_ELEMENT_THEORY") or "SGP4"
     return MeanElementSetT(els, time, tle, model, stscdata(last))
 
@@ -177,21 +207,25 @@ def spacetrack_query(class_="gp", stclient=None, recent=30, **predicates):
 
     Examples
     --------
-    >>> import spacetrack.operators as op                    # doctest: +SKIP
-    >>> tell.spacetrack_query(object_name=op.like("SENTINEL"),
-    ...                       limit=5)                       # doctest: +SKIP
-    >>> tell.spacetrack_query(periapsis=op.less_than(500),
-    ...     apoapsis=op.greater_than(35000), recent=7)       # doctest: +SKIP
-    >>> tell.spacetrack_query(norad_cat_id=15875,
-    ...                       recent=None)                   # doctest: +SKIP
-    >>> tell.spacetrack_query("gp_history", norad_cat_id=25544,
-    ...     epoch=op.inclusive_range(t0, t1))                # doctest: +SKIP
+    >>> import spacetrack.operators as op  # doctest: +SKIP
+    >>> tell.spacetrack_query(
+    ...     object_name=op.like("SENTINEL"), limit=5
+    ... )  # doctest: +SKIP
+    >>> tell.spacetrack_query(
+    ...     periapsis=op.less_than(500), apoapsis=op.greater_than(35000), recent=7
+    ... )  # doctest: +SKIP
+    >>> tell.spacetrack_query(norad_cat_id=15875, recent=None)  # doctest: +SKIP
+    >>> tell.spacetrack_query(
+    ...     "gp_history", norad_cat_id=25544, epoch=op.inclusive_range(t0, t1)
+    ... )  # doctest: +SKIP
     """
+    op = _spacetrack("spacetrack.operators")
     if stclient is None:
         stclient = get_stclient()
     if class_ == "gp" and recent is not None and "epoch" not in predicates:
-        cutoff = (datetime.datetime.now(datetime.timezone.utc)
-                  .replace(tzinfo=None) - datetime.timedelta(days=recent))
+        cutoff = datetime.datetime.now(datetime.timezone.utc).replace(
+            tzinfo=None
+        ) - datetime.timedelta(days=recent)
         predicates["epoch"] = op.greater_than(cutoff)
     records = getattr(stclient, class_)(**predicates)
     if isinstance(records, str):
@@ -221,8 +255,9 @@ def spacetrack_latest(satnums, stclient=None, recent=None):
     dict of {int: `MeanElementSetT`}
         Keyed by NORAD ID, each a single (scalar-time) element set.
     """
-    return spacetrack_query("gp", stclient, recent, norad_cat_id=satnums,
-                            orderby="epoch desc")
+    return spacetrack_query(
+        "gp", stclient, recent, norad_cat_id=satnums, orderby="epoch desc"
+    )
 
 
 def spacetrack_history(satnums, start, end, stclient=None, in_orbit=False):
@@ -250,37 +285,48 @@ def spacetrack_history(satnums, start, end, stclient=None, in_orbit=False):
     if in_orbit:
         if stclient is None:
             stclient = get_stclient()
-        cat = spacetrack_query("satcat", stclient, norad_cat_id=satnums,
-                               current="Y", decay=None)
+        cat = spacetrack_query(
+            "satcat", stclient, norad_cat_id=satnums, current="Y", decay=None
+        )
         satnums = [int(r["NORAD_CAT_ID"]) for r in cat]
         if not satnums:
             return {}
-    rng = op.inclusive_range(*[atime.abstime(t).utc.to_datetime()
-                               for t in (start, end)])
-    return spacetrack_query("gp_history", stclient, norad_cat_id=satnums,
-                            epoch=rng, orderby="epoch asc")
+    op = _spacetrack("spacetrack.operators")
+    rng = op.inclusive_range(
+        *[atime.abstime(t).utc.to_datetime() for t in (start, end)]
+    )
+    return spacetrack_query(
+        "gp_history", stclient, norad_cat_id=satnums, epoch=rng, orderby="epoch asc"
+    )
+
+
+_prompted_client = None
 
 
 def get_stclient():
-    """Prompt for username and password for `space-track.org` and save
-    the client globally under `stclient` for use by `spacetrack`
-    functions. To avoid the need to enter this information every
-    session, define this in your Python startup file:
+    """The `space-track.org` client used when none is passed.
+
+    This is ``stclient`` from the interactive session (the ``__main__``
+    module) if you have defined one. To avoid entering credentials every
+    session, define it in your Python startup file::
 
          import spacetrack
+
          stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
+
+    Otherwise you are prompted for a username and password once; that
+    client is kept by Tellurion for the rest of the session, without
+    changing the ``__main__`` namespace.
     """
-    main_module = sys.modules.get("__main__")
-    stclient = getattr(main_module, "stclient", None)
+    global _prompted_client
+    stclient = getattr(sys.modules.get("__main__"), "stclient", None)
     if stclient:
         return stclient
-    else:
-        # 1. Prompt the student for credentials securely
+    if _prompted_client is None:
         st_identity = input("Enter space-track.org username/email: ")
         st_password = getpass.getpass("Enter space-track.org password: ")
-        # 2. Authenticate the client
-        stclient = SpaceTrackClient(identity=st_identity, password=st_password)
+        _prompted_client = _spacetrack().SpaceTrackClient(
+            identity=st_identity, password=st_password
+        )
         del st_password
-        # 3. Set the global variable
-        setattr(main_module, "stclient", stclient)
-        return stclient
+    return _prompted_client

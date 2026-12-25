@@ -3,6 +3,8 @@
 This module defines additional units beyond those in astropy.units.
 """
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Final
 import numpy as np
 from tellurion.astro import quantity_utils as quant
@@ -18,9 +20,16 @@ u.Quantity.tovector = lambda self: u.Quantity([self]) if self.isscalar else self
 ################################################################################
 
 def gravconstunits(d):
-    """Add gravitational constant units to a units dictionary"""
-    d["gravconst"] = d['length']**3 / d['time']**2
-    return d
+    """Return a copy of a units mapping with the gravitational-constant unit.
+
+    The unit is length³/time² from the mapping's own length and time units,
+    so a mapping made from another one stays consistent with it::
+
+        myunits = tell.gravconstunits({**tell.prefunits, "length": u.m})
+
+    The argument is not changed.
+    """
+    return {**d, "gravconst": d["length"] ** 3 / d["time"] ** 2}
 
 # Define the unit - automatically registers in astropy.units namespace
 def_unit(
@@ -34,26 +43,30 @@ u.add_enabled_units(rev)
 u.rev = rev
 
 #: User's preferred units
-prefunits: dict = gravconstunits({"time":   u.second, "length":  u.km, "speed": u. km/u.second,
-                   "angle": u.degree, "angular speed": u.radian/u.second,
-                   "dimensionless": u.dimensionless_unscaled})
-""" User's preferred units, used for displaying values """
+prefunits: Final[Mapping[str, u.UnitBase]] = MappingProxyType(gravconstunits({
+    "time": u.second, "length": u.km, "speed": u.km / u.second,
+    "angle": u.degree, "angular speed": u.radian / u.second,
+    "dimensionless": u.dimensionless_unscaled,
+}))
+""" Preferred units, used for displaying values. Read-only: to use other
+units, pass your own mapping, such as one made with `gravconstunits`, where a
+function takes ``unitlookup`` or ``specunits``. """
 
-siunits: Final[dict] = gravconstunits({
-    "time": u.second, "length":  u.m, "speed": u.m/u. second,
-    "angle": u.radian, "angular speed":   u.radian/u. second,
-    "dimensionless":  u.dimensionless_unscaled
-})
-""" SI units """
+siunits: Final[Mapping[str, u.UnitBase]] = MappingProxyType(gravconstunits({
+    "time": u.second, "length": u.m, "speed": u.m / u.second,
+    "angle": u.radian, "angular speed": u.radian / u.second,
+    "dimensionless": u.dimensionless_unscaled,
+}))
+""" SI units. Read-only. """
 
-orkunits:  Final[dict] = siunits
+orkunits: Final[Mapping[str, u.UnitBase]] = siunits
 """ Orekit uses SI units """
 
 ################################################################################
 ##### Angles
 ################################################################################
 
-def normalizeangle(angle, wrapat=u.rev/2, exclude=[]):
+def normalizeangle(angle, wrapat=u.rev/2, exclude=()):
     """Add or subtract multiples of full revolutions so that angle
     falls in the semi-open range [-180 degrees, +180 degrees). The cut
     point can be changed by setting wrapat differently; for example,

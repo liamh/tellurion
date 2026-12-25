@@ -1,16 +1,15 @@
 """Top-level Tellurion public API."""
 
+import ast
+import inspect
+import sys
+from functools import wraps
 from importlib import import_module as _import_module, util as _importlib_util
 from importlib.metadata import PackageNotFoundError, version as _version
-import inspect
-from functools import wraps
+from pathlib import Path
 
 import numpy as np
 from astropy.table import conf as table_conf
-
-# Configure printing
-table_conf.format_size_threshold = 3
-np.set_printoptions(suppress=True, precision=4, linewidth=np.inf)
 
 import tellurion.core as _core
 from tellurion.astro import (
@@ -24,14 +23,14 @@ from tellurion.astro import (
     make_quantity,
     normalizeangle,
     orkunits,
-    prefunits,
     prefnumabstime,
+    prefunits,
     quantity_to_array,
     quantity_to_dict,
     rev,
     revolution,
-    siunits,
     sifloat,
+    siunits,
     striptime,
     tc,
     time_concat,
@@ -41,18 +40,18 @@ from tellurion.astro import (
     vstack,
 )
 from tellurion.core import (
+    DEFAULT_EARTH_MODEL,
+    DEFAULT_EARTH_MU,
+    PVT,
+    DragOptions,
+    EarthObservationT,
+    ElementSetT,
+    ForceEnvironment,
     FrameDescriptor,
     FrameKind,
-    ForceEnvironment,
-    DragOptions,
     IntegratorOptions,
-    MultibodyIntegratorOptions,
-    PVT,
-    EarthObservationT,
-    EarthLocationInput,
-    GeodeticLocation,
-    ElementSetT,
     MeanElementSetT,
+    MultibodyIntegratorOptions,
     PositionBase,
     PositionT,
     PositionVelocityT,
@@ -60,17 +59,19 @@ from tellurion.core import (
     PropagationEphemeris,
     PropagationResult,
     PropagationSample,
+    Station,
     azelrange,
-    circular,
     circeltma_names,
     circeltta_names,
     circtimeelements,
-    earthloc,
+    circular,
+    earth_fixed_to_geodetic,
     elev,
     equeltma_names,
     equeltta_names,
     equinoctial,
     equtimeelements,
+    geodetic_to_earth_fixed,
     gnuserid,
     horizons,
     iscircels,
@@ -79,23 +80,29 @@ from tellurion.core import (
     kepeltma_names,
     kepeltta_names,
     kepler,
+    lla,
     location,
     magdiff,
-    nullisland,
-    oempvt,
     obsdict1,
-    observer_location,
+    oempvt,
+    plane_names,
     pvtcart,
     satdata,
     sfdict,
     spacetrack_history,
     spacetrack_latest,
     spacetrack_query,
+    spherical_angle_names,
     statefnval,
     stscdata,
     timeelements,
     userid,
 )
+from tellurion.samples import SAMPLE_ORBITS, sample_orbit
+
+# Configure printing
+table_conf.format_size_threshold = 3
+np.set_printoptions(suppress=True, precision=4, linewidth=np.inf)
 
 try:
     __version__ = _version("tellurion")
@@ -124,15 +131,32 @@ def _is_missing_orekit_bridge_error(exc):
 def _is_orekit_init_error(exc):
     text = str(exc)
     return (
-        "Failed to initialize Orekit JVM/data." in text
-        or "Orekit initialization previously failed." in text
+        "Failed to initialize Orekit JVM/data" in text
+        or "Orekit initialization previously failed" in text
     )
 
 
+def _orekit_data_error(exc):
+    """Return the OrekitDataError behind ``exc``, if any."""
+    from tellurion.ork.orekit_data import OrekitDataError
+
+    current, seen = exc, set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, OrekitDataError):
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
 def _raise_orekit_runtime_error(exc):
+    data_error = _orekit_data_error(exc)
+    if data_error is not None:
+        # The Orekit data is the problem, not Java; say what is wrong with it
+        raise RuntimeError(f"Orekit data could not be loaded: {data_error}") from exc
     raise RuntimeError(
-        "Orekit support is not available or failed to initialize. "
-        "Install/configure Java + orekit-jpype, then retry."
+        "Orekit support is not available or failed to initialize "
+        f"({exc}). Install/configure Java + orekit-jpype, then retry."
     ) from exc
 
 
@@ -151,6 +175,7 @@ def _ork_attr(name):
             _raise_orekit_runtime_error(exc)
         raise
     if callable(value):
+
         @wraps(value)
         def _wrapped(*args, **kwargs):
             try:
@@ -159,6 +184,7 @@ def _ork_attr(name):
                 if _is_missing_orekit_bridge_error(exc) or _is_orekit_init_error(exc):
                     _raise_orekit_runtime_error(exc)
                 raise
+
         return _wrapped
     return value
 
@@ -172,8 +198,8 @@ def orekit_available():
     """Return True if orekit-jpype bridge module is importable."""
     try:
         ork = _import_module("tellurion.ork")
-        return bool(getattr(ork, "orekit_available")())
-    except Exception:
+        return bool(ork.orekit_available())
+    except ImportError:
         return bool(_importlib_util.find_spec("orekit_jpype") is not None)
 
 
@@ -208,8 +234,33 @@ def resolve_orekit_frame(*args, **kwargs):
 
 
 def transform_pvt(*args, **kwargs):
-    """Transform a PVT state or series to a supported inertial frame."""
+    """Transform a PVT state or series to a supported frame."""
     return _ork_attr("transform_pvt")(*args, **kwargs)
+
+
+def transform_state(*args, **kwargs):
+    """Transform a position or position-velocity state to a supported frame."""
+    return _ork_attr("transform_state")(*args, **kwargs)
+
+
+def state_to_observation(*args, **kwargs):
+    """Compute a ground-station observation of a position or state."""
+    return _ork_attr("state_to_observation")(*args, **kwargs)
+
+
+def geoid_height(*args, **kwargs):
+    """Height of the geoid above the Earth-model ellipsoid at LLA points."""
+    return _ork_attr("geoid_height")(*args, **kwargs)
+
+
+def site_state(*args, **kwargs):
+    """Compute a ground station's position and velocity in a celestial frame."""
+    return _ork_attr("site_state")(*args, **kwargs)
+
+
+def observation_to_position(*args, **kwargs):
+    """Compute a position from a ground-station observation with range."""
+    return _ork_attr("observation_to_position")(*args, **kwargs)
 
 
 def elementval(*args, **kwargs):
@@ -220,10 +271,6 @@ def elementval(*args, **kwargs):
 def pvt(*args, **kwargs):
     """Convert an Orekit/object representation to PositionVelocityT."""
     return _ork_attr("pvt")(*args, **kwargs)
-
-
-def allplane(*args, **kwargs):
-    return _ork_attr("allplane")(*args, **kwargs)
 
 
 def sma(*args, **kwargs):
@@ -239,6 +286,36 @@ def kepleranalytic(*args, **kwargs):
 def tselements(*args, **kwargs):
     """Build a TimeSeries of orbital elements from one or more states."""
     return _ork_attr("tselements")(*args, **kwargs)
+
+
+def timerange(*args, **kwargs):
+    """Time span covered by a prepared propagation."""
+    return _ork_attr("timerange")(*args, **kwargs)
+
+
+def lambert(*args, **kwargs):
+    """Solve Lambert's problem between two positions."""
+    return _ork_attr("lambert")(*args, **kwargs)
+
+
+def ntw(*args, **kwargs):
+    """Relative state in the primary's NTW frame."""
+    return _ork_attr("ntw")(*args, **kwargs)
+
+
+def inv_ntw(*args, **kwargs):
+    """Inverse of `ntw`: a state from a relative NTW state."""
+    return _ork_attr("inv_ntw")(*args, **kwargs)
+
+
+def lvlh(*args, **kwargs):
+    """Relative state in the primary's LVLH frame."""
+    return _ork_attr("lvlh")(*args, **kwargs)
+
+
+def inv_lvlh(*args, **kwargs):
+    """Inverse of `lvlh`: a state from a relative LVLH state."""
+    return _ork_attr("inv_lvlh")(*args, **kwargs)
 
 
 def __getattr__(name):
@@ -259,19 +336,19 @@ def __getattr__(name):
 
 
 __all__ = [
-    "__version__",
-    "ElementSetT",
-    "EarthObservationT",
-    "EarthLocationInput",
-    "GeodeticLocation",
+    "DEFAULT_EARTH_MODEL",
+    "DEFAULT_EARTH_MU",
+    "PVT",
+    "SAMPLE_ORBITS",
     "DragOptions",
+    "EarthObservationT",
+    "ElementSetT",
+    "ForceEnvironment",
     "FrameDescriptor",
     "FrameKind",
-    "ForceEnvironment",
     "IntegratorOptions",
-    "MultibodyIntegratorOptions",
     "MeanElementSetT",
-    "PVT",
+    "MultibodyIntegratorOptions",
     "PositionBase",
     "PositionT",
     "PositionVelocityT",
@@ -279,30 +356,35 @@ __all__ = [
     "PropagationEphemeris",
     "PropagationResult",
     "PropagationSample",
+    "Station",
+    "__version__",
     "abstime",
-    "allplane",
     "azelrange",
     "change_units",
-    "circular",
     "circeltma_names",
     "circeltta_names",
     "circtimeelements",
+    "circular",
     "dragforce",
-    "earthloc",
-    "elev",
+    "earth_fixed_to_geodetic",
     "elementval",
+    "elev",
     "equeltma_names",
     "equeltta_names",
     "equinoctial",
     "equtimeelements",
     "from_array",
     "fromtime",
+    "geodetic_to_earth_fixed",
+    "geoid_height",
     "gnuserid",
-    "horizons",
     "gravconstunits",
     "hcat",
+    "horizons",
     "hstack",
     "init_orekit",
+    "inv_lvlh",
+    "inv_ntw",
     "iscircels",
     "isequels",
     "iskepels",
@@ -310,97 +392,215 @@ __all__ = [
     "kepeltta_names",
     "kepler",
     "kepleranalytic",
+    "lambert",
+    "lla",
     "location",
+    "lvlh",
     "magdiff",
     "make_quantity",
     "normalizeangle",
-    "orkunits",
+    "ntw",
     "obsdict1",
-    "prefunits",
-    "nullisland",
+    "observation_to_position",
     "oempvt",
-    "observer_location",
     "orekit_available",
+    "orkunits",
+    "plane_names",
     "prefnumabstime",
+    "prefunits",
     "prepare",
     "propagate",
     "pvt",
     "pvtcart",
-    "resolve_orekit_frame",
     "quantity_to_array",
     "quantity_to_dict",
+    "resolve_orekit_frame",
     "rev",
     "revolution",
-    "setgravity",
-    "siderealtime",
+    "sample_orbit",
     "satdata",
+    "setgravity",
     "sfdict",
-    "siunits",
+    "siderealtime",
     "sifloat",
+    "site_state",
+    "siunits",
     "sma",
     "spacetrack_history",
     "spacetrack_latest",
     "spacetrack_query",
+    "spherical_angle_names",
+    "state_to_observation",
     "statefnval",
-    "stscdata",
     "striptime",
+    "stscdata",
     "tc",
-    "timeelements",
     "time_concat",
+    "timeelements",
+    "timerange",
     "timesec",
-    "transform_pvt",
     "to_array",
-    "tselements",
     "tq",
+    "transform_pvt",
+    "transform_state",
+    "tselements",
     "userid",
     "vstack",
 ]
 
-for _opt_name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5"):
-    if hasattr(_core, _opt_name):
-        __all__.append(_opt_name)
+__all__ += [
+    _name
+    for _name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5")
+    if hasattr(_core, _name)
+]
 
-# Mapping of parameter names to their clean signature representations for Sphinx/help()
-_CLEAN_PARAM_REPRS = {
-    "forceenv": "force.deffe",
-    "unitlookup": "units.prefunits",
-}
 
-# Synchronize docstrings, signatures, and clean defaults from
-# tellurion.ork onto top-level wrappers
-try:
-    import tellurion.ork as _ork_module
+class _SourceDefault:
+    """A default value shown as it is written in the source, e.g. ``force.deffe``."""
 
-    for _name in __all__:
-        _wrapper = globals().get(_name)
-        if callable(_wrapper) and hasattr(_ork_module, _name):
-            _impl = getattr(_ork_module, _name)
+    def __init__(self, text):
+        self._text = text
 
-            # 1. Sync Docstrings
-            if hasattr(_impl, "__doc__") and _impl.__doc__:
-                _wrapper.__doc__ = _impl.__doc__
+    def __repr__(self):
+        return self._text
 
-            # 2. Sync Signatures & Format Defaults
+
+_PLAIN_VALUES = (str, int, float, bool, type(None))
+
+
+def _module_constants(tree):
+    """Plain values a module's source gives its names: literal assignments,
+    and names imported from modules that are already loaded (so nothing is
+    imported, and the JVM is not started).
+    """
+    constants = {}
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
             try:
-                sig = inspect.signature(_impl)
-                new_params = []
-                for param_name, param in sig.parameters.items():
-                    if param_name in _CLEAN_PARAM_REPRS:
-                        display_str = _CLEAN_PARAM_REPRS[param_name]
-
-                        class _DefaultDisplay:
-                            def __init__(self, repr_str):
-                                self._repr_str = repr_str
-
-                            def __repr__(self):
-                                return self._repr_str
-
-                        param = param.replace(default=_DefaultDisplay(display_str))
-                    new_params.append(param)
-
-                _wrapper.__signature__ = sig.replace(parameters=new_params)
-            except (ValueError, TypeError):
+                constants[node.targets[0].id] = ast.literal_eval(node.value)
+            except (ValueError, SyntaxError):
                 pass
-except Exception:
-    # Gracefully handle missing Orekit/Java dependencies during bare import
-    pass
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module in sys.modules
+            and not node.module.startswith("tellurion.ork")
+        ):
+            for alias in node.names:
+                # vars(), not getattr: a module __getattr__ could import more
+                value = vars(sys.modules[node.module]).get(alias.name)
+                if isinstance(value, _PLAIN_VALUES):
+                    constants[alias.asname or alias.name] = value
+    return constants
+
+
+def _default_from_source(node, constants):
+    """A default's value if it is a literal or a plain-valued module name,
+    otherwise its source text.
+    """
+    if isinstance(node, ast.Name) and node.id in constants:
+        return constants[node.id]
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, SyntaxError):
+        return _SourceDefault(ast.unparse(node))
+
+
+def _signature_from_source(function, constants):
+    """The `inspect.Signature` of a function parsed by `ast`, without importing it."""
+    arguments = function.args
+    Parameter = inspect.Parameter
+
+    def parameter(argument, kind, default=Parameter.empty):
+        annotation = (
+            Parameter.empty
+            if argument.annotation is None
+            else _SourceDefault(ast.unparse(argument.annotation))
+        )
+        return Parameter(argument.arg, kind, default=default, annotation=annotation)
+
+    positional = arguments.posonlyargs + arguments.args
+    defaults = [_default_from_source(node, constants) for node in arguments.defaults]
+    defaults = [Parameter.empty] * (len(positional) - len(defaults)) + defaults
+    positional_only = len(arguments.posonlyargs)
+    parameters = [
+        parameter(
+            argument,
+            Parameter.POSITIONAL_ONLY
+            if index < positional_only
+            else Parameter.POSITIONAL_OR_KEYWORD,
+            default,
+        )
+        for index, (argument, default) in enumerate(
+            zip(positional, defaults, strict=True)
+        )
+    ]
+    if arguments.vararg is not None:
+        parameters.append(parameter(arguments.vararg, Parameter.VAR_POSITIONAL))
+    keyword_only = zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+    for argument, default in keyword_only:
+        parameters.append(
+            parameter(
+                argument,
+                Parameter.KEYWORD_ONLY,
+                Parameter.empty
+                if default is None
+                else _default_from_source(default, constants),
+            )
+        )
+    if arguments.kwarg is not None:
+        parameters.append(parameter(arguments.kwarg, Parameter.VAR_KEYWORD))
+    return inspect.Signature(parameters)
+
+
+def _sync_wrappers_from_ork():
+    """Give the top-level wrappers the docstrings and signatures of their
+    `tellurion.ork` implementations, for help() and Sphinx.
+
+    The implementations are read from source with `ast`, not imported:
+    importing them starts the JVM and loads Orekit data (#27), which
+    ``import tellurion`` must not do. Functions defined in
+    ``tellurion/ork/__init__.py`` itself are taken directly, since that
+    module does not start the JVM.
+    """
+    import tellurion.ork as ork
+
+    package = Path(ork.__file__).parent
+    trees = {}
+    for name in __all__:
+        wrapper = globals().get(name)
+        if not callable(wrapper) or getattr(wrapper, "__module__", None) != __name__:
+            continue
+        if name in vars(ork):
+            implementation = vars(ork)[name]
+            wrapper.__doc__ = implementation.__doc__ or wrapper.__doc__
+            wrapper.__signature__ = inspect.signature(implementation)
+            continue
+        for module in [ork._EXPORTS[name]] if name in ork._EXPORTS else []:
+            if module not in trees:
+                path = package / (module.replace(".", "/") + ".py")
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                trees[module] = (tree, _module_constants(tree))
+            tree, constants = trees[module]
+            functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+            function = next(
+                (
+                    node
+                    for node in tree.body
+                    if isinstance(node, functions) and node.name == name
+                ),
+                None,
+            )
+            if function is not None:
+                wrapper.__doc__ = (
+                    ast.get_docstring(function, clean=False) or wrapper.__doc__
+                )
+                wrapper.__signature__ = _signature_from_source(function, constants)
+                break
+
+
+_sync_wrappers_from_ork()

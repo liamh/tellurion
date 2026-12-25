@@ -6,6 +6,7 @@ convert between unit systems, and stack quantities.
 
 """
 
+from collections.abc import Mapping
 from typing import Any, Dict, Optional, Sequence, Union
 
 import astropy.coordinates as coord
@@ -165,8 +166,8 @@ def make_quantity(
 
     # Handle dict input - create structured quantity
     if isinstance(value, dict):
-        if isinstance(unit, dict):
-            # Both value and unit are dicts
+        if isinstance(unit, Mapping):
+            # Both value and unit are mappings
             # Check that all value keys have corresponding units
             value_keys = set(value.keys())
             unit_keys = set(unit.keys())

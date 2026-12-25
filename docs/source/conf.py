@@ -90,6 +90,7 @@ source_suffix = {
 }
 
 myst_heading_anchors = 3  # Automatically creates anchors for h1, h2, and h3 headers
+myst_enable_extensions = ["dollarmath"]
 
 jupytext_custom_formats = {
     ".py": "jupytext.reads(RST_TEXT, format_name='percent')",
@@ -103,6 +104,8 @@ nb_custom_formats = {
 nb_kernel_args = ["--transport=ipc"]
 nb_execution_mode = 'auto'
 nb_execution_timeout = 180
+# Fail the build when a tutorial raises (#87)
+nb_execution_raise_on_error = True
 
 # Napoleon settings for numpy-style docstrings
 napoleon_google_docstring = False
@@ -114,9 +117,10 @@ napoleon_use_ivar = True
 numpydoc_show_class_members = False
 
 templates_path = ['_templates']
-exclude_patterns = [
-    "tutorials/cartprop2.py",
-]
+# Tutorials listed here are not published: not built, not synced to Colab and
+# not run by tests/test_tutorials.py (see tools/tutorials.py). Use it for a
+# tutorial kept in the repository while it is rewritten.
+exclude_patterns = []
 
 # -- Options for HTML output -------------------------------------------------
 html_theme = 'pydata_sphinx_theme'

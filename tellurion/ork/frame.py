@@ -1,19 +1,53 @@
 """Orekit frame lookup and state transformations."""
 
-from tellurion.ork import ensure_orekit_initialized
+import re
+from functools import lru_cache
 
-ensure_orekit_initialized()
-
-from org.orekit.frames import FramesFactory
+import astropy.units as u
+import jpype
+import numpy as np
 
 from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.posvel import PositionVelocityT
+from tellurion.core.posvel import PositionT, PositionVelocityT
+from tellurion.ork import ensure_orekit_initialized
 
 from . import convert
 
+ensure_orekit_initialized()
+
+from org.hipparchus.geometry.euclidean.threed import Vector3D
+from org.orekit.bodies import CelestialBodyFactory
+from org.orekit.frames import (
+    FieldTransform,
+    Frame,
+    FramesFactory,
+    ITRFVersion,
+    Transform,
+    TransformProvider,
+)
+from org.orekit.time import AbsoluteDate, FieldAbsoluteDate
+from org.orekit.utils import IERSConventions
 
 _EARTH = {"earth"}
 _SSB = {"solar system barycenter", "solar-system barycenter", "ssb"}
+
+
+class _MoonTranslation:
+    def __init__(self):
+        self.body = CelestialBodyFactory.getMoon()
+        self.parent = FramesFactory.getICRF()
+
+    def getTransform(self, date):
+        pv = self.body.getPVCoordinates(date, self.parent).negate()
+        if isinstance(date, FieldAbsoluteDate):
+            return FieldTransform(date, pv)
+        return Transform(date, pv)
+
+
+@lru_cache(maxsize=1)
+def _moon_icrf():
+    provider = jpype.JProxy(TransformProvider, inst=_MoonTranslation())
+    return Frame(FramesFactory.getICRF(), provider, "Moon/ICRF", True)
 
 
 def _key(value):
@@ -21,71 +55,203 @@ def _key(value):
 
 
 def resolve_orekit_frame(descriptor):
-    """Resolve a supported inertial frame descriptor to an Orekit ``Frame``.
+    """Resolve a supported frame descriptor to an Orekit ``Frame``.
 
-    Currently supported descriptors are Earth-centered EME2000 and GCRF and
-    solar-system-barycentric ICRF. Other origins, axes, and frame kinds are
-    rejected rather than guessed.
+    Supports:
+
+    * Earth-centered inertial EME2000 (or J2000), GCRF, TEME, and the
+      true-of-date (TOD) and mean-of-date (MOD) frames, the last two with
+      IERS 2010 conventions;
+    * the Earth-fixed ITRF (body-fixed kind; IERS 2010 conventions, the
+      same frame as the force environment's Earth), and named ITRF
+      realizations such as ``ITRF2014`` or ``ITRF-93``, as used in OEM
+      files;
+    * barycentric ICRF, Moon-centered ICRF-aligned axes, Orekit's lunar
+      equator/node frame, and its Moon body-oriented frame.
     """
     if not isinstance(descriptor, FrameDescriptor):
         raise TypeError("descriptor must be a FrameDescriptor")
+
+    origin = _key(descriptor.origin)
+    axes = _key(descriptor.axes)
+    if (
+        origin == "moon"
+        and axes == "orekit moon equator"
+        and descriptor.kind is FrameKind.CUSTOM
+    ):
+        return CelestialBodyFactory.getMoon().getInertiallyOrientedFrame()
+    if (
+        origin == "moon"
+        and axes == "iau moon"
+        and descriptor.kind is FrameKind.BODY_FIXED
+    ):
+        return CelestialBodyFactory.getMoon().getBodyOrientedFrame()
+    if origin in _EARTH and descriptor.kind is FrameKind.BODY_FIXED:
+        if axes in {"itrf", "itrs"}:
+            return FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+        if _ITRF_VERSION.fullmatch(axes):
+            return _itrf_version(axes)
     if descriptor.kind is not FrameKind.INERTIAL:
         raise ValueError(
             f"Orekit resolution is not supported for {descriptor.kind.value!r} frames"
         )
 
-    origin = _key(descriptor.origin)
-    axes = _key(descriptor.axes)
     if origin in _EARTH and axes in {"eme2000", "j2000"}:
         return FramesFactory.getEME2000()
     if origin in _EARTH and axes == "gcrf":
         return FramesFactory.getGCRF()
+    if origin in _EARTH and axes == "teme":
+        return FramesFactory.getTEME()
+    if origin in _EARTH and axes == "tod":
+        return FramesFactory.getTOD(IERSConventions.IERS_2010, True)
+    if origin in _EARTH and axes == "mod":
+        return FramesFactory.getMOD(IERSConventions.IERS_2010)
     if origin in _SSB and axes == "icrf":
         return FramesFactory.getICRF()
+    if origin == "moon" and axes in {"icrf", "icrf/earth-equator"}:
+        return _moon_icrf()
     raise ValueError(
         "Unsupported inertial frame descriptor "
         f"(origin={descriptor.origin!r}, axes={descriptor.axes!r})"
     )
 
 
-def transform_pvt(pvt, target_frame):
-    """Transform a PVT state or series to a supported inertial frame.
+_ITRF_VERSION = re.compile(r"itrf[ -]?(\d{2}|\d{4})")
 
-    Orekit's date-dependent frame transform is applied to the full position
-    and velocity state, including origin translation and transport velocity.
-    The input PVT must have a frame descriptor and an epoch.
+
+def _itrf_version(axes):
+    """A named ITRF realization, such as ITRF2014 or ITRF-93."""
+    digits = _ITRF_VERSION.fullmatch(axes).group(1)
+    try:
+        version = ITRFVersion.getITRFVersion(f"ITRF-{digits}")
+    except Exception as exc:
+        raise ValueError(f"Unknown ITRF realization {axes.upper()!r}") from exc
+    return FramesFactory.getITRF(version, IERSConventions.IERS_2010, True)
+
+
+def _known_descriptors():
+    """The descriptors of frames that `describe_orekit_frame` recognizes."""
+    return (
+        FrameDescriptor("Earth", "EME2000"),
+        FrameDescriptor("Earth", "GCRF"),
+        FrameDescriptor("Earth", "TEME"),
+        FrameDescriptor("Earth", "TOD"),
+        FrameDescriptor("Earth", "MOD"),
+        FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED),
+        FrameDescriptor("Solar System Barycenter", "ICRF"),
+        FrameDescriptor("Moon", "ICRF"),
+        FrameDescriptor("Moon", "Orekit Moon equator", FrameKind.CUSTOM),
+        FrameDescriptor("Moon", "IAU Moon", FrameKind.BODY_FIXED),
+    )
+
+
+def describe_orekit_frame(frame):
+    """The frame descriptor of an Orekit ``Frame``, or None if unrecognized.
+
+    Recognizes the frames that `resolve_orekit_frame` returns, except
+    named ITRF realizations, which are described by their Orekit name.
+    Conversions from Orekit objects use this to tag the states they return.
     """
-    if not isinstance(pvt, PositionVelocityT):
-        raise TypeError("pvt must be a PositionVelocityT")
-    if pvt.frame is None:
-        raise ValueError("pvt must have a frame descriptor")
-    if pvt.time is None:
-        raise ValueError("pvt must have an epoch")
+    if frame is None:
+        return None
+    for descriptor in _known_descriptors():
+        if frame.equals(resolve_orekit_frame(descriptor)):
+            return descriptor
+    name = str(frame.getName())
+    match = re.match(r"ITRF[ -]?(\d{4})", name)
+    if match:
+        return FrameDescriptor("Earth", f"ITRF{match.group(1)}", FrameKind.BODY_FIXED)
+    return None
+
+
+def _same_origin(frame, other):
+    """Whether two Orekit frames share an origin, tested at J2000."""
+    transform = frame.getTransformTo(other, AbsoluteDate.J2000_EPOCH)
+    return transform.getTranslation().getNorm() < 1.0
+
+
+def transform_state(state, target_frame):
+    """Transform a position or PVT state or series to a supported frame.
+
+    Orekit's date-dependent frame transform includes origin translation and,
+    when velocity is present, transport velocity: a state transformed to the
+    Earth-fixed ITRF has velocity relative to the rotating Earth. The input
+    must have a frame descriptor and an epoch.
+    """
+    if not isinstance(state, (PositionT, PositionVelocityT)):
+        raise TypeError("state must be a PositionT or PositionVelocityT")
+    if state.frame is None:
+        raise ValueError("state must have a frame descriptor")
+    if state.time is None:
+        raise ValueError("state must have an epoch")
     if not isinstance(target_frame, FrameDescriptor):
         raise TypeError("target_frame must be a FrameDescriptor")
 
-    source = resolve_orekit_frame(pvt.frame)
+    source = resolve_orekit_frame(state.frame)
     target = resolve_orekit_frame(target_frame)
 
     def transform_one(state):
         date = convert._abstime_to_okad(state.time)
         transform = source.getTransformTo(target, date)
-        transformed = transform.transformPVCoordinates(convert._tspvc(state))
-        result = convert._pvt(transformed)
+        if isinstance(state, PositionVelocityT):
+            transformed = transform.transformPVCoordinates(convert._tspvc(state))
+            result = convert._pvt(transformed)
+            result.time = state.time  # the input's time and scale, not Orekit's
+        else:
+            vector = Vector3D(*state.position_vector.to_value(u.m))
+            transformed = transform.transformPosition(vector)
+            result = PositionT(
+                time=state.time, cartesian=np.array(transformed.toArray()) * u.m
+            )
         result.frame = target_frame
         result.aux = state.aux.copy()
         if hasattr(state, "name"):
             result.name = state.name
         return result
 
-    if pvt.isscalar:
-        return transform_one(pvt)
-    if len(pvt) == 0:
-        raise ValueError("Cannot transform an empty PVT series")
+    if state.isscalar:
+        return transform_one(state)
+    if len(state) == 0:
+        raise ValueError("Cannot transform an empty state series")
 
-    result = transform_one(pvt[0])
-    for index in range(1, len(pvt)):
-        result.concatenate(transform_one(pvt[index]))
-    if hasattr(pvt, "name"):
-        result.name = pvt.name
+    if isinstance(state, PositionT):
+        positions = [
+            transform_one(state[index]).position_vector.to_value(u.m)
+            for index in range(len(state))
+        ]
+        result = PositionT(
+            time=state.time,
+            cartesian=np.stack(positions) * u.m,
+            frame=target_frame,
+            aux=state.aux.copy(),
+        )
+        if hasattr(state, "name"):
+            result.name = state.name
+        return result
+
+    result = transform_one(state[0])
+    for index in range(1, len(state)):
+        result.concatenate(transform_one(state[index]))
+    if len(state) == 1:
+        result = PositionVelocityT(
+            time=state.time,
+            cartesian=result.cartesian.tovector(),
+            frame=target_frame,
+            aux=state.aux.copy(),
+        )
+    if hasattr(state, "name"):
+        result.name = state.name
     return result
+
+
+def transform_pvt(pvt, target_frame):
+    """Transform a PVT state or series to a supported frame."""
+    if not isinstance(pvt, PositionVelocityT):
+        raise TypeError("pvt must be a PositionVelocityT")
+    return transform_state(pvt, target_frame)
+
+
+def _validate_pvt_frame(pvt, expected):
+    descriptor = getattr(pvt, "frame", None)
+    if descriptor is not None and not resolve_orekit_frame(descriptor).equals(expected):
+        raise ValueError("state frame does not match the orbit frame")

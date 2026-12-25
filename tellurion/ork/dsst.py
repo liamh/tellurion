@@ -1,4 +1,11 @@
-from tellurion.ork import ensure_orekit_initialized
+from tellurion.core import IntegratorOptions
+from tellurion.ork import convert, ensure_orekit_initialized, force
+from tellurion.ork.prop import (
+    _additional,
+    _build_integrator,
+    _convert_to_orbit,
+    _make_generator,
+)
 
 ensure_orekit_initialized()
 
@@ -10,25 +17,18 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
     DSSTTesseral,
     DSSTZonal,
 )
-from org.orekit.utils import Constants
-
-from tellurion.core import IntegratorOptions
-from tellurion.ork import convert, force
-from tellurion.ork.prop import (
-    _additional, _build_integrator, _convert_to_orbit, _make_generator,
-)
 
 
 def _build_dsst(initstate, forceenv, options, propagation_type):
     """Construct a DSST propagator without propagating it."""
     forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
-    integrator = _build_integrator(ork0, options)
+    integrator = _build_integrator(ork0, options, "dsst")
     initial_state = SpacecraftState(ork0, forceenv.mass)
     propagator = DSSTPropagator(integrator, propagation_type)
     propagator.setInitialState(initial_state)
 
-    degree, order = (forceenv.gravity_degree_order or (0, 0))
+    degree, order = forceenv.gravity_degree_order or (0, 0)
     if degree >= 2:
         propagator.addForceModel(
             DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized)
@@ -37,7 +37,7 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
             propagator.addForceModel(
                 DSSTTesseral(
                     forceenv.earth_frame,
-                    Constants.WGS84_EARTH_ANGULAR_VELOCITY,
+                    forceenv.earth_angular_speed,
                     forceenv.gravity_unnormalized,
                 )
             )
@@ -55,8 +55,16 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     return ork0, propagator
 
 
-def dsstprep(initstate, proptime, events, forceenv, reftime, output,
-             state_type="mean", integrator_options=None):
+def dsstprep(
+    initstate,
+    proptime,
+    events,
+    forceenv,
+    reftime,
+    output,
+    state_type="mean",
+    integrator_options=None,
+):
     """Prepare the DSST propagator."""
     options = integrator_options or IntegratorOptions()
 
@@ -81,7 +89,7 @@ def dsstprep(initstate, proptime, events, forceenv, reftime, output,
     gge = ephgen.getGeneratedEphemeris()
 
     # Replace propfn to use interpolation for subsequent queries
-    generator["propfn"] = lambda propto: gge.propagate(propto)
+    generator["propfn"] = gge.propagate
     generator["mindate"] = gge.getMinDate()
     generator["maxdate"] = gge.getMaxDate()
 
@@ -94,7 +102,7 @@ def dsstprep(initstate, proptime, events, forceenv, reftime, output,
         mean_propagator.propagate(generator["epoch"], final_date)
         mean_eph = mean_ephgen.getGeneratedEphemeris()
         generator["osculating propfn"] = generator["propfn"]
-        generator["propfn"] = lambda date: mean_eph.propagate(date)
+        generator["propfn"] = mean_eph.propagate
         generator["mindate"] = mean_eph.getMinDate()
         generator["maxdate"] = mean_eph.getMaxDate()
         generator["pvt0"] = convert._pvt(generator["propfn"](generator["epoch"]))

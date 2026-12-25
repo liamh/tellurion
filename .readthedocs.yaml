@@ -15,3 +15,5 @@ python:
       path: .    # Installs directly from repository root via pip install .
       extra_requirements:
         - docs
+        - hdf5    # the Working with results tutorial saves and loads results
+        - oem     # the Multibody tutorial reads an OEM file

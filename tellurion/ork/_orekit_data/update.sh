@@ -42,7 +42,7 @@ fetch_URL()
   fi
 
   # convert either DOS or MAC file to Unix line endings
-  if curl -L -s "$1/$2" | sed 's,\r$,,' | tr '\015' '\012' > "$2" && test -s "$2" ; then
+  if curl -f -L -s "$1/$2" | sed 's,\r$,,' | tr '\015' '\012' > "$2" && test -s "$2" ; then
       if grep -i "<\!doctype html\|404 not found\|The requested URL was not found on this server\|502 Bad Gateway" "$2" 1> /dev/null ; then
           # discard file identified as an HTML-error response
           if [ -f "$2" ] ; then

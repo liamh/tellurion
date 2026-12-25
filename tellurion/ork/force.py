@@ -6,12 +6,13 @@ import astropy.units as u
 import numpy as np
 
 from tellurion.core.force import DragOptions, ForceEnvironment
+from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 from tellurion.ork import ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
 from org.orekit.bodies import CelestialBody, CelestialBodyFactory, OneAxisEllipsoid
-from org.orekit.forces.drag import DragForce, IsotropicDrag
+from org.orekit.forces.drag import DragForce, DragSensitive, IsotropicDrag
 from org.orekit.forces.gravity.potential import (
     GravityFieldFactory,
     NormalizedSphericalHarmonicsProvider,
@@ -26,8 +27,6 @@ from org.orekit.models.earth.atmosphere import (
 )
 from org.orekit.models.earth.atmosphere.data import CssiSpaceWeatherData
 from org.orekit.time import TimeScalarFunction, TimeScalesFactory
-
-# from .
 from org.orekit.utils import Constants, IERSConventions
 
 MOON_FLATTENING = 0.0012
@@ -129,53 +128,29 @@ class _ResolvedEnvironment:
         raise KeyError(name)
 
 
-def celestial(force):
-    efr = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
-    efl = Constants.IERS2010_EARTH_FLATTENING
-    return {
-        "earthframe": efr,
-        "celestialframe": FramesFactory.getEME2000(),
-        "earthangspd": Constants.IERS2010_EARTH_ANGULAR_VELOCITY,
-        "earthflat": efl,
-        "sun": CelestialBodyFactory.getSun(),
-        "sunrad": Constants.SUN_RADIUS * u.m,
-        "gmst": IERSConventions.IERS_2010.getGMSTFunction(
-            TimeScalesFactory.getUT1(IERSConventions.IERS_2010, True)
-        ),
-        "earth": OneAxisEllipsoid(force["earthrad"].si.value, efl, efr),
-        "sphalt": OneAxisEllipsoid(force["earthrad"].si.value, 0.0, efr),
-        "moon": OneAxisEllipsoid(
-            Constants.MOON_EQUATORIAL_RADIUS,
-            MOON_FLATTENING,
-            CelestialBodyFactory.getMoon().getBodyOrientedFrame(),
-        ),
-    }
-
-
-def setgravity(degree, order, mass=100.0, *, earth_model="iers2010"):
+def setgravity(degree, order, mass=100.0, *, earth_model=DEFAULT_EARTH_MODEL):
     """Create an Earth gravity environment; numeric mass is in kilograms."""
     return ForceEnvironment(degree, order, mass, earth_model=earth_model)
 
 
-def kepleranalytic(*, earth_model="iers2010"):
+def kepleranalytic(*, earth_model=DEFAULT_EARTH_MODEL):
     """Create the analytic two-body Earth environment."""
     return ForceEnvironment(None, None, earth_model=earth_model)
 
 
 def _build_environment(environment):
     """Build fresh Orekit objects for an immutable force configuration."""
+    if environment.central_body != "Earth":
+        raise ValueError("Moon-centered force environments are not yet supported")
+    if environment.gravity_model is not None:
+        raise ValueError("explicit gravity models are not yet supported")
     degree = environment.gravity_degree
     order = environment.gravity_order
     eg = GravityFieldFactory.getNormalizedProvider(
         0 if degree is None else degree, 0 if order is None else order
     )
     earth_frame = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
-    if environment.earth_model == "iers2010":
-        radius = Constants.IERS2010_EARTH_EQUATORIAL_RADIUS
-        flattening = Constants.IERS2010_EARTH_FLATTENING
-    else:
-        radius = Constants.WGS84_EARTH_EQUATORIAL_RADIUS
-        flattening = Constants.WGS84_EARTH_FLATTENING
+    radius, flattening = earth_model_parameters(environment.earth_model)
     values = _ResolvedEnvironment(
         earth_frame=earth_frame,
         celestial_frame=FramesFactory.getEME2000(),
@@ -324,8 +299,13 @@ def _add_drag(force, options):
     mass = force.mass
     da, dc = options.area, options.coefficient
     df = DragForce(atmdens, IsotropicDrag(da, dc))
-    df.getParametersDrivers()[0].setSelected(options.area_selected)
-    df.getParametersDrivers()[1].setSelected(options.coefficient_selected)
+    # Orekit has no area driver: the area derivative comes from the global
+    # drag factor's (see `drag_parameter_columns`).
+    area = _drag_driver(df, DragSensitive.GLOBAL_DRAG_FACTOR)
+    area.setSelected(options.area_selected)
+    _drag_driver(df, DragSensitive.DRAG_COEFFICIENT).setSelected(
+        options.coefficient_selected
+    )
     return replace(
         force,
         drag_area=da,
@@ -336,14 +316,47 @@ def _add_drag(force, options):
     )
 
 
+def _drag_driver(drag_force, name):
+    for driver in drag_force.getParametersDrivers():
+        if driver.getName() == name:
+            return driver
+    raise RuntimeError(f"Orekit drag force has no {name!r} parameter")
+
+
 def compute_drag_pjac(forceenv):
     """Boolean indicating whether the atmospheric drag parameters Jacobian
-    should be calculated."""
+    should be calculated.
+    """
     drag = _view_environment(forceenv).drag_force
-    return drag is not None and (
-        drag.getParametersDrivers()[0].isSelected()
-        or drag.getParametersDrivers()[1].isSelected()
+    return drag is not None and any(
+        driver.isSelected() for driver in drag.getParametersDrivers()
     )
+
+
+def drag_parameter_columns(forceenv, column_names):
+    """Tellurion names and scale factors for Orekit's parameter Jacobian columns.
+
+    Orekit names a column after the driver's time span, e.g.
+    ``'Spandrag coefficient0'``. The drag area has no driver of its own: the
+    acceleration is proportional to the global drag factor times the area,
+    so the area derivative is the drag factor's divided by the area (the
+    factor is 1).
+    """
+    environment = _view_environment(forceenv)
+    names = {}
+    for driver in environment.drag_force.getParametersDrivers():
+        span = driver.getNamesSpanMap().getFirstSpan()
+        while span is not None:
+            names[str(span.getData())] = str(driver.getName())
+            span = span.next()
+    columns = []
+    for column in column_names:
+        name = names.get(str(column), str(column))
+        if name == DragSensitive.GLOBAL_DRAG_FACTOR:
+            columns.append(("drag area", 1.0 / environment.drag_area))
+        else:
+            columns.append((name, 1.0))
+    return columns
 
 
 # def atmdens(location, time, model = 'hp'):
