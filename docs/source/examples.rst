@@ -65,6 +65,16 @@ Motion and sensitivity
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/state_transition_matrix.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/state_transition_matrix.ipynb>`__
 
+Perturbations and events
+------------------------
+
+:doc:`tutorials/numerical_propagation`
+   Add the Earth's gravity field and atmospheric drag to a propagation,
+   compare propagators, check J2's secular rates and drag's effect in
+   relative coordinates against formulas, and choose integrator tolerances.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/numerical_propagation.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/numerical_propagation.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -84,4 +94,5 @@ Trajectory design
    tutorials/working_with_results
    tutorials/relative_motion
    tutorials/state_transition_matrix
+   tutorials/numerical_propagation
    tutorials/lambert1

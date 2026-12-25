@@ -1027,6 +1027,9 @@ Force Model Recipes
 ===================
 
 Use these practical force-environment recipes as starting points.
+See :doc:`tutorials/numerical_propagation` for what the gravity field and
+drag do to an orbit, a propagator comparison, and choosing integrator
+tolerances.
 
 Two-Body Baseline (fastest)
 ---------------------------

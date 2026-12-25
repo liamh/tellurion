@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Numerical propagation and perturbations" tutorial, in a new
+  "Perturbations and events" group: force environments and propagators,
+  compared over a day of the `leo1` sample orbit; how much each degree of
+  the gravity field matters; J2's node and perigee rates for `vang1`,
+  checked against the secular formulas; drag's decay, the density models,
+  and the drag paradox in LVLH coordinates, checked against
+  S ≈ −(3/4) n ȧ t²; and choosing integrator tolerances. Brouwer–Lyddane
+  is left out of the comparison until #109 is settled (#89).
+
 - A "State transition matrix" tutorial, replacing `stm1`: requesting and
   reading the two-body STM for the `leo1` sample orbit, checking its
   predictions (the error grows as the square of the perturbation), the STM
