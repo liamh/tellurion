@@ -351,8 +351,8 @@ np.testing.assert_allclose(predicted[:3], actual, rtol=1e-3, atol=0.1)
 #
 # ## Next
 #
-# - *Earth-fixed output and ground tracks*: where on the Earth a spacecraft
-#   is.
+# - {doc}`Earth-fixed output and ground tracks <ground_tracks>`: where on the
+#   Earth a spacecraft is.
 #
 # The [Multibody propagation](https://tellurion.readthedocs.io/en/production/prop.html#multibody)
 # section of the user guide covers frames, events and limitations in more

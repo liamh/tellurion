@@ -268,8 +268,8 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # - {doc}`Multibody propagation: Artemis II <multibody>`: propagation in the
 #   Earth–Moon system.
-# - *Earth-fixed output and ground tracks*: where on the Earth the
-#   spacecraft is, including during these events.
+# - {doc}`Earth-fixed output and ground tracks <ground_tracks>`: where on the
+#   Earth the spacecraft is, including during these events.
 #
 # The [Discrete state and event](https://tellurion.readthedocs.io/en/production/prop.html#event)
 # section of the user guide covers events in more detail.

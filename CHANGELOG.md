@@ -13,6 +13,16 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- An "Earth-fixed output and ground tracks" tutorial: transforming
+  propagated states to ITRF, geodetic latitude, longitude and altitude,
+  and plotting ground tracks with Matplotlib. It checks the track's
+  westward shift per orbit against the Earth's rotation and J2's node
+  regression, the highest latitude against the inclination, and the
+  altitude of the circular `leo1` orbit against the Earth's flattening.
+  The `geo1` and `gps1` tracks show a stationary longitude, a repeat
+  after one sidereal day, and the 0.15° latitude wander that precession
+  since J2000 gives an orbit equatorial in EME2000 (#89).
+
 - A "Multibody propagation: Artemis II" tutorial, in a new "Further
   propagation" group: Orion's published trajectory read from a CCSDS OEM
   recording (`docs/source/tutorials/data/artemis2_orion.oem`, made from JPL
