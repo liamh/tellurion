@@ -44,7 +44,7 @@ How changes are made and checked, and how to write a tutorial:
    user_guide
    examples
    api
-   contributing
+   Contributing <contributing>
 
 Indices and tables
 ------------------
