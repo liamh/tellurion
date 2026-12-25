@@ -75,6 +75,13 @@ Perturbations and events
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/numerical_propagation.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/numerical_propagation.ipynb>`__
 
+:doc:`tutorials/force_model_sensitivity`
+   See how J2 changes the state transition matrix, request and check the
+   drag-coefficient Jacobian, and carry an uncertain drag coefficient
+   forward with an augmented covariance.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/force_model_sensitivity.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/force_model_sensitivity.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -95,4 +102,5 @@ Trajectory design
    tutorials/relative_motion
    tutorials/state_transition_matrix
    tutorials/numerical_propagation
+   tutorials/force_model_sensitivity
    tutorials/lambert1

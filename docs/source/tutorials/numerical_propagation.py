@@ -309,8 +309,9 @@ np.testing.assert_allclose(offset[-1, 1], along_track, rtol=0.02)
 np.testing.assert_allclose(offset[-1, 0], radial, rtol=0.05)
 
 # %% [markdown]
-# Spacecraft flying in formation, with different ballistic coefficients,
-# drift apart this way; the *Sensitivity to force-model parameters*
+# Spacecraft flying in formation, with different ballistic coefficients, drift
+# apart this way; the
+# {doc}`Sensitivity to force-model parameters <force_model_sensitivity>`
 # tutorial shows how to predict it from the drag-coefficient Jacobian.
 
 # %% [markdown]
@@ -363,8 +364,9 @@ assert errors[-1] < 1 * u.cm
 #
 # ## Next
 #
-# - *Sensitivity to force-model parameters*: the state transition matrix
-#   with these forces, and the sensitivity to the drag coefficient.
+# - {doc}`Sensitivity to force-model parameters <force_model_sensitivity>`: the
+#   state transition matrix with these forces, and the sensitivity to the drag
+#   coefficient.
 # - *Events and lifetime*: stopping when drag brings the orbit down.
 # - *Mean and osculating elements*: DSST and mean elements for long arcs.
 #

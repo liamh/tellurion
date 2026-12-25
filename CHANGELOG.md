@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Sensitivity to force-model parameters" tutorial: how J2 changes the
+  state transition matrix of the `leo1` sample orbit, coupling a radial
+  offset into cross-track motion through the node regression, checked
+  against the differential nodal rate; the drag-coefficient and area
+  Jacobians, checked against perturbed propagations (the error grows as
+  the square of the change); and an augmented covariance, in which the
+  drag coefficient's uncertainty grows as t² against the initial state's
+  t. It takes over `stm1`'s force-parameter Jacobian section (#89).
+
 - Tutorials link to each other: the first mention of another published
   tutorial, and each one in a "Next" list, is a `{doc}` link. The Colab
   build's `tools/rtd_links.py` turns these into links to the production

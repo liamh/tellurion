@@ -310,14 +310,15 @@ after_two_orbits[:3] * u.m
 # STM at that state. The DSST and SGP4 propagators don't provide one. Numerical
 # propagation can also give a *parameter Jacobian*, the sensitivity to
 # force-model parameters such as the drag coefficient, which the
-# *Sensitivity to force-model parameters* tutorial shows.
+# {doc}`Sensitivity to force-model parameters <force_model_sensitivity>`
+# tutorial shows.
 #
 # ## Next
 #
 # - {doc}`Numerical propagation and perturbations <numerical_propagation>`:
 #   force models beyond two-body motion.
-# - *Sensitivity to force-model parameters*: the STM with those forces, and
-#   the drag-coefficient Jacobian.
+# - {doc}`Sensitivity to force-model parameters <force_model_sensitivity>`: the
+#   STM with those forces, and the drag-coefficient Jacobian.
 # - *Multibody*: STMs for cislunar trajectories.
 #
 # The [Requesting Derivatives](https://tellurion.readthedocs.io/en/production/prop.html#prop-one-step-derivatives)
