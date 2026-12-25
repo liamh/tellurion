@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.plot`, an optional plotting module, installed with the `plot`
+  extra (`pip install "tellurion[plot]"`), and a Plotting page in the user
+  guide (#32). `plot_elements` draws orbital elements over time, one panel
+  per element. `plot_groundtrack` draws a ground track, split at the ±180°
+  meridian, with ground stations, on a Cartopy map with coastlines if
+  Cartopy is installed. Both take a propagation result, a series of states
+  or an ephemeris table, accept `ax=`, and return the axes.
+  `import tellurion` doesn't import Matplotlib.
+
 - `tests/test_user_guide.py` runs the user guide's executed examples with
   the other tests, each page's blocks in order and offline, so a broken
   example fails a test, not only the documentation build. The contributor

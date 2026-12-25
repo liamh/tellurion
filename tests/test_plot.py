@@ -1,0 +1,208 @@
+"""Tests for tellurion.plot (#32), with Matplotlib's Agg backend (conftest.py)."""
+
+import subprocess
+import sys
+import warnings
+
+import astropy.units as u
+import numpy as np
+import pytest
+
+import tellurion as tell
+
+matplotlib = pytest.importorskip("matplotlib")
+import matplotlib.pyplot as plt  # noqa: E402
+
+import tellurion.plot as tplot  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    yield
+    plt.close("all")
+
+
+@pytest.fixture(scope="module")
+def leo_result():
+    """Three revolutions of an inclined circular orbit, sampled every minute."""
+    initial = tell.pvt(tell.sample_orbit("leo1"))
+    return tell.propagate(
+        initial,
+        np.arange(0, 271) * u.min,
+        propagator="keplerian",
+        output="pvt",
+    )
+
+
+def test_import_tellurion_does_not_import_matplotlib():
+    code = "import sys, tellurion; print('matplotlib' in sys.modules)"
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == "False"
+
+
+def test_missing_matplotlib_gives_install_hint():
+    code = (
+        "import sys; sys.modules['matplotlib'] = None\n"
+        "try:\n    import tellurion.plot\n"
+        "except ImportError as exc:\n    print(exc)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert 'pip install "tellurion[plot]"' in out.stdout
+
+
+# --- plot_elements -------------------------------------------------------------
+
+
+def test_plot_elements_one_panel_per_element(leo_result):
+    axes = tplot.plot_elements(leo_result, ["sma", "inc", "raan"])
+    assert len(axes) == 3
+    assert [ax.get_ylabel() for ax in axes] == ["sma (km)", "inc (deg)", "raan (deg)"]
+    assert axes[-1].get_xlabel().endswith("(h)")
+    x, y = axes[0].lines[0].get_data()
+    np.testing.assert_allclose(x[[0, -1]], [0, 4.5])
+    expected = tell.elementval(leo_result.pvt()[10], "sma").to_value(u.km)
+    np.testing.assert_allclose(y[10], expected)
+
+
+def test_plot_elements_single_name_returns_one_axes(leo_result):
+    ax = tplot.plot_elements(leo_result, "ecc")
+    assert isinstance(ax, matplotlib.axes.Axes)
+    assert ax.get_ylabel() == "ecc"
+
+
+def test_plot_elements_breaks_wrapping_angles(leo_result):
+    ax = tplot.plot_elements(leo_result, "ta")
+    _, y = ax.lines[0].get_data()
+    assert np.isnan(y).sum() >= 2  # wraps after each of the three revolutions
+    # No line joins neighbors more than 180° apart (NaN differences are gaps)
+    assert np.nanmax(np.abs(np.diff(y))) <= 180
+
+
+def test_plot_elements_accepts_states_tables_and_axes(leo_result):
+    _, (ax1, ax2) = plt.subplots(2)
+    out = tplot.plot_elements(leo_result.ephemeris(), ["ex", "ey"], ax=[ax1, ax2])
+    assert list(out) == [ax1, ax2]
+    tplot.plot_elements(leo_result.pvt(), "sma", ax=ax1, label="again")
+    assert len(ax1.lines) == 2
+
+
+def test_plot_elements_absolute_time(leo_result):
+    ax = tplot.plot_elements(leo_result, "sma", time="absolute")
+    assert ax.get_xlabel() == "Time (UTC)"
+
+
+@pytest.mark.parametrize(
+    "kwargs, error",
+    [
+        ({"elements": []}, "at least one"),
+        ({"elements": "sma", "time": "utc"}, "time must be"),
+        ({"elements": ["sma", "ecc"], "ax": "one"}, "2 elements"),
+    ],
+)
+def test_plot_elements_rejects_bad_arguments(leo_result, kwargs, error):
+    if kwargs.get("ax") == "one":
+        _, kwargs["ax"] = plt.subplots()
+    with pytest.raises(ValueError, match=error):
+        tplot.plot_elements(leo_result, **kwargs)
+
+
+def test_plot_rejects_a_single_state():
+    state = tell.pvt(tell.sample_orbit("leo1"))
+    with pytest.raises(ValueError, match="single state"):
+        tplot.plot_elements(state, "sma")
+
+
+def test_plot_rejects_callback_results():
+    initial = tell.pvt(tell.sample_orbit("leo1"))
+    result = tell.propagate(
+        initial, [1, 2] * u.min, mode="callback", callback=lambda s, d: None
+    )
+    with pytest.raises(ValueError, match="callback"):
+        tplot.plot_groundtrack(result)
+
+
+def test_plot_rejects_other_types():
+    with pytest.raises(TypeError, match="PropagationResult"):
+        tplot.plot_elements([1, 2, 3], "sma")
+
+
+# --- split_at_antimeridian -----------------------------------------------------
+
+
+def test_split_at_antimeridian_east():
+    lon, lat = tplot.split_at_antimeridian([170, 178, -176, -170], [0, 8, 14, 20])
+    np.testing.assert_allclose(lon[:2], [170, 178])
+    # 178° to 184° (= -176°) crosses 180° a third of the way, at latitude 10°
+    np.testing.assert_allclose(lon[2], 180)
+    np.testing.assert_allclose(lat[2], 10)
+    assert np.isnan(lon[3]) and np.isnan(lat[3])
+    np.testing.assert_allclose([lon[4], lat[4]], [-180, 10])
+    np.testing.assert_allclose(lon[5:], [-176, -170])
+
+
+def test_split_at_antimeridian_west_and_quantities():
+    lon, lat = tplot.split_at_antimeridian([-179, 179] * u.deg, [0, 2] * u.deg)
+    np.testing.assert_allclose(lon[[0, 1, 3, 4]], [-179, -180, 180, 179])
+    np.testing.assert_allclose(lat[[1, 3]], [1, 1])
+
+
+def test_split_at_antimeridian_no_crossing():
+    lon, lat = tplot.split_at_antimeridian([0, 10, 20], [0, 1, 2])
+    np.testing.assert_allclose(lon, [0, 10, 20])
+    assert not np.isnan(lat).any()
+
+
+# --- plot_groundtrack ----------------------------------------------------------
+
+
+def test_plot_groundtrack_matches_geodetic_conversion(leo_result):
+    ax = tplot.plot_groundtrack(leo_result, cartopy=False)
+    lon, lat = ax.lines[0].get_data()
+    track = tell.earth_fixed_to_geodetic(leo_result.pvt())
+    finite = np.isfinite(lon)
+    assert np.isin(track["longitude"].to_value(u.deg), lon[finite]).all()
+    assert np.isin(track["latitude"].to_value(u.deg), lat[finite]).all()
+    # Three revolutions cross the antimeridian, each splitting the line
+    assert np.isnan(lon).sum() >= 2
+    assert ax.get_xlim() == (-180, 180)
+    assert len(ax.lines) == 2  # the track and the start marker
+
+
+def test_plot_groundtrack_stations_and_earth_model(leo_result):
+    stations = [
+        tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "College Park"),
+    ]
+    ax = tplot.plot_groundtrack(
+        leo_result,
+        cartopy=False,
+        stations=stations,
+        start_marker=False,
+        earth_model="wgs84",
+        color="red",
+    )
+    assert len(ax.lines) == 2  # the track and the station
+    np.testing.assert_allclose(ax.lines[1].get_data(), [[-76.94], [38.99]])
+    assert [text.get_text() for text in ax.texts] == ["College Park"]
+
+
+def test_plot_groundtrack_on_given_axes(leo_result):
+    _, ax = plt.subplots()
+    assert tplot.plot_groundtrack(leo_result, ax=ax) is ax
+
+
+def test_plot_groundtrack_with_cartopy(leo_result):
+    ccrs = pytest.importorskip("cartopy.crs")
+    _, ax = plt.subplots(subplot_kw={"projection": ccrs.Robinson()})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no Shapely warning about NaN gaps
+        assert tplot.plot_groundtrack(leo_result, ax=ax, label="leo1") is ax
+        ax.figure.canvas.draw()
+    # One line per piece between antimeridian crossings, then the start marker
+    *track, marker = ax.lines
+    assert len(track) >= 3
+    assert {line.get_color() for line in track} == {track[0].get_color()}
+    assert [line.get_label() for line in track].count("leo1") == 1

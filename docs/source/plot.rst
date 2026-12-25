@@ -1,0 +1,118 @@
+.. _plotting:
+
+********
+Plotting
+********
+
+:mod:`tellurion.plot` draws common plots of Tellurion results with
+Matplotlib, so that looking at an orbit doesn't take a page of plotting
+code. Install Matplotlib with the ``plot`` extra:
+
+.. code-block:: bash
+
+   python -m pip install "tellurion[plot]"
+
+``import tellurion`` doesn't import the plotting module or Matplotlib;
+import it when you need it. Each function takes a
+:class:`~tellurion.PropagationResult`, a series of states
+(:class:`~tellurion.PositionVelocityT`) or an ephemeris table. It draws on
+new axes, or on those given as ``ax=``, and returns the axes for further
+changes.
+
+The examples on this page propagate three revolutions of the
+:ref:`sample orbit <sample-orbits>` ``leo2``, with the :math:`J_2` to
+:math:`J_5` zonal harmonics, every minute:
+
+.. jupyter-execute::
+
+    import numpy as np
+    import astropy.units as u
+    import tellurion as tell
+    import tellurion.plot as tplot
+
+    initial = tell.pvt(tell.sample_orbit("leo2"))
+    result = tell.propagate(initial, np.arange(0, 290)*u.min,
+                            propagator="brouwer-lyddane",
+                            forceenv=tell.setgravity(5, 0), output="pvt")
+
+Orbital elements over time
+==========================
+
+:func:`~tellurion.plot.plot_elements` draws one panel per element, sharing
+the time axis. Names are those of :func:`~tellurion.elementval`, so
+Keplerian, equinoctial and circular elements and derived quantities such as
+``altper`` can be plotted:
+
+.. jupyter-execute::
+
+    axes = tplot.plot_elements(result, ["sma", "ecc", "raan", "argper"])
+
+Under :math:`J_2`, the osculating semimajor axis oscillates twice a
+revolution and the eccentricity once, while the node drifts west.
+
+Time is measured from the first state, in minutes, hours or days according
+to the span; ``time="absolute"`` plots UTC dates instead. An angle that
+wraps, from 360° to 0° for example, is drawn with a gap rather than a line
+across the panel. To compare runs, draw them on the same axes:
+
+.. jupyter-execute::
+
+    kepler = tell.propagate(initial, np.arange(0, 290)*u.min,
+                            propagator="keplerian", output="pvt")
+    ax = tplot.plot_elements(result, "raan", label="Brouwer-Lyddane (J2-J5)")
+    tplot.plot_elements(kepler, "raan", ax=ax, label="Keplerian")
+    ax.legend();
+
+Ground tracks
+=============
+
+:func:`~tellurion.plot.plot_groundtrack` plots the geodetic latitude and
+longitude of the point below the satellite, from
+:func:`~tellurion.earth_fixed_to_geodetic`. The track is split where it
+crosses the ±180° meridian, so no line runs across the map. Ground stations
+are marked and labeled:
+
+.. jupyter-execute::
+
+    station = tell.Station(tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m),
+                           "College Park")
+    ax = tplot.plot_groundtrack(result, stations=[station], cartopy=False)
+
+Each revolution's track crosses the equator about 25° west of the last,
+as the Earth turns under the orbit. See :doc:`tutorials/ground_tracks` for
+the track's shape explained and checked.
+
+The circle marks the first state. Sample often enough that the track moves
+less than 180° of longitude between states: every few minutes in low Earth
+orbit. If the propagation used a non-default
+:ref:`Earth model <earth-model>`, pass ``earth_model=env.earth_model`` so
+that the latitudes use the same ellipsoid.
+
+Maps with Cartopy
+-----------------
+
+Without Cartopy, the track is drawn on plain longitude and latitude axes,
+as above. If `Cartopy <https://scitools.org.uk/cartopy/>`_ is installed,
+new ground-track axes are a Plate Carrée map with coastlines, unless
+``cartopy=False`` is given. Cartopy downloads the coastline data the first
+time it draws them. For another projection, pass Cartopy axes::
+
+    import cartopy.crs as ccrs
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(subplot_kw={"projection": ccrs.Robinson()})
+    ax.set_global()
+    ax.coastlines()
+    tplot.plot_groundtrack(result, ax=ax)
+
+Cartopy isn't part of the ``plot`` extra: it is a larger install. Install it
+with ``python -m pip install cartopy``.
+
+API Reference
+=============
+
+.. autofunction:: tellurion.plot.plot_elements
+
+.. autofunction:: tellurion.plot.plot_groundtrack
+
+.. autofunction:: tellurion.plot.split_at_antimeridian
