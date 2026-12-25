@@ -11,6 +11,8 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 
 - A "Quickstart" tutorial, first on the tutorials page and linked from
@@ -226,6 +228,9 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- The bundled Orekit data is refreshed to orekit-data commit `fb5f027`
+  (December 2026): Earth orientation predictions now run to 2028-01-22,
+  and observed space weather to the start of December 2026.
 - The README, which is also the PyPI description, now says who Tellurion
   is for and what it does: a features list, installation with the
   optional extras, a short tested example, and links to the quickstart,
@@ -620,7 +625,8 @@ that heading to the version and date and start a new empty
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/liamh/tellurion/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/liamh/tellurion/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/liamh/tellurion/releases/tag/v0.1.0
