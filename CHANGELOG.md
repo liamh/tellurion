@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Propagating published element sets (TLE and SGP4)" tutorial: a
+  recorded Sentinel-3A element set (`sentinel3a.h5`, moved from `demos/`
+  beside the tutorials) propagated with SGP4; the osculating semimajor
+  axis varying by 18 km about the mean one; the inclination matching the
+  element set's in TEME but not in EME2000; a numerical propagation from
+  the element set's elements treated as osculating ending 800 km from
+  SGP4 in a day, against 1.8 km from SGP4's state; and the node advancing
+  at the Sun's rate (#89).
+
 - An "Earth-fixed output and ground tracks" tutorial: transforming
   propagated states to ITRF, geodetic latitude, longitude and altitude,
   and plotting ground tracks with Matplotlib. It checks the track's

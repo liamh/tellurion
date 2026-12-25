@@ -279,8 +279,8 @@ assert 0.1 * u.deg < np.abs(geo["latitude"]).max() < 0.2 * u.deg
 #
 # ## Next
 #
-# - *Propagating published element sets (TLE and SGP4)*: ground tracks of
-#   real satellites from their published elements.
+# - {doc}`Propagating published element sets (TLE and SGP4) <sgp4>`: ground
+#   tracks of real satellites from their published elements.
 #
 # The [Earth-Fixed States and Ground Track](https://tellurion.readthedocs.io/en/production/prop.html#prop-earth-fixed)
 # and [Geodetic Coordinates](https://tellurion.readthedocs.io/en/production/posvel.html#geodetic-coordinates)

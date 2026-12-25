@@ -106,6 +106,13 @@ Further propagation
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/ground_tracks.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/ground_tracks.ipynb>`__
 
+:doc:`tutorials/sgp4`
+   Propagate a published element set with SGP4, see why its mean elements
+   aren't osculating ones, start a numerical propagation from it correctly,
+   and check that Sentinel-3A's orbit is sun-synchronous.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/sgp4.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/sgp4.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -130,4 +137,5 @@ Trajectory design
    tutorials/events_lifetime
    tutorials/multibody
    tutorials/ground_tracks
+   tutorials/sgp4
    tutorials/lambert1

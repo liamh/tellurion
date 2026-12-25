@@ -201,7 +201,8 @@ Saving and loading
 ==================
 
 Element sets of either kind can be saved with the HDF5 support
-described in :doc:`hdf5_serialization`.
+described in :doc:`hdf5_serialization`. The :doc:`tutorials/sgp4` tutorial
+loads a saved element set and propagates it with SGP4.
 
 API Reference
 =============
