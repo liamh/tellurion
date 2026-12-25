@@ -12,6 +12,15 @@ use newer features.
 To write a tutorial, see the
 `contributor guide <https://github.com/liamh/tellurion/blob/develop/CONTRIBUTING.md>`__.
 
+Getting started
+---------------
+
+:doc:`tutorials/quickstart`
+   Five minutes with Tellurion: describe an orbit, propagate it, and plot its
+   ground track and altitude. Start here.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/quickstart.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/quickstart.ipynb>`__
+
 States and elements
 -------------------
 
@@ -141,6 +150,13 @@ Applications
    stage coming down.
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/pair_separation.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/pair_separation.ipynb>`__
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Getting started
+
+   tutorials/quickstart
 
 .. toctree::
    :maxdepth: 1

@@ -13,6 +13,11 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Quickstart" tutorial, first on the tutorials page and linked from
+  Getting Started: an ISS-like orbit from its elements, its period checked
+  against Kepler's third law, three orbits propagated with J2, and its
+  ground track and altitude plotted (#48).
+
 - A contributor guide, `CONTRIBUTING.md`: branches, checks, where
   examples and tutorials go, and how to write and publish a tutorial (#49).
 
