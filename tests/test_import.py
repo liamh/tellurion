@@ -74,3 +74,25 @@ def test_wrappers_have_their_implementations_docs_and_signatures():
                 assert repr(displayed.default).isidentifier() or "." in repr(
                     displayed.default
                 ), (name, parameter)
+
+
+def test_starting_orekit_in_a_worker_thread_lets_python_exit():
+    """A web app's first Orekit call runs in a worker thread (#144).
+
+    The thread that starts the JVM used to stay attached as a non-daemon Java
+    thread, and the interpreter hung at exit. The subprocess must now finish,
+    with the worker re-attached as a daemon thread.
+    """
+    code = (
+        "import threading, tellurion\n"
+        "result = {}\n"
+        "def work():\n"
+        "    tellurion.siderealtime(tellurion.abstime('2025-01-01T00:00:00'))\n"
+        "    from java.lang import Thread\n"
+        "    result['daemon'] = bool(Thread.currentThread().isDaemon())\n"
+        "worker = threading.Thread(target=work)\n"
+        "worker.start()\n"
+        "worker.join()\n"
+        "assert result['daemon'], result\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=120)
