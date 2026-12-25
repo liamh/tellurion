@@ -84,6 +84,12 @@ def _new_axes(use_cartopy):
         gridlines.top_labels = gridlines.right_labels = False
         return ax
     _, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+    _format_map(ax)
+    return ax
+
+
+def _format_map(ax):
+    """Set plain axes up as a longitude and latitude map."""
     ax.set_xlim(-180, 180)
     ax.set_ylim(-90, 90)
     ax.set_xticks(range(-180, 181, 60))
@@ -92,7 +98,6 @@ def _new_axes(use_cartopy):
     ax.set_xlabel("Longitude (°)")
     ax.set_ylabel("Latitude (°)")
     ax.grid(True, alpha=0.3)
-    return ax
 
 
 def plot_groundtrack(
@@ -116,6 +121,9 @@ def plot_groundtrack(
         see `~tellurion.earth_fixed_to_geodetic`.
     ax : `~matplotlib.axes.Axes`, optional
         Axes to draw on, plain or Cartopy. By default a new figure is made.
+        Plain axes with nothing drawn on them yet are set up as a map, with
+        longitude and latitude limits, ticks and labels; axes that already
+        have data, such as an earlier track, are left as they are.
     earth_model : {"iers2010", "wgs84"}, optional
         Ellipsoid for the geodetic latitude, as for
         `~tellurion.earth_fixed_to_geodetic`. Default IERS 2010. Pass the
@@ -153,6 +161,8 @@ def plot_groundtrack(
         if cartopy is None:
             cartopy = importlib.util.find_spec("cartopy") is not None
         ax = _new_axes(cartopy)
+    elif not _is_cartopy_axes(ax) and not ax.has_data():
+        _format_map(ax)
     extra = {}
     if _is_cartopy_axes(ax):
         import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)

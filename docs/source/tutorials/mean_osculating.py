@@ -51,6 +51,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import tellurion as tell
+import tellurion.plot as tplot
 
 # %% [markdown]
 # ## Osculating and mean elements
@@ -65,20 +66,16 @@ leo = tell.sample_orbit("leo2")
 zonal = tell.setgravity(5, 0)
 day = np.arange(0, 24 * 60 + 1, 2) * u.min
 
-elements = {}
+results, elements = {}, {}
 for state_type in ("osculating", "mean"):
-    result = tell.propagate(
+    results[state_type] = tell.propagate(
         leo, day, propagator="dsst", forceenv=zonal, state_type=state_type, output="pvt"
     )
-    elements[state_type] = result.pvt().kepler().elements
+    elements[state_type] = results[state_type].pvt().kepler().elements
 
-fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7, 6))
-for state_type, values in elements.items():
-    axes[0].plot(day.to_value(u.hour), values["sma"].to_value(u.km), label=state_type)
-    axes[1].plot(day.to_value(u.hour), values["ecc"], label=state_type)
-axes[0].set_ylabel("Semimajor axis (km)")
-axes[1].set_ylabel("Eccentricity")
-axes[1].set_xlabel("Hours")
+axes = None  # the first run makes the panels, and the second draws on them
+for state_type, result in results.items():
+    axes = tplot.plot_elements(result, ["sma", "ecc"], ax=axes, label=state_type)
 axes[0].legend()
 plt.show()
 
@@ -194,12 +191,9 @@ semianalytic = tell.propagate(
 osculating_sma = numerical.pvt().kepler().elements["sma"]
 mean_sma = semianalytic.pvt().kepler().elements["sma"]
 
-fig, ax = plt.subplots()
-ax.plot(month.to_value(u.day), osculating_sma.to_value(u.km), ".", markersize=2,
-        label="osculating (numerical, hourly)")
-ax.plot(month.to_value(u.day), mean_sma.to_value(u.km), label="mean (DSST)")
-ax.set_xlabel("Days")
-ax.set_ylabel("Semimajor axis (km)")
+ax = tplot.plot_elements(numerical, "sma", linestyle="none", marker=".", markersize=2,
+                         label="osculating (numerical, hourly)")
+tplot.plot_elements(semianalytic, "sma", ax=ax, label="mean (DSST)")
 ax.legend()
 plt.show()
 

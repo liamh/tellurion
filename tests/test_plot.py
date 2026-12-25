@@ -190,8 +190,15 @@ def test_plot_groundtrack_stations_and_earth_model(leo_result):
 
 
 def test_plot_groundtrack_on_given_axes(leo_result):
+    # Empty axes are set up as a map; a second track leaves them as they are
     _, ax = plt.subplots()
     assert tplot.plot_groundtrack(leo_result, ax=ax) is ax
+    assert ax.get_xlim() == (-180, 180)
+    assert ax.get_xlabel() == "Longitude (°)"
+    ax.set_xlim(-100, 0)
+    tplot.plot_groundtrack(leo_result, ax=ax, start_marker=False, label="again")
+    assert ax.get_xlim() == (-100, 0)
+    assert len(ax.lines) == 3
 
 
 def test_plot_groundtrack_with_cartopy(leo_result):
