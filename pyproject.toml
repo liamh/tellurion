@@ -52,6 +52,11 @@ horizons = [
     "astroquery>=0.4.7",
 ]
 
+# Plots (tellurion.plot); Cartopy is optional and adds coastlines to ground tracks
+plot = [
+    "matplotlib>=3.7",
+]
+
 # Documentation dependencies
 docs = [
     "sphinx>=7.0",
@@ -78,7 +83,7 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5,spacetrack]",
+    "tellurion[hdf5,spacetrack,plot]",
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells

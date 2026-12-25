@@ -10,6 +10,9 @@ import pytest
 
 import tellurion as tell
 
+# Plot without opening windows, in tests/test_plot.py and the user guide's examples
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 
 def keppvt(name):
     """The sample orbit ``name`` as its Kepler elements (``"kep"``) and its

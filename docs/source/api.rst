@@ -68,3 +68,12 @@ Structured Quantity Utilities
 * :func:`tellurion.vstack`
 * :func:`tellurion.quantity_to_dict`
 * :func:`tellurion.quantity_to_array`
+
+Plotting
+========
+
+Optional; import :mod:`tellurion.plot` separately (see :doc:`plot`).
+
+* :func:`tellurion.plot.plot_elements`
+* :func:`tellurion.plot.plot_groundtrack`
+* :func:`tellurion.plot.split_at_antimeridian`
