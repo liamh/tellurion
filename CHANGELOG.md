@@ -11,6 +11,12 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Changed
+
+- The release checklist, `RELEASE.md`, says to merge `develop` into
+  `production` with a merge commit, never a squash, and to fast-forward
+  `develop` to the release tag afterwards.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
