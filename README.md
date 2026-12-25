@@ -41,7 +41,8 @@ pip install tellurion
 ```
 
 Optional extras add the data sources: `tellurion[spacetrack]`,
-`tellurion[horizons]`, `tellurion[oem]` and `tellurion[hdf5]`. See the
+`tellurion[horizons]`, `tellurion[oem]` and `tellurion[hdf5]`, and plotting:
+`tellurion[plot]`, or `tellurion[maps]` for ground tracks on maps. See the
 [installation guide](https://tellurion.readthedocs.io/en/production/installation.html).
 
 ## Example

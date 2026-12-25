@@ -6,11 +6,14 @@ Plotting
 
 :mod:`tellurion.plot` draws common plots of Tellurion results with
 Matplotlib, so that looking at an orbit doesn't take a page of plotting
-code. Install Matplotlib with the ``plot`` extra:
+code. Install Matplotlib with the ``plot`` extra, or with the ``maps`` extra
+to also draw ground tracks on maps with coastlines (see
+:ref:`plot-cartopy`):
 
 .. code-block:: bash
 
    python -m pip install "tellurion[plot]"
+   python -m pip install "tellurion[maps]"
 
 ``import tellurion`` doesn't import the plotting module or Matplotlib;
 import it when you need it. Each function takes a
@@ -117,6 +120,8 @@ orbit. If the propagation used a non-default
 :ref:`Earth model <earth-model>`, pass ``earth_model=env.earth_model`` so
 that the latitudes use the same ellipsoid.
 
+.. _plot-cartopy:
+
 Maps with Cartopy
 -----------------
 
@@ -134,8 +139,8 @@ time it draws them. For another projection, pass Cartopy axes::
     ax.coastlines()
     tplot.plot_groundtrack(result, ax=ax)
 
-Cartopy isn't part of the ``plot`` extra: it is a larger install. Install it
-with ``python -m pip install cartopy``.
+Cartopy isn't part of the ``plot`` extra, because it is a larger install;
+the ``maps`` extra adds it.
 
 API Reference
 =============
