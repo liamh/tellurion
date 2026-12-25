@@ -7,7 +7,7 @@ from importlib.resources import files
 from fsc.hdf5_io import save, load
 import astropy_hdf5io  # registers all serializers including MeanElementSetT
 
-_MODULE_DIR = pathlib.Path(__file__).parent # To find pre-recorded file sentinel3a.h5 in this directory
+_MODULE_DIR = pathlib.Path(__file__).parent.parent / 'docs' / 'source' / 'tutorials' / 'data' # pre-recorded sentinel3a.h5, shared with the SGP4 tutorial
 
 ############################################################
 ## Observation demos

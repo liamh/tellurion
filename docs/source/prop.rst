@@ -97,6 +97,9 @@ For SGP4, supply a scalar ``MeanElementSetT`` obtained from
     sgp4 = tell.propagate(iss, [5, 10]*u.min, mode='ephemeris', output='pvt')
     later = sgp4.trajectory.at(7*u.min).states
 
+See :doc:`tutorials/sgp4` for why SGP4's mean elements aren't osculating ones
+and how to start another propagator from an element set.
+
 In direct and ephemeris modes, ``result.states`` contains reached requested
 samples, or ``None`` if none were reached. If the altitude detector stops
 propagation, the stop state is available as ``result.final_state``,
