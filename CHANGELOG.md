@@ -226,6 +226,10 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- The README, which is also the PyPI description, now says who Tellurion
+  is for and what it does: a features list, installation with the
+  optional extras, a short tested example, and links to the quickstart,
+  tutorials, user guide, API reference and license (#48).
 - The installation guide groups the Orekit data, space-track.org, CCSDS
   OEM and JPL Horizons under "Data sources". The Orekit data section is
   written for users: what is installed, what goes stale, and how to use
