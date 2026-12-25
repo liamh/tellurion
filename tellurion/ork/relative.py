@@ -100,7 +100,7 @@ def lvlh(relsc, refsc, unitlookup=units.prefunits):
     Notes
     -----
     This is the convention of Curtis, *Orbital Mechanics for Engineering
-    Students*, 4th ed., Example 7.1 (see ``demos/propdemo.py``).
+    Students*, 4th ed., Example 7.1 (see the Relative motion tutorial).
     """
     rf = _relframe(LOFType.LVLH, relsc, refsc, unitlookup)
     rf.name = "LVLH"

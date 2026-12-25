@@ -221,6 +221,9 @@ that heading to the version and date and start a new empty
 - **Breaking:** `spacetrack` is an optional dependency, installed with
   `pip install "tellurion[spacetrack]"` and imported only when a
   space-track function is called, like `oem` and `horizons` (#64).
+- `munch` is no longer a runtime dependency; it is in the `dev` extra,
+  for `demos/obsdemo.py`, which now defines the state and propagation it
+  used to import from `demos/propdemo.py` (#89).
 - **Breaking:** `prefunits`, `siunits` and `orkunits` are read-only
   mappings. Changing `prefunits["length"]` used to leave its `gravconst`
   unit stale, and changing `siunits` changed `orkunits` too. To use other
@@ -341,6 +344,9 @@ that heading to the version and date and start a new empty
   `docs/layout.text` templates, and the unused `application/unusedasp.py`
   and `application/oemdata.py`. The debugging helper
   `application/find_orekit.py` moved to `tools/` (#88).
+- `demos/propdemo.py`, `application/pairsep.py` and the unpublished
+  `cartprop1` and `cartprop2` tutorials, now covered by the tutorials
+  (#89).
 
 ### Fixed
 - Ephemeris tables keep their states' frame (#102). `ephemeris()` records

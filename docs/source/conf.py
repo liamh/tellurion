@@ -118,12 +118,9 @@ numpydoc_show_class_members = False
 
 templates_path = ['_templates']
 # Tutorials listed here are not published: not built, not synced to Colab and
-# not run by tests/test_tutorials.py (see tools/tutorials.py). They are kept
-# until they are rewritten or merged into other tutorials (#89).
-exclude_patterns = [
-    "tutorials/cartprop1.py",
-    "tutorials/cartprop2.py",
-]
+# not run by tests/test_tutorials.py (see tools/tutorials.py). Use it for a
+# tutorial kept in the repository while it is rewritten.
+exclude_patterns = []
 
 # -- Options for HTML output -------------------------------------------------
 html_theme = 'pydata_sphinx_theme'
