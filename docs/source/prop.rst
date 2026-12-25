@@ -16,7 +16,8 @@ multiple analytic and numerical methods. It supports:
 * **Event detection**: Eclipse, altitude termination, ground station visibility
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
 * **One-step workflows**: Direct, callback and reusable ephemeris propagation
-* **Two-step workflow**: Prepare propagation, then propagate to arbitrary times
+* **Two-step workflow**: Prepare a trajectory once, then sample it (see
+  :ref:`prop-two-step`)
 
 Getting Started
 ===============
@@ -70,8 +71,9 @@ state and sequence requests include it. Pass ``include_init=True`` or
 ``False`` to override this; ``True`` prepends the initial epoch unless it is
 already the first requested time. A scalar request with ``include_init=False``
 produces a scalar PVT for ``output='pvt'`` or a one-row table for
-``output='et'``; sequences produce a PVT series or table. The legacy two-step
-API still includes the initial state by default, even for scalar requests.
+``output='et'``; sequences produce a PVT series or table. Two-step propagation (see
+:ref:`prop-two-step`) includes the initial state by default, even for
+scalar requests.
 The Earth-orbit propagators interpret initial Cartesian coordinates in their
 propagator frame; a supplied frame descriptor must match that frame. SGP4
 uses a scalar SGP4 mean element set as input and transforms its TEME states
@@ -105,8 +107,8 @@ samples, or ``None`` if none were reached. If the altitude detector stops
 propagation, the stop state is available as ``result.final_state``,
 ``termination_reason`` is ``'altitude'``, and remaining requested times are
 in ``unreached_times``. Eclipse and
-visibility transition outputs are in ``result.events`` under the same keys
-as in the two-step generator. If supported STM or drag-parameter Jacobians are enabled,
+visibility transition outputs are in ``result.events``, under
+``'sun transition'`` and ``'visibility'``. If supported STM or drag-parameter Jacobians are enabled,
 ``result.derivatives`` aligns with reached samples and
 ``result.final_derivatives`` describes the actual final state. The STM shape
 is ``(6, 6)`` for a scalar request and ``(N, 6, 6)`` for a sequence; parameter
@@ -332,72 +334,43 @@ and a covariance transport example, and
 :doc:`tutorials/force_model_sensitivity` for the STM with J2, a checked
 drag-coefficient Jacobian, and an augmented covariance.
 
-Two-Step Propagation
---------------------
+Choosing a Propagator
+---------------------
 
-Why use two steps?
-~~~~~~~~~~~~~~~~~~
+The executed examples in the rest of this page start from this low Earth
+orbit state:
 
-The two-step API separates preparing a trajectory from sampling it. Call
-:func:`tellurion.prepare` once to configure and propagate over a fixed time
-span, then call :func:`tellurion.propagate` on the returned generator to
-sample that prepared trajectory at one or more sets of times. This is useful
-when the propagation setup is reused for different sample requests, and
-preserves Tellurion's original prepare-then-propagate workflow.
+.. jupyter-execute::
 
-For new code, the one-step API is often simpler: pass an initial state and
-requested times to :func:`tellurion.propagate`. Choose ``mode='direct'`` when
-the requested samples are known and no later trajectory queries are needed,
-``mode='callback'`` to process samples without retaining the series, or
-``mode='ephemeris'`` when you need to query the trajectory later. One-step
-ephemeris mode offers reusable bounded queries without a separate preparation
-call. The two-step API remains useful when you want to prepare once and sample
-the resulting trajectory repeatedly.
-
-The two-step API also has different defaults: it includes the initial state
-when propagating, even for scalar time requests. See
-:ref:`propagation` for the one-step ``include_init`` rules.
-
-Basic Usage
------------
-
-Propagate a satellite orbit using the two-step process::
-
+    import numpy as np
     import astropy.units as u
     import tellurion as tell
 
-    # Initial state as position-velocity-time
     initstate = tell.pvtcart([5740.1326835, 3314.06715, 0.,
                               -2.7508268, 4.7645718, 5.5016537],
                              tell.abstime('2025-01-01T00:00:00'))
 
-    # Step 1: Prepare propagation
-    proptime = 1.0 * u.day
-    gen = tell.prepare(initstate, proptime, propagator='keplerian')
+:func:`tellurion.propagate` selects a propagator from the initial state type
+and the force environment, or you can name one:
 
-    # Step 2: Propagate to specific times
-    times = [0.5*u.day, 0.75*u.day, 1.0*u.day]
-    ephemeris = tell.propagate(gen, times, output='et')
+.. jupyter-execute::
 
-    ephemeris.pprint_all(max_width=-1)
+    times = [2, 4, 6]*u.hour
 
-Choosing a Propagator
----------------------
-
-The :func:`tellurion.prepare` function automatically selects a propagator based on the
-initial state type and force environment::
-
-    # Auto-selection (recommended)
-    gen = tell.prepare(initstate, proptime)
+    # Automatic selection
+    result = tell.propagate(initstate, times)
+    print(result.propagator)
 
     # Explicit selection
-    gen = tell.prepare(initstate, proptime, propagator='keplerian')
-    gen = tell.prepare(initstate, proptime, propagator='brouwer-lyddane',
-                      forceenv=tell.setgravity(5, 0))
-    gen = tell.prepare(initstate, proptime, propagator='dsst',
-                      forceenv=tell.setgravity(20, 20))
-    gen = tell.prepare(initstate, proptime, propagator='numerical',
-                      forceenv=tell.setgravity(20, 20))
+    kep = tell.propagate(initstate, times, propagator='keplerian')
+    bl = tell.propagate(initstate, times, propagator='brouwer-lyddane',
+                        forceenv=tell.setgravity(5, 0))
+    dsst = tell.propagate(initstate, times, propagator='dsst',
+                          forceenv=tell.setgravity(8, 8))
+    num = tell.propagate(initstate, times, propagator='numerical',
+                         forceenv=tell.setgravity(20, 20))
+    for r in (kep, bl, dsst, num):
+        print(f"{r.propagator:16} {r.final_state.position_vector.to(u.km)}")
 
 Each propagator needs a suitable force environment; other combinations
 raise `ValueError`:
@@ -414,28 +387,15 @@ The initial state can be a :class:`~tellurion.PositionVelocityT` or an
 element set (Keplerian, equinoctial or circular), including circular and
 equatorial orbits; SGP4 needs a :class:`~tellurion.MeanElementSetT`.
 
-``proptime`` sets the end of the prepared propagation. It is read by
-:func:`~tellurion.abstime` relative to the initial epoch, like the times
-given to :func:`~tellurion.propagate`: a duration (negative to propagate
-backward), including a number of seconds or a string such as
-``'1d 2hr'``, or an absolute time::
-
-    gen = tell.prepare(initstate, 6*u.hour)
-    gen = tell.prepare(initstate, '2025-01-01T06:00:00')
-
-Numerical and DSST ``prepare`` need a nonzero span; one-step
-:func:`~tellurion.propagate` accepts a zero span with every propagator.
-
 .. _prop-numerical-controls:
 
 Numerical Controls
 ------------------
 
 :class:`tellurion.IntegratorOptions` sets the numerical controls used by
-:func:`tellurion.prepare`. Omitting it preserves the defaults below.
-Options are per run; changing one does not change the defaults for other
-runs. ``gen['integrator_options']`` records the effective options for
-numerical, DSST and Brouwer-Lyddane runs.
+:func:`tellurion.propagate`, passed as ``integrator_options``. Omitting it
+preserves the defaults below. Options are per run; changing one does not
+change the defaults for other runs.
 
 .. list-table:: Options and applicability
    :header-rows: 1
@@ -489,10 +449,9 @@ Setting options
 ~~~~~~~~~~~~~~~
 
 Specify only the options to change; the others keep their defaults. Any
-compatible units are accepted::
+compatible units are accepted:
 
-    import astropy.units as u
-    import tellurion as tell
+.. jupyter-execute::
 
     # Defaults
     default = tell.IntegratorOptions()
@@ -518,10 +477,11 @@ compatible units are accepted::
     import dataclasses
     looser = dataclasses.replace(tight, position_tolerance=1*u.cm)
 
-    gen = tell.prepare(initstate, 1*u.day, propagator='numerical',
-                       forceenv=tell.setgravity(20, 20),
-                       integrator_options=tight)
-    print(gen['integrator_options'].max_step)   # 300.0 s
+    print(tight.max_step)   # stored in seconds
+
+    result = tell.propagate(initstate, [6, 12]*u.hour, propagator='numerical',
+                            forceenv=tell.setgravity(20, 20),
+                            integrator_options=tight)
 
 Numerical and DSST integration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -534,13 +494,15 @@ does not set the spacing of returned samples or configure event-detector
 checking intervals.
 
 For example, to cap internal steps at five minutes while keeping the other
-defaults::
+defaults:
+
+.. jupyter-execute::
 
     options = tell.IntegratorOptions(max_step=300*u.s)
-    gen = tell.prepare(initstate, 1*u.day, propagator='numerical',
-                       forceenv=tell.setgravity(20, 20),
-                       integrator_options=options)
-    samples = tell.propagate(gen, [10*u.min, 40*u.min], output='pvt')
+    result = tell.propagate(initstate, [10, 40]*u.min, propagator='numerical',
+                            forceenv=tell.setgravity(20, 20),
+                            integrator_options=options, output='pvt')
+    print(result.states.time.iso)
 
 The same integration controls apply to both the osculating and mean runs
 when DSST mean output requires two propagations.
@@ -577,15 +539,19 @@ Brouwer-Lyddane mean conversion
 Brouwer-Lyddane is analytic, so it does not use integration step controls.
 It does use an iterative conversion from osculating to mean elements when
 building the propagator. If ``state_type='mean'``, Tellurion also performs
-that conversion for output states. Both use the following controls::
+that conversion for output states. Both use the following controls:
+
+.. jupyter-execute::
 
     options = tell.IntegratorOptions(
         mean_conversion_tolerance=1e-6,
         mean_conversion_max_iterations=500,
     )
-    gen = tell.prepare(initstate, 1*u.day, propagator='brouwer-lyddane',
-                       forceenv=tell.setgravity(5, 0),
-                       state_type='mean', integrator_options=options)
+    result = tell.propagate(initstate, [6, 12]*u.hour,
+                            propagator='brouwer-lyddane',
+                            forceenv=tell.setgravity(5, 0),
+                            state_type='mean', integrator_options=options)
+    print(result.state_type)
 
 The conversion tolerance is a dimensionless scale for Orekit's convergence
 tests on the element corrections; it is not an error in meters or a bound
@@ -644,16 +610,19 @@ If the conversion fails, try in this order:
    e = 0.0015 at 28.5° inclination in a 540 km orbit, have no
    Brouwer-Lyddane mean orbit that any damping from 1 to 0.05 finds.
 
-For example::
+For example:
+
+.. jupyter-execute::
 
     options = tell.IntegratorOptions(
         mean_conversion_max_iterations=2000,
         mean_conversion_damping=0.25,
         mean_conversion_tolerance=1e-10,
     )
-    gen = tell.prepare(initstate, 1*u.day, propagator='brouwer-lyddane',
-                       forceenv=tell.setgravity(5, 0),
-                       integrator_options=options)
+    result = tell.propagate(initstate, [6, 12]*u.hour,
+                            propagator='brouwer-lyddane',
+                            forceenv=tell.setgravity(5, 0),
+                            integrator_options=options)
 
 This advice comes from tests on about 30 low Earth orbits; it describes
 what tends to help, not what is guaranteed to.
@@ -675,6 +644,129 @@ any ``IntegratorOptions`` to Keplerian or SGP4 is rejected, even if it
 contains only defaults. Multibody propagation uses separate tolerance and
 step arguments; these options do not apply to it.
 
+.. _prop-two-step:
+
+Two-Step Propagation
+--------------------
+
+Two-step propagation separates preparing a trajectory from sampling it.
+:func:`tellurion.prepare` propagates over a fixed span and returns a
+*generator*, a dictionary holding the prepared trajectory and its records.
+:func:`tellurion.propagate` then samples the generator at any times within
+that span, as many times as needed.
+
+It is fully supported, but one-step propagation is the better default, and
+the examples on this page use it. A one-step call needs no span chosen in
+advance, since the run ends at the last requested time, and its result keeps
+states, events, termination and derivatives together. For repeated queries of
+one trajectory, one-step ephemeris mode does what a generator does.
+
+Two steps are still useful when:
+
+* you want to fix the propagated span separately from the sample requests,
+  and then sample it several times with different times or output formats;
+* you want the generator's records, such as the effective integrator options
+  in ``gen['integrator_options']``;
+* you want only the final state transition matrix (see below);
+* existing code uses it.
+
+For example:
+
+.. jupyter-execute::
+
+    # Step 1: prepare a trajectory for one day
+    gen = tell.prepare(initstate, 1.0*u.day, propagator='numerical',
+                       forceenv=tell.setgravity(20, 20))
+    print(gen['integrator_options'])
+
+    # Step 2: sample it, as often as needed
+    ephemeris = tell.propagate(gen, [0.5, 0.75, 1.0]*u.day, output='et')
+    early = tell.propagate(gen, [10, 20, 30]*u.min, output='pvt')
+    ephemeris.pprint_all(max_width=-1)
+
+``propagate(gen, ...)`` returns the samples directly, as a PVT or a table,
+rather than a :class:`~tellurion.PropagationResult`. Its defaults also
+differ: it includes the initial state, even for scalar time requests. See
+`One-Step Direct Propagation`_ for the one-step ``include_init`` rules.
+
+``prepare``'s second argument sets the end of the prepared propagation. It is
+read by :func:`~tellurion.abstime` relative to the initial epoch, like the
+times given to :func:`~tellurion.propagate`: a duration (negative to
+propagate backward), including a number of seconds or a string such as
+``'1d 2hr'``, or an absolute time::
+
+    gen = tell.prepare(initstate, 6*u.hour)
+    gen = tell.prepare(initstate, '2025-01-01T06:00:00')
+
+Numerical and DSST ``prepare`` need a nonzero span; one-step
+:func:`~tellurion.propagate` accepts a zero span with every propagator.
+
+``prepare`` takes the same ``propagator``, ``forceenv``, ``events``,
+``state_type`` and ``integrator_options`` arguments as one-step propagation.
+The generator records the results under these keys:
+
+* ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
+  visibility transitions, when requested.
+* ``gen['state_type']``: the selected state type.
+* ``gen['integrator_options']``: the effective options for numerical, DSST
+  and Brouwer-Lyddane runs.
+* ``gen['final']``: the final state transition matrix and parameter
+  Jacobian, when requested (see below).
+
+If ``prepare`` stopped at the altitude limit, the generator covers only the
+time up to the stop: :func:`~tellurion.propagate` raises ``ValueError`` for
+later times (earlier times, for a backward run). Analytical propagators
+(Keplerian, Brouwer-Lyddane, SGP4) still give states beyond the prepared span
+when there was no stop; numerical and DSST generators cover only the
+prepared span.
+
+.. _prop-two-step-stm:
+
+Final state transition matrix
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In two-step propagation, request the final state transition matrix by
+setting ``'stm': True`` in the ``events`` dictionary:
+
+.. jupyter-execute::
+
+    events = {
+        'altitude': 125.0*u.km,
+        'eclipse': [],
+        'visibility': [],
+        'stm': True,
+    }
+    gen = tell.prepare(initstate, 6*u.hour, events=events,
+                       forceenv=tell.setgravity(20, 20),
+                       propagator='numerical')
+
+``prepare`` performs propagation, and the final STM is available immediately
+in ``gen['final']``. It describes the actual final state, including an
+altitude stop:
+
+.. jupyter-execute::
+
+    phi = gen['final']['stm']
+    print(phi.shape)
+
+If drag-parameter partial derivatives are enabled in the force model, the
+final parameter Jacobian is also stored, with one column per selected
+parameter, named ``'drag coefficient'`` or ``'drag area'``. Area derivatives
+are per m²::
+
+    pjac = gen['final']['parameters jacobian']
+    names = gen['final']['parameter names']  # e.g. ('drag area',)
+
+Only the numerical propagator provides drag-parameter derivatives, and the
+DSST and SGP4 propagators provide no derivatives; requesting them raises
+`ValueError`.
+
+Use the STM to estimate sensitivity of final Cartesian state to small changes
+in the initial Cartesian state. Later calls to ``propagate(gen, ...)`` sample
+the prepared trajectory; they do not replace this matrix with sampled STMs.
+For derivatives at requested times, use one-step propagation; see
+:ref:`prop-one-step-derivatives`.
+
 .. _propagators:
 
 Propagators
@@ -694,16 +786,15 @@ The simplest analytic propagator using two-body dynamics (no perturbations).
 
 **Characteristics:**
 
-* Fastest computation
 * The default force environment is sufficient, so ``forceenv`` need not be explicitly specified
 * Osculating elements match the orbit at initial epoch only
 
 **Example:**
 
-.. code-block:: python
+.. jupyter-execute::
 
-    gen = tell.prepare(initstate, proptime, propagator='keplerian')
-    result = tell.propagate(gen, [0.5*u.day])
+    result = tell.propagate(initstate, 0.5*u.day, propagator='keplerian')
+    result.states
 
 Brouwer-Lyddane (zonal perturbations)
 -------------------------------------
@@ -716,12 +807,10 @@ and equatorial orbits.
 
 * Medium-accuracy propagation needed
 * Perturbation effects important (:math:`J_2` precession of the node, etc.)
-* Fast computation essential
 * Circular or equatorial orbits (key advantage over Keplerian)
 
 **Characteristics:**
 
-* Faster than numerical integration
 * Accounts for :math:`J_2` through :math:`J_5` zonal harmonic perturbations,
   so it needs a gravity field of degree 5 or more
 * Uses osculating-to-mean element conversion, which can fail for some
@@ -737,63 +826,67 @@ and equatorial orbits.
 
 **Example with Elliptical Orbit:**
 
-.. code-block:: python
+.. jupyter-execute::
 
     forceenv = tell.setgravity(5, 0)  # J2-J5 gravity model
-    gen = tell.prepare(initstate, proptime, 
-                      forceenv=forceenv, 
-                      propagator='brouwer-lyddane')
-    result = tell.propagate(gen, [0.5*u.day])
+    result = tell.propagate(initstate, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='brouwer-lyddane')
+
+The examples for circular and equatorial orbits use two of the
+:ref:`sample orbits <sample-orbits>`:
+
+.. jupyter-execute::
+
+    leo_pvt = tell.pvt(tell.sample_orbit("leo1"))  # circular, 350 km
+    geo_pvt = tell.pvt(tell.sample_orbit("geo1"))  # geostationary
 
 **Handling Circular Orbits:**
 
-For circular orbits, pass initial state in circular element form::
+For circular orbits, pass initial state in circular element form:
+
+.. jupyter-execute::
 
     # LEO circular orbit - convert to circular elements first
     initstate_circ = leo_pvt.circular()
-    gen = tell.prepare(initstate_circ, proptime, 
-                      forceenv=forceenv,
-                      propagator='brouwer-lyddane')
+    result = tell.propagate(initstate_circ, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='brouwer-lyddane')
 
 **Handling Equatorial Orbits:**
 
-For equatorial orbits, pass initial state in equinoctial element form::
+For equatorial orbits, pass initial state in equinoctial element form:
+
+.. jupyter-execute::
 
     # GEO equatorial orbit - convert to equinoctial elements
     initstate_eq = geo_pvt.equinoctial()
-    gen = tell.prepare(initstate_eq, proptime,
-                      forceenv=forceenv,
-                      propagator='brouwer-lyddane')
+    result = tell.propagate(initstate_eq, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='brouwer-lyddane')
 
 DSST (Semi-Analytical)
 ----------------------
 
 Semi-analytical propagator using Draper Semi-analytical Satellite
-Theory.  Combines numerical integration with perturbation averaging
-for efficient long-term propagation with full gravity model.
+Theory. It integrates the slowly varying mean elements, averaging out the
+short-period effects of the perturbations, and supports a full gravity
+model.
 
 **When to use:**
 
 * Long-duration propagation (days to weeks)
 * Full gravity model needed (not just :math:`J_2`--:math:`J_5`)
-* Better speed/accuracy tradeoff than pure numerical integration
+* Mean elements wanted over a long arc
 * All orbit types including circular and equatorial
 
 **Characteristics:**
 
-* Faster than numerical integration (2-10x speedup)
 * Full spherical harmonic gravity model support
 * Accounts for zonal and tesseral harmonics
 * Semi-analytical (not pure analytic)
 * Handles all singular coordinate cases
-* Excellent for long-term propagation
-
-**Advantages over Numerical Integration:**
-
-* Significantly faster (2-10x depending on gravity degree/order)
-* Can handle extended propagation periods
-* Still uses full gravity model
-* Smaller numerical errors due to averaging over orbital period
+* Mean output by default (see `Mean and Osculating States`_)
 
 **Advantages over Brouwer-Lyddane:**
 
@@ -803,75 +896,45 @@ for efficient long-term propagation with full gravity model.
 
 **Example:**
 
-.. code-block:: python
+.. jupyter-execute::
 
-    forceenv = tell.setgravity(20, 20)  # Full 20x20 gravity model
-    gen = tell.prepare(initstate, proptime,
-                      forceenv=forceenv,
-                      propagator='dsst')
-    result = tell.propagate(gen, [2.0*u.day])
+    forceenv = tell.setgravity(8, 8)  # 8x8 gravity model
+    result = tell.propagate(initstate, 2.0*u.day,
+                            forceenv=forceenv,
+                            propagator='dsst')
 
 **Long-Term Propagation Example:**
 
-.. code-block:: python
+.. jupyter-execute::
 
-    # Propagate for one month with DSST
-    proptime = 30.0 * u.day
-    forceenv = tell.setgravity(20, 20)
-    
-    gen = tell.prepare(initstate, proptime,
-                      forceenv=forceenv,
-                      propagator='dsst')
-    
-    # Request positions at multiple times
+    # Propagate for one month with DSST, with zonal terms to degree 8
     times = np.linspace(1.0*u.day, 30.0*u.day, 30)
-    result = tell.propagate(gen, times, output='et')
-
-**Comparison: DSST vs Numerical for LEO (50 day propagation):**
-
-.. code-block:: python
-
-    import time
-    
-    proptime = 50.0 * u.day
-    forceenv = tell.setgravity(20, 20)
-    times = np.linspace(1.0*u.day, 50.0*u.day, 50)
-    
-    # Numerical propagation
-    t0 = time.time()
-    gen_num = tell.prepare(initstate, proptime, forceenv=forceenv,
-                          propagator='numerical')
-    result_num = tell.propagate(gen_num, times, output='et')
-    t_num = time.time() - t0
-    
-    # DSST propagation
-    t0 = time.time()
-    gen_dsst = tell.prepare(initstate, proptime, forceenv=forceenv,
-                           propagator='dsst')
-    result_dsst = tell.propagate(gen_dsst, times, output='et')
-    t_dsst = time.time() - t0
-    
-    print(f"Numerical: {t_num:.2f}s")
-    print(f"DSST: {t_dsst:.2f}s")
-    print(f"Speedup: {t_num/t_dsst:.1f}x")
+    result = tell.propagate(initstate, times,
+                            forceenv=tell.setgravity(8, 0),
+                            propagator='dsst', output='et')
+    result.states[-5:]
 
 **Handling Circular Orbits:**
 
-For circular orbits, convert to circular elements first::
+For circular orbits, convert to circular elements first:
+
+.. jupyter-execute::
 
     initstate_circ = leo_pvt.circular()
-    gen = tell.prepare(initstate_circ, proptime,
-                      forceenv=forceenv,
-                      propagator='dsst')
+    result = tell.propagate(initstate_circ, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='dsst')
 
 **Handling Equatorial Orbits:**
 
-For equatorial orbits, convert to equinoctial elements::
+For equatorial orbits, convert to equinoctial elements:
+
+.. jupyter-execute::
 
     initstate_eq = geo_pvt.equinoctial()
-    gen = tell.prepare(initstate_eq, proptime,
-                      forceenv=forceenv,
-                      propagator='dsst')
+    result = tell.propagate(initstate_eq, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='dsst')
 
 Numerical Integration
 ---------------------
@@ -889,31 +952,28 @@ atmospheric drag.
 **Characteristics:**
 
 * Highest accuracy
-* Slowest computation
 * Configurable gravity degree/order
 * Optional drag force model
 * Handles all singular coordinate cases
 
 **Example:**
 
-.. code-block:: python
+.. jupyter-execute::
 
     forceenv = tell.setgravity(20, 20)  # 20x20 gravity model
-    gen = tell.prepare(initstate, proptime,
-                      forceenv=forceenv,
-                      propagator='numerical')
-    result = tell.propagate(gen, [0.5*u.day])
+    result = tell.propagate(initstate, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='numerical')
 
 **With Atmospheric Drag:**
 
-.. code-block:: python
+.. jupyter-execute::
 
     forceenv = tell.setgravity(20, 20, mass=1000.0)
     forceenv = tell.dragforce(forceenv, dragcoef=2.2, dragarea=1.0)
-    gen = tell.prepare(initstate, proptime,
-                      forceenv=forceenv,
-                      propagator='numerical')
-    result = tell.propagate(gen, [0.5*u.day])
+    result = tell.propagate(initstate, 0.5*u.day,
+                            forceenv=forceenv,
+                            propagator='numerical')
 
 Force Environments
 ==================
@@ -1036,45 +1096,53 @@ See :doc:`tutorials/numerical_propagation` for what the gravity field and
 drag do to an orbit, a propagator comparison, and choosing integrator
 tolerances.
 
-Two-Body Baseline (fastest)
----------------------------
+Two-Body Baseline
+-----------------
 
-Use analytic Keplerian propagation with no perturbation model::
+Use analytic Keplerian propagation with no perturbation model:
 
-    gen = tell.prepare(initstate, 1.0*u.day, propagator='keplerian')
+.. jupyter-execute::
+
+    result = tell.propagate(initstate, 1.0*u.day, propagator='keplerian')
 
 J2-J5 Analytic Screening
 ------------------------
 
-Capture dominant zonal perturbations with Brouwer-Lyddane::
+Capture dominant zonal perturbations with Brouwer-Lyddane:
+
+.. jupyter-execute::
 
     forceenv = tell.setgravity(5, 0)  # J2-J5 zonal terms
-    gen = tell.prepare(initstate, 2.0*u.day,
-                      forceenv=forceenv,
-                      propagator='brouwer-lyddane')
+    result = tell.propagate(initstate, 2.0*u.day,
+                            forceenv=forceenv,
+                            propagator='brouwer-lyddane')
 
-DSST Long-Arc Tradeoff
-----------------------
+DSST Long Arcs
+--------------
 
-Use DSST for longer arcs with full gravity and better speed than full
-numerical integration::
+Use DSST to follow the mean elements over longer arcs with a gravity field
+that includes tesseral terms:
 
-    forceenv = tell.setgravity(20, 20)
-    gen = tell.prepare(initstate, 15.0*u.day,
-                      forceenv=forceenv,
-                      propagator='dsst')
+.. jupyter-execute::
+
+    forceenv = tell.setgravity(8, 8)
+    result = tell.propagate(initstate, 2.0*u.day,
+                            forceenv=forceenv,
+                            propagator='dsst')
 
 Numerical + Drag (LEO)
 ----------------------
 
-Use numerical propagation when atmospheric drag is mission-significant::
+Use numerical propagation when atmospheric drag is mission-significant:
+
+.. jupyter-execute::
 
     forceenv = tell.setgravity(20, 20, mass=1000.0)
     forceenv = tell.dragforce(forceenv, atmdensname='hp',
                              dragcoef=2.2, dragarea=1.0)
-    gen = tell.prepare(initstate, 1.0*u.day,
-                      forceenv=forceenv,
-                      propagator='numerical')
+    result = tell.propagate(initstate, 1.0*u.day,
+                            forceenv=forceenv,
+                            propagator='numerical')
 
 ``atmdensname`` can be ``'hp'`` (Harris-Priester), ``'dtm'`` (DTM2000), or
 ``'msis'`` (NRLMSISE00).
@@ -1088,38 +1156,33 @@ Quick reference for choosing a propagator:
 
 .. list-table::
    :header-rows: 1
-   :widths: 20, 15, 15, 15, 15, 20
+   :widths: 20, 15, 15, 25, 20
 
    * - Propagator
-     - Speed
      - Accuracy
      - Max Gravity
      - Best For
      - Duration
 
    * - Keplerian
-     - ★★★★★
      - ★★☆☆☆
      - None
      - Quick estimates
      - Any
 
    * - Brouwer-Lyddane
-     - ★★★★☆
      - ★★★☆☆
      - J2-J5 only
      - Medium accuracy, mean elements
      - Days
 
    * - DSST
-     - ★★★☆☆
      - ★★★★☆
      - Full (20x20+)
      - Long-term, full gravity
      - Weeks-months
 
    * - Numerical
-     - ★★☆☆☆
      - ★★★★★
      - Full (20x20+)
      - High accuracy, drag
@@ -1133,38 +1196,46 @@ All propagators accept initial states in multiple coordinate representations:
 Cartesian (Position-Velocity)
 ------------------------------
 
-Traditional Cartesian coordinates (x, y, z, vx, vy, vz)::
+Traditional Cartesian coordinates (x, y, z, vx, vy, vz):
+
+.. jupyter-execute::
 
     pvt = tell.pvtcart([5740.1, 3314.1, 0., -2.75, 4.76, 5.50],
                        tell.abstime('2025-01-01T00:00:00'))
-    gen = tell.prepare(pvt, 1.0*u.day)
+    result = tell.propagate(pvt, 1.0*u.day)
 
 Keplerian Elements
 ------------------
 
-Six classical orbital elements (sma, ecc, inc, argper, raan, ma/ta)::
+Six classical orbital elements (sma, ecc, inc, argper, raan, ma/ta):
+
+.. jupyter-execute::
 
     kep = tell.kepler({'sma': 6720*u.km, 'ecc': 0.001,
                        'inc': 51.6*u.deg, 'argper': 0*u.deg,
                        'raan': 0*u.deg, 'ma': 0*u.deg},
                       tell.abstime('2025-01-01T00:00:00'))
-    gen = tell.prepare(kep, 1.0*u.day)
+    result = tell.propagate(kep, 1.0*u.day)
 
 Circular Elements
 -----------------
 
-For non-equatorial circular orbits (sma, cex, cey, inc, raan, mla/tla)::
+For non-equatorial circular orbits (sma, cex, cey, inc, raan, mla/tla):
+
+.. jupyter-execute::
 
     circ = leo_pvt.circular()
-    gen = tell.prepare(circ, 1.0*u.day)
+    result = tell.propagate(circ, 1.0*u.day)
 
 Equinoctial Elements
 --------------------
 
-For all orbits including equatorial (sma, ex, ey, hx, hy, ml/tl)::
+For all orbits including equatorial (sma, ex, ey, hx, hy, ml/tl):
+
+.. jupyter-execute::
 
     eq = geo_pvt.equinoctial()
-    gen = tell.prepare(eq, 1.0*u.day)
+    result = tell.propagate(eq, 1.0*u.day)
 
 .. _event:
 
@@ -1173,8 +1244,8 @@ Discrete state and event
 
 An *event* is a transition of some *discrete state* from one value to another. For example, a transition from full sunlight to penumbra is an eclipse event. Tellurion can record several discrete states for any ephemeris, and create an ephemeris table of the transition events for that class of state.
 
-To detect and record states and events during propagation, using the ``events`` dictionary when calling
-:func:`~tellurion.prepare`.
+To detect and record states and events during propagation, pass an
+``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'eclipse'``, ``'visibility'``
 and ``'stm'``; any other key raises ``ValueError``. Missing keys take their
@@ -1194,54 +1265,69 @@ than that, such as a visibility pass of a few seconds, can be missed.
 Eclipse Detection
 -----------------
 
-Detect when the satellite enters Earth's shadow::
+Detect when the satellite enters Earth's shadow:
+
+.. jupyter-execute::
 
     events = {
         'altitude': 125.0*u.km,
         'eclipse': [True, True],  # [detect umbra, detect penumbra]
         'visibility': []
     }
-    gen = tell.prepare(initstate, proptime, events=events)
+    times = np.linspace(0, 90, 10)*u.min
+    result = tell.propagate(initstate, times, events=events)
+    result.states
 
-The ephemeris will include an ``'eclipse'`` column with status at each time:
+The ephemeris includes an ``'eclipse'`` column with status at each time:
 
 * ``'s'`` — full sunlight
 * ``'p'`` — penumbra (partial eclipse)
 * ``'u'`` — umbra (total eclipse)
 
 The labels are also in the ``aux`` dict of a PVT result, as an array with one
-label per state (see :ref:`aux-attributes`)::
+label per state (see :ref:`aux-attributes`):
 
-    result = tell.propagate(gen, times, output='pvt')
-    print(result.aux['eclipse'])  # ['s' 'p' 'p' 'u' 'u' 'p' 'p' 's' 's']
+.. jupyter-execute::
 
-The generator's ``'sun transition'`` entry contains the times of eclipse
-transitions::
+    print(result.pvt().aux['eclipse'])
 
-    sun_trans = gen['sun transition']
-    sun_trans.ephemeris().pprint_all(max_width=-1)
+The result's ``'sun transition'`` event is a table of the eclipse
+transitions:
+
+.. jupyter-execute::
+
+    sun_trans = result.events['sun transition']
+    sun_trans.pprint_all(max_width=-1)
+
+The transitions take the same form as the samples: a table with
+``output='et'`` (the default), as here, or a
+:class:`~tellurion.PositionVelocityT` with ``output='pvt'``, whose
+``ephemeris()`` method makes a table. Visibility transitions follow the same
+rule.
 
 Altitude Termination
 --------------------
 
-Stop propagation if altitude drops below a threshold::
+Stop propagation if altitude drops below a threshold:
+
+.. jupyter-execute::
 
     events = {'altitude': 125.0*u.km, 'eclipse': [], 'visibility': []}
-    gen = tell.prepare(initstate, proptime, events=events)
+    result = tell.propagate(initstate, 1*u.day, events=events)
+    print(result.termination_reason)
 
 Propagation will terminate when the satellite reaches the specified geodetic
 altitude above the force environment's :ref:`Earth model <earth-model>`. This replaces the earlier
 spherical-Earth altitude threshold and can change event times, especially
-away from the equator. For a negative ``proptime``, propagation backward in
-time stops at the same limit. An initial state already below the limit raises
+away from the equator. Propagating backward in time stops at the same limit.
+An initial state already below the limit raises
 ``ValueError``, since the run would never cross it. Set ``'altitude'`` to
 ``None`` (or ``False``) to propagate without a limit.
 
-If ``prepare`` stopped at the limit, the generator covers only the time up to
-the stop: :func:`~tellurion.propagate` raises ``ValueError`` for later times
-(earlier times, for a backward run). Analytical propagators (Keplerian,
-Brouwer-Lyddane, SGP4) still give states beyond ``proptime`` when there was
-no stop; numerical and DSST generators cover only the prepared span.
+If propagation stops at the limit, ``result.termination_reason`` is
+``'altitude'``, ``result.final_state`` is the state at the stop, and the
+requested times after it are in ``result.unreached_times``. Here the orbit
+stays well above the limit, so the run reaches its end.
 
 .. _ground-station-visibility:
 
@@ -1250,10 +1336,11 @@ Ground Station Visibility
 
 Detect when a satellite is above a ground station's minimum elevation. Pass
 a sequence of :class:`~tellurion.Station` objects in ``events["visibility"]``;
-see :ref:`ground-stations` for how to define them::
+see :ref:`ground-stations` for how to define them:
+
+.. jupyter-execute::
 
     from astropy.coordinates import EarthLocation
-    import astropy.units as u
 
     stations = [
         tell.Station(EarthLocation.of_site("McDonald Observatory"), "McDonald"),
@@ -1266,88 +1353,46 @@ see :ref:`ground-stations` for how to define them::
         'eclipse': [],
         'visibility': stations
     }
-    gen = tell.prepare(initstate, proptime, events=events)
+    result = tell.propagate(initstate, 1*u.day, events=events)
+    result.events["visibility"]["McDonald"]
 
 Station names must be unique. Transition results are indexed by station
-name, for example ``gen["visibility"]["McDonald"]``, and samples carry a
-``"McDonald visibility"`` label. See :ref:`station-visibility` for details.
-
-.. _prop-two-step-stm:
+name, for example ``result.events["visibility"]["McDonald"]``, and samples
+carry a ``"McDonald visibility"`` label. See :ref:`station-visibility` for
+details.
 
 State Transition Matrix (STM)
 -----------------------------
 
-In the two-step workflow, request the final state transition matrix by
-setting ``'stm': True`` in the ``events`` dictionary::
-
-    events = {
-        'altitude': 125.0*u.km,
-        'eclipse': [],
-        'visibility': [],
-        'stm': True,
-    }
-    gen = tell.prepare(initstate, proptime, events=events,
-                       forceenv=tell.setgravity(20, 20),
-                       propagator='numerical')
-
-``prepare`` performs propagation, and the final STM is available immediately
-in ``gen['final']``. It describes the actual final state, including an
-altitude stop:
-
-.. code-block:: python
-
-    phi = gen['final']['stm']
-    print(phi.shape)  # (6, 6)
-
-If drag-parameter partial derivatives are enabled in the force model, the
-final parameter Jacobian is also stored, with one column per selected
-parameter, named ``'drag coefficient'`` or ``'drag area'``. Area derivatives
-are per m².
-
-.. code-block:: python
-
-    pjac = gen['final']['parameters jacobian']
-    names = gen['final']['parameter names']  # e.g. ('drag area',)
-
-Only the numerical propagator provides drag-parameter derivatives, and the
-DSST and SGP4 propagators provide no derivatives; requesting them raises
-`ValueError`.
-
-Use the STM to estimate sensitivity of final Cartesian state to small changes
-in the initial Cartesian state. Later calls to ``propagate(gen, ...)`` sample
-the prepared trajectory; they do not replace this matrix with sampled STMs.
-The two-step output shown here provides final derivatives only; for derivatives
-at requested times in the one-step workflows, see
-:ref:`prop-one-step-derivatives`.
-
-See :doc:`tutorials/state_transition_matrix` for a step-by-step STM workflow.
+Setting ``'stm': True`` in the ``events`` dictionary requests state
+transition matrices; see :ref:`prop-one-step-derivatives`. Two-step
+propagation provides the final matrix only; see :ref:`prop-two-step-stm`.
 
 Propagation Output
 ==================
 
-The :func:`~tellurion.prepare` returns a generator dictionary with propagation
-setup. The :func:`~tellurion.propagate` function then computes the position and velocity over the requested time steps as a :class:`~tellurion.PositionVelocityT` or an :ref:`ephemeris`.
+:func:`~tellurion.propagate` returns a :class:`~tellurion.PropagationResult`.
+Its ``states`` are a :class:`~tellurion.PositionVelocityT` or an
+:ref:`ephemeris`, as selected by ``output``.
 
 Mean and Osculating States
 --------------------------
 
-The ``state_type`` argument of :func:`~tellurion.prepare` or one-step
-:func:`~tellurion.propagate` selects the orbit represented by the output,
-independently of the ``output`` format::
+The ``state_type`` argument of :func:`~tellurion.propagate` selects the
+orbit represented by the output, independently of the ``output`` format:
 
-    gen = tell.prepare(initstate, 1*u.day, forceenv=tell.setgravity(5, 0),
-                       propagator='dsst', state_type='osculating')
-    pvt = tell.propagate(gen, times, output='pvt')
+.. jupyter-execute::
 
-    result = tell.propagate(initstate, times, forceenv=tell.setgravity(5, 0),
+    result = tell.propagate(initstate, [6, 12]*u.hour,
+                            forceenv=tell.setgravity(5, 0),
                             propagator='dsst', state_type='osculating',
-                            mode='direct', output='pvt')
+                            output='pvt')
+    print(result.state_type)
 
 ``'osculating'`` is supported for all propagators. ``'mean'`` is supported
 for DSST and Brouwer-Lyddane; other propagators reject it. For backward
 compatibility the default is mean for DSST and osculating for the others.
-The selected type is recorded in ``gen['state_type']`` or
-``result.state_type``.
+The selected type is recorded in ``result.state_type``.
 
 Mean orbits depend on the propagation theory and are not interchangeable
 between DSST, Brouwer-Lyddane and SGP4. A mean orbit's Cartesian coordinates
@@ -1369,34 +1414,42 @@ correspond to the osculating propagation, not to the mean output.
 Output Formats
 --------------
 
-Control output format with the ``output`` parameter::
+Control output format with the ``output`` parameter:
+
+.. jupyter-execute::
+
+    times = np.linspace(0, 90, 10)*u.min
 
     # Ephemeris table (default)
-    ephem = tell.propagate(gen, times, output='et')
+    ephem = tell.propagate(initstate, times, output='et').states
 
     # Position-Velocity-Time object
-    pvt = tell.propagate(gen, times, output='pvt')
+    pvt = tell.propagate(initstate, times, output='pvt').states
 
 Ephemeris Table (ET)
 ~~~~~~~~~~~~~~~~~~~~
 
 A :class:`~astropy.timeseries.TimeSeries` with columns for position, velocity, time, and any
-requested auxiliary data::
+requested auxiliary data:
 
-    ephem = tell.propagate(gen, times, output='et')
-    print(ephem)
-    print(ephem['position'])  # Cartesian position
-    print(ephem['velocity'])  # Cartesian velocity
-    print(ephem['sunlight']) # Eclipse status (if detected)
+.. jupyter-execute::
+
+    ephem = tell.propagate(initstate, times, events={'eclipse': [True, True]},
+                           output='et').states
+    print(ephem['position'][:3])  # Cartesian position
+    print(ephem['velocity'][:3])  # Cartesian velocity
+    print(ephem['eclipse'][:3])   # Eclipse status (if detected)
 
 Position-Velocity (PVT)
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-Native :class:`~tellurion.PositionVelocityT` object with methods for coordinate conversion::
+Native :class:`~tellurion.PositionVelocityT` object with methods for coordinate conversion:
 
-    pvt = tell.propagate(gen, times, output='pvt')
-    print(pvt.cartesian)
-    print(pvt.spherical)
+.. jupyter-execute::
+
+    pvt = tell.propagate(initstate, times, output='pvt').states
+    print(pvt.cartesian[:2])
+    print(pvt.spherical[:2])
     kep = pvt.kepler()
 
 .. _prop-earth-fixed:
@@ -1493,7 +1546,6 @@ eclipse detection:
                               -2.7508268, 4.7645718, 5.5016537],
                              tell.abstime('2025-01-01T00:00:00'))
 
-    proptime = 8.0 * u.hour
     # Ephemeris steps every half hour for 6 hours
     times = np.linspace(0.5*u.hour, 6.0*u.hour, 12)
 
@@ -1505,51 +1557,47 @@ eclipse detection:
     }
 
 
-Method 1: Keplerian (fast, no perturbations)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Method 1: Keplerian (no perturbations)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. jupyter-execute::
 
-    gen_kep = tell.prepare(initstate, proptime, events=events,
-                          propagator='keplerian')
-    result_kep = tell.propagate(gen_kep, times, output='et')
-    result_kep.pprint_all(max_width=-1)
+    result_kep = tell.propagate(initstate, times, events=events,
+                                propagator='keplerian', output='et')
+    result_kep.states.pprint_all(max_width=-1)
 
 
-Method 2: Brouwer-Lyddane (medium speed, J2-J5)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Method 2: Brouwer-Lyddane (J2-J5)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. jupyter-execute::
 
     forceenv_bl = tell.setgravity(5, 0)
-    gen_bl = tell.prepare(initstate, proptime, events=events,
-                          forceenv=forceenv_bl,
-                          propagator='brouwer-lyddane')
-    result_bl = tell.propagate(gen_bl, times, output='et')
+    result_bl = tell.propagate(initstate, times, events=events,
+                               forceenv=forceenv_bl,
+                               propagator='brouwer-lyddane', output='et')
 
 
-Method 3: DSST (medium speed, full gravity, long-term)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Method 3: DSST (full gravity, long-term)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. jupyter-execute::
 
     forceenv_dsst = tell.setgravity(20, 20)
-    gen_dsst = tell.prepare(initstate, proptime, events=events,
-                            forceenv=forceenv_dsst,
-                            propagator='dsst')
-    result_dsst = tell.propagate(gen_dsst, times, output='et')
+    result_dsst = tell.propagate(initstate, times, events=events,
+                                 forceenv=forceenv_dsst,
+                                 propagator='dsst', output='et')
 
 
-Method 4: Numerical (slow, high accuracy)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Method 4: Numerical (high accuracy)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. jupyter-execute::
 
     forceenv_num = tell.setgravity(20, 20)
-    gen_num = tell.prepare(initstate, proptime, events=events,
-                           forceenv=forceenv_num,
-                           propagator='numerical')
-    result_num = tell.propagate(gen_num, times, output='et')
+    result_num = tell.propagate(initstate, times, events=events,
+                                forceenv=forceenv_num,
+                                propagator='numerical', output='et')
 
 
 Compare results
@@ -1558,18 +1606,19 @@ Compare results
 .. jupyter-execute::
 
     print("Keplerian position at t=4 hours:")
-    print(result_kep[8]['position'])
+    print(result_kep.states[8]['position'])
     print("\nBrouwer-Lyddane position at t=4 hours:")
-    print(result_bl[8]['position'])
+    print(result_bl.states[8]['position'])
     print("\nDSST position at t=4 hours:")
-    print(result_dsst[8]['position'])
+    print(result_dsst.states[8]['position'])
     print("\nNumerical position at t=4 hours:")
-    print(result_num[8]['position'])
+    print(result_num.states[8]['position'])
 
     # Check eclipse status
     print("\nEclipse transitions (Keplerian):")
-    gen_kep['sun transition'].pprint_exclude_names =['position', 'velocity']
-    gen_kep['sun transition'].pprint_all(max_width=-1)
+    transitions = result_kep.events['sun transition']
+    transitions.pprint_exclude_names = ['position', 'velocity']
+    transitions.pprint_all(max_width=-1)
 
 Motion of a secondary satellite relative to a primary
 -----------------------------------------------------
@@ -1589,8 +1638,8 @@ First, initialize the primary and secondary states and propagate them.
     init_s = tell.pvtcart(icsec, tell.abstime('2025-01-01T00:00:00'))
 
     steps = np.linspace(5.0 * u.minute, 60.0 * u.minute, 12)
-    primary_series = tell.propagate(tell.prepare(init_p, 1.0 * u.hour), steps, include_init=True, output='pvt')
-    secondary_series = tell.propagate(tell.prepare(init_s, 1.0 * u.hour), steps, include_init=True, output='pvt')
+    primary_series = tell.propagate(init_p, steps, output='pvt').pvt()
+    secondary_series = tell.propagate(init_s, steps, output='pvt').pvt()
 
 Secondary ephemeris
 ~~~~~~~~~~~~~~~~~~~
@@ -1615,8 +1664,8 @@ Relative frame ephemeris
 Multibody (cislunar and interplanetary) propagation
 ===================================================
 
-:func:`tellurion.prepare` and :func:`tellurion.propagate` also propagate a
-spacecraft under the point-mass gravity of several named bodies at once.
+:func:`tellurion.propagate` also propagates a spacecraft under the
+point-mass gravity of several named bodies at once.
 Set ``point_mass_bodies`` on the force environment to select multibody
 propagation automatically, or specify ``propagator="multibody"``.
 
@@ -1651,7 +1700,9 @@ Cislunar example
 ----------------
 
 A highly elliptical orbit reaching lunar distance, started in Earth-centered
-EME2000 and propagated for six days under Sun, Earth and Moon gravity::
+EME2000 and propagated for six days under Sun, Earth and Moon gravity:
+
+.. jupyter-execute::
 
     import numpy as np
     import astropy.units as u
@@ -1669,21 +1720,22 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity::
     init.frame = eci                      # tag the initial state
 
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
-    gen = tell.prepare(init, 6*u.day, forceenv=env)
-    out = tell.propagate(gen, np.linspace(1*u.day, 6*u.day, 6),
-                         include_init=True, frame=eci, output="pvt")
+    out = tell.propagate(init, np.linspace(1*u.day, 6*u.day, 6),
+                         forceenv=env, frame=eci, output="pvt")
     out.ephemeris().pprint_all(max_width=-1)
 
-The same environment supports the one-step modes::
+The same environment supports the other one-step modes::
 
     result = tell.propagate(init, [1, 6]*u.day, forceenv=env,
                             mode="ephemeris", frame=eci, output="pvt")
     intermediate = result.trajectory.at(3*u.day).states
 
 Omitting ``frame=`` returns the states in barycentric ICRF, which is the
-natural frame for plotting transfers that leave the Earth-Moon system::
+natural frame for plotting transfers that leave the Earth-Moon system:
 
-    bary = tell.propagate(gen, [6*u.day], include_init=False, output="pvt")
+.. jupyter-execute::
+
+    bary = tell.propagate(init, 6*u.day, forceenv=env, output="pvt")
     print(bary.frame)                     # Solar System Barycenter / ICRF
 
 Interplanetary example
@@ -1692,7 +1744,9 @@ Interplanetary example
 For a departure or heliocentric cruise, list the planets that matter and use a
 longer span and looser step limit.  Here a state at Earth, on a hyperbolic
 escape trajectory, is propagated for 200
-days under the Sun, Earth, Mars and Jupiter::
+days under the Sun, Earth, Mars and Jupiter:
+
+.. jupyter-execute::
 
     pv_eci = np.array([7000.0, 0.0, 0.0, 0.0, 10.9, 0.0])   # km, km/s
     init = tell.pvtcart(pv_eci, tell.abstime("2026-10-01T00:00:00"),
@@ -1700,8 +1754,9 @@ days under the Sun, Earth, Mars and Jupiter::
     env = tell.ForceEnvironment(
         point_mass_bodies=("Sun", "Earth", "Moon", "Mars", "Jupiter"))
     options = tell.MultibodyIntegratorOptions(max_step=1*u.day)
-    gen = tell.prepare(init, 200*u.day, forceenv=env, integrator_options=options)
-    cruise = tell.propagate(gen, np.linspace(10*u.day, 200*u.day, 20), output="pvt")
+    cruise = tell.propagate(init, np.linspace(10*u.day, 200*u.day, 20),
+                            forceenv=env, integrator_options=options,
+                            output="pvt").pvt()
     cruise.ephemeris().pprint_all(max_width=-1)
 
 Position is in kilometers from the solar system barycenter.
@@ -1739,9 +1794,9 @@ unless its epoch was requested. In callback mode, only reached requested
 samples are delivered.
 
 Samples and bounded ephemeris queries carry eclipse and visibility labels.
-One-step transition positions use the selected output frame (SSB/ICRF by
-default). With the two-step interface, transitions are in the prepared
-generator's SSB/ICRF frame, while ``propagate(..., frame=...)`` selects the
+Transition positions use the selected output frame (SSB/ICRF by
+default). In two-step propagation, transitions are in the prepared
+generator's SSB/ICRF frame, while ``propagate(gen, frame=...)`` selects the
 frame of the returned samples. Transition records are sorted by increasing
 time and their labels describe the change in increasing-time order, even for
 backward propagation. Querying an ephemeris evaluates labels but does not
@@ -1751,7 +1806,7 @@ other eclipse or observer bodies is not yet supported.
 Multibody state-transition matrices
 -----------------------------------
 
-Request an STM with ``events={"stm": True}`` in either workflow::
+Request an STM with ``events={"stm": True}``::
 
     result = tell.propagate(init, [1, 3, 6]*u.day, forceenv=env,
                             events={"stm": True}, mode="ephemeris",
@@ -1760,15 +1815,12 @@ Request an STM with ``events={"stm": True}`` in either workflow::
     later_stm = result.trajectory.at(2*u.day).derivatives.stm
     final_stm = result.final_derivatives.stm
 
-    gen = tell.prepare(init, 6*u.day, forceenv=env, events={"stm": True})
-    barycentric_final_stm = gen["final"]["stm"]
-
-One-step STM rows describe the output state and columns the initial state,
+STM rows describe the output state and columns the initial state,
 both in the selected output frame at their respective epochs, regardless of
-the initial state's input frame. The default is SSB/ICRF. The two-step
-generator stores its final STM in SSB/ICRF; requesting a different frame
-from ``propagate(gen, frame=...)`` changes the returned states, not the
-stored matrix. Matrices use SI Cartesian coordinates. At an altitude stop,
+the initial state's input frame. The default is SSB/ICRF. In two-step
+propagation, ``gen["final"]["stm"]`` is always in SSB/ICRF; requesting a
+different frame from ``propagate(gen, frame=...)`` changes the returned
+states, not the stored matrix. Matrices use SI Cartesian coordinates. At an altitude stop,
 the final STM is evaluated at the fixed stop time and does not include
 event-time sensitivity.
 
@@ -1802,8 +1854,8 @@ transforms it to barycentric ICRF, including the Earth's position and velocity::
                         "2026-04-02T02:00:00", "2026-04-05T02:00:00", "1h")
     init = ref[0]
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
-    gen = tell.prepare(init, 3*u.day, forceenv=env)
-    mine = tell.propagate(gen, np.linspace(1*u.hour, 3*u.day, 72), output="pvt")
+    mine = tell.propagate(init, np.linspace(1*u.hour, 3*u.day, 72),
+                          forceenv=env, output="pvt").pvt()
     mine = tell.transform_pvt(mine, tell.FrameDescriptor("Earth", "GCRF"))
 
 Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of
@@ -1821,8 +1873,8 @@ Tuning and limitations
   absolute tolerances (defaults ``1e-12`` and ``1e-3``) and step limits
   (defaults 0.001 s and 1 day) for the Dormand-Prince 8(5,3) integrator.
   Absolute tolerance is applied to SI position and velocity components.
-* One-step direct, callback and ephemeris modes are supported. A one-step
-  multibody sequence must be monotonic and entirely on one side of the initial
+* Direct, callback and ephemeris modes are supported, as is two-step
+  propagation. A one-step multibody sequence must be monotonic and entirely on one side of the initial
   epoch, allowing backwards propagation with decreasing times. Ephemeris
   queries may be in any order within the resulting bounds.
 * Descriptors that Tellurion cannot resolve raise ``ValueError`` rather than

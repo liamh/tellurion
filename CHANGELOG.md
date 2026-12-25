@@ -18,11 +18,25 @@ that heading to the version and date and start a new empty
   `AppTest`. The thread that starts the JVM is detached from Java right
   away, and re-attaches as a daemon thread on its next Java call (#144).
 
+- Several user-guide examples that couldn't have run: the eclipse example
+  called `ephemeris()` on the transitions, which are already a table with
+  the default output (only a PVT has that method), the element workflow used
+  NumPy without importing it, and `tselements` was given equinoctial
+  element names, which it doesn't accept.
+
 ### Changed
 
 - The release checklist, `RELEASE.md`, says to merge `develop` into
   `production` with a merge commit, never a squash, and to fast-forward
   `develop` to the release tag afterwards.
+- The user guide's propagation examples use one-step propagation, and run
+  when the docs are built, so they can't go stale (#23, #123). This covers
+  the Propagation page, the installation quickstart, the element workflow
+  and the Lambert example. Two-step propagation keeps its own section,
+  which says when it's still useful and why one-step is the better default.
+- The Propagation page no longer compares the propagators' speed. DSST's
+  speed claims, including a 2–10× speed-up over numerical integration, are
+  under review in #119.
 
 ## [0.2.0] - 2026-12-25
 

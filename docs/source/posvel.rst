@@ -485,10 +485,11 @@ added by propagation (see :ref:`event`). It is a dict. For a series,
 each value is a NumPy array with one entry per state, indexed like ``time``.
 For a single state, each value is one entry::
 
-    result = tell.propagate(gen, times, output="pvt")
-    result.aux["eclipse"]          # array(['s', 'p', 'u', ...])
-    result[0].aux["eclipse"]       # 's'
-    result[1:3].aux["eclipse"]     # array(['p', 'u'])
+    states = tell.propagate(initial, times, events={"eclipse": [True, True]},
+                            output="pvt").pvt()
+    states.aux["eclipse"]          # array(['s', 'p', 'u', ...])
+    states[0].aux["eclipse"]       # 's'
+    states[1:3].aux["eclipse"]     # array(['p', 'u'])
 
 Slicing, sorting and concatenation keep each label with its state. When
 concatenated objects don't all have a key, the missing entries are empty

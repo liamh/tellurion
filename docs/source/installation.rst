@@ -167,7 +167,7 @@ After a fresh install, run this minimal end-to-end check.
 
 2) Run a quick sanity script:
 
-.. code-block:: python
+.. jupyter-execute::
 
    import astropy.units as u
    import tellurion as tell
@@ -183,8 +183,9 @@ After a fresh install, run this minimal end-to-end check.
    # Orekit-backed quickstart (explicitly starts JVM + Orekit data)
    tell.init_orekit()
 
-   gen = tell.prepare(pvt0, 30.0 * u.minute, propagator="keplerian")
-   pvtf = tell.propagate(gen, [30.0 * u.minute], output="pvt")[-1]
+   result = tell.propagate(pvt0, 30.0 * u.minute, propagator="keplerian",
+                           output="pvt")
+   pvtf = result.final_state
    print("Propagation OK; final position [m]:", pvtf.position_vector.si.value)
 
 This confirms both the core API and a first propagation run from a clean
