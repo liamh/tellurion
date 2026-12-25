@@ -11,6 +11,13 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Fixed
+
+- Python no longer hangs at exit when Tellurion's first Orekit call ran in
+  a worker thread, for example in a thread pool or in Streamlit's
+  `AppTest`. The thread that starts the JVM is detached from Java right
+  away, and re-attaches as a daemon thread on its next Java call (#144).
+
 ### Changed
 
 - The release checklist, `RELEASE.md`, says to merge `develop` into
