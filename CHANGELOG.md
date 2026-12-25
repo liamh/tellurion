@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Mean and osculating elements" tutorial: DSST osculating and mean
+  elements of `leo2` over a day (the osculating semimajor axis swings
+  4.4 km, the mean one is constant); the mean node rate against the J2
+  formula; DSST and Brouwer-Lyddane mean elements of the same state
+  differing; drag decay of 672 m in 30 days, visible in DSST mean
+  elements and hidden in the osculating swing, with longer DSST steps and
+  ephemeris mode; and a Brouwer-Lyddane mean conversion that fails for
+  `leo2` and converges with more iterations (#89).
+
 - A "Propagating published element sets (TLE and SGP4)" tutorial: a
   recorded Sentinel-3A element set (`sentinel3a.h5`, moved from `demos/`
   beside the tutorials) propagated with SGP4; the osculating semimajor
