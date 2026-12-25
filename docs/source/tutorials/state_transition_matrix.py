@@ -15,14 +15,15 @@
 #
 # [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/state_transition_matrix.ipynb)
 #
-# How much does a small change in a spacecraft's initial state change its
-# later states? The *state transition matrix* (STM) answers this to first
-# order, and is the basis of orbit determination, covariance analysis and
-# targeting. This tutorial requests the STM from a two-body propagation,
-# reads it, checks its predictions, expresses it in the relative frame of
-# the *Relative motion* tutorial, where it matches a classic closed form,
-# and uses it to carry an uncertainty forward. It follows the *Propagation
-# basics* and *Relative motion* tutorials.
+# How much does a small change in a spacecraft's initial state change its later
+# states? The *state transition matrix* (STM) answers this to first order, and
+# is the basis of orbit determination, covariance analysis and targeting. This
+# tutorial requests the STM from a two-body propagation, reads it, checks its
+# predictions, expresses it in the relative frame of the
+# {doc}`Relative motion <relative_motion>` tutorial, where it matches a classic
+# closed form, and uses it to carry an uncertainty forward. It follows the
+# {doc}`Propagation basics <propagation_basics>` and *Relative motion*
+# tutorials.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the
@@ -305,16 +306,18 @@ after_two_orbits[:3] * u.m
 #
 # Everything here works the same way with the numerical, Brouwer–Lyddane and
 # multibody propagators: request the STM with `events={"stm": True}`, in any
-# mode. In callback mode, each call's second argument, `derivatives`, holds
-# the STM at that state. The DSST and SGP4 propagators don't provide one.
-# Numerical propagation can also give a *parameter Jacobian*, the sensitivity
-# to force-model parameters such as the drag coefficient, which the
-# *Numerical propagators and perturbations* tutorial shows.
+# mode. In callback mode, each call's second argument, `derivatives`, holds the
+# STM at that state. The DSST and SGP4 propagators don't provide one. Numerical
+# propagation can also give a *parameter Jacobian*, the sensitivity to
+# force-model parameters such as the drag coefficient, which the
+# *Sensitivity to force-model parameters* tutorial shows.
 #
 # ## Next
 #
-# - *Numerical propagators and perturbations*: force models beyond two-body
-#   motion, and the STM and drag-coefficient Jacobian with them.
+# - {doc}`Numerical propagation and perturbations <numerical_propagation>`:
+#   force models beyond two-body motion.
+# - *Sensitivity to force-model parameters*: the STM with those forces, and
+#   the drag-coefficient Jacobian.
 # - *Multibody*: STMs for cislunar trajectories.
 #
 # The [Requesting Derivatives](https://tellurion.readthedocs.io/en/production/prop.html#prop-one-step-derivatives)

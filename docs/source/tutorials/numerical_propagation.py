@@ -15,12 +15,12 @@
 #
 # [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/numerical_propagation.ipynb)
 #
-# Two-body motion is only the start: the Earth isn't a sphere, and a low
-# orbit passes through the top of the atmosphere. This tutorial adds these
-# forces to a propagation and measures what each one does, checking the
-# results against textbook formulas. It then shows how to choose integrator
-# tolerances. It follows the *Working with results* and *Relative motion*
-# tutorials.
+# Two-body motion is only the start: the Earth isn't a sphere, and a low orbit
+# passes through the top of the atmosphere. This tutorial adds these forces to
+# a propagation and measures what each one does, checking the results against
+# textbook formulas. It then shows how to choose integrator tolerances. It
+# follows the {doc}`Working with results <working_with_results>` and
+# {doc}`Relative motion <relative_motion>` tutorials.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the

@@ -17,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "tutorials.py"
+LINKS_TOOL = ROOT / "tools" / "rtd_links.py"
 
 if not TOOL.exists():  # pragma: no cover - tests run outside a checkout
     pytest.skip("tutorials are only in a source checkout", allow_module_level=True)
@@ -24,6 +25,10 @@ if not TOOL.exists():  # pragma: no cover - tests run outside a checkout
 _spec = importlib.util.spec_from_file_location("_tutorials_tool", TOOL)
 tutorials = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tutorials)
+
+_spec = importlib.util.spec_from_file_location("_rtd_links_tool", LINKS_TOOL)
+rtd_links = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rtd_links)
 
 PUBLISHED = tutorials.published()
 NAMES = [path.stem for path in PUBLISHED]
@@ -101,6 +106,41 @@ def test_pin_keeps_extras(package, pinned):
         f'subprocess.run([sys.executable, "-m", "pip", "install", "-q", "{package}"])'
     )
     assert f'"{pinned}"' in tutorials.pin(source, "9.8.7")
+
+
+@pytest.mark.parametrize("path", PUBLISHED, ids=NAMES)
+def test_doc_links_name_published_tutorials(path):
+    """Links to other tutorials name published ones, each on one line."""
+    text = path.read_text(encoding="utf-8")
+    roles = re.findall(r"\{doc\}`[^`]*`", text)
+    assert text.count("{doc}`") == len(roles), "a {doc} link spans lines"
+    for role in roles:
+        match = rtd_links.DOC_RE.fullmatch(role)
+        assert match is not None, role
+        target = (match.group(2) or match.group(3)).strip()
+        if not target.startswith("/"):
+            assert target in NAMES, f"{role} is not a published tutorial"
+
+
+@pytest.mark.parametrize(
+    ("source", "link"),
+    [
+        (
+            "{doc}`Relative motion <relative_motion>`",
+            "[Relative motion](https://example.org/tutorials/relative_motion.html)",
+        ),
+        (
+            "{doc}`relative_motion`",
+            "[relative_motion](https://example.org/tutorials/relative_motion.html)",
+        ),
+        ("{doc}`Propagation </prop>`", "[Propagation](https://example.org/prop.html)"),
+    ],
+)
+def test_doc_links_for_colab(source, link):
+    """The Colab build turns {doc} roles into links to Read the Docs."""
+    text = f"See the {source} tutorial; {{py:func}}`~tellurion.lvlh` is unchanged."
+    expected = f"See the {link} tutorial; {{py:func}}`~tellurion.lvlh` is unchanged."
+    assert rtd_links.doc_links(text, "https://example.org") == expected
 
 
 def test_pin_needs_one_install():

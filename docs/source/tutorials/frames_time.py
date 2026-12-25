@@ -19,8 +19,8 @@
 # and the time they apply to. This tutorial shows how Tellurion records a
 # state's frame, transforms states between frames, including the Earth-fixed
 # frame and geodetic latitude, longitude and altitude, and how to work with
-# times and time scales. It follows the *Orbital state* and *Orbital elements
-# and conversion* tutorials.
+# times and time scales. It follows the {doc}`Orbital state <orbital_state>`
+# and {doc}`Orbital elements and conversion <orbital_elements>` tutorials.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the
@@ -384,7 +384,8 @@ local, site_eme2000.spherical["rtasc"]
 # %% [markdown]
 # ## Next
 #
-# - *Propagation basics*: propagate an orbit to other times.
+# - {doc}`Propagation basics <propagation_basics>`: propagate an orbit to other
+#   times.
 # - *Earth-fixed output and ground tracks*: Earth-fixed positions and ground
 #   tracks along a propagated trajectory.
 #

@@ -15,13 +15,13 @@
 #
 # [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/relative_motion.ipynb)
 #
-# For rendezvous, formation flying and close approaches, what matters is
-# where one spacecraft is *relative to another*: ahead or behind, above or
-# below, to one side. This tutorial expresses one spacecraft's state in a
-# frame that moves with another, checks the result against a textbook
-# example, converts back, and follows two pairs of spacecraft over several
-# orbits. It follows the *Propagation basics* and *Working with results*
-# tutorials.
+# For rendezvous, formation flying and close approaches, what matters is where
+# one spacecraft is *relative to another*: ahead or behind, above or below, to
+# one side. This tutorial expresses one spacecraft's state in a frame that
+# moves with another, checks the result against a textbook example, converts
+# back, and follows two pairs of spacecraft over several orbits. It follows the
+# {doc}`Propagation basics <propagation_basics>` and
+# {doc}`Working with results <working_with_results>` tutorials.
 #
 # Run the cells in order. In Colab, use **File → Save a copy in Drive** to
 # save changes; elsewhere, install Tellurion using the
@@ -507,10 +507,11 @@ assert separation.min() > 105.5
 # %% [markdown]
 # ## Next
 #
-# - *State transition matrix*: how a small change in the initial state, such
-#   as this radial offset, changes later states.
-# - *Numerical propagators and perturbations*: the relative effect of drag
-#   between two spacecraft, in these frames.
+# - {doc}`State transition matrix <state_transition_matrix>`: how a small
+#   change in the initial state, such as this radial offset, changes later
+#   states.
+# - {doc}`Numerical propagation and perturbations <numerical_propagation>`: the
+#   relative effect of drag between two spacecraft, in these frames.
 # - *Events and lifetime*: events such as closest approaches, found during
 #   propagation rather than by searching samples afterwards.
 #
