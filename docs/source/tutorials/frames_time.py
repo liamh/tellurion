@@ -387,8 +387,8 @@ local, site_eme2000.spherical["rtasc"]
 #
 # - {doc}`Propagation basics <propagation_basics>`: propagate an orbit to other
 #   times.
-# - *Earth-fixed output and ground tracks*: Earth-fixed positions and ground
-#   tracks along a propagated trajectory.
+# - {doc}`Earth-fixed output and ground tracks <ground_tracks>`: Earth-fixed
+#   positions and ground tracks along a propagated trajectory.
 #
 # The [Position, Velocity, and Time](https://tellurion.readthedocs.io/en/production/posvel.html)
 # user guide covers frames in more detail, and Astropy's

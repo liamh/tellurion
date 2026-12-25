@@ -1446,6 +1446,9 @@ The ``altitude`` event (see :ref:`event`) uses the same geodetic altitude.
 To compute what a ground station observes of the satellite, see
 :ref:`observations`; that does not require transforming to ITRF first.
 
+See :doc:`tutorials/ground_tracks` for plotted ground tracks, checked against
+the Earth's rotation, the node regression and the Earth's flattening.
+
 Relative Frames
 ---------------
 

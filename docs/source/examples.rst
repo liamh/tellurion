@@ -99,6 +99,13 @@ Further propagation
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/multibody.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/multibody.ipynb>`__
 
+:doc:`tutorials/ground_tracks`
+   Convert propagated states to the rotating Earth, plot ground tracks, and
+   check their westward shift, highest latitude and varying altitude, and
+   the tracks of geostationary and GPS-like orbits.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/ground_tracks.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/ground_tracks.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -122,4 +129,5 @@ Trajectory design
    tutorials/force_model_sensitivity
    tutorials/events_lifetime
    tutorials/multibody
+   tutorials/ground_tracks
    tutorials/lambert1
