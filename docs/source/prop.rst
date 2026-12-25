@@ -1786,6 +1786,8 @@ with :func:`tellurion.transform_pvt` (including the origin's velocity)::
     earth_view = tell.transform_pvt(cruise, tell.FrameDescriptor("Earth", "EME2000"))
     back = tell.transform_pvt(earth_view, bary)
 
+.. _prop-horizons-oem:
+
 Using Horizons or OEM states
 ----------------------------
 
