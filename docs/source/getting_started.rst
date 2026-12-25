@@ -8,7 +8,7 @@ Install Tellurion, then work through the tutorials.
 
    installation
 
-After installing, the first tutorial, :doc:`tutorials/orbital_state`, builds an
-orbital state and shows the ways Tellurion writes it. The :doc:`examples` page
-lists all the tutorials in order; each can also be opened in Google Colab,
-with nothing to install.
+After installing, start with the :doc:`tutorials/quickstart`: five minutes to
+describe an orbit, propagate it and plot where it goes. It can also be opened
+in Google Colab, with nothing to install. The :doc:`examples` page then lists
+all the tutorials in order, beginning with :doc:`tutorials/orbital_state`.
