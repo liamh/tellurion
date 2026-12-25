@@ -256,12 +256,12 @@ assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 
 # %% [markdown]
 # Its mean semimajor axis isn't quite constant: the conversion stops at a
-# tolerance, which leaves tens of metres, as the user guide describes.
+# tolerance, which leaves tens of meters, as the user guide describes.
 # Where conversion fails whatever the settings, use DSST or numerical
 # propagation.
 #
 # Brouwer-Lyddane's osculating states also differ from numerical
-# propagation by kilometres within an orbit, more than expected; that is being investigated
+# propagation by kilometers within an orbit, more than expected; that is being investigated
 # ([#109](https://github.com/liamh/tellurion/issues/109)), so check it
 # against numerical propagation before relying on it.
 #

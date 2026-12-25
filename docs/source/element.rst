@@ -358,7 +358,7 @@ Validation, Angle Ranges and Series
 * a missing element, or both or neither of the two time elements (such as
   ``ma`` and ``ta``);
 * an unknown element name;
-* a value of the wrong physical type, such as an inclination in metres;
+* a value of the wrong physical type, such as an inclination in meters;
 * an inclination outside [0°, 180°].
 
 **Angle ranges.** Every angle except the inclination is returned in

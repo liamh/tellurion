@@ -97,7 +97,7 @@ np.testing.assert_allclose(derivatives.stm[0], np.eye(6), atol=1e-12)
 #
 # Rows are the components of the later state and columns those of the
 # initial state, both in the order $x, y, z, v_x, v_y, v_z$, in the
-# propagation frame (EME2000) and in SI units: metres and metres per second.
+# propagation frame (EME2000) and in SI units: meters and meters per second.
 # The arrays carry no units, so the four 3 × 3 blocks have these units:
 #
 # | | initial position | initial velocity |
@@ -127,7 +127,7 @@ np.linalg.norm(predicted[:3]) * u.m
 # ## Checking the prediction
 #
 # The STM is a linear approximation. To check it, propagate again from an
-# initial state moved by $d$ metres in $x$, and compare the actual change
+# initial state moved by $d$ meters in $x$, and compare the actual change
 # after one orbit with the STM's prediction. The error of a linear
 # approximation should grow as $d^2$: ten times the perturbation, a hundred
 # times the error.
@@ -154,7 +154,7 @@ np.testing.assert_allclose(np.diff(np.log10(errors)), 2, atol=0.01)
 
 # %% [markdown]
 # For a 1 m change the prediction is good to a few hundredths of a
-# millimetre; for 10 km it is off by about 2 km in 170 km.
+# millimeter; for 10 km it is off by about 2 km in 170 km.
 
 # %% [markdown]
 # ## In relative coordinates
@@ -235,7 +235,7 @@ for state, matrix in zip(states, phi_lvlh, strict=True):
 
 # %% [markdown]
 # They agree to about a part in $10^{10}$ at every sample. The entries now read
-# directly. Row 2, column 1 is the along-track change per metre of initial
+# directly. Row 2, column 1 is the along-track change per meter of initial
 # radial offset: after one orbit it is $-12\pi$, the 37.7 km a 1 km radial
 # offset drifts back each orbit in the {doc}`Relative motion <relative_motion>`
 # tutorial. The cross-track motion (rows and columns 3 and 6) is separate from

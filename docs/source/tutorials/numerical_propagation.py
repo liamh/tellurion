@@ -119,8 +119,8 @@ assert largest["numerical"] < 1 * u.mm
 
 # %% [markdown]
 # Ignoring the Earth's shape puts the spacecraft over 600 km from where it
-# really is after a day. DSST is within a few hundred metres, and the
-# numerical propagator with its default tolerances within a millimetre.
+# really is after a day. DSST is within a few hundred meters, and the
+# numerical propagator with its default tolerances within a millimeter.
 
 # %% [markdown]
 # ## The Earth's gravity field
@@ -160,7 +160,7 @@ dict(zip(degrees, field_difference.to(u.km).round(3)))
 
 # %% [markdown]
 # $J_2$ alone takes the difference from about 670 km to 2 km. The other terms
-# bring it down, though not steadily, to tens of metres. How many terms a
+# bring it down, though not steadily, to tens of meters. How many terms a
 # problem needs depends on the accuracy wanted and the time span: 8 × 8 or
 # 20 × 20 is a common choice in low Earth orbit.
 
@@ -353,9 +353,9 @@ assert errors[-1] < 1 * u.cm
 
 # %% [markdown]
 # The error falls steadily as the tolerance tightens, at a little cost in
-# run time. Here the default, 1 mm, leaves a few centimetres after a day,
+# run time. Here the default, 1 mm, leaves a few centimeters after a day,
 # but how much it leaves depends on the orbit, the forces and the time
-# span: with a 20 × 20 field instead, it leaves about a metre. So set the
+# span: with a 20 × 20 field instead, it leaves about a meter. So set the
 # tolerance explicitly when the accuracy matters, and check it this way;
 # the defaults are under review in
 # [#72](https://github.com/liamh/tellurion/issues/72). A

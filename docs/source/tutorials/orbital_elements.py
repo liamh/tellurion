@@ -140,7 +140,7 @@ tell.plane_names
 # %% [markdown]
 # Altitudes are often the natural choice for a low orbit. Here is one like
 # the Hubble Space Telescope's, from its perigee and apogee altitudes.
-# (Altitude here is the distance from the centre minus the Earth's equatorial
+# (Altitude here is the distance from the center minus the Earth's equatorial
 # radius.)
 
 # %%
@@ -219,7 +219,7 @@ except ValueError as error:
 #
 # The last element says where the spacecraft is on the orbit. The *true
 # anomaly* `ta` is the angle from perigee to the spacecraft, seen from the
-# Earth's centre. The *mean anomaly* `ma` is an angle that grows at a
+# Earth's center. The *mean anomaly* `ma` is an angle that grows at a
 # constant rate, once round per orbit, which makes it easy to step through
 # time; for a circular orbit the two are equal. Either may be given:
 

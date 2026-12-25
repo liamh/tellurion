@@ -41,6 +41,9 @@ Don't run `ruff format` on the tutorials: it rewrites their Colab
 `#@title` line. The documentation build runs every tutorial; it should
 finish without warnings.
 
+Write documentation, comments and messages in US English: *meter*,
+*center*, *behavior*, *maneuver*, *organize*.
+
 ## Where examples go
 
 Everything runnable is a Jupytext percent-format `.py` file, or code in the
@@ -52,7 +55,7 @@ goes inside the `tellurion/` package.
 | A tutorial or application: a topic worked through with explanation | `docs/source/tutorials/<topic>.py` |
 | Data a tutorial reads | `docs/source/tutorials/data/` |
 | A short illustration of a function or option | the user-guide page in `docs/source/` that documents it |
-| A check of behaviour | a test in `tests/` |
+| A check of behavior | a test in `tests/` |
 | A script that records tutorial data | `tools/` |
 
 `demos/obsdemo.py` is the last of the old demos and stays until its

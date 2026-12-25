@@ -649,7 +649,7 @@ def test_altitude_stop_uses_selected_ellipsoid(model, propagator):
     position = stop.getPosition()
     point = earth.transform(position, FramesFactory.getEME2000(), stop.getDate())
     assert point.getAltitude() == pytest.approx(400000, abs=0.1)
-    # A spherical detector differs by kilometres at this latitude.
+    # A spherical detector differs by kilometers at this latitude.
     assert abs(position.getNorm() - earth.getEquatorialRadius() - 400000) > 10000
 
 

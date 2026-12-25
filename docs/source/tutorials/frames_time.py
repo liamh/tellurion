@@ -59,7 +59,7 @@ state
 
 # %% [markdown]
 # The state is tagged with a {py:class}`~tellurion.FrameDescriptor`, which
-# names the frame's *origin* (here the Earth's centre), its *axes* (EME2000)
+# names the frame's *origin* (here the Earth's center), its *axes* (EME2000)
 # and its *kind*:
 
 # %%
@@ -92,7 +92,7 @@ state_fixed = state.transform_to(itrf)
 state_fixed
 
 # %% [markdown]
-# The position is the same point, the same distance from the Earth's centre,
+# The position is the same point, the same distance from the Earth's center,
 # with different coordinates. In the Earth-fixed frame, `.spherical` gives
 # longitude and latitude instead of right ascension and declination:
 
@@ -139,7 +139,7 @@ geo_series.spherical["rtasc"]
 # %% [markdown]
 # In EME2000 the right ascension goes once round the sky in a day, but in
 # the Earth-fixed frame the longitude stays at 71.33° E, and the speed is a
-# few metres per second instead of 3 km/s:
+# few meters per second instead of 3 km/s:
 
 # %%
 geo_fixed = geo_series.transform_to(itrf)
@@ -166,7 +166,7 @@ geo_fixed.spherical["lat"]
 # ## Geodetic latitude, longitude and altitude
 #
 # The latitude and longitude in `.spherical` are *geocentric*: angles at the
-# Earth's centre. Maps and GPS use *geodetic* latitude, measured from the
+# Earth's center. Maps and GPS use *geodetic* latitude, measured from the
 # perpendicular to the reference ellipsoid, the slightly flattened shape that
 # approximates the Earth, and altitude above it.
 # {py:func}`~tellurion.earth_fixed_to_geodetic` converts a state, from any
@@ -221,7 +221,7 @@ site.spherical["lat"], geodetic_back["latitude"]
 #
 # The differences between them are small angles, but on an orbit they can be
 # large distances. At this state's position, GCRF differs from EME2000 by
-# under a metre; TEME, which follows the equator and equinox of 2026, differs
+# under a meter; TEME, which follows the equator and equinox of 2026, differs
 # by about 40 km:
 
 # %%

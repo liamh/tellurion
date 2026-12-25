@@ -111,7 +111,7 @@ j2 - two_body
 # The differences look large, but the entries themselves reach 260,000 m
 # per m/s after a day: relative to them, most change little, since $J_2$ is
 # a small force. The one to notice is
-# in row 3, column 1, the cross-track position per metre of initial radial
+# in row 3, column 1, the cross-track position per meter of initial radial
 # offset. In two-body motion, and in the Clohessy–Wiltshire solution,
 # in-plane offsets never cause cross-track motion; with $J_2$ they do:
 
@@ -146,14 +146,14 @@ R, J2 = 6378.1363 * u.km, 1.0826e-3
 a, i = leo.elements["sma"], leo.elements["inc"]
 n = ((tell.DEFAULT_EARTH_MU / a**3) ** 0.5).to(1 / u.s) * u.rad
 node_rate = -1.5 * n * J2 * (R / a) ** 2 * np.cos(i)
-node_rate_change = (-3.5 * node_rate / a * 2).to(u.rad / u.s / u.m)  # per metre radial
+node_rate_change = (-3.5 * node_rate / a * 2).to(u.rad / u.s / u.m)  # per meter radial
 amplitude = (a * np.sin(i) * np.abs(node_rate_change) * three_days).to(
     u.dimensionless_unscaled, u.dimensionless_angles()
 )
 
 fig, ax = plt.subplots()
 days = three_days.to_value(u.day)
-ax.plot(days, cross_from_radial, label="STM: cross-track per metre radial")
+ax.plot(days, cross_from_radial, label="STM: cross-track per meter radial")
 ax.plot(days, amplitude, "k--", label=r"$a \sin i\, \Delta\dot\Omega\, t$")
 ax.plot(days, -amplitude, "k--")
 ax.set_xlabel("Days")
@@ -216,7 +216,7 @@ final = result.final_derivatives
 final.parameter_names, final.parameter_jacobian.shape
 
 # %% [markdown]
-# Each column has the units of the state, metres and metres per second,
+# Each column has the units of the state, meters and meters per second,
 # divided by the parameter's: per unit of $C_D$, and per m² of area. The STM
 # isn't needed for a parameter Jacobian, but this tutorial uses both.
 #
@@ -266,7 +266,7 @@ np.testing.assert_allclose(np.diff(np.log10(errors)), 2, atol=0.05)
 
 # %% [markdown]
 # A change of 0.01 in $C_D$, under half a percent, moves the spacecraft over
-# a kilometre in three days, and the Jacobian predicts it to about 10 cm.
+# a kilometer in three days, and the Jacobian predicts it to about 10 cm.
 
 # %% [markdown]
 # ## Carrying an uncertain drag coefficient forward

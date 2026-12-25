@@ -63,8 +63,8 @@ epoch
 # %% [markdown]
 # {py:func}`~tellurion.pvtcart` makes a
 # {py:class}`~tellurion.PositionVelocityT` from a position and velocity. A
-# plain array of six numbers, `[x, y, z, vx, vy, vz]`, is read in kilometres
-# and kilometres per second. This is an elliptical orbit, 160 km by
+# plain array of six numbers, `[x, y, z, vx, vy, vz]`, is read in kilometers
+# and kilometers per second. This is an elliptical orbit, 160 km by
 # 20,250 km above the Earth; we'll see below why its position is so simple.
 
 # %%
@@ -77,7 +77,7 @@ state
 # %% [markdown]
 # Values with units can be given in any units, as a `(position, velocity)`
 # pair: one Quantity can't hold both lengths and speeds. The same state in
-# metres:
+# meters:
 
 # %%
 state_m = tell.pvtcart(
@@ -106,7 +106,7 @@ state.cartesian["position"]
 
 # %% [markdown]
 # `position_vector` and `velocity_vector` are ordinary Quantities, ready for
-# NumPy. Here are the distance from the Earth's centre and the speed:
+# NumPy. Here are the distance from the Earth's center and the speed:
 
 # %%
 radius = np.linalg.norm(state.position_vector)
@@ -126,8 +126,8 @@ state.cartesian.to_array()
 # %% [markdown]
 # ## Units
 #
-# Tellurion stores and shows values in its *preferred units*: kilometres,
-# kilometres per second, degrees and so on. Any Quantity converts to other
+# Tellurion stores and shows values in its *preferred units*: kilometers,
+# kilometers per second, degrees and so on. Any Quantity converts to other
 # units with `.to()`, or to SI with `.si`.
 
 # %%
@@ -143,7 +143,7 @@ state.cartesian.si
 # ## Spherical coordinates
 #
 # `.spherical` gives the same state as right ascension, declination and
-# distance from the Earth's centre, with their rates of change (the `_r`
+# distance from the Earth's center, with their rates of change (the `_r`
 # fields). It is computed when first used.
 
 # %%

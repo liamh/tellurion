@@ -213,9 +213,9 @@ except ValueError as error:
 # In callback mode, `propagate` calls a function of yours with each state in
 # turn, and keeps none of them. This suits long runs with many states, such
 # as writing them to a file or keeping a running summary. Here the function
-# keeps the greatest distance from the Earth's centre, over a whole orbit at
+# keeps the greatest distance from the Earth's center, over a whole orbit at
 # one-minute steps. It comes out as the orbit's apogee radius, `radapo`, to
-# within a few metres, since a one-minute step lands close to apogee.
+# within a few meters, since a one-minute step lands close to apogee.
 
 # %%
 farthest = {"distance": 0 * u.km}
@@ -295,7 +295,7 @@ backward.pvt().time
 
 # %% [markdown]
 # Propagating back three hours and forward again returns to the starting
-# state, to well under a millimetre:
+# state, to well under a millimeter:
 
 # %%
 earlier = backward.pvt()[-1]

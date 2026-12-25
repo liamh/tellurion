@@ -76,7 +76,7 @@ def test_orekit_date_from_datetime_types():
 
 
 def test_earth_fixed_transform_ignores_the_scale_label():
-    """A TDB-labelled copy of a GCRF state was transformed at the wrong instant."""
+    """A TDB-labeled copy of a GCRF state was transformed at the wrong instant."""
     gcrf = tell.FrameDescriptor("Earth", "GCRF")
     utc = tell.transform_state(tell.pvtcart(STATE, INSTANT, frame=gcrf), ITRF)
     tdb = tell.transform_state(tell.pvtcart(STATE, INSTANT.tdb, frame=gcrf), ITRF)
