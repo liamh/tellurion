@@ -9,6 +9,9 @@ The Colab and download links are built from the latest release, and install
 that release in Colab. The development documentation may show tutorials that
 use newer features.
 
+To write a tutorial, see the
+`contributor guide <https://github.com/liamh/tellurion/blob/develop/CONTRIBUTING.md>`__.
+
 States and elements
 -------------------
 
