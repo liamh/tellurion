@@ -221,6 +221,11 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- The installation guide groups the Orekit data, space-track.org, CCSDS
+  OEM and JPL Horizons under "Data sources". The Orekit data section is
+  written for users: what is installed, what goes stale, and how to use
+  newer data with `TELLURION_OREKIT_DATA`. Refreshing the bundled snapshot
+  moves to the release checklist (#48).
 - Documentation, comments and messages use US spelling throughout (*meter*,
   *center*, *behavior* and so on); the contributor guide says so (#117).
 - The documentation's top bar has five entries instead of twelve: Getting

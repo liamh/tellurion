@@ -18,6 +18,7 @@ Requirements
 * astropy-hdf5io (for HDF5 serialization, see :ref:`hdf5-installation`)
 * oem (for CCSDS OEM ephemeris reading, see :ref:`oem-reading`)
 * astroquery (for JPL Horizons queries, see :ref:`horizons-query`)
+* spacetrack (for space-track.org element sets, see :ref:`spacetrack-install`)
 
 Installing with pip
 -------------------
@@ -27,14 +28,6 @@ The easiest way to install is using pip:
 .. code-block:: bash
 
    pip install tellurion
-
-Orekit data
------------
-
-A pinned snapshot of the Orekit data is bundled with the package. If it is
-missing, the data is downloaded once into ``~/.cache/tellurion``. Set
-``TELLURION_OREKIT_DATA`` to use your own data directory. To refresh the
-bundled snapshot, run ``scripts/update_orekit_data.sh`` before a release.
 
 Installing dependencies manually (optional)
 -------------------------------------------
@@ -64,10 +57,52 @@ If you use conda/mamba:
 
    conda install -c conda-forge tellurion
 
+Data sources
+------------
+
+Tellurion uses the Orekit data, which is installed with it, and can read
+states and element sets from three outside sources, each with an optional
+dependency.
+
+.. _orekit-data:
+
+Orekit data
+~~~~~~~~~~~
+
+Orekit needs data files: Earth orientation parameters, leap seconds,
+planetary ephemerides, gravity fields and space weather. A snapshot of the
+`Orekit data <https://gitlab.orekit.org/orekit/orekit-data>`__, taken when
+the release was prepared, is installed with Tellurion, so nothing needs to
+be downloaded. If the snapshot is missing, Tellurion downloads the data once
+into ``~/.cache/tellurion`` (or ``$XDG_CACHE_HOME/tellurion``).
+
+Some of the data goes stale. The Earth orientation parameters include
+predictions for about a year after the snapshot, and the space weather
+used by the ``'msis'`` and ``'dtm'`` atmosphere models has observed values
+only up to the snapshot. For dates well after a release, or when those
+models matter, use newer data: download it into a directory of your own,
+and point ``TELLURION_OREKIT_DATA`` at it before Tellurion first uses
+Orekit:
+
+.. code-block:: python
+
+   from pathlib import Path
+   from tellurion.ork.orekit_data import download_orekit_data
+
+   download_orekit_data(Path.home() / "orekit-data")
+
+.. code-block:: bash
+
+   export TELLURION_OREKIT_DATA=~/orekit-data
+
+The directory can also be a clone of the Orekit data repository, updated
+with ``git pull``. Tellurion checks that it contains Orekit's leap-second
+file and raises an error if it doesn't.
+
 .. _spacetrack-install:
 
 space-track.org element sets
-----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Fetching mean element sets from space-track.org is optional and uses the
 ``spacetrack`` package. Install it with::
@@ -80,7 +115,7 @@ The dependency is loaded only when a space-track function is called. See
 .. _oem-reading:
 
 CCSDS OEM reading
------------------
+~~~~~~~~~~~~~~~~~
 
 CCSDS OEM support is optional and uses the ``oem`` package. Install it
 alongside Tellurion with::
@@ -94,7 +129,7 @@ reader's frame and multi-segment behavior.
 .. _horizons-query:
 
 JPL Horizons queries
---------------------
+~~~~~~~~~~~~~~~~~~~~
 
 JPL Horizons state-vector queries are optional and use Astroquery. Install
 them with::
