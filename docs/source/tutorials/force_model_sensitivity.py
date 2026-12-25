@@ -345,7 +345,8 @@ print(f"after three days: {from_state[-1, 1] / 1000:.1f} km from the state,"
 #
 # - {doc}`Events and lifetime <events_lifetime>`: stopping when drag brings the
 #   orbit down.
-# - *Multibody*: STMs for cislunar trajectories.
+# - {doc}`Multibody propagation: Artemis II <multibody>`: STMs for cislunar
+#   trajectories.
 #
 # The [Requesting Derivatives](https://tellurion.readthedocs.io/en/production/prop.html#prop-one-step-derivatives)
 # section of the user guide covers parameter Jacobians in more detail.

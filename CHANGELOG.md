@@ -13,6 +13,17 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "Multibody propagation: Artemis II" tutorial, in a new "Further
+  propagation" group: Orion's published trajectory read from a CCSDS OEM
+  recording (`docs/source/tutorials/data/artemis2_orion.oem`, made from JPL
+  Horizons by `tools/record_orion.py`), the lunar flyby in Moon-centred
+  coordinates, a 16-hour propagation across the flyby within a kilometre of
+  the published trajectory, why a barycentric propagation needs the Sun and
+  Jupiter, finding burns and joins from unexplained velocity changes, and a
+  checked multibody state transition matrix. It takes over `stm1`'s
+  multibody section. The docs and Colab builds install the `oem` extra
+  (#89).
+
 - An "Events and lifetime" tutorial: the `events` dictionary; eclipse
   transitions for the `leo1` sample orbit, with the umbra's duration
   checked against the cylindrical-shadow formula and the beta angle;

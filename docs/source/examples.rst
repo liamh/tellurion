@@ -89,6 +89,16 @@ Perturbations and events
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/events_lifetime.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/events_lifetime.ipynb>`__
 
+Further propagation
+-------------------
+
+:doc:`tutorials/multibody`
+   Read Orion's Artemis II trajectory from a CCSDS OEM file, view the lunar
+   flyby from the Moon, propagate across it with Sun, Earth and Moon
+   gravity, find the burns, and use the multibody state transition matrix.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/multibody.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/multibody.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -111,4 +121,5 @@ Trajectory design
    tutorials/numerical_propagation
    tutorials/force_model_sensitivity
    tutorials/events_lifetime
+   tutorials/multibody
    tutorials/lambert1

@@ -319,7 +319,8 @@ after_two_orbits[:3] * u.m
 #   force models beyond two-body motion.
 # - {doc}`Sensitivity to force-model parameters <force_model_sensitivity>`: the
 #   STM with those forces, and the drag-coefficient Jacobian.
-# - *Multibody*: STMs for cislunar trajectories.
+# - {doc}`Multibody propagation: Artemis II <multibody>`: STMs for cislunar
+#   trajectories.
 #
 # The [Requesting Derivatives](https://tellurion.readthedocs.io/en/production/prop.html#prop-one-step-derivatives)
 # section of the user guide covers derivatives in more detail.
