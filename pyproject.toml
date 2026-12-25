@@ -28,7 +28,6 @@ dependencies = [
     "funcy",
     "pandas",
     "geocoder",
-    "munch",  # for demos
 ]
 
 
@@ -83,6 +82,7 @@ dev = [
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells
+    "munch",  # demos/obsdemo.py
     "ruff==0.16.0",
     "pre-commit",
 ]

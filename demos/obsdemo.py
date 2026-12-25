@@ -2,12 +2,30 @@
 
 import pathlib
 import astropy.coordinates as coord
-from demos.propdemo import *
+import numpy as np
+import astropy.units as u
+from munch import Munch
+
+import tellurion as tell
 from importlib.resources import files
 from fsc.hdf5_io import save, load
 import astropy_hdf5io  # registers all serializers including MeanElementSetT
 
 _MODULE_DIR = pathlib.Path(__file__).parent.parent / 'docs' / 'source' / 'tutorials' / 'data' # pre-recorded sentinel3a.h5, shared with the SGP4 tutorial
+
+# The initial state and numerical propagation the observation demos use,
+# formerly defined in demos/propdemo.py
+newyear = tell.abstime('2025-01-01T00:00:00')
+prop5m1h = np.linspace(5.0*u.minute, 60.0*u.minute, 12)  # Step every 5 minutes for an hour
+
+demoa = Munch()
+demoa.init = Munch()
+demoa.init.pvt = tell.pvtcart(np.array([5740.13268349, 3314.06715, 0.,
+                                        -2.75082684, 4.76457184, 5.50165367]), newyear)
+demoa.propn = Munch()
+demoa.propn.gen = tell.prepare(demoa.init.pvt, 1*u.day)
+demoa.propn.ephem = tell.propagate(demoa.propn.gen, prop5m1h, True)  # Include the initial state
+demoa.propn.pvt = tell.propagate(demoa.propn.gen, prop5m1h, True, output='pvt')
 
 ############################################################
 ## Observation demos

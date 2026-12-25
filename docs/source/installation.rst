@@ -50,7 +50,6 @@ only needed if you want to install dependencies individually:
    pip install funcy
    pip install pandas
    pip install geocoder
-   pip install munch # for demos
    pip install "tellurion[spacetrack]" # for space-track.org element sets
    pip install "tellurion[oem]" # for CCSDS OEM reading
    pip install "tellurion[horizons]" # for JPL Horizons queries
