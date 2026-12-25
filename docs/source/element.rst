@@ -494,7 +494,7 @@ Time Series of Elements
 :class:`~astropy.timeseries.TimeSeries` of selected elements from a
 propagated ephemeris::
 
-    ephem = tell.propagate(gen, times, include_init=True)
+    ephem = tell.propagate(initial, times, include_init=True).states
 
     # Keplerian derived quantities
     ts = tell.tselements(ephem, ["altper", "altapo"])
@@ -512,8 +512,11 @@ Example: Complete Workflow
 ===========================
 
 Here's a complete example converting between all three element types for a
-GPS-like semisynchronous orbit::
+GPS-like semisynchronous orbit:
 
+.. jupyter-execute::
+
+    import numpy as np
     import astropy.units as u
     import tellurion as tell
 
@@ -538,11 +541,10 @@ GPS-like semisynchronous orbit::
     pvt_from_eq   = eq.pvt()
     pvt_from_circ = circ.pvt()
 
-    # Propagate and extract equinoctial elements over time
-    gen  = tell.prepare(pvt, 1*u.day)
-    ephem = tell.propagate(gen, np.linspace(5*u.minute, 60*u.minute, 12),
-                           include_init=True)
-    ts = tell.tselements(ephem, ["sma", "ex", "ey", "ml"])
+    # Propagate and extract elements over time
+    ephem = tell.propagate(pvt, np.linspace(5*u.minute, 60*u.minute, 12),
+                           include_init=True).states
+    ts = tell.tselements(ephem, ["sma", "ecc", "raan", "period"])
     print(ts)
 
 Choosing an Element Type
