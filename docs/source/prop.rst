@@ -323,8 +323,9 @@ their units are the state component's SI unit divided by the parameter's
 unit. Only selected drag parameters are supported by this one-step interface.
 These are osculating-state derivatives.
 
-See :doc:`tutorials/stm1` for an STM sensitivity check, a covariance
-transport example, and a drag-parameter Jacobian example.
+See :doc:`tutorials/state_transition_matrix` for an STM sensitivity check,
+the STM in LVLH coordinates compared with the Clohessy–Wiltshire solution,
+and a covariance transport example.
 
 Two-Step Propagation
 --------------------
@@ -1307,7 +1308,7 @@ The two-step output shown here provides final derivatives only; for derivatives
 at requested times in the one-step workflows, see
 :ref:`prop-one-step-derivatives`.
 
-See :doc:`tutorials/stm1` for a step-by-step STM workflow.
+See :doc:`tutorials/state_transition_matrix` for a step-by-step STM workflow.
 
 Propagation Output
 ==================
@@ -1841,4 +1842,4 @@ API Reference
    | :ref:`posvel` — position-velocity-time objects
    | :ref:`lambert` — Lambert transfer workflows
    | :doc:`tutorials/lambert1` — Lambert transfer tutorial notebook
-   | :doc:`tutorials/stm1` — state transition matrix tutorial notebook
+   | :doc:`tutorials/state_transition_matrix` — state transition matrix tutorial notebook

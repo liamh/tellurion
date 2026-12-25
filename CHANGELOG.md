@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A "State transition matrix" tutorial, replacing `stm1`: requesting and
+  reading the two-body STM for the `leo1` sample orbit, checking its
+  predictions (the error grows as the square of the perturbation), the STM
+  in LVLH coordinates, checked against the closed-form Clohessy–Wiltshire
+  STM, and carrying a covariance forward, with the along-track growth
+  plotted. `stm1`'s drag-parameter Jacobian and multibody STM examples move
+  to the planned *Numerical propagators and perturbations* and *Multibody*
+  tutorials; meanwhile the user guide covers both (#89).
+
 - A "Relative motion" tutorial: LVLH and NTW relative states, checked
   against Curtis example 7.1 both by recomputing his procedure and against
   his printed answer, the flight-path-angle rotation between the frames,
