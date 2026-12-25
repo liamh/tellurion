@@ -1,35 +1,42 @@
-# Tellurion web app experiments
+# Tellurion teaching app (experimental)
 
-Experimental [Streamlit](https://streamlit.io) apps built on Tellurion. Not part of the package, its tests or its documentation.
+A [Streamlit](https://streamlit.io) app that teaches orbital mechanics with Tellurion, using the tutorials as its guide. The design plan is in issue [#144](https://github.com/liamh/tellurion/issues/144). The app is not part of the package, its tests or its documentation.
 
-## Orbit explorer
+## Run it
 
-`orbit_explorer.py` is a single page:
-
-- **Sidebar:** pick a sample orbit, or enter Keplerian elements and an epoch. Then choose the propagator (numerical or Keplerian), the gravity field, optional drag, the duration and the step.
-- **Main area:**
-  - the orbit's period, size and shape;
-  - a ground track on a world map;
-  - altitude over time;
-  - the states as a table, downloadable as CSV;
-  - the Tellurion code that produces these results.
-
-Run it from the repository root, in an environment with Tellurion and Streamlit installed:
+From the repository root, in an environment with Tellurion and Streamlit installed:
 
 ```shell
-python webapp/run.py
+streamlit run webapp/streamlit_app.py --server.address localhost
 ```
 
-Streamlit options go after it, for example `python webapp/run.py --server.port 8600`. By default Streamlit listens on every network interface. To keep the app on this computer only, add `--server.address localhost`.
+`--server.address localhost` keeps the app on this computer. Without it, Streamlit also listens on the network.
 
-### Why `run.py` instead of `streamlit run`
-Streamlit runs each session's script in a worker thread.
+## Layout
 
-- **The problem:** if the first Orekit call happens there, the JVM starts in that thread, and the thread then keeps the process from exiting. The server hangs on Ctrl+C.
-- **The fix:** `run.py` starts Orekit in the main thread before handing over to Streamlit. Worker threads then attach to the JVM as daemon threads, and Ctrl+C stops the server.
+| File | Role |
+|---|---|
+| `streamlit_app.py` | Entrypoint: page settings and navigation. The sidebar sections follow the tutorials page. |
+| `app_pages/` | One file per page. |
+| `common.py` | Shared pieces: orbit and propagation inputs, cached propagation, the code shown in each page's Code tab, the ground-track map, and checks. |
 
-`streamlit run webapp/orbit_explorer.py` also works, but may need a second Ctrl+C or a kill to stop.
+Streamlit puts the entrypoint's directory on `sys.path`, so pages import the shared module as `import common`.
 
-### Notes
+## Pages
+
+| Section | Page | From tutorial |
+|---|---|---|
+| Getting started | Orbit explorer | Quickstart |
+
+Each page has:
+- a short explanation and the key equation;
+- the results, with a Code tab showing the Tellurion calls behind them;
+- a check against a formula, as the tutorial does;
+- "things to try" prompts;
+- links to the tutorial and its Colab notebook.
+
+## Notes
+
 - Propagations are cached on their inputs (`st.cache_data`), so going back to an earlier choice is instant.
-- The ground track is drawn with Altair in an equirectangular projection: one world, from −180° to 180°. The land outlines are loaded from the vega-datasets CDN, so the map needs an internet connection.
+- The ground track uses Altair in an equirectangular projection: one world, from −180° to 180°. The land outlines load from the vega-datasets CDN, so the map needs an internet connection.
+- **Testing with `AppTest`:** with a Tellurion older than the fix in #145, a script that runs the app through `streamlit.testing.v1.AppTest` hangs at exit, unless it calls `tell.init_orekit()` in the main thread first. A Streamlit server isn't affected.

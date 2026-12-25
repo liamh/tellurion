@@ -1,12 +1,7 @@
-"""Tellurion orbit explorer: an experimental Streamlit app.
+"""Shared pieces for the app's pages: inputs, propagation, display, checks.
 
-Run from the repository root with
-
-    streamlit run webapp/orbit_explorer.py
-
-Pick a sample orbit or enter elements, choose how to propagate it, and see
-its ground track, altitude and states, with the Tellurion code that
-produces them.
+Streamlit puts the entrypoint's directory on ``sys.path``, so pages import
+this module as ``import common``.
 """
 
 import datetime as dt
@@ -19,16 +14,19 @@ import streamlit as st
 
 import tellurion as tell
 
-st.set_page_config(page_title="Tellurion orbit explorer", page_icon="🛰️", layout="wide")
+DOCS = "https://tellurion.readthedocs.io/en/production"
+COLAB = "https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks"
+WORLD_URL = "https://cdn.jsdelivr.net/npm/vega-datasets@v1.29.0/data/world-110m.json"
 
 ELEMENT_FIELDS = ("altper", "altapo", "inc", "raan", "argper", "ma")
 DRAG_MODELS = {"hp": "Harris-Priester", "dtm": "DTM2000", "msis": "NRLMSISE-00"}
+SIDEREAL_DAY = 86164.0905 * u.s
 
 
 # --- Inputs -----------------------------------------------------------------
 
 
-def orbit_inputs():
+def orbit_inputs(default_sample="leo2"):
     """Sidebar inputs for the orbit; return a hashable description of it."""
     st.sidebar.header("Orbit")
     source = st.sidebar.radio(
@@ -39,7 +37,7 @@ def orbit_inputs():
         name = st.sidebar.selectbox(
             "Sample",
             names,
-            index=names.index("leo2"),
+            index=names.index(default_sample),
             format_func=lambda n: f"{n}: {tell.SAMPLE_ORBITS[n]}",
         )
         return ("sample", name)
@@ -122,7 +120,11 @@ def make_forceenv(gravity, drag):
 
 @st.cache_data(show_spinner="Propagating…", max_entries=32)
 def propagate(orbit, propagation):
-    """Propagate and return plain data (cached on the inputs)."""
+    """Propagate and return plain data (cached on the inputs).
+
+    Returns the orbit's elements (value and unit per field, plus the epoch),
+    a table with a row per time, and how the propagation ended.
+    """
     propagator, gravity, drag, orbits, step = propagation
     initial = make_orbit(orbit)
     elements = initial.elements
@@ -167,6 +169,15 @@ def propagate(orbit, propagation):
         "requested": len(times),
     }
     return summary, table, status
+
+
+def run_propagation(orbit, propagation):
+    """`propagate`, showing Tellurion's error message instead of a traceback."""
+    try:
+        return propagate(orbit, propagation)
+    except Exception as error:  # noqa: BLE001
+        st.error(f"{type(error).__name__}: {error}")
+        st.stop()
 
 
 def code_for(orbit, propagation):
@@ -221,7 +232,47 @@ def code_for(orbit, propagation):
 # --- Display ----------------------------------------------------------------
 
 
-WORLD_URL = "https://cdn.jsdelivr.net/npm/vega-datasets@v1.29.0/data/world-110m.json"
+def element_metrics(summary):
+    """A row of the orbit's period, size and shape."""
+    cols = st.columns(6)
+    cols[0].metric("Period", f"{summary['period'][0] / 60:.2f} min")
+    cols[1].metric("Semimajor axis", f"{summary['sma'][0]:,.1f} km")
+    cols[2].metric("Eccentricity", f"{summary['ecc'][0]:.4f}")
+    cols[3].metric("Inclination", f"{summary['inc'][0]:.2f}°")
+    cols[4].metric("Perigee altitude", f"{summary['altper'][0]:,.0f} km")
+    cols[5].metric("Apogee altitude", f"{summary['altapo'][0]:,.0f} km")
+    st.caption(f"Epoch {summary['epoch']} UTC")
+
+
+def termination_warning(status):
+    if status["termination"] not in (None, "completed"):
+        st.warning(
+            f"Propagation stopped early ({status['termination']}): "
+            f"{status['unreached']} of {status['requested']} requested times "
+            "were not reached."
+        )
+
+
+def show_check(label, computed, expected, rtol, unit=""):
+    """Compare a computed value with the expected one, as the tutorials do."""
+    ok = np.isclose(computed, expected, rtol=rtol, atol=0)
+    text = (
+        f"**{label}:** computed {computed:,.4f} {unit}, expected {expected:,.4f} "
+        f"{unit} (agree to {rtol:g})"
+    )
+    if ok:
+        st.success(text, icon=":material/check_circle:")
+    else:
+        st.error(text, icon=":material/error:")
+    return ok
+
+
+def tutorial_links(name, title):
+    """Links to a tutorial in the documentation and in Colab."""
+    st.markdown(
+        f"Go deeper: the [{title}]({DOCS}/tutorials/{name}.html) tutorial, or "
+        f"[open it in Colab]({COLAB}/{name}.ipynb)."
+    )
 
 
 def track_points(table):
@@ -278,57 +329,8 @@ def ground_track_map(table):
     )
 
 
-def main():
-    st.title("Tellurion orbit explorer")
-    st.caption("An experiment: Tellurion propagates the orbit, Streamlit shows it.")
-
-    orbit = orbit_inputs()
-    propagation = propagation_inputs()
-    try:
-        summary, table, status = propagate(orbit, propagation)
-    # Show Tellurion's message rather than a traceback
-    except Exception as error:  # noqa: BLE001
-        st.error(f"{type(error).__name__}: {error}")
-        st.stop()
-
-    cols = st.columns(6)
-    cols[0].metric("Period", f"{summary['period'][0] / 60:.2f} min")
-    cols[1].metric("Semimajor axis", f"{summary['sma'][0]:,.1f} km")
-    cols[2].metric("Eccentricity", f"{summary['ecc'][0]:.4f}")
-    cols[3].metric("Inclination", f"{summary['inc'][0]:.2f}°")
-    cols[4].metric("Perigee altitude", f"{summary['altper'][0]:,.0f} km")
-    cols[5].metric("Apogee altitude", f"{summary['altapo'][0]:,.0f} km")
-    st.caption(f"Epoch {summary['epoch']} UTC")
-
-    if status["termination"] not in (None, "completed"):
-        st.warning(
-            f"Propagation stopped early ({status['termination']}): "
-            f"{status['unreached']} of {status['requested']} requested times "
-            "were not reached."
-        )
-
-    track_tab, altitude_tab, table_tab, code_tab = st.tabs(
-        ["Ground track", "Altitude", "States", "Code"]
+def states_table(table, file_name="tellurion_states.csv"):
+    st.dataframe(table, hide_index=True)
+    st.download_button(
+        "Download CSV", table.to_csv(index=False), file_name=file_name, mime="text/csv"
     )
-    with track_tab:
-        st.altair_chart(ground_track_map(table))
-        st.caption(
-            "The red dot is the start. The track shifts west each orbit as "
-            "the Earth turns beneath it."
-        )
-    with altitude_tab:
-        st.line_chart(table, x="elapsed (min)", y="altitude (km)")
-    with table_tab:
-        st.dataframe(table, hide_index=True)
-        st.download_button(
-            "Download CSV",
-            table.to_csv(index=False),
-            file_name="tellurion_states.csv",
-            mime="text/csv",
-        )
-    with code_tab:
-        st.write("The Tellurion calls behind these results:")
-        st.code(code_for(orbit, propagation), language="python")
-
-
-main()
