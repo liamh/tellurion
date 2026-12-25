@@ -113,6 +113,13 @@ Further propagation
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/sgp4.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/sgp4.ipynb>`__
 
+:doc:`tutorials/mean_osculating`
+   Compare osculating and mean elements with DSST and Brouwer-Lyddane,
+   check the mean node rate, see drag decay that oscillations hide, and
+   handle a mean-element conversion that fails.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/mean_osculating.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/mean_osculating.ipynb>`__
+
 Trajectory design
 -----------------
 
@@ -138,4 +145,5 @@ Trajectory design
    tutorials/multibody
    tutorials/ground_tracks
    tutorials/sgp4
+   tutorials/mean_osculating
    tutorials/lambert1

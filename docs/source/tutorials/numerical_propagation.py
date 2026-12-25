@@ -75,7 +75,7 @@ with_drag
 # forces, so it is the most general and the reference here. DSST integrates
 # averaged equations with long steps and adds back the short-period motion,
 # which suits long arcs; by default it returns *mean* states, the subject
-# of the *Mean and osculating elements* tutorial, so pass
+# of the {doc}`Mean and osculating elements <mean_osculating>` tutorial, so pass
 # `state_type="osculating"` to compare it with the others. Brouwer–Lyddane
 # is a closed-form theory for the zonal harmonics; its accuracy is under
 # investigation in [#109](https://github.com/liamh/tellurion/issues/109),
@@ -369,7 +369,8 @@ assert errors[-1] < 1 * u.cm
 #   coefficient.
 # - {doc}`Events and lifetime <events_lifetime>`: stopping when drag brings the
 #   orbit down.
-# - *Mean and osculating elements*: DSST and mean elements for long arcs.
+# - {doc}`Mean and osculating elements <mean_osculating>`: DSST, mean elements
+#   and the slow changes they reveal.
 #
 # The [Force Environments](https://tellurion.readthedocs.io/en/production/prop.html#force-environments)
 # and [Numerical Controls](https://tellurion.readthedocs.io/en/production/prop.html#prop-numerical-controls)

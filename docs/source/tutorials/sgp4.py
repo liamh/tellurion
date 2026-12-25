@@ -259,8 +259,8 @@ np.testing.assert_allclose(node_rate.value, sun_rate.value, rtol=0.002)
 #
 # ## Next
 #
-# - *Mean and osculating elements*: mean elements of other theories, and
-#   long-term propagation.
+# - {doc}`Mean and osculating elements <mean_osculating>`: mean elements of
+#   other theories, and the slow changes they reveal.
 #
 # The [Space-Track data](https://tellurion.readthedocs.io/en/production/spacetrack.html)
 # user guide covers fetching and handling element sets in more detail.

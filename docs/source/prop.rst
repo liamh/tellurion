@@ -1356,6 +1356,9 @@ output when comparing with a numerical trajectory. Brouwer-Lyddane mean
 output is computed by converting each osculating result and may fail if the
 mean-element conversion does not converge.
 
+See :doc:`tutorials/mean_osculating` for plotted mean and osculating
+elements, the difference between theories, and a failed conversion.
+
 This option does not change the interpretation of the initial state.
 Eclipse, visibility and altitude events, their transition states, and event
 labels are computed from osculating states. With mean output, DSST performs
