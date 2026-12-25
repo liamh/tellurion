@@ -107,13 +107,45 @@ _eldict = element.sfdict(
 _elphystype = {key: value["phystype"] for key, value in _eldict.items()}
 
 
+def _element_type_for(names):
+    """Choose the element type, for a Cartesian state, that has all ``names``.
+
+    Keplerian is preferred, then equinoctial, then circular, so names that
+    several types share (``sma``, ``inc``, ``raan``) give Keplerian values
+    unless another requested name needs a different type. A name that no type
+    has falls through to Keplerian, which raises KeyError for it.
+    """
+    requested = set(names)
+    known = set(_eldict) | set(_eqdict) | set(_circdict)
+    if not requested <= known:
+        return "keplerian"
+    for kind, names_of_kind in (
+        ("keplerian", _eldict),
+        ("equinoctial", _eqdict),
+        ("circular", _circdict),
+    ):
+        if requested <= set(names_of_kind):
+            return kind
+    raise ValueError(
+        f"elements {sorted(requested)} are not all of one type; request "
+        "Keplerian, equinoctial or circular elements separately"
+    )
+
+
 def elementval(
     orbstate,
     elt,
     earthrad=None,
     forceenv=force.deffe,
 ):
-    """Compute orbital element(s) from any orbital state representation."""
+    """Compute orbital element(s) from any orbital state representation.
+
+    ``elt`` is a name or a list of names. An element set gives elements of
+    its own type. A Cartesian state gives Keplerian elements, or equinoctial
+    or circular elements when the names need them: for example ``"ex"`` or
+    ``"cex"``. Names from more than one of those types in one request raise
+    ValueError, except names that the types share.
+    """
     if earthrad is None:
         earthrad = force._view_environment(forceenv).earth_radius.si.value
     if element.iskepels(orbstate) or type(orbstate) is KeplerianOrbit:
@@ -125,12 +157,20 @@ def elementval(
     elif element.iscircels(orbstate) or type(orbstate) is CircularOrbit:
         co = _circularorbit(orbstate, forceenv=forceenv)
         return element.statefnval(co, elt, _circdict)
-    else:
-        # PVT or other Cartesian input: convert to Keplerian
-        ko = _keplerianorbit(orbstate, forceenv=forceenv).withCachedPositionAngleType(
-            PositionAngleType.MEAN
+    # PVT or other Cartesian input: convert to the type the names need
+    kind = _element_type_for(elt if isinstance(elt, list) else [elt])
+    if kind == "equinoctial":
+        return element.statefnval(
+            _equinoctialorbit(orbstate, forceenv=forceenv), elt, _eqdict
         )
-        return element.statefnval(ko, elt, _eldict, earthrad)
+    if kind == "circular":
+        return element.statefnval(
+            _circularorbit(orbstate, forceenv=forceenv), elt, _circdict
+        )
+    ko = _keplerianorbit(orbstate, forceenv=forceenv).withCachedPositionAngleType(
+        PositionAngleType.MEAN
+    )
+    return element.statefnval(ko, elt, _eldict, earthrad)
 
 
 def tselements(ephem, elements, forceenv=force.deffe):

@@ -183,6 +183,61 @@ def test_tselements_angles_are_in_0_to_360():
     np.testing.assert_allclose(table["ma"].to_value(u.deg), [350, 10], atol=1e-9)
 
 
+EQUINOCTIAL_NAMES = ["sma", "ex", "ey", "hx", "hy", "ml"]
+CIRCULAR_NAMES = ["sma", "cex", "cey", "inc", "raan", "mla"]
+
+
+def _assert_quantities_close(actual, expected):
+    for a, e in zip(actual, expected, strict=True):
+        np.testing.assert_allclose(a.si.value, e.si.value, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "convert, names",
+    [("equinoctial", EQUINOCTIAL_NAMES), ("circular", CIRCULAR_NAMES)],
+)
+def test_elementval_chooses_the_element_type_for_a_state(convert, names):
+    # A state gives equinoctial or circular elements when the names need them,
+    # the same as converting it first (#147)
+    state = tell.kepler(KEPLER, T0).pvt()
+    expected = tell.elementval(getattr(state, convert)(), names)
+    _assert_quantities_close(tell.elementval(state, names), expected)
+    _assert_quantities_close([tell.elementval(state, names[1])], [expected[1]])
+
+
+@pytest.mark.parametrize(
+    "convert, names",
+    [("equinoctial", EQUINOCTIAL_NAMES), ("circular", CIRCULAR_NAMES)],
+)
+def test_tselements_gives_equinoctial_and_circular_elements(convert, names):
+    state = tell.kepler(KEPLER | {"ma": [350, 10] * u.deg}, T2).pvt()
+    table = tell.tselements(state.ephemeris(), names)
+    for row, one in zip(table, state, strict=True):
+        expected = tell.elementval(getattr(one, convert)(), names)
+        _assert_quantities_close([row[name] for name in names], expected)
+
+
+def test_elementval_shared_names_stay_keplerian():
+    state = tell.kepler(KEPLER, T0).pvt()
+    names = ["sma", "inc", "raan"]
+    _assert_quantities_close(
+        tell.elementval(state, names), tell.elementval(state.kepler(), names)
+    )
+
+
+@pytest.mark.parametrize("names", [["ecc", "ex"], ["cex", "ex"], ["argper", "mla"]])
+def test_elementval_rejects_names_of_different_types(names):
+    state = tell.kepler(KEPLER, T0).pvt()
+    with pytest.raises(ValueError, match="not all of one type"):
+        tell.elementval(state, names)
+
+
+def test_elementval_unknown_name_raises_key_error():
+    state = tell.kepler(KEPLER, T0).pvt()
+    with pytest.raises(KeyError):
+        tell.elementval(state, ["sma", "nope"])
+
+
 # --- Conversions: series, frames ----------------------------------------------
 
 

@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `elementval` and `tselements` give equinoctial or circular elements from
+  a Cartesian state when the names need them, as the user guide said they
+  did, instead of raising `KeyError`: for example
+  `tselements(ephem, ["sma", "ex", "ey", "hx", "hy", "ml"])`. Names from
+  more than one element type in one request raise `ValueError`; names the
+  types share (`sma`, `inc`, `raan`) give Keplerian values as before (#147).
+
 - Python no longer hangs at exit when Tellurion's first Orekit call ran in
   a worker thread, for example in a thread pool or in Streamlit's
   `AppTest`. The thread that starts the JVM is detached from Java right

@@ -473,28 +473,49 @@ Reading Individual Element Values
 
 :func:`~tellurion.elementval` extracts one or more element values
 from any orbital state representation and returns them as
-:class:`~astropy.units.Quantity` in the preferred units::
+:class:`~astropy.units.Quantity` in the preferred units:
+
+.. jupyter-execute::
+
+    import numpy as np
+    import astropy.units as u
+    import tellurion as tell
+
+    kep = tell.sample_orbit("leo2")
+    pvt = kep.pvt()
 
     # From a Keplerian ElementSetT
-    tell.elementval(kep, 'altper')           # <Quantity 821.86 km>
+    print(tell.elementval(kep, 'altper'))
 
     # From an equinoctial ElementSetT
-    tell.elementval(pvt.equinoctial(), 'sma')
+    print(tell.elementval(pvt.equinoctial(), 'sma'))
 
     # Multiple elements at once
-    tell.elementval(kep, ['sma', 'ecc', 'inc'])   # returns a list
+    print(tell.elementval(kep, ['sma', 'ecc', 'inc']))   # returns a list
 
-    # From a Cartesian PVT — dispatches to Keplerian automatically
-    tell.elementval(pvt, 'altper')
+    # From a Cartesian PVT
+    print(tell.elementval(pvt, 'altper'))
+    print(tell.elementval(pvt, ['ex', 'ey']))
+
+An element set gives elements of its own type. A Cartesian state gives
+Keplerian elements and derived quantities, or equinoctial or circular
+elements when the names need them, such as ``'ex'`` or ``'cex'``. Names
+that the types share, ``sma``, ``inc`` and ``raan``, give the same values
+whichever type is used. Names from more than one type in one request, such
+as ``['ecc', 'ex']``, raise ``ValueError``; request them separately.
 
 Time Series of Elements
 ------------------------
 
 :func:`~tellurion.tselements` builds an AstroPy
 :class:`~astropy.timeseries.TimeSeries` of selected elements from a
-propagated ephemeris::
+propagated ephemeris, choosing the element type for each state as
+:func:`~tellurion.elementval` does:
 
-    ephem = tell.propagate(initial, times, include_init=True).states
+.. jupyter-execute::
+
+    times = np.linspace(0, 90, 7)*u.min
+    ephem = tell.propagate(pvt, times, include_init=True).states
 
     # Keplerian derived quantities
     ts = tell.tselements(ephem, ["altper", "altapo"])
@@ -504,9 +525,7 @@ propagated ephemeris::
 
     # Circular components
     ts = tell.tselements(ephem, ["sma", "cex", "cey", "inc", "raan", "mla"])
-
-The dispatcher inside :func:`~tellurion.tselements` selects the
-correct element dictionary automatically based on the names requested.
+    ts
 
 Example: Complete Workflow
 ===========================
@@ -541,10 +560,10 @@ GPS-like semisynchronous orbit:
     pvt_from_eq   = eq.pvt()
     pvt_from_circ = circ.pvt()
 
-    # Propagate and extract elements over time
+    # Propagate and extract equinoctial elements over time
     ephem = tell.propagate(pvt, np.linspace(5*u.minute, 60*u.minute, 12),
                            include_init=True).states
-    ts = tell.tselements(ephem, ["sma", "ecc", "raan", "period"])
+    ts = tell.tselements(ephem, ["sma", "ex", "ey", "ml"])
     print(ts)
 
 Choosing an Element Type
