@@ -205,7 +205,7 @@ It resolves to Orekit's ITRF under IERS 2010 conventions, the same
 terrestrial frame used by the force environment's Earth model. ``"ITRS"`` is
 accepted as an alias. A named realization, such as ``"ITRF2014"`` or
 ``"ITRF-93"`` from an OEM ``REF_FRAME``, resolves to Orekit's frame for that
-realization. Realizations differ by up to a few decimetres: in 2026, ITRF-93
+realization. Realizations differ by up to a few decimeters: in 2026, ITRF-93
 is about 13 cm from the default ITRF. The ``BODY_FIXED`` kind is required;
 an ``ITRF`` descriptor of another kind is rejected. A velocity transformed to
 ITRF is

@@ -234,7 +234,7 @@ def test_geodetic_from_itrf_realization(leo1):
         frame=realization,
     )
     result = tell.earth_fixed_to_geodetic(tagged)
-    # Realizations differ by up to a few decimetres (13 cm here), not more
+    # Realizations differ by up to a few decimeters (13 cm here), not more
     difference = abs((result["altitude"] - expected["altitude"]).to_value(u.m))
     assert 0 < difference < 0.5
     assert abs((result["latitude"] - expected["latitude"]).to(u.arcsec).value) < 0.02

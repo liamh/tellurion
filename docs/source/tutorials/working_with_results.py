@@ -133,7 +133,7 @@ states.ephemeris(elapsed=False, coordinate_type="spherical")
 
 # %% [markdown]
 # A table is easy to extend with Astropy. Here is a column of distances from
-# the Earth's centre, which can then select rows:
+# the Earth's center, which can then select rows:
 
 # %%
 table = states.ephemeris()
@@ -210,8 +210,8 @@ oblate = tell.propagate(
 
 # %% [markdown]
 # The numerical point-mass orbit agrees with two-body motion to within
-# millimetres, the integrator's error; the oblate Earth pulls the orbit tens
-# of kilometres away in three hours.
+# millimeters, the integrator's error; the oblate Earth pulls the orbit tens
+# of kilometers away in three hours.
 
 # %%
 same_model = tell.magdiff(

@@ -89,7 +89,7 @@ samples = result.pvt()
 samples.aux["eclipse"][:60]
 
 # %% [markdown]
-# Each sample is labelled with its lighting: `s` for sunlight, `p` for
+# Each sample is labeled with its lighting: `s` for sunlight, `p` for
 # penumbra and `u` for umbra. The transitions themselves, found to a
 # fraction of a second between the samples, are in `result.events`, as
 # states with the change of label, such as `sp` for sunlight to penumbra:

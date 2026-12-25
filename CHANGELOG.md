@@ -57,7 +57,7 @@ that heading to the version and date and start a new empty
   propagation" group: Orion's published trajectory read from a CCSDS OEM
   recording (`docs/source/tutorials/data/artemis2_orion.oem`, made from JPL
   Horizons by `tools/record_orion.py`), the lunar flyby in Moon-centred
-  coordinates, a 16-hour propagation across the flyby within a kilometre of
+  coordinates, a 16-hour propagation across the flyby within a kilometer of
   the published trajectory, why a barycentric propagation needs the Sun and
   Jupiter, finding burns and joins from unexplained velocity changes, and a
   checked multibody state transition matrix. It takes over `stm1`'s
@@ -221,6 +221,8 @@ that heading to the version and date and start a new empty
   and ground-track section, and an Earth-model section.
 
 ### Changed
+- Documentation, comments and messages use US spelling throughout (*meter*,
+  *center*, *behavior* and so on); the contributor guide says so (#117).
 - Every mention of a published tutorial in another tutorial is now a link,
   not just the first; this also links State transition matrix's
   introductory mention of *Relative motion*, which was missed. The
@@ -265,7 +267,7 @@ that heading to the version and date and start a new empty
 - **Breaking:** `kepler`, `equinoctial` and `circular` validate their input,
   raising `ValueError` for a missing element, both or neither time element
   (such as `ma` and `ta`), an unknown name, a value of the wrong physical
-  type (such as an inclination in metres), an inclination outside
+  type (such as an inclination in meters), an inclination outside
   [0°, 180°], or array lengths that don't match each other or the times.
   Scalars broadcast against arrays, and arrays without a time now have the
   same one-row-per-set layout as with a time (#61).
@@ -470,9 +472,9 @@ that heading to the version and date and start a new empty
   (69 s off for TT among UTC), and precision was lost. They now keep full
   precision and convert to the first time's scale (#55).
 - `abstime` returned `None` for NumPy integers and `float32`, and for any
-  unrecognised input, and could not read timezone-aware `datetime` values.
+  unrecognized input, and could not read timezone-aware `datetime` values.
   NumPy numbers are now seconds, aware datetimes are converted to UTC, and
-  unrecognised input raises `TypeError` (#55).
+  unrecognized input raises `TypeError` (#55).
 - OEM files with `TIME_SYSTEM = GPS` were read as UTC, 18 s off; other time
   systems Astropy doesn't have were also read as UTC and now raise
   `ValueError` (#55).
@@ -540,7 +542,7 @@ that heading to the version and date and start a new empty
 - `state_to_observation` uses the state's frame instead of always assuming
   the force environment's inertial frame.
 - `state_to_observation` converts position units; positions in km were
-  previously read as metres.
+  previously read as meters.
 - `site_state` accepts a scalar time.
 
 ### Migration

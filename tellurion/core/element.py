@@ -396,7 +396,7 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
 
     Exactly one of ``ma`` and ``ta`` is required, with ``inc``, ``raan`` and
     ``argper``; unknown names, and values of the wrong physical type, such
-    as an inclination in metres, raise ValueError. Plain numbers get the
+    as an inclination in meters, raise ValueError. Plain numbers get the
     units of ``unitlookup``. Values may be scalars or one-dimensional
     arrays, broadcast together, with one value per time when ``time`` is a
     series. ``raan``, ``argper`` and the anomaly are returned in

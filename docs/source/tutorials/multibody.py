@@ -117,7 +117,7 @@ plt.show()
 closest = np.argmin(moon_distance)
 lunar_radius = 1737.4 * u.km
 print(f"{orion.time[closest].isot} TDB: {moon_distance[closest]:.1f} from the"
-      f" Moon's centre, {moon_distance[closest] - lunar_radius:.1f} above its surface")
+      f" Moon's center, {moon_distance[closest] - lunar_radius:.1f} above its surface")
 assert 8000 * u.km < moon_distance[closest] < 8500 * u.km
 
 # %% [markdown]
@@ -128,7 +128,7 @@ near = moon_distance < 60000 * u.km
 xyz = from_moon.position_vector[near].to_value(u.km) / 1000
 fig, ax = plt.subplots()
 ax.plot(xyz[:, 0], xyz[:, 1])
-ax.add_patch(plt.Circle((0, 0), lunar_radius.to_value(u.km) / 1000, color="grey"))
+ax.add_patch(plt.Circle((0, 0), lunar_radius.to_value(u.km) / 1000, color="gray"))
 ax.set_aspect("equal")
 ax.set_xlabel("x (thousand km)")
 ax.set_ylabel("y (thousand km)")
@@ -171,7 +171,7 @@ hours = elapsed.to_value(u.hour)
 
 fig, ax = plt.subplots()
 ax.plot(hours, error.to_value(u.km))
-ax.axvline((orion.time[closest] - orion.time[start]).to_value(u.hour), color="grey", ls=":")
+ax.axvline((orion.time[closest] - orion.time[start]).to_value(u.hour), color="gray", ls=":")
 ax.set_xlabel("Hours from the start")
 ax.set_ylabel("Difference from the published trajectory (km)")
 plt.show()
@@ -181,8 +181,8 @@ assert error.max() < 2 * u.km
 error[-1].to(u.km)
 
 # %% [markdown]
-# Sixteen hours later, after passing 8,000 km from the Moon's centre, the
-# propagation is within about a kilometre of the published trajectory. Part
+# Sixteen hours later, after passing 8,000 km from the Moon's center, the
+# propagation is within about a kilometer of the published trajectory. Part
 # of the remaining difference comes from bodies left out, as the next
 # section shows; the rest from what point masses leave out: the Earth's and
 # Moon's shapes, solar radiation pressure, and the small thrusts a crewed
@@ -219,7 +219,7 @@ sunless.to(u.km)
 # Earth noticeably. Jupiter pulls on the Earth with about
 # $3 \times 10^{-7}$ m/s², which over 16 hours is about 500 m; including it
 # halves the difference from the published trajectory. Venus adds about
-# 15 m, and Mars less than a metre:
+# 15 m, and Mars less than a meter:
 
 # %%
 differences = {}
@@ -232,7 +232,7 @@ print("\n".join(lines))
 assert differences["Jupiter"] < 0.6 * error[-1]
 
 # %% [markdown]
-# ## Finding manoeuvres
+# ## Finding maneuvers
 #
 # Gravity explains Orion's motion only while it coasts. To find where it
 # didn't, propagate each published state 10 minutes to the next one and
@@ -265,19 +265,19 @@ for k in sorted(largest):
 assert np.median(unexplained) < 0.01 * u.m / u.s
 
 # %% [markdown]
-# Most of the time the unexplained change is a fraction of a millimetre per
+# Most of the time the unexplained change is a fraction of a millimeter per
 # second: Orion is coasting, and point-mass gravity describes it well. The
 # exceptions are of three kinds:
 #
 # - **Burns.** The largest single step, 377 m/s late on 2 April as Orion
 #   passed perigee, is most likely the translunar injection that sent it
-#   towards the Moon. Smaller single steps, of tenths of a metre per second
-#   to a few metres per second, look like trajectory-correction burns.
-# - **The Earth's shape.** Near perigee, a few metres per second every 10
+#   toward the Moon. Smaller single steps, of tenths of a meter per second
+#   to a few meters per second, look like trajectory-correction burns.
+# - **The Earth's shape.** Near perigee, a few meters per second every 10
 #   minutes come from the Earth's oblateness, which point masses leave out;
 #   they show as the ramp of values on either side of that burn.
-# - **Joins.** Pairs of neighbouring values of the same size but opposite
-#   direction, some over a kilometre per second, are not burns: the
+# - **Joins.** Pairs of neighboring values of the same size but opposite
+#   direction, some over a kilometer per second, are not burns: the
 #   published trajectory itself jumps there, by up to about 100 km, where
 #   separately computed pieces of it meet.
 #
@@ -333,7 +333,7 @@ print(f"predicted {np.linalg.norm(predicted[:3]):.1f} m, actual {np.linalg.norm(
 np.testing.assert_allclose(predicted[:3], actual, rtol=1e-3, atol=0.1)
 
 # %% [markdown]
-# A centimetre per second before the flyby becomes a kilometre after it: the
+# A centimeter per second before the flyby becomes a kilometer after it: the
 # Moon's gravity amplifies small errors, which is why the burns above are
 # needed, and why they are small when made early.
 #

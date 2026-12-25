@@ -168,9 +168,9 @@ np.testing.assert_allclose(shift.to_value(u.deg), predicted.to_value(u.deg), rto
 # ### The track reaches the inclination
 #
 # The track's highest latitude is the orbit's inclination, 55°, or slightly
-# more: the inclination is measured from the Earth's centre, while geodetic
+# more: the inclination is measured from the Earth's center, while geodetic
 # latitude is measured from the local vertical, which on the flattened Earth
-# doesn't point at the centre.
+# doesn't point at the center.
 
 # %%
 assert 55 * u.deg < latitude.max() < 55.2 * u.deg
@@ -191,9 +191,9 @@ plt.show()
 
 # %% [markdown]
 # Most of the variation is the Earth's shape. The ellipsoid's radius falls
-# from 6378 km at the equator by about $R f \sin^2\varphi$ towards the poles,
+# from 6378 km at the equator by about $R f \sin^2\varphi$ toward the poles,
 # where $f \approx 1/298$ is its flattening, so a spacecraft at a constant
-# distance from the centre is about 21 km higher over the poles than over
+# distance from the center is about 21 km higher over the poles than over
 # the equator. Without $J_2$, which also makes the orbit's radius vary a
 # little, the altitude follows this closely:
 

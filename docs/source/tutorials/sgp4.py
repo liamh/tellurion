@@ -61,7 +61,7 @@ import tellurion as tell
 #
 # With a free space-track.org account and the `spacetrack` extra,
 # {py:func}`~tellurion.spacetrack_latest` fetches the latest element set of
-# any catalogued object; the
+# any cataloged object; the
 # [Space-Track data](https://tellurion.readthedocs.io/en/production/spacetrack.html)
 # user guide describes it and the other queries:
 #
@@ -89,7 +89,7 @@ sentinel
 
 # %% [markdown]
 # It is a {py:class}`~tellurion.MeanElementSetT`, with the epoch, the
-# elements, the two lines of the TLE and some catalogue data:
+# elements, the two lines of the TLE and some catalog data:
 
 # %%
 print(sentinel.scdata)
@@ -122,7 +122,7 @@ result.frame
 # of the element set's epoch. Tellurion converts them to EME2000, like the
 # other propagators' states. The difference is not small: the Earth's
 # equator and equinox have moved since 2000, and the two frames' positions
-# differ by tens of kilometres:
+# differ by tens of kilometers:
 
 # %%
 teme = tell.FrameDescriptor("Earth", "TEME")
@@ -218,11 +218,11 @@ assert differences["SGP4 state"].max() < 5 * u.km
 
 # %% [markdown]
 # Treating the mean elements as osculating puts the spacecraft hundreds of
-# kilometres off within a day. Starting from SGP4's state, the two
-# propagations agree to a kilometre or two, the difference between the two
+# kilometers off within a day. Starting from SGP4's state, the two
+# propagations agree to a kilometer or two, the difference between the two
 # force models. Neither is the true orbit: an element set fitted to
-# tracking typically gives positions good to about a kilometre at its epoch,
-# getting worse by a kilometre or more a day, so the newest element set is
+# tracking typically gives positions good to about a kilometer at its epoch,
+# getting worse by a kilometer or more a day, so the newest element set is
 # usually the best.
 #
 # ## A sun-synchronous orbit

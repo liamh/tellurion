@@ -104,7 +104,7 @@ reconstructed correctly:
 Saving to Groups
 ----------------
 
-For larger projects it is often useful to organise multiple objects
+For larger projects it is often useful to organize multiple objects
 within a single HDF5 file using named groups. The
 ``save_to_group`` / ``load_from_group`` utilities from
 ``astropy-hdf5io`` provide this:
@@ -173,5 +173,5 @@ Under the hood:
 * ``fsc.hdf5-io`` drives the top-level ``save``/``load``, dispatching
   to these registered serializers automatically.
 
-This means any object that Tellurion or AstroPy knows how to serialise
+This means any object that Tellurion or AstroPy knows how to serialize
 can be stored in a plain dict or list and saved in one call.

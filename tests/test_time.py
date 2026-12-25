@@ -538,7 +538,7 @@ if __name__ == "__main__":
 
 
 class TestArrayTimePrecisionAndScale:
-    """Issue #56: from_array keeps the values exactly and honours the scale."""
+    """Issue #56: from_array keeps the values exactly and honors the scale."""
 
     def test_from_array_is_not_rounded(self):
         result = atime.from_array(np.array([60310.123456789]))

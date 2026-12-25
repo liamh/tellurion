@@ -1,4 +1,4 @@
-"""Behaviour changed by the ruff clean-up (#53)."""
+"""Behavior changed by the ruff clean-up (#53)."""
 
 import pickle
 from unittest import mock

@@ -58,7 +58,7 @@ Station height: orthometric or ellipsoidal
 ------------------------------------------
 
 There are two common ways to give a station's height, and they differ by
-tens of metres:
+tens of meters:
 
 * **Orthometric height** *H* is height above the geoid, the equipotential
   surface that approximates mean sea level. Survey benchmarks, maps,
@@ -88,7 +88,7 @@ functions. The geoid is computed by Orekit from the highest-degree gravity
 field in the Orekit data (EIGEN-6S, to degree 240, in the standard data
 set), tide-free. It agrees with EGM96 to about 1 m. National vertical datums
 such as NAVD88 also differ from a global geoid by up to about 1 m, so
-heights are good to roughly a metre; use an ellipsoidal height from GNSS
+heights are good to roughly a meter; use an ellipsoidal height from GNSS
 when better accuracy is needed.
 
 A height error moves the station vertically: for an object 1000 km away,
@@ -105,7 +105,7 @@ registry and builds the location with ``EarthLocation.from_geodetic``, which
 treats the registry's height as ellipsoidal height on WGS84. Most registry
 heights come from the IRAF observatory database and other listings that give
 height above sea level, so those sites are placed too low or too high by the
-local geoid height, tens of metres. A few entries do give ellipsoidal height.
+local geoid height, tens of meters. A few entries do give ellipsoidal height.
 Each entry's source is in ``location.info.meta["source"]``, but the registry
 does not record which kind of height it is, so Tellurion cannot correct it.
 
@@ -117,7 +117,7 @@ the kind of height::
     mcdonald = tell.Station(tell.lla(30.6717*u.deg, -104.0217*u.deg, 2075*u.m),
                             "McDonald", height="orthometric")
 
-``of_site`` remains acceptable where tens of metres do not matter, such as
+``of_site`` remains acceptable where tens of meters do not matter, such as
 visibility predictions.
 
 Station position and sidereal time

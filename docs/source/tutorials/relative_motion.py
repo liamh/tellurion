@@ -80,7 +80,7 @@ b.position_vector - a.position_vector, np.linalg.norm(
 #
 # | Axis | Direction |
 # | --- | --- |
-# | R (radial) | from the Earth's centre out through A |
+# | R (radial) | from the Earth's center out through A |
 # | S (along-track) | in A's orbit plane, perpendicular to R, roughly along A's motion |
 # | W (cross-track) | along A's orbital angular momentum, perpendicular to the orbit plane |
 #
@@ -93,7 +93,7 @@ b_from_a = tell.lvlh(b, a)
 b_from_a
 
 # %% [markdown]
-# Seen from A, B is about 6,700 km below (towards the Earth), 6,800 km ahead
+# Seen from A, B is about 6,700 km below (toward the Earth), 6,800 km ahead
 # and 400 km to the side, opposite A's angular momentum. The velocity is B's
 # velocity as seen by an observer riding with A and turning with the frame.
 #

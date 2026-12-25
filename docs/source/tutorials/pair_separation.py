@@ -53,7 +53,7 @@ import tellurion as tell
 # %% [markdown]
 # ## The release push
 #
-# A deployer pushes a satellite away at a fraction of a metre per second.
+# A deployer pushes a satellite away at a fraction of a meter per second.
 # Take the sample orbit `leo2`, 540 km up, and give one of a pair a push of
 # 0.5 m/s straight ahead, along its velocity. The push is easiest to write
 # as a relative state in the LVLH frame of the other satellite, which
