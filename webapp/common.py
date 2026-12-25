@@ -5,9 +5,12 @@ this module as ``import common``.
 """
 
 import datetime as dt
+import os
 
 import altair as alt
 import astropy.units as u
+import jdk4py
+import jpype
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -23,6 +26,25 @@ DRAG_MODELS = {"hp": "Harris-Priester", "dtm": "DTM2000", "msis": "NRLMSISE-00"}
 SIDEREAL_DAY = 86164.0905 * u.s
 
 
+# --- Setup ------------------------------------------------------------------
+
+
+def use_bundled_java_if_needed():
+    """Point JAVA_HOME at jdk4py's Java runtime when no Java can be found.
+
+    Tellurion depends on jdk4py, which installs a Java runtime with pip, but
+    JPype only looks in JAVA_HOME and the system's standard places. On a host
+    without system Java (a typical app host), Orekit then fails to start.
+    Machines with Java are unaffected.
+    """
+    if os.environ.get("JAVA_HOME"):
+        return
+    try:
+        jpype.getDefaultJVMPath()
+    except jpype.JVMNotFoundException:
+        os.environ["JAVA_HOME"] = str(jdk4py.JAVA_HOME)
+
+
 # --- Inputs -----------------------------------------------------------------
 
 
@@ -30,7 +52,10 @@ def orbit_inputs(default_sample="leo2"):
     """Sidebar inputs for the orbit; return a hashable description of it."""
     st.sidebar.header("Orbit")
     source = st.sidebar.radio(
-        "Define the orbit by", ["Sample orbit", "Elements"], horizontal=True
+        "Define the orbit by",
+        ["Sample orbit", "Elements"],
+        horizontal=True,
+        key="orbit_source",
     )
     if source == "Sample orbit":
         names = list(tell.SAMPLE_ORBITS)
@@ -39,6 +64,7 @@ def orbit_inputs(default_sample="leo2"):
             names,
             index=names.index(default_sample),
             format_func=lambda n: f"{n}: {tell.SAMPLE_ORBITS[n]}",
+            key="sample",
         )
         return ("sample", name)
 
@@ -66,6 +92,7 @@ def propagation_inputs():
         ["numerical", "keplerian"],
         help="Keplerian is two-body motion; numerical integrates the forces "
         "chosen below.",
+        key="propagator",
     )
     gravity = drag = None
     if propagator == "numerical":
@@ -88,8 +115,10 @@ def propagation_inputs():
             cd = col1.number_input("Drag coefficient", 0.1, 5.0, 2.2, 0.1)
             area = col2.number_input("Area (m²)", 0.01, 1000.0, 1.0, 0.1)
             drag = (model, cd, area)
-    orbits = st.sidebar.slider("Duration (orbits)", 0.5, 30.0, 3.0, 0.5)
-    step = st.sidebar.select_slider("Step (s)", [10, 30, 60, 120, 300, 600], value=60)
+    orbits = st.sidebar.slider("Duration (orbits)", 0.5, 30.0, 3.0, 0.5, key="orbits")
+    step = st.sidebar.select_slider(
+        "Step (s)", [10, 30, 60, 120, 300, 600], value=60, key="step"
+    )
     return (propagator, gravity, drag, orbits, step)
 
 
