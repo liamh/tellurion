@@ -21,6 +21,11 @@ if importlib.util.find_spec("matplotlib") is None:
     raise ImportError('tellurion.plot needs Matplotlib: pip install "tellurion[plot]"')
 
 from .elements import plot_elements
-from .groundtrack import plot_groundtrack, split_at_antimeridian
+from .groundtrack import plot_groundtrack, split_at_antimeridian, visibility_circle
 
-__all__ = ["plot_elements", "plot_groundtrack", "split_at_antimeridian"]
+__all__ = [
+    "plot_elements",
+    "plot_groundtrack",
+    "split_at_antimeridian",
+    "visibility_circle",
+]

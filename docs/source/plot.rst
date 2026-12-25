@@ -70,13 +70,42 @@ Ground tracks
 longitude of the point below the satellite, from
 :func:`~tellurion.earth_fixed_to_geodetic`. The track is split where it
 crosses the ±180° meridian, so no line runs across the map. Ground stations
-are marked and labeled:
+are marked and labeled, and ``visibility=True`` draws each one's visibility
+circle, dashed:
 
 .. jupyter-execute::
 
-    station = tell.Station(tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m),
-                           "College Park")
-    ax = tplot.plot_groundtrack(result, stations=[station], cartopy=False)
+    stations = [
+        tell.Station(tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m), "College Park"),
+        tell.Station(tell.lla(22.13*u.deg, -159.67*u.deg, 1170*u.m), "Kokee Park"),
+    ]
+    ax = tplot.plot_groundtrack(result, stations=stations, visibility=True,
+                                cartopy=False)
+
+While the track is inside a station's circle, the satellite is above the
+station's ``minimum_elevation``, 10° by default, so each crossing is a pass.
+In these three orbits the track passes through Kokee Park's circle, in
+Hawaii, but not College Park's. The visibility events from propagation (see
+:ref:`ground-station-visibility`) agree:
+
+.. jupyter-execute::
+
+    passes = tell.propagate(initial, np.arange(0, 290)*u.min,
+                            propagator="brouwer-lyddane",
+                            forceenv=tell.setgravity(5, 0),
+                            events={"visibility": stations})
+    for name, transitions in passes.events["visibility"].items():
+        if transitions is None:
+            print(f"{name}: no passes")
+        else:
+            print(f"{name}: rises (ny) and sets (yn)")
+            transitions["time", f"{name} visibility"].pprint_all()
+
+The circle is computed by :func:`~tellurion.plot.visibility_circle` for the
+track's mean altitude, treating the Earth as a sphere with the ellipsoid's
+radius at the station. It is close for a near-circular orbit, within a
+fraction of a degree in low Earth orbit, but an eccentric orbit's altitude,
+and so its circle, changes around the orbit.
 
 Each revolution's track crosses the equator about 25° west of the last,
 as the Earth turns under the orbit. See :doc:`tutorials/ground_tracks` for
@@ -116,3 +145,5 @@ API Reference
 .. autofunction:: tellurion.plot.plot_groundtrack
 
 .. autofunction:: tellurion.plot.split_at_antimeridian
+
+.. autofunction:: tellurion.plot.visibility_circle

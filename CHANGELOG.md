@@ -13,6 +13,11 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `plot_groundtrack(..., visibility=True)` draws each station's visibility
+  circle: the satellite is above the station's minimum elevation while the
+  track is inside it. `tellurion.plot.visibility_circle` computes the
+  circle (#34).
+
 - `tellurion.plot`, an optional plotting module, installed with the `plot`
   extra (`pip install "tellurion[plot]"`), and a Plotting page in the user
   guide (#32). `plot_elements` draws orbital elements over time, one panel
