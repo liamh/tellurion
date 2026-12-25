@@ -17,6 +17,10 @@ ENV_VAR = "TELLURION_OREKIT_DATA"
 _MARKERS = ("tai-utc.dat", "UTC-TAI.history")
 
 
+class OrekitDataError(RuntimeError):
+    """The Orekit data could not be found, downloaded or used."""
+
+
 def _valid(path):
     return path.is_dir() and any(any(path.rglob(m)) for m in _MARKERS)
 
@@ -49,7 +53,7 @@ def _check_members(archive, root):
     for name in archive.namelist():
         target = (root / name).resolve()
         if not target.is_relative_to(root):
-            raise RuntimeError(f"Orekit data archive has an unsafe path: {name!r}")
+            raise OrekitDataError(f"Orekit data archive has an unsafe path: {name!r}")
 
 
 def download_orekit_data(dest=None, url=None):
@@ -70,7 +74,7 @@ def download_orekit_data(dest=None, url=None):
                 # next URL whichever way this one failed
                 last_exc = exc
         else:
-            raise RuntimeError(
+            raise OrekitDataError(
                 f"Could not download Orekit data from {DATA_URLS}"
             ) from last_exc
         with zipfile.ZipFile(zpath) as z:
@@ -78,7 +82,7 @@ def download_orekit_data(dest=None, url=None):
             z.extractall(tmp)
         roots = [p for p in Path(tmp).iterdir() if p.is_dir()]
         if len(roots) != 1 or not _valid(roots[0]):
-            raise RuntimeError("Downloaded archive does not contain Orekit data")
+            raise OrekitDataError("Downloaded archive does not contain Orekit data")
         if dest.exists():
             shutil.rmtree(dest)
         shutil.move(str(roots[0]), str(dest))
@@ -95,7 +99,7 @@ def orekit_data_path():
     if env:
         path = Path(env).expanduser()
         if not _valid(path):
-            raise RuntimeError(
+            raise OrekitDataError(
                 f"{ENV_VAR}={env!r} is not an Orekit data directory: it must be "
                 f"a directory containing {' or '.join(_MARKERS)}"
             )

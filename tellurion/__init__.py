@@ -131,15 +131,32 @@ def _is_missing_orekit_bridge_error(exc):
 def _is_orekit_init_error(exc):
     text = str(exc)
     return (
-        "Failed to initialize Orekit JVM/data." in text
-        or "Orekit initialization previously failed." in text
+        "Failed to initialize Orekit JVM/data" in text
+        or "Orekit initialization previously failed" in text
     )
 
 
+def _orekit_data_error(exc):
+    """Return the OrekitDataError behind ``exc``, if any."""
+    from tellurion.ork.orekit_data import OrekitDataError
+
+    current, seen = exc, set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, OrekitDataError):
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
 def _raise_orekit_runtime_error(exc):
+    data_error = _orekit_data_error(exc)
+    if data_error is not None:
+        # The Orekit data is the problem, not Java; say what is wrong with it
+        raise RuntimeError(f"Orekit data could not be loaded: {data_error}") from exc
     raise RuntimeError(
-        "Orekit support is not available or failed to initialize. "
-        "Install/configure Java + orekit-jpype, then retry."
+        "Orekit support is not available or failed to initialize "
+        f"({exc}). Install/configure Java + orekit-jpype, then retry."
     ) from exc
 
 

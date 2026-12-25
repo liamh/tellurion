@@ -366,6 +366,13 @@ that heading to the version and date and start a new empty
   (#89).
 
 ### Fixed
+- An Orekit data directory that can't be used, such as a
+  `TELLURION_OREKIT_DATA` without Orekit data, now says so in the error:
+  "Orekit data could not be loaded: … is not an Orekit data directory …".
+  Before, the message said to install Java and orekit-jpype, and the real
+  reason was only in the chained exception. Other initialization failures
+  keep the Java advice and now include their reason. The data errors are
+  `OrekitDataError`, a `RuntimeError` subclass.
 - Ephemeris tables keep their states' frame (#102). `ephemeris()` records
   it in `table.meta["frame"]`, and `.pvt()` on a table, row or slice tags
   the states with it, where before they had no frame. That made an
