@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- An "Events and lifetime" tutorial: the `events` dictionary; eclipse
+  transitions for the `leo1` sample orbit, with the umbra's duration
+  checked against the cylindrical-shadow formula and the beta angle;
+  merging transitions with samples; and the lifetime of `leo3` under drag,
+  with the altitude stop, `unreached_times`, and the lifetime's inverse
+  proportion to the drag coefficient. The Relative motion tutorial no
+  longer promises closest-approach events, which Tellurion doesn't detect
+  (#89).
+
 - A "Sensitivity to force-model parameters" tutorial: how J2 changes the
   state transition matrix of the `leo1` sample orbit, coupling a radial
   offset into cross-track motion through the node regression, checked

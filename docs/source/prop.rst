@@ -1180,6 +1180,10 @@ visibility events, and no STM. So ``{'eclipse': [True, True]}`` is enough to
 add eclipse detection to the defaults, and ``{}`` is the same as no
 dictionary.
 
+See :doc:`tutorials/events_lifetime` for eclipse transitions merged with
+samples and checked against the beta-angle formula, and for orbital lifetime
+under drag.
+
 Events are found by checking each condition at least every 10 s for
 visibility and every 60 s for eclipse and altitude. A state that lasts less
 than that, such as a visibility pass of a few seconds, can be missed.

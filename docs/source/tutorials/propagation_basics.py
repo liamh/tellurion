@@ -110,9 +110,9 @@ result.final_state.time, result.termination_reason, result.frame
 
 # %% [markdown]
 # `termination_reason` is `"completed"` here. Propagation can also end early,
-# for instance when a decaying orbit reaches a low altitude; the *Events and
-# lifetime* tutorial shows this, and `unreached_times` then lists the times
-# not reached.
+# for instance when a decaying orbit reaches a low altitude; the
+# {doc}`Events and lifetime <events_lifetime>` tutorial shows this, and
+# `unreached_times` then lists the times not reached.
 #
 # `.ephemeris()` gives the states as an Astropy
 # {py:class}`~astropy.timeseries.TimeSeries` table, with columns for the time
