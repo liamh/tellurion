@@ -22,6 +22,11 @@ that heading to the version and date and start a new empty
   or an ephemeris table, accept `ax=`, and return the axes.
   `import tellurion` doesn't import Matplotlib.
 
+- The Quickstart, "Earth-fixed output and ground tracks" and "Mean and
+  osculating elements" tutorials use `tellurion.plot` for their ground
+  tracks and element plots, in place of their own plotting code (#32).
+  `plot_groundtrack` sets up empty axes passed as `ax=` as a map.
+
 - `tests/test_user_guide.py` runs the user guide's executed examples with
   the other tests, each page's blocks in order and offline, so a broken
   example fails a test, not only the documentation build. The contributor

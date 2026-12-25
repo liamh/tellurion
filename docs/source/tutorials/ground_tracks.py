@@ -48,6 +48,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import tellurion as tell
+import tellurion.plot as tplot
 
 # %% [markdown]
 # ## From inertial to Earth-fixed
@@ -105,31 +106,28 @@ track[:3]
 # %% [markdown]
 # ## The ground track
 #
-# Plotting latitude against longitude gives the ground track. Break the line
-# where it wraps from 180° to −180°, so it doesn't draw across the map:
+# Plotting latitude against longitude gives the ground track. The longitude
+# wraps from 180° to −180° as the track crosses the antimeridian, so a plain
+# line plot would draw a line across the whole map there. The line has to be
+# broken at each wrap: {py:func}`~tellurion.plot.plot_groundtrack` does that,
+# with {py:func}`~tellurion.plot.split_at_antimeridian`, and marks the start
+# with a circle:
 
 # %%
-def plot_track(ax, longitude, latitude, **style):
-    """Plot a ground track, breaking it where the longitude wraps."""
-    lon = longitude.to_value(u.deg)
-    lat = latitude.to_value(u.deg)
-    breaks = np.flatnonzero(np.abs(np.diff(lon)) > 180) + 1
-    for lon_part, lat_part in zip(np.split(lon, breaks), np.split(lat, breaks), strict=True):
-        ax.plot(lon_part, lat_part, **style)
-    ax.set_xlim(-180, 180)
-    ax.set_ylim(-90, 90)
-    ax.set_xticks(range(-180, 181, 60))
-    ax.set_yticks(range(-90, 91, 30))
-    ax.set_xlabel("Longitude (degrees)")
-    ax.set_ylabel("Latitude (degrees)")
-    ax.grid(True, alpha=0.3)
-
-
-fig, ax = plt.subplots(figsize=(9, 4.5))
-plot_track(ax, longitude, latitude, color="C0")
-ax.plot(longitude[0].value, latitude[0].value, "o", color="C0")
+ax = tplot.plot_groundtrack(states)
 ax.set_title("leo1, three orbits")
 plt.show()
+
+# %% [markdown]
+# Here are the first wrap's points from `split_at_antimeridian`: the last
+# point before it, a point on the edge of the map, a NaN, where Matplotlib
+# leaves a gap, a point on the other edge, and the first point after it. The
+# latitude at the edges is interpolated:
+
+# %%
+lon, lat = tplot.split_at_antimeridian(longitude, latitude)
+gap = np.flatnonzero(np.isnan(lon))[0]
+np.column_stack([lon, lat])[gap - 2 : gap + 3]
 
 # %% [markdown]
 # Three things stand out, and each can be checked.
@@ -222,16 +220,16 @@ np.testing.assert_allclose(slope, flattening_term, rtol=0.05)
 # %%
 day = np.arange(0, 86401, 120) * u.s
 tracks = {}
+ax = None  # the first track makes the axes, and the second draws on them
+# The circles mark the starts: geo1's whole track is close to one point
 for name in ("geo1", "gps1"):
     orbit = tell.propagate(
         tell.sample_orbit(name), day, propagator="keplerian", output="pvt"
     )
     tracks[name] = tell.earth_fixed_to_geodetic(orbit.pvt())
 
-fig, ax = plt.subplots(figsize=(9, 4.5))
-for k, (name, lla) in enumerate(tracks.items()):
-    plot_track(ax, lla["longitude"], lla["latitude"], color=f"C{k}")
-    ax.plot([], [], color=f"C{k}", label=name)  # one legend entry per orbit
+    ax = tplot.plot_groundtrack(orbit, ax=ax, label=name)
+
 ax.legend()
 ax.set_title("geo1 and gps1, one day")
 plt.show()
