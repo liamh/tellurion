@@ -7,8 +7,9 @@ tutorials go. For installing Tellurion itself, see the
 ## Branches and pull requests
 
 - Work on a branch from `develop`, and open pull requests against `develop`.
-  `production` holds releases; [RELEASE.md](RELEASE.md) describes how a
-  release is made.
+  `production` holds releases;
+  [RELEASE.md](https://github.com/liamh/tellurion/blob/develop/RELEASE.md)
+  describes how a release is made.
 - Refer to the issue a pull request works on. Use a closing keyword
   (`Closes #N`) only if it finishes the issue.
 - Add a bullet to `CHANGELOG.md` under **[Unreleased]**, in the right

@@ -223,6 +223,13 @@ that heading to the version and date and start a new empty
 ### Changed
 - Documentation, comments and messages use US spelling throughout (*meter*,
   *center*, *behavior* and so on); the contributor guide says so (#117).
+- The documentation's top bar has five entries instead of twelve: Getting
+  Started, User Guide, Tutorials, API Reference and Contributing. The new
+  User Guide page groups the user-guide pages under captions (States,
+  frames and elements; Propagation and design; Observations; Data sources
+  and files; AstroPy integration), which the sidebar also shows; the home
+  page describes each section, and the contributor guide is included as a
+  docs page (#48).
 - Every mention of a published tutorial in another tutorial is now a link,
   not just the first; this also links State transition matrix's
   introductory mention of *Relative motion*, which was missed. The
