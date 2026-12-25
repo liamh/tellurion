@@ -20,7 +20,10 @@ that heading to the version and date and start a new empty
   offset over three orbits of the `leo1` sample orbit, with the
   Clohessy–Wiltshire drift and the curvature of LVLH coordinates. The
   tutorials page's "Propagation" group is renamed "Motion and sensitivity"
-  (#89).
+  (#89). It also reproduces Curtis example 7.2's closest approach with
+  ephemeris-mode searching, checked against an independent NumPy
+  Kepler-equation calculation: 109.8 km at 23.74 h, not the 105.5 km at
+  25.75 h the book prints.
 
 - A "Working with results" tutorial: slicing, merging and concatenating
   series of states, extending, filtering, joining and plotting tables,
