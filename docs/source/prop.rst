@@ -1799,6 +1799,10 @@ Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of
 unmodeled forces (thrust, solar radiation pressure, Earth's non-spherical
 field), which is typically what limits cislunar accuracy.
 
+See :doc:`tutorials/multibody` for Orion's Artemis II flyby propagated and
+compared with its published trajectory, the bodies a barycentric propagation
+needs, and the multibody state transition matrix.
+
 Tuning and limitations
 ----------------------
 

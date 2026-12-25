@@ -26,7 +26,7 @@ jobs:
 
       - name: Install Tellurion and notebook dependencies
         run: |
-          pip install ".[hdf5]" matplotlib jupytext jupyter_client ipykernel nbclient
+          pip install ".[hdf5,oem]" matplotlib jupytext jupyter_client ipykernel nbclient
           python -m ipykernel install --user --name python3 --display-name "Python 3"
 
       # Converts every published tutorial (see tools/tutorials.py), pins its

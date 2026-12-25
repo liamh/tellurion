@@ -266,7 +266,8 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # ## Next
 #
-# - *Multibody*: propagation in the Earth–Moon system.
+# - {doc}`Multibody propagation: Artemis II <multibody>`: propagation in the
+#   Earth–Moon system.
 # - *Earth-fixed output and ground tracks*: where on the Earth the
 #   spacecraft is, including during these events.
 #

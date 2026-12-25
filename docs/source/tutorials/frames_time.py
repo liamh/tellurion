@@ -248,7 +248,8 @@ np.testing.assert_allclose(
 )
 
 # %% [markdown]
-# There are Moon-centred frames as well, used in the *Multibody* tutorial.
+# There are Moon-centred frames as well, used in the
+# {doc}`Multibody propagation: Artemis II <multibody>` tutorial.
 # The [Position, Velocity, and Time](https://tellurion.readthedocs.io/en/production/posvel.html)
 # user guide lists all the supported frames.
 #
