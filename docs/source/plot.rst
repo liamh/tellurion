@@ -66,6 +66,41 @@ across the panel. To compare runs, draw them on the same axes:
     tplot.plot_elements(kepler, "raan", ax=ax, label="Keplerian")
     ax.legend();
 
+One element against another
+===========================
+
+:func:`~tellurion.plot.plot_parametric` plots one element against another:
+the curve the orbit traces through the two elements as it evolves. With
+``time_ticks``, ticks cross the curve at that interval, like the ties of a
+railroad track, and show how fast the orbit moves along it.
+
+The eccentricity vector shows the long-period motion that the zonal
+harmonics cause. Its circular components, ``cex`` and ``cey``, are
+:math:`e\cos\omega` and :math:`e\sin\omega`. Over 60 days, the mean
+elements from DSST (see the :doc:`tutorials/mean_osculating` tutorial) give:
+
+.. jupyter-execute::
+
+    steps = tell.IntegratorOptions(max_step=1*u.day, initial_step=1*u.hour,
+                                   min_step=1*u.min)
+    mean = tell.propagate(initial, np.linspace(0, 60, 241)*u.day,
+                          propagator="dsst", forceenv=tell.setgravity(5, 0),
+                          state_type="mean", output="pvt",
+                          integrator_options=steps)
+    ax = tplot.plot_parametric(mean, "cex", "cey", time_ticks=10*u.day)
+    ax.set_aspect("equal")
+
+:math:`J_2` turns the line of apsides, so the vector goes round a circle,
+here about once a month. :math:`J_3` moves the circle's center off the
+origin, to :math:`\omega = 90°`: an orbit started at the center would keep
+its eccentricity and perigee, a *frozen orbit*.
+
+Mean elements suit these plots. Osculating elements also oscillate within
+each revolution, and sampled less often than that they zigzag across the
+plot. Time labels are elapsed time by default, or the UTC date with
+``time_labels="absolute"``; ``None`` leaves the ticks unlabeled. An angle
+that wraps is drawn with a gap, as in :func:`~tellurion.plot.plot_elements`.
+
 Ground tracks
 =============
 
@@ -179,6 +214,8 @@ API Reference
 .. autofunction:: tellurion.plot.plot_elements
 
 .. autofunction:: tellurion.plot.plot_groundtrack
+
+.. autofunction:: tellurion.plot.plot_parametric
 
 .. autofunction:: tellurion.plot.split_at_antimeridian
 

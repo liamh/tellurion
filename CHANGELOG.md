@@ -11,6 +11,14 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- `tellurion.plot.plot_parametric` plots one orbital element against
+  another, such as the eccentricity vector's `cex` and `cey`, as the orbit
+  evolves (#32). With `time_ticks`, ticks cross the curve at that interval,
+  like the ties of a railroad track, labeled with elapsed or UTC time. The
+  Plotting page shows a frozen orbit's eccentricity vector.
+
 ### Changed
 
 - The examples on the "Position, Velocity, and Time" page run when the docs
@@ -66,6 +74,9 @@ that heading to the version and date and start a new empty
   prepared propagation without drag-parameter partials, so it raised
   `KeyError`; it now prepares one with the drag area selected. The
   Installation page's HDF5 example used undefined names (#123).
+- A ground track's `time_labels="absolute"` labels, with ticks a day or more
+  apart, all gave the same time of day after the first; they give the date
+  (#32).
 
 ## [0.2.1] - 2026-12-25
 

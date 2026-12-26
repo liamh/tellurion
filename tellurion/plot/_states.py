@@ -3,6 +3,7 @@
 import astropy.units as u
 import numpy as np
 
+import tellurion as tell
 from tellurion.core.posvel import PositionVelocityT
 from tellurion.core.propagation import PropagationResult
 
@@ -35,6 +36,59 @@ def state_series(source):
             "sequence of times"
         )
     return states
+
+
+def element_columns(states, names, forceenv=None):
+    """Return each named element of ``states`` as a Quantity, one per name."""
+    kwargs = {} if forceenv is None else {"forceenv": forceenv}
+    rows = [tell.elementval(state, names, **kwargs) for state in states]
+    return [u.Quantity([row[i] for row in rows]) for i in range(len(names))]
+
+
+def axis_label(name, values):
+    """An axis label for element ``name``, with the unit of ``values``."""
+    if values.unit == u.dimensionless_unscaled:
+        return name
+    return f"{name} ({values.unit.to_string()})"
+
+
+def check_time_ticks(time_ticks, time_labels):
+    """Check the ``time_ticks`` and ``time_labels`` options; return the interval."""
+    if time_labels not in ("elapsed", "absolute", None):
+        raise ValueError(
+            f"time_labels must be 'elapsed', 'absolute' or None, not {time_labels!r}"
+        )
+    if time_ticks is None:
+        return None
+    time_ticks = u.Quantity(time_ticks)
+    if time_ticks.unit.physical_type != "time" or time_ticks <= 0:
+        raise ValueError(f"time_ticks must be a positive time, not {time_ticks}")
+    return time_ticks
+
+
+def tick_times(seconds, time_ticks):
+    """Seconds from the first state of each tick, one interval apart, to the last."""
+    step = time_ticks.to_value(u.s)
+    return np.arange(step, seconds[-1] + step * 1e-9, step)
+
+
+def tick_label(states, seconds, interval, time_labels, first):
+    """The label of a time tick ``seconds`` after the first state.
+
+    ``"elapsed"`` gives the time in the interval's unit; ``"absolute"`` the
+    UTC time, with the date on the ``first`` label. From an interval of a
+    day, the labels after the first give the date, not the time of day,
+    which is the same on each.
+    """
+    if time_labels == "elapsed":
+        value = (seconds * u.s).to_value(interval.unit)
+        return f"{value:g} {interval.unit.to_string()}"
+    when = (states.time[0] + seconds * u.s).utc
+    if interval >= 1 * u.day and not first:
+        return when.strftime("%b %d")
+    whole_minutes = interval.to_value(u.s) % 60 == 0
+    clock = when.strftime("%H:%M" if whole_minutes else "%H:%M:%S")
+    return f"{when.strftime('%Y-%m-%d')} {clock} UTC" if first else clock
 
 
 def elapsed(times):
