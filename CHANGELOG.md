@@ -37,6 +37,12 @@ that heading to the version and date and start a new empty
   markers and time ticks. `radec_grid=True` adds dashed ochre right ascension and
   declination lines, computed with Tellurion's Earth orientation data, not
   Astropy's, so they line up with the track and need no network.
+- `tellurion.plot.plot_access` draws a timeline of when each ground station
+  can see a satellite, a bar per pass, labeled with the number of passes and
+  the time in view; `tellurion.plot.plot_observations` plots azimuth,
+  elevation, range and range rate against time, with the passes shaded and
+  `pass_index=` to zoom to one (#32). Both take pass times from the
+  visibility events when the result has them.
 
 ### Changed
 

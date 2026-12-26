@@ -248,10 +248,12 @@ the ground tracks above, with a dot every two minutes:
     ax = tplot.plot_skytrack(result, kokee, time_ticks=2*u.min)
 
 Each pass runs from west to east, as the orbit is prograde. The first
-climbs to about 70°, nearly overhead; the next two reach only about 39° and
-33°, because each revolution's track crosses about 25° further west. A pass
-begins and ends where the elevation crosses the minimum, interpolated
-between states, so with a sample every minute it agrees with the
+passes nearly overhead, at about 80°; the next two reach only about 39° and
+34°, because each revolution's track crosses about 25° further west. The
+states here are a minute apart, so the drawn first pass cuts the corner and
+peaks near 70°: sample every 20 or 30 seconds to follow a pass closely. A
+pass begins and ends where the elevation crosses the minimum, interpolated
+between states, so even with a sample every minute it agrees with the
 visibility events above to within a few seconds.
 
 ``radec_grid=True`` adds dashed ochre lines of constant right ascension, every two
@@ -269,6 +271,45 @@ The grid is computed the same way, with Tellurion's Earth orientation data
 and directions fixed in the GCRF, so it lines up with the track; it is not
 an apparent-place star chart.
 
+Passes over time
+================
+
+:func:`~tellurion.plot.plot_access` shows when each station can see the
+satellite: one row per station, with a bar for each pass, labeled with the
+number of passes and the total time in view. Over a whole day, College Park
+sees the satellite too:
+
+.. jupyter-execute::
+
+    day = tell.propagate(initial, np.arange(0, 86400, 20)*u.s,
+                         propagator="brouwer-lyddane",
+                         forceenv=tell.setgravity(5, 0),
+                         events={"visibility": stations})
+    ax = tplot.plot_access(day, stations)
+
+Kokee Park, at 22° latitude, is under the 28.5° orbit's track for a run of
+revolutions each day, and sees it for about 51 minutes in seven passes.
+College Park, at 39°, is beyond the track, and sees it only low in the south
+for about 14 minutes in three passes. A pass's times come from the visibility
+events, which the propagator finds exactly; without them, the elevation is
+interpolated between states.
+
+:func:`~tellurion.plot.plot_observations` plots what a station observes
+against time: any of azimuth, elevation, range and range rate, one axes each,
+with the passes shaded. ``pass_index`` zooms to one pass; here is Kokee
+Park's first:
+
+.. jupyter-execute::
+
+    axes = tplot.plot_observations(day, kokee,
+                                   ("azim", "elev", "range", "rangerate"),
+                                   pass_index=0)
+
+With a state every 20 seconds, the curves follow the pass closely. The
+satellite climbs to about 81°, where the range is least, about 530 km, and
+the range rate passes through zero, from approaching at 6.5 km/s to receding
+at the same speed: the swing in Doppler shift a station tracks.
+
 API Reference
 =============
 
@@ -279,6 +320,10 @@ API Reference
 .. autofunction:: tellurion.plot.plot_parametric
 
 .. autofunction:: tellurion.plot.plot_skytrack
+
+.. autofunction:: tellurion.plot.plot_access
+
+.. autofunction:: tellurion.plot.plot_observations
 
 .. autofunction:: tellurion.plot.animate_groundtrack
 
