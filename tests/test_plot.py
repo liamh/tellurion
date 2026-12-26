@@ -12,6 +12,7 @@ import pytest
 import tellurion as tell
 
 matplotlib = pytest.importorskip("matplotlib")
+import matplotlib.colors as mcolors  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 import tellurion.plot as tplot  # noqa: E402
@@ -572,3 +573,110 @@ def test_absolute_tick_labels_a_day_apart_give_dates(leo_result):
 def test_plot_parametric_rejects_bad_arguments(leo_result, args, kwargs, error):
     with pytest.raises(error):
         tplot.plot_parametric(leo_result, *args, **kwargs)
+
+
+# --- filled maps -----------------------------------------------------------------
+
+
+def _land_fills(ax):
+    """The Cartopy land features on ``ax``; the coastlines are another feature."""
+    from cartopy.mpl.feature_artist import FeatureArtist
+
+    return [
+        child
+        for child in ax.get_children()
+        if isinstance(child, FeatureArtist) and child._feature.name == "land"
+    ]
+
+
+def test_new_map_is_filled_with_a_purple_track(leo_result):
+    pytest.importorskip("cartopy")
+    from tellurion.plot.groundtrack import LAND_COLOR, MAP_TRACK_COLOR, WATER_COLOR
+
+    # The canvas isn't drawn, so Cartopy downloads nothing
+    ax = tplot.plot_groundtrack(leo_result, revolutions=True)
+    np.testing.assert_allclose(ax.get_facecolor()[:3], mcolors.to_rgb(WATER_COLOR))
+    (land,) = _land_fills(ax)
+    assert land._kwargs["facecolor"] == LAND_COLOR
+    lines = _track_lines(ax)
+    np.testing.assert_allclose(lines[-1].get_color(), mcolors.to_rgb(MAP_TRACK_COLOR))
+    # The first revolution is a quarter of the way to white
+    purple = np.array(mcolors.to_rgb(MAP_TRACK_COLOR))
+    np.testing.assert_allclose(lines[0].get_color(), purple + (1 - purple) * 0.25)
+
+
+def test_map_fills_can_be_left_out_and_a_color_given(leo_result):
+    pytest.importorskip("cartopy")
+    ax = tplot.plot_groundtrack(leo_result, land=None, water=None, revolutions=True)
+    assert _land_fills(ax) == []
+    np.testing.assert_allclose(ax.get_facecolor()[:3], [1, 1, 1])
+    # Unfilled, the track takes the color cycle's next color, shaded as on
+    # plain axes
+    lines = _track_lines(ax)
+    blue = np.array(mcolors.to_rgb("C0"))
+    np.testing.assert_allclose(lines[-1].get_color(), blue)
+    np.testing.assert_allclose(lines[0].get_color(), blue + (1 - blue) * 0.6)
+
+    ax = tplot.plot_groundtrack(leo_result, color="red")
+    np.testing.assert_allclose(_track_lines(ax)[0].get_color(), [1, 0, 0])
+    assert len(_land_fills(ax)) == 1
+
+
+def test_given_and_plain_axes_are_not_filled(leo_result):
+    ax = tplot.plot_groundtrack(leo_result, cartopy=False, revolutions=True)
+    np.testing.assert_allclose(ax.get_facecolor()[:3], [1, 1, 1])
+    blue = np.array(mcolors.to_rgb("C0"))
+    np.testing.assert_allclose(_track_lines(ax)[-1].get_color(), blue)
+    np.testing.assert_allclose(_track_lines(ax)[0].get_color(), blue + (1 - blue) * 0.6)
+
+
+# Machado, Oliveira & Fernandes (2009) at full severity, for linear RGB
+_COLOR_VISION = {
+    "normal": np.eye(3),
+    "protanopia": [
+        [0.152286, 1.052583, -0.204868],
+        [0.114503, 0.786281, 0.099216],
+        [-0.003882, -0.048116, 1.051998],
+    ],
+    "deuteranopia": [
+        [0.367322, 0.860646, -0.227968],
+        [0.280085, 0.672501, 0.047413],
+        [-0.011820, 0.042940, 0.968881],
+    ],
+    "tritanopia": [
+        [1.255528, -0.076749, -0.178779],
+        [-0.078411, 0.930809, 0.147602],
+        [0.004733, 0.691367, 0.303900],
+    ],
+}
+
+
+def _seen_luminance(color, vision):
+    """Relative luminance (WCAG) of ``color`` as seen with ``vision``."""
+    c = np.array(mcolors.to_rgb(color))
+    linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    seen = np.clip(np.array(_COLOR_VISION[vision]) @ linear, 0, 1)
+    return seen @ [0.2126, 0.7152, 0.0722]
+
+
+def test_map_track_colors_contrast_with_the_fills():
+    """Every shade of the map track keeps 3:1 against both fills (#32).
+
+    For normal vision and for each common color-vision deficiency, as the
+    plot_groundtrack docstring says.
+    """
+    from tellurion.plot.groundtrack import (
+        LAND_COLOR,
+        MAP_TRACK_COLOR,
+        WATER_COLOR,
+        _shades,
+    )
+
+    for vision in _COLOR_VISION:
+        for shade in _shades(MAP_TRACK_COLOR, 3, 0.25):
+            for fill in (LAND_COLOR, WATER_COLOR):
+                light, dark = sorted(
+                    [_seen_luminance(fill, vision), _seen_luminance(shade, vision)],
+                    reverse=True,
+                )
+                assert (light + 0.05) / (dark + 0.05) >= 3, (vision, shade, fill)

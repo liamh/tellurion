@@ -21,6 +21,16 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- A new Cartopy map from `plot_groundtrack` fills land in a subtle tan and
+  water in pale blue, with the new `land=` and `water=` keywords to change
+  or leave out either (#32). The track on it is dark purple unless a
+  `color` is given, and the revolution shading starts closer to the full
+  color. A test checks that every shade keeps 3:1 contrast against both
+  fills, for normal vision and each common color-vision deficiency. Cartopy
+  downloads the land outlines once, as it does the coastlines.
+- The Plotting page's ground tracks are drawn on these maps, as the
+  tutorials' are; they were on plain axes. The user-guide test hides
+  Cartopy, so it still draws them on plain axes and needs no network.
 - The examples on the "Position, Velocity, and Time" page run when the docs
   are built and in the test suite, and show their output (#123). The OEM
   example reads the Artemis II Orion trajectory that the Multibody tutorial

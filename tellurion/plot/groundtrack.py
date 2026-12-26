@@ -192,12 +192,23 @@ def _revolution_pieces(seconds, lon, lat, period):
     return pieces
 
 
-def _shades(color, count):
-    """``count`` shades of ``color``, from light to the full color."""
+# The fills of a new map, and the track's color on it: a subtle tan and pale
+# blue, and a dark purple with good contrast against both, also for viewers
+# with any common color-vision deficiency
+LAND_COLOR = "#efe6d2"
+WATER_COLOR = "#e3eef7"
+MAP_TRACK_COLOR = "#7b3294"
+
+
+def _shades(color, count, lightest=0.6):
+    """``count`` shades of ``color``, from light to the full color.
+
+    The first is ``lightest`` of the way to white.
+    """
     rgb = np.array(mcolors.to_rgb(color))
     if count == 1:
         return [tuple(rgb)]
-    lightness = np.linspace(0.6, 0, count)
+    lightness = np.linspace(lightest, 0, count)
     return [tuple(rgb + (1 - rgb) * f) for f in lightness]
 
 
@@ -205,7 +216,7 @@ def _is_cartopy_axes(ax):
     return hasattr(ax, "projection") and hasattr(ax, "coastlines")
 
 
-def _new_axes(use_cartopy):
+def _new_axes(use_cartopy, land=None, water=None):
     if use_cartopy:
         try:
             import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)
@@ -217,6 +228,12 @@ def _new_axes(use_cartopy):
         fig = plt.figure(figsize=(9, 4.8), layout="constrained")
         ax = fig.add_subplot(projection=ccrs.PlateCarree())
         ax.set_global()
+        if water is not None:
+            ax.set_facecolor(water)
+        if land is not None:
+            import cartopy.feature as cfeature  # noqa: PLC0415 (optional dependency)
+
+            ax.add_feature(cfeature.LAND, facecolor=land, edgecolor="none", zorder=0)
         ax.coastlines(linewidth=0.6, color="0.4")
         gridlines = ax.gridlines(draw_labels=True, linewidth=0.4, alpha=0.5)
         gridlines.top_labels = gridlines.right_labels = False
@@ -251,6 +268,8 @@ def plot_groundtrack(
     revolutions=False,
     visibility=False,
     cartopy=None,
+    land=LAND_COLOR,
+    water=WATER_COLOR,
     **style,
 ):
     """Plot a ground track: the geodetic latitude and longitude below the satellite.
@@ -303,6 +322,11 @@ def plot_groundtrack(
         ``maps`` extra installs it. Cartopy downloads its coastline data the
         first time it draws them. Ignored
         when ``ax`` is given.
+    land, water : color or None
+        Fill colors for land and water on a new Cartopy map: by default a
+        subtle tan and pale blue. None leaves that part unfilled. Cartopy
+        downloads the land outlines the first time it fills them, as it does
+        the coastlines. Ignored when ``ax`` is given or the axes are plain.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the track, for example
         ``label`` or ``color``.
@@ -314,6 +338,12 @@ def plot_groundtrack(
 
     Notes
     -----
+    On a new filled map, the track is dark purple unless ``style`` gives a
+    ``color``, and the shades of ``revolutions`` are lighter by less, so
+    that they show against the fills. The colors keep a contrast of at least
+    3:1 against both fills for viewers with normal vision and with each
+    common color-vision deficiency.
+
     The track is split where it crosses the ±180° meridian (see
     `split_at_antimeridian`), so sample often enough that it moves less than
     180° of longitude between states.
@@ -335,10 +365,14 @@ def plot_groundtrack(
     raw_lat = track["latitude"].to_value(u.deg)
     seconds = (states.time - states.time[0]).to_value(u.s)
 
+    filled = False
     if ax is None:
         if cartopy is None:
             cartopy = importlib.util.find_spec("cartopy") is not None
-        ax = _new_axes(cartopy)
+        ax = _new_axes(cartopy, land, water)
+        filled = cartopy and (land is not None or water is not None)
+        if filled:
+            style.setdefault("color", MAP_TRACK_COLOR)
     elif not _is_cartopy_axes(ax) and not ax.has_data():
         _format_map(ax)
     extra = {}
@@ -365,7 +399,7 @@ def plot_groundtrack(
             # The first piece takes the track's color, from style or the
             # color cycle; the revolutions are shades of it
             color = drawn[0].get_color()
-            shades = _shades(color, len(pieces))
+            shades = _shades(color, len(pieces), 0.25 if filled else 0.6)
             for line in drawn:
                 line.set_color(shades[0])
 
