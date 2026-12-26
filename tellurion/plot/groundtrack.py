@@ -1,6 +1,7 @@
 """Ground tracks: the sub-satellite point on a map."""
 
 import importlib.util
+import warnings
 
 import astropy.units as u
 import matplotlib.colors as mcolors
@@ -223,7 +224,7 @@ def _new_axes(use_cartopy, land=None, water=None, fig=None, spec=None):
             import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)
         except ModuleNotFoundError as error:
             raise ImportError(
-                'cartopy=True needs Cartopy: pip install "tellurion[maps]"'
+                'map=True needs Cartopy: pip install "tellurion[maps]"'
             ) from error
 
         if fig is None:
@@ -274,9 +275,10 @@ def plot_groundtrack(
     time_labels="elapsed",
     revolutions=False,
     visibility=False,
-    cartopy=None,
+    map=None,
     land=LAND_COLOR,
     water=WATER_COLOR,
+    cartopy=None,
     **style,
 ):
     """Plot a ground track: the geodetic latitude and longitude below the satellite.
@@ -323,17 +325,20 @@ def plot_groundtrack(
         above the station's ``minimum_elevation`` while the track is inside
         it. The circle is for the track's mean altitude; see
         `visibility_circle`. Default False.
-    cartopy : bool, optional
-        Whether to make new axes with Cartopy: a Plate Carrée map with
-        coastlines. By default Cartopy is used if it is installed; the
-        ``maps`` extra installs it. Cartopy downloads its coastline data the
-        first time it draws them. Ignored
-        when ``ax`` is given.
+    map : bool, optional
+        Whether to draw new axes as a map, with Cartopy: a Plate Carrée map
+        with coastlines. False draws plain longitude and latitude axes. By
+        default a map is drawn if Cartopy is installed; the ``maps`` extra
+        installs it. Cartopy downloads its coastline data the first time it
+        draws them. Ignored when ``ax`` is given.
     land, water : color or None
         Fill colors for land and water on a new Cartopy map: by default a
         subtle tan and pale blue. None leaves that part unfilled. Cartopy
         downloads the land outlines the first time it fills them, as it does
         the coastlines. Ignored when ``ax`` is given or the axes are plain.
+    cartopy : bool, optional
+        Deprecated since 0.2.2: the former name of ``map``, which works as
+        before with a `DeprecationWarning`.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the track, for example
         ``label`` or ``color``.
@@ -342,6 +347,11 @@ def plot_groundtrack(
     -------
     `~matplotlib.axes.Axes`
         The axes.
+
+    Raises
+    ------
+    TypeError
+        If ``map`` and ``cartopy`` are both given, with different values.
 
     Notes
     -----
@@ -364,6 +374,15 @@ def plot_groundtrack(
     With ``revolutions``, a ``label`` in ``style`` labels the last
     revolution only, so the legend has one entry for the track.
     """
+    if cartopy is not None:
+        warnings.warn(
+            "plot_groundtrack's cartopy= is deprecated; use map= instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        if map is not None and map != cartopy:
+            raise TypeError("give map= only, not cartopy= as well")
+        map = cartopy
     time_ticks = check_time_ticks(time_ticks, time_labels)
     states = state_series(source)
     kwargs = {} if earth_model is None else {"earth_model": earth_model}
@@ -374,10 +393,11 @@ def plot_groundtrack(
 
     filled = False
     if ax is None:
-        if cartopy is None:
-            cartopy = importlib.util.find_spec("cartopy") is not None
-        ax = _new_axes(cartopy, land, water)
-        filled = cartopy and (land is not None or water is not None)
+        use_map = (
+            importlib.util.find_spec("cartopy") is not None if map is None else map
+        )
+        ax = _new_axes(use_map, land, water)
+        filled = use_map and (land is not None or water is not None)
         if filled:
             style.setdefault("color", MAP_TRACK_COLOR)
     elif not _is_cartopy_axes(ax) and not ax.has_data():

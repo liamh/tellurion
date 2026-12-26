@@ -78,6 +78,11 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- `plot_groundtrack`'s `cartopy=` keyword is renamed `map=`, which says what
+  it chooses, a map rather than plain longitude and latitude axes, rather
+  than the library that draws it. `cartopy=` still works, with a
+  `DeprecationWarning`. The new `animate_groundtrack` and `animate_tracks`
+  take `map=` too.
 - The Quickstart tutorial draws its ground track on a map when Cartopy is
   installed, as in the docs and in Colab, where its setup cell now installs
   `tellurion[maps]`; the altitude is plotted in its own figure.
