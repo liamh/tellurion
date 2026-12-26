@@ -64,7 +64,11 @@ def _passes(seconds, azimuth, elevation, minimum):
 
 
 def _sky_axes(ax, station, minimum):
-    """Set up polar axes as the sky: north up, east right, zenith at the center."""
+    """Set up polar axes as the sky, seen looking up: north up, east left.
+
+    As on a star chart, azimuth runs counterclockwise, the zenith is at the
+    center and the horizon at the edge.
+    """
     if ax is None:
         _, ax = plt.subplots(
             subplot_kw={"projection": "polar"}, figsize=(6, 6), layout="constrained"
@@ -74,7 +78,9 @@ def _sky_axes(ax, station, minimum):
             "a sky track needs polar axes: subplot_kw={'projection': 'polar'}"
         )
     ax.set_theta_zero_location("N")
-    ax.set_theta_direction(-1)
+    # Looking up at the sky with north at the top, east is on the left: the
+    # mirror image of a map, which is seen looking down
+    ax.set_theta_direction(1)
     ax.set_rlim(0, 90)
     ax.set_rticks([0, 30, 60, 90])
     ax.set_yticklabels(["90°", "60°", "30°", "0°"], fontsize=8)
@@ -161,9 +167,10 @@ def plot_skytrack(
 ):
     """Plot a satellite's passes over a ground station, on the station's sky.
 
-    The sky is a disk seen from below, looking up: north at the top, east to
-    the right, azimuth clockwise, the zenith at the center and the horizon
-    at the edge, with the distance from the center 90° minus the elevation.
+    The sky is a disk seen from below, looking up, as on a star chart: north
+    at the top, east to the left and west to the right, so azimuth runs
+    counterclockwise, the zenith at the center and the horizon at the edge,
+    with the distance from the center 90° minus the elevation.
     Each pass is the part of the track above the station's
     ``minimum_elevation``, drawn as a dashed circle; with several passes,
     each is a shade of the track's color, from light for the first to the

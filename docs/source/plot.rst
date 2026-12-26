@@ -233,8 +233,10 @@ Sky tracks
 ==========
 
 :func:`~tellurion.plot.plot_skytrack` shows a satellite's passes as the
-station sees them: the sky as a disk, looking up, with north at the top,
-east to the right, the zenith at the center and the horizon at the edge.
+station sees them: the sky as a disk, seen looking up, as on a star chart,
+with north at the top, east to the left and west to the right, the zenith at
+the center and the horizon at the edge. East is on the left because the sky
+is seen from below, the mirror image of a map, which is seen from above.
 The distance from the center is 90° minus the elevation, and the dashed
 circle is the station's ``minimum_elevation``. Each part of the track above
 it is a pass, in its own shade, from light for the first to the full color

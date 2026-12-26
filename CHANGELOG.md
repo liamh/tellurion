@@ -30,8 +30,9 @@ that heading to the version and date and start a new empty
   PNG frames with a 64-color palette, a quarter of their full-color size.
   The Plotting page shows one.
 - `tellurion.plot.plot_skytrack` draws a satellite's passes over a ground
-  station on its sky: an azimuth-elevation disk, north up, zenith at the
-  center (#33). Passes are split where the elevation crosses the station's
+  station on its sky: an azimuth-elevation disk seen looking up, as on a
+  star chart, with north up, east to the left and the zenith at the center
+  (#33). Passes are split where the elevation crosses the station's
   `minimum_elevation`, interpolated between states so they agree with the
   visibility events, and shaded from first to last, with start and end
   markers and time ticks. `radec_grid=True` adds dashed ochre right ascension and

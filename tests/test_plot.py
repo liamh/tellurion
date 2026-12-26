@@ -898,9 +898,16 @@ def test_plot_skytrack_follows_the_observations(kokee_passes):
     r = np.concatenate([line.get_ydata()[1:-1] for line in _pass_lines(ax)])
     np.testing.assert_allclose(r, 90 - elevation[above], atol=1e-9)
     np.testing.assert_allclose(np.degrees(theta) % 360, azimuth[above], atol=1e-9)
-    # North is up and azimuth runs clockwise
+    # Seen looking up, as on a star chart: north is up and east is on the
+    # left, so azimuth runs counterclockwise
     assert ax.get_theta_offset() == pytest.approx(np.pi / 2)
-    assert ax.get_theta_direction() == -1
+    assert ax.get_theta_direction() == 1
+    center = ax.transData.transform((0, 0))
+    north, east, west = (
+        ax.transData.transform((np.radians(az), 45)) for az in (0, 90, 270)
+    )
+    assert north[1] > center[1]
+    assert east[0] < center[0] < west[0]
 
 
 def test_plot_skytrack_shades_markers_and_label(kokee_passes):
