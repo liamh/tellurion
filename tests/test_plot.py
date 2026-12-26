@@ -1573,3 +1573,84 @@ def test_animate_skytrack_turns_the_stars(day_of_passes):
     (dots,), _ = _stars(ax)
     last = np.array(dots.get_offsets())
     assert first.shape != last.shape or not np.allclose(first, last)
+
+
+def _constellation_line(ax):
+    """The constellation figures on a sky: one line, gaps between figures."""
+    return [line for line in ax.lines if line.get_gid() == "sky-constellations"]
+
+
+def test_constellation_table():
+    from tellurion.plot.skytrack import (
+        _bright_stars,
+        _constellation_lines,
+        _great_circle,
+    )
+
+    lines = _constellation_lines()
+    assert len(lines) == 150
+    # The figures join stars: Betelgeuse and Rigel are corners of Orion's
+    ra, dec, _, names = _bright_stars()
+    corners = np.radians(np.concatenate([np.column_stack(line) for line in lines]))
+
+    def unit(ra, dec):
+        return np.column_stack(
+            [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
+        )
+
+    figure_points = unit(corners[:, 0], corners[:, 1])
+    for name in ("Betelgeuse", "Rigel", "Sirius", "Polaris"):
+        star = unit(np.radians(ra[names == name]), np.radians(dec[names == name]))
+        separation = np.degrees(np.arccos(np.clip(figure_points @ star[0], -1, 1)))
+        assert separation.min() < 0.01
+
+    # Filled in along the great circle, at most 2° apart: from the equator
+    # over the pole, the path keeps to one meridian plane
+    fill_ra, fill_dec = _great_circle(np.array([10.0, 190.0]), np.array([0.0, 60.0]))
+    assert fill_ra[0] == pytest.approx(10) and fill_dec[0] == pytest.approx(0)
+    assert fill_ra[-1] == pytest.approx(190) and fill_dec[-1] == pytest.approx(60)
+    assert set(np.round(fill_ra[fill_dec < 89.9]) % 180) == {10}
+    assert len(fill_ra) - 1 == int(np.ceil(120 / 2))
+
+
+def test_plot_skytrack_constellations(kokee_passes):
+    when = kokee_passes.pvt().time[0] + 10 * u.min
+    ax = tplot.plot_skytrack(
+        kokee_passes, KOKEE_PARK, stars=True, constellations=True, grid_time=when
+    )
+    (figures,) = _constellation_line(ax)
+    assert mcolors.to_hex(figures.get_color()) == "#8796b0"
+    theta, r = figures.get_xdata(), figures.get_ydata()
+    shown = ~np.isnan(r)
+    # Only the sky above the horizon, and there is plenty of it
+    assert np.all(r[shown] <= 90) and shown.sum() > 1000
+    assert np.isnan(r).sum() > 150  # gaps between figures, and below the horizon
+    # Under the stars, and lined up with them: Betelgeuse's dot is on Orion
+    (dots,), names = _stars(ax)
+    assert figures.get_zorder() < dots.get_zorder()
+    labels = {t.get_text(): t.xy for t in ax.texts if t.get_gid() == "sky-stars"}
+    star = np.array(labels["Betelgeuse"])
+    x = np.column_stack([r * np.cos(theta), r * np.sin(theta)])[shown]
+    at = np.array([star[1] * np.cos(star[0]), star[1] * np.sin(star[0])])
+    assert np.min(np.hypot(*(x - at).T)) < 0.01
+
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, stars=True, grid_time=when)
+    assert _constellation_line(ax) == []
+
+
+def test_animate_tracks_turns_the_constellations(kokee_passes):
+    anim = tplot.animate_tracks(
+        kokee_passes,
+        KOKEE_PARK,
+        frames=5,
+        constellations=True,
+        grid_refresh=1 * u.min,
+        cartopy=False,
+    )
+    sky = anim._fig.axes[1]
+    (before,) = _constellation_line(sky)
+    first = np.array(before.get_ydata())
+    anim._func(4)
+    (after,) = _constellation_line(sky)
+    assert after is not before
+    assert not np.array_equal(first, after.get_ydata(), equal_nan=True)

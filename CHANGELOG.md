@@ -23,6 +23,10 @@ that heading to the version and date and start a new empty
   from the IAU Catalog of Star Names for those brighter than magnitude 1.
   They turn with the sky in the animations by the `grid_refresh` rule
   (#181).
+- The sky view draws the constellation figures with `constellations=True`:
+  d3-celestial's (BSD 3-Clause), after the IAU's constellation charts,
+  bundled with their licence, each line a great-circle arc between its
+  stars. They turn with the sky in the animations as the stars do (#181).
 - `FrameDescriptor("Sun", "ICRF")`, the Sun-centered frame with ICRF axes,
   alongside the Moon-centered one.
 - `tellurion.plot.plot_parametric` plots one orbital element against

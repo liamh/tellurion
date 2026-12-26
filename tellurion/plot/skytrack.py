@@ -2,6 +2,7 @@
 
 import csv
 import importlib.resources
+import itertools
 from functools import lru_cache
 from numbers import Real
 
@@ -290,8 +291,86 @@ def _sky_stars(ax, station, time, forceenv, limit):
             )
 
 
+# Constellation lines are a faint slate blue, apart from the ochre grid,
+# the near-black stars and the track
+CONSTELLATION_COLOR = "#8796b0"
+
+
+def _great_circle(ra, dec, step=2.0):
+    """Fill in great circles between successive (``ra``, ``dec``) points.
+
+    The points are in degrees, at most ``step`` degrees apart.
+    """
+    ra, dec = np.radians(ra), np.radians(dec)
+    vectors = np.column_stack(
+        [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
+    )
+    points = [vectors[:1]]
+    for a, b in itertools.pairwise(vectors):
+        angle = np.arccos(np.clip(a @ b, -1, 1))
+        count = max(1, int(np.ceil(np.degrees(angle) / step - 1e-9)))
+        f = np.linspace(0, 1, count + 1)[1:, None]
+        if angle < 1e-12:
+            between = np.repeat(b[None], count, axis=0)
+        else:
+            between = (np.sin((1 - f) * angle) * a + np.sin(f * angle) * b) / np.sin(
+                angle
+            )
+        points.append(between)
+    xyz = np.concatenate(points)
+    return (
+        np.degrees(np.arctan2(xyz[:, 1], xyz[:, 0])) % 360,
+        np.degrees(np.arcsin(np.clip(xyz[:, 2], -1, 1))),
+    )
+
+
+@lru_cache(maxsize=1)
+def _constellation_lines():
+    """The bundled constellation figures, filled in along great circles.
+
+    A list of (RA, Dec) polylines, in degrees.
+    """
+    table = (
+        importlib.resources.files("tellurion.plot") / "data" / "constellation_lines.csv"
+    )
+    lines = {}
+    with table.open(encoding="utf-8") as f:
+        for row in csv.DictReader(line for line in f if not line.startswith("#")):
+            key = (row["constellation"], row["line"])
+            lines.setdefault(key, []).append((float(row["ra"]), float(row["dec"])))
+    return [_great_circle(*np.array(points).T) for points in lines.values()]
+
+
+def _sky_constellations(ax, station, time, forceenv):
+    """Draw the constellation figures, as they stand at ``time``."""
+    lines = _constellation_lines()
+    ra = np.concatenate([line[0] for line in lines]) * u.deg
+    dec = np.concatenate([line[1] for line in lines]) * u.deg
+    azimuth, elevation = _fixed_directions(station, time, forceenv, ra, dec)
+    theta, r, start = [], [], 0
+    for line_ra, _ in lines:
+        stop = start + line_ra.size
+        az, el = azimuth[start:stop].copy(), elevation[start:stop].copy()
+        below = el < 0
+        az[below], el[below] = np.nan, np.nan
+        # One line for all the figures, with a gap between them
+        theta.append(np.r_[np.radians(_unwrap_degrees(az)), np.nan])
+        r.append(np.r_[90 - el, np.nan])
+        start = stop
+    ax.plot(
+        np.concatenate(theta),
+        np.concatenate(r),
+        color=CONSTELLATION_COLOR,
+        linewidth=0.8,
+        zorder=1.4,
+        gid="sky-constellations",
+    )
+
+
 def _sky_background(ax, station, time, forceenv, background):
     """Draw what moves with the sky at ``time``, as `_background` describes."""
+    if background["constellations"]:
+        _sky_constellations(ax, station, time, forceenv)
     if background["stars"] is not None:
         _sky_stars(ax, station, time, forceenv, background["stars"])
     if background["radec_grid"]:
@@ -300,14 +379,17 @@ def _sky_background(ax, station, time, forceenv, background):
         _sky_bodies(ax, station, time, forceenv, background["bodies"])
 
 
-def _background(radec_grid=False, sun=False, moon=False, stars=False):
+def _background(
+    radec_grid=False, sun=False, moon=False, stars=False, constellations=False
+):
     """What to draw on the sky behind the track, or None for nothing."""
     background = {
         "radec_grid": bool(radec_grid),
         "bodies": [name for name, wanted in (("Sun", sun), ("Moon", moon)) if wanted],
         "stars": _star_limit(stars),
+        "constellations": bool(constellations),
     }
-    if background["radec_grid"] or background["bodies"] or background["stars"]:
+    if any(value not in (False, None, []) for value in background.values()):
         return background
     return None
 
@@ -326,6 +408,7 @@ def plot_skytrack(
     sun=False,
     moon=False,
     stars=False,
+    constellations=False,
     grid_time=None,
     **style,
 ):
@@ -375,9 +458,13 @@ def plot_skytrack(
         brightness, with names for those brighter than magnitude 1. True
         draws stars to magnitude 3, about 170 in the whole sky; a number is
         the faintest magnitude to draw, up to 4. Default False.
+    constellations : bool
+        Draw the constellation figures above the horizon at ``grid_time``,
+        as faint lines joining their stars. Default False.
     grid_time : `~astropy.time.Time`, optional
-        The time for the RA/Dec grid, the Sun and Moon and the stars, which
-        move with the sky. By default the middle of the first pass.
+        The time for the RA/Dec grid, the Sun and Moon, the stars and the
+        constellations, which move with the sky. By default the middle of
+        the first pass.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the passes, for example
         ``label`` or ``color``. A ``label`` labels the last pass only.
@@ -404,7 +491,9 @@ def plot_skytrack(
     A marker is the body's center; it isn't drawn to scale. The stars are
     from the Yale Bright Star Catalogue, with names from the IAU Catalog of
     Star Names, placed by their J2000 positions as fixed directions in the
-    GCRF, like the grid, without proper motion. A pass that rises
+    GCRF, like the grid, without proper motion. The constellation figures
+    are d3-celestial's, after the IAU's constellation charts, with each
+    line drawn as a great-circle arc. A pass that rises
     or sets between states begins or ends where the elevation crossing is
     interpolated, so sample often enough to follow a pass: every 30 s to a
     minute in low Earth orbit.
@@ -425,7 +514,7 @@ def plot_skytrack(
         )
 
     ax = _sky_axes(ax, station, minimum)
-    background = _background(radec_grid, sun, moon, stars)
+    background = _background(radec_grid, sun, moon, stars, constellations)
     if background is not None:
         if grid_time is None:
             first = passes[0][0]
