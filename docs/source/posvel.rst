@@ -285,11 +285,18 @@ the principal-axis or mean-Earth frame of a particular gravity dataset.
 Moon-centered Horizons states with ``refplane="earth"`` have the equivalent
 ``ICRF/Earth-equator`` descriptor and resolve to ``moon_icrf``.
 
+``FrameDescriptor("Sun", "ICRF")`` is the Sun-centered frame with ICRF axes.
+The origin of a body-centered frame is the body itself, so a zero position
+in it is the body's center: seen from a ground station with
+:func:`~tellurion.state_to_observation`, that gives the azimuth, elevation
+and distance of the Sun or the Moon, as the sky tracks' ``sun=`` and
+``moon=`` do (see :ref:`plot-sky-bodies`).
+
 Use :func:`~tellurion.resolve_orekit_frame` to resolve a descriptor directly.
 Unsupported origins, axes and frame kinds are rejected rather than inferred.
 States that Tellurion computes with Orekit, such as propagated, relative,
 Lambert and station states, are tagged with the frame they were computed in.
-Orekit ephemerides are required for Moon-origin transformations. Frame
+Orekit ephemerides are required for Sun- and Moon-origin transformations. Frame
 support does not yet enable lunar central-body propagation or lunar orbital
 element conversion; Earth-orbit helpers reject states with mismatched frames.
 

@@ -273,6 +273,25 @@ The grid is computed the same way, with Tellurion's Earth orientation data
 and directions fixed in the GCRF, so it lines up with the track; it is not
 an apparent-place star chart.
 
+.. _plot-sky-bodies:
+
+The Sun and the Moon
+--------------------
+
+``sun=True`` and ``moon=True`` mark the Sun, as a gold disk, and the Moon,
+as a grey one, where they are at the grid's time, if above the horizon.
+The first pass over Kokee Park is just before midnight local time, so the
+Sun is below the horizon and isn't drawn, and the nearly full Moon is high
+in the northwest:
+
+.. jupyter-execute::
+
+    ax = tplot.plot_skytrack(result, kokee, radec_grid=True, sun=True, moon=True)
+
+They are Orekit's Sun and Moon, from its planetary ephemeris, seen from the
+station as the satellite is, so the Moon's parallax, up to about 1°, is
+included. A marker is the body's center, not drawn to scale.
+
 Passes over time
 ================
 
@@ -343,7 +362,8 @@ With ``radec_grid=True``, the animated skies' right ascension and
 declination lines turn with the sky: a grid more than ``grid_refresh`` out
 of date, 10 minutes by default, is redrawn for the frame's time, so it is
 never more than 2.5° off, whether a pass lasts minutes or, in medium Earth
-orbit, hours.
+orbit, hours. The Sun and the Moon, with ``sun=True`` and ``moon=True``,
+move by the same rule.
 
 The evening's states are taken from ``day`` rather than propagated from
 18.75 hours: a propagation's result begins with the initial state, at the

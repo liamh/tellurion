@@ -1723,7 +1723,7 @@ How it works
   supported frame with ``frame=``.  Supported frames are Earth-centered
   ``FrameDescriptor("Earth", "EME2000")``, ``FrameDescriptor("Earth", "GCRF")``,
   barycentric ``FrameDescriptor("Solar System Barycenter", "ICRF")`` and
-  Moon-centered ICRF, lunar equator/node and body-oriented frames; see
+  Sun- and Moon-centered ICRF, lunar equator/node and body-oriented frames; see
   :ref:`posvel-frames`.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot

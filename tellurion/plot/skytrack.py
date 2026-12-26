@@ -18,6 +18,21 @@ _SKY_DISTANCE = 1e14 * u.km
 RADEC_COLOR = "#b8860b"
 RADEC_LABEL_COLOR = "#8a6508"
 
+# The Sun and the Moon: a gold disk and a pale grey one, each with a darker
+# edge so it shows on the white sky, under the track
+BODY_STYLES = {
+    "Sun": {
+        "markersize": 14,
+        "markerfacecolor": "#f6c343",
+        "markeredgecolor": "#b7791f",
+    },
+    "Moon": {
+        "markersize": 12,
+        "markerfacecolor": "#dcdcdc",
+        "markeredgecolor": "#6b6b6b",
+    },
+}
+
 
 def _unwrap_degrees(angles):
     """Unwrap angles in degrees along each run between NaNs."""
@@ -151,6 +166,58 @@ def _radec_grid(ax, station, time, forceenv):
         start = stop
 
 
+def _sky_bodies(ax, station, time, forceenv, names):
+    """Mark where the Sun and the Moon (``names``) are at ``time``, if up."""
+    kwargs = {} if forceenv is None else {"forceenv": forceenv}
+    for name in names:
+        # The body's center is its own frame's origin
+        center = tell.pvtcart(
+            np.zeros((1, 3)) * u.km,
+            time + np.zeros(1) * u.s,
+            frame=tell.FrameDescriptor(name, "ICRF"),
+        )
+        seen = tell.state_to_observation(center, station, **kwargs).obs
+        azimuth = seen["azim"].to_value(u.deg)[0]
+        elevation = seen["elev"].to_value(u.deg)[0]
+        if elevation < 0:
+            continue
+        ax.plot(
+            np.radians(azimuth),
+            90 - elevation,
+            "o",
+            # An explicit color, so the marker doesn't take the track's
+            # from the axes' color cycle
+            color=BODY_STYLES[name]["markeredgecolor"],
+            zorder=2,
+            gid="sky-bodies",
+            **BODY_STYLES[name],
+        )
+        ax.annotate(
+            name,
+            (np.radians(azimuth), 90 - elevation),
+            xytext=(0, -11),
+            textcoords="offset points",
+            fontsize=7,
+            color=BODY_STYLES[name]["markeredgecolor"],
+            ha="center",
+            va="top",
+            gid="sky-bodies",
+        )
+
+
+def _sky_background(ax, station, time, forceenv, radec_grid, bodies):
+    """Draw what turns with the sky at ``time``: the RA/Dec grid and bodies."""
+    if radec_grid:
+        _radec_grid(ax, station, time, forceenv)
+    if bodies:
+        _sky_bodies(ax, station, time, forceenv, bodies)
+
+
+def _body_names(sun, moon):
+    """The names of the bodies to draw, for `_sky_bodies`."""
+    return [name for name, wanted in (("Sun", sun), ("Moon", moon)) if wanted]
+
+
 def plot_skytrack(
     source,
     station,
@@ -162,6 +229,8 @@ def plot_skytrack(
     time_ticks=None,
     time_labels="elapsed",
     radec_grid=False,
+    sun=False,
+    moon=False,
     grid_time=None,
     **style,
 ):
@@ -203,9 +272,12 @@ def plot_skytrack(
         Draw lines of constant right ascension, every 2 hours and labeled
         where they cross the celestial equator, and of constant declination,
         every 30°, dashed in ochre. Default False.
+    sun, moon : bool
+        Mark the Sun, as a gold disk, and the Moon, as a grey one, where
+        they are at ``grid_time``, if above the horizon. Default False.
     grid_time : `~astropy.time.Time`, optional
-        The time for the RA/Dec grid, which turns with the sky. By default
-        the middle of the first pass.
+        The time for the RA/Dec grid and the Sun and Moon, which move with
+        the sky. By default the middle of the first pass.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the passes, for example
         ``label`` or ``color``. A ``label`` labels the last pass only.
@@ -226,7 +298,10 @@ def plot_skytrack(
     `~tellurion.state_to_observation`, without refraction or aberration.
     The RA/Dec grid is computed the same way, with Tellurion's Earth
     orientation data, for directions fixed in the GCRF, so that it lines up
-    with the track; it is not an apparent-place sky chart. A pass that rises
+    with the track; it is not an apparent-place sky chart. The Sun and the
+    Moon are Orekit's, from its planetary ephemeris, seen from the station
+    in the same way, so the Moon's parallax, up to about 1°, is included.
+    A marker is the body's center; it isn't drawn to scale. A pass that rises
     or sets between states begins or ends where the elevation crossing is
     interpolated, so sample often enough to follow a pass: every 30 s to a
     minute in low Earth orbit.
@@ -247,11 +322,12 @@ def plot_skytrack(
         )
 
     ax = _sky_axes(ax, station, minimum)
-    if radec_grid:
+    bodies = _body_names(sun, moon)
+    if radec_grid or bodies:
         if grid_time is None:
             first = passes[0][0]
             grid_time = states.time[0] + (first[0] + first[-1]) / 2 * u.s
-        _radec_grid(ax, station, grid_time, forceenv)
+        _sky_background(ax, station, grid_time, forceenv, radec_grid, bodies)
 
     label = style.pop("label", None)
     shades = None

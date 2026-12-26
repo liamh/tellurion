@@ -1417,3 +1417,74 @@ def test_animate_tracks_grid_refresh_option(kokee_passes):
     before = _grid_hours(sky)
     anim._func(4)
     assert _grid_hours(sky) != before
+
+
+def _body_markers(ax):
+    """The Sun and Moon markers on a sky, by name."""
+    names = [t.get_text() for t in ax.texts if t.get_gid() == "sky-bodies"]
+    lines = [line for line in ax.lines if line.get_gid() == "sky-bodies"]
+    assert len(names) == len(lines)
+    return dict(zip(names, lines, strict=True))
+
+
+def test_plot_skytrack_sun_and_moon(day_of_passes):
+    from astropy.coordinates import AltAz, EarthLocation, get_body
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    # At 15:55 local time on New Year's Day, the Sun is low in the southwest
+    # and the nearly full Moon is rising in the east
+    when = day_of_passes.pvt().time[0] + 15 * u.hour
+    ax = tplot.plot_skytrack(
+        day_of_passes, COLLEGE_PARK, sun=True, moon=True, grid_time=when
+    )
+    markers = _body_markers(ax)
+    assert set(markers) == {"Sun", "Moon"}
+    # The markers leave the track its usual first color
+    assert mcolors.to_hex(_pass_lines(ax)[-1].get_color()) == mcolors.to_hex("C0")
+    assert mcolors.to_hex(markers["Sun"].get_markerfacecolor()) == "#f6c343"
+    # Agree with Astropy's own ephemerides and Earth orientation to a few
+    # hundredths of a degree, far finer than the markers
+    location = EarthLocation(lat=38.99 * u.deg, lon=-76.94 * u.deg, height=50 * u.m)
+    t = Time(when.utc.isot, scale="utc")
+    with iers.conf.set_temp("auto_download", False):
+        for name, line in markers.items():
+            expected = get_body(name.lower(), t, location).transform_to(
+                AltAz(obstime=t, location=location)
+            )
+            theta, r = line.get_xdata()[0], line.get_ydata()[0]
+            assert 90 - r == pytest.approx(expected.alt.deg, abs=0.05)
+            difference = (np.degrees(theta) - expected.az.deg + 180) % 360 - 180
+            assert abs(difference) < 0.05
+            assert 0 < expected.alt.deg < 30
+
+    # In the small hours the Sun is down, so only the Moon is marked; and
+    # neither is unless asked for
+    night = tell.abstime("2026-01-01T07:00:00")
+    ax = tplot.plot_skytrack(
+        day_of_passes, COLLEGE_PARK, moon=True, sun=True, grid_time=night
+    )
+    assert set(_body_markers(ax)) == {"Moon"}
+    ax = tplot.plot_skytrack(day_of_passes, COLLEGE_PARK, grid_time=night)
+    assert _body_markers(ax) == {}
+
+
+def test_animate_skytrack_moves_the_moon(day_of_passes):
+    states = day_of_passes.pvt()
+    evening = states[states.time >= states.time[0] + 18.75 * u.hour]
+    anim = tplot.animate_skytrack(evening, COLLEGE_PARK, frames=64, sun=True, moon=True)
+    ax = anim._fig.axes[0]
+    positions = []
+    for k in range(64):
+        anim._func(k)
+        markers = _body_markers(ax)
+        # After sunset only the Moon is up, redrawn in place of the last
+        assert set(markers) == {"Moon"}
+        positions.append(
+            (markers["Moon"].get_xdata()[0], markers["Moon"].get_ydata()[0])
+        )
+    # Redrawn every 10 minutes or so, not every frame, as the RA/Dec grid is
+    moves = sum(a != b for a, b in itertools.pairwise(positions))
+    assert 20 <= moves <= 32
+    # Climbing the eastern sky through the evening
+    assert positions[-1][1] < positions[0][1]

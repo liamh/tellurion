@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `plot_skytrack`, `animate_skytrack` and `animate_tracks` mark the Sun and
+  the Moon with `sun=True` and `moon=True`, where they are when the RA/Dec
+  grid is drawn, if above the horizon. In the animations they move by the
+  grid's `grid_refresh` rule (#181).
+- `FrameDescriptor("Sun", "ICRF")`, the Sun-centered frame with ICRF axes,
+  alongside the Moon-centered one.
 - `tellurion.plot.plot_parametric` plots one orbital element against
   another, such as the eccentricity vector's `cex` and `cey`, as the orbit
   evolves (#32). With `time_ticks`, ticks cross the curve at that interval,
@@ -108,6 +114,10 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- A state in the Moon-centered ICRF frame can be observed from a ground
+  station: `state_to_observation` failed with a Java `NoSuchMethodError`,
+  because Orekit asks the frame for a static transform, a default method
+  that the frame's JPype proxy didn't provide.
 - Examples on the "Position, Velocity, and Time" page that were wrong or
   couldn't run (#123):
   - the position-only example gave meter values in km;
