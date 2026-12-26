@@ -98,6 +98,12 @@ that heading to the version and date and start a new empty
 - A ground track's `time_labels="absolute"` labels, with ticks a day or more
   apart, all gave the same time of day after the first; they give the date
   (#32).
+- The full test suite failed when `tests/test_plot.py` ran before the
+  Plotting page's user-guide test: an Orekit cache made the page's DSST
+  example fail after earlier propagations (#169). Until that is fixed, the
+  user-guide test runs that page in a fresh process. Unplayed test
+  animations are also cleaned up within the plot tests, so their warning no
+  longer appears in later ones.
 
 ## [0.2.1] - 2026-12-25
 

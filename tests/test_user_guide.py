@@ -5,8 +5,9 @@ the docs build runs it: its blocks in order, in one namespace. A failure's
 traceback shows the page and line. Network access is blocked, so executed
 examples must run offline. Cartopy is hidden, so that ground tracks, drawn on
 Cartopy maps where it's installed (as in the docs build), are drawn on plain
-axes here rather than downloading coastlines. Deselect the runs with
-``-m "not user_guide"``.
+axes here rather than downloading coastlines. Pages listed in ``ISOLATED``
+run in a fresh process, while an issue makes them depend on what ran
+before. Deselect the runs with ``-m "not user_guide"``.
 
 An example that can't run, because it needs the network or an account for
 example, is a ``.. code-block:: python`` directly after a comment that gives
@@ -16,8 +17,11 @@ example on the pages is executed.
 
 import ast
 import importlib.util
+import os
 import re
 import socket
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -124,6 +128,16 @@ def executed_blocks(path):
 
 PAGES = sorted(path for path in SOURCE.glob("*.rst") if executed_blocks(path))
 
+# Pages whose examples run in a fresh Python process, with the issue that
+# makes them depend on what ran earlier in the same process. Remove a page
+# when its issue is fixed.
+ISOLATED = {
+    # The DSST example fails after an Earth-fixed transform at certain dates,
+    # such as test_plot.py's propagations of leo1 make
+    "plot": "#169",
+}
+_CHILD = "TELLURION_USER_GUIDE_CHILD"
+
 
 def test_pages_with_executed_examples_found():
     assert SOURCE / "prop.rst" in PAGES
@@ -207,6 +221,23 @@ def no_cartopy(monkeypatch):
 @pytest.mark.user_guide
 @pytest.mark.parametrize("page", PAGES, ids=[page.stem for page in PAGES])
 def test_user_guide_examples_run(page, no_network, no_cartopy):
+    if page.stem in ISOLATED and not os.environ.get(_CHILD):
+        # Rerun this test alone in a new process, which blocks the network and
+        # hides Cartopy itself, as here
+        node = f"{Path(__file__).resolve()}::test_user_guide_examples_run[{page.stem}]"
+        child = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", node],
+            env=os.environ | {_CHILD: "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert child.returncode == 0, (
+            f"{page.name}, run in its own process ({ISOLATED[page.stem]}):\n"
+            + child.stdout[-4000:]
+            + child.stderr[-2000:]
+        )
+        return
     namespace = {"__name__": "__main__"}
     for _line, code, options in executed_blocks(page):
         # The traceback names the page and its line
