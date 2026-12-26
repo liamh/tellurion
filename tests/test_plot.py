@@ -1,5 +1,6 @@
 """Tests for tellurion.plot (#32), with Matplotlib's Agg backend (conftest.py)."""
 
+import gc
 import itertools
 import subprocess
 import sys
@@ -28,6 +29,9 @@ pytestmark = pytest.mark.filterwarnings(
 def _close_figures():
     yield
     plt.close("all")
+    # Collect unplayed test animations now, under this module's warning
+    # filter, rather than during a later module's tests
+    gc.collect()
 
 
 @pytest.fixture(scope="module")
