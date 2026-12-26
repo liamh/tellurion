@@ -43,6 +43,14 @@ that heading to the version and date and start a new empty
   elevation, range and range rate against time, with the passes shaded and
   `pass_index=` to zoom to one (#32). Both take pass times from the
   visibility events when the result has them.
+- `tellurion.plot.animate_skytrack` animates a station's sky, with the
+  satellite's elevation and azimuth while it is in view and the time to its
+  next rise otherwise; `tellurion.plot.animate_tracks` plays a ground track
+  and the sky tracks of one or more stations together, on one clock. All
+  three animations take `pass_slowdown=`, which runs time slower during
+  passes so they get more frames, and the clock says so, and `skip_gaps=`,
+  which gives no frames to long gaps between states, such as the one after
+  a result's initial state.
 
 ### Changed
 

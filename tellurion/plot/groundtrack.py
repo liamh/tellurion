@@ -216,7 +216,8 @@ def _is_cartopy_axes(ax):
     return hasattr(ax, "projection") and hasattr(ax, "coastlines")
 
 
-def _new_axes(use_cartopy, land=None, water=None):
+def _new_axes(use_cartopy, land=None, water=None, fig=None, spec=None):
+    """New map axes, in a new figure or, given ``fig``, in its slot ``spec``."""
     if use_cartopy:
         try:
             import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)
@@ -225,8 +226,11 @@ def _new_axes(use_cartopy, land=None, water=None):
                 'cartopy=True needs Cartopy: pip install "tellurion[maps]"'
             ) from error
 
-        fig = plt.figure(figsize=(9, 4.8), layout="constrained")
-        ax = fig.add_subplot(projection=ccrs.PlateCarree())
+        if fig is None:
+            fig = plt.figure(figsize=(9, 4.8), layout="constrained")
+            ax = fig.add_subplot(projection=ccrs.PlateCarree())
+        else:
+            ax = fig.add_subplot(spec, projection=ccrs.PlateCarree())
         ax.set_global()
         if water is not None:
             ax.set_facecolor(water)
@@ -238,7 +242,10 @@ def _new_axes(use_cartopy, land=None, water=None):
         gridlines = ax.gridlines(draw_labels=True, linewidth=0.4, alpha=0.5)
         gridlines.top_labels = gridlines.right_labels = False
         return ax
-    _, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+    if fig is None:
+        _, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+    else:
+        ax = fig.add_subplot(spec)
     _format_map(ax)
     return ax
 

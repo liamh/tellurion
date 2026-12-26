@@ -1134,3 +1134,211 @@ def test_plot_access_options_and_errors(day_of_passes):
         tplot.plot_access(day_of_passes, [KOKEE_PARK, twin])
     with pytest.raises(ValueError, match="at least one station"):
         tplot.plot_access(day_of_passes, [])
+
+
+# --- animate_skytrack, animate_tracks and pass slowdown --------------------------
+
+
+def test_frame_times_slow_down_in_passes():
+    from tellurion.plot.animation import _frame_times
+
+    seconds = np.arange(0, 1001.0)
+    np.testing.assert_allclose(
+        _frame_times(seconds, 11, [(400, 500)], 1), np.linspace(0, 1000, 11)
+    )
+    times = _frame_times(seconds, 101, [(400, 500)], 10)
+    assert times[0] == 0 and times[-1] == 1000
+    assert np.all(np.diff(times) > 0)
+    # Play time: 900 s outside the pass and 10 times 100 s in it, so the pass
+    # gets about 1000 / 1900 of the frames, ten times as densely
+    inside = (times >= 400) & (times <= 500)
+    assert inside.sum() == pytest.approx(100 * 1000 / 1900, abs=1.5)
+    np.testing.assert_allclose(np.diff(times[inside]), 1900 / 100 / 10, rtol=1e-9)
+
+
+def _sky_parts(ax):
+    """A sky animation panel's marker and status text."""
+    marker = [line for line in ax.lines if line.get_marker() == "o"][-1]
+    status = [text for text in ax.texts if text.get_position() == (0.5, -0.1)][0]
+    return marker, status
+
+
+def test_animate_skytrack_follows_the_passes(kokee_passes):
+    from tellurion.plot.animation import _frame_times
+    from tellurion.plot.skytrack import _passes
+
+    anim = tplot.animate_skytrack(kokee_passes, KOKEE_PARK, frames=200)
+    ax = anim._fig.axes[0]
+    assert ax.name == "polar"
+    states = kokee_passes.pvt()
+    seconds = (states.time - states.time[0]).to_value(u.s)
+    seen = tell.state_to_observation(states, KOKEE_PARK).obs
+    passes = _passes(
+        seconds, seen["azim"].to_value(u.deg), seen["elev"].to_value(u.deg), 10.0
+    )
+    times = _frame_times(seconds, 200, [], 1)
+    marker, status = _sky_parts(ax)
+    for k, t in enumerate(times):
+        anim._func(k)
+        current = [p for p in passes if p[0][0] <= t <= p[0][-1]]
+        x, y = marker.get_data()
+        if current:
+            s, a, e = current[0]
+            np.testing.assert_allclose(
+                [np.degrees(x[0]), y[0]],
+                [np.interp(t, s, a), 90 - np.interp(t, s, e)],
+                atol=1e-9,
+            )
+            assert status.get_text().startswith("In view: elevation")
+        else:
+            assert len(x) == 0
+            later = [p for p in passes if p[0][0] > t]
+            expected = "Rises in" if later else "No more passes"
+            assert status.get_text().startswith(expected)
+
+
+def test_animate_skytrack_slows_down_in_passes(kokee_passes):
+    plain = tplot.animate_skytrack(kokee_passes, KOKEE_PARK, frames=120)
+    slow = tplot.animate_skytrack(
+        kokee_passes, KOKEE_PARK, frames=120, pass_slowdown=10
+    )
+
+    def in_view(anim):
+        count = 0
+        for k in range(120):
+            artists = anim._func(k)
+            if artists[-1].get_text().endswith("slowed 10×"):  # noqa: RUF001
+                assert artists[-2].get_text().startswith("In view")
+            count += _sky_parts(anim._fig.axes[0])[1].get_text().startswith("In view")
+        return count
+
+    assert in_view(slow) > 4 * in_view(plain)
+
+
+def test_animate_tracks_panels_share_one_clock(day_of_passes):
+    states = day_of_passes.pvt()
+    evening = states[states.time >= states.time[0] + 18.75 * u.hour]
+    anim = tplot.animate_tracks(
+        evening,
+        [COLLEGE_PARK, KOKEE_PARK],
+        frames=60,
+        pass_slowdown=10,
+        cartopy=False,
+    )
+    map_ax, *skies = anim._fig.axes
+    assert [ax.name for ax in skies] == ["polar", "polar"]
+    assert [ax.get_title() for ax in skies] == ["College Park", "Kokee Park"]
+    track = tell.earth_fixed_to_geodetic(evening)
+    seconds = (evening.time - evening.time[0]).to_value(u.s)
+    from tellurion.plot.animation import _all_passes, _frame_times
+
+    passes = _all_passes(evening, evening, seconds, [COLLEGE_PARK, KOKEE_PARK], None)
+    times = _frame_times(
+        seconds, 60, [p for found in passes.values() for p in found], 10
+    )
+    for k in range(60):
+        *_, clock = anim._func(k)
+        # The map's satellite is where the track is at the frame's time
+        x, y = [line for line in map_ax.lines if line.get_marker() == "o"][
+            -1
+        ].get_data()
+        assert y[0] == pytest.approx(
+            np.interp(times[k], seconds, track["latitude"].to_value(u.deg))
+        )
+        # Each sky shows the satellite exactly when that station sees it
+        for sky, station in zip(skies, (COLLEGE_PARK, KOKEE_PARK), strict=True):
+            visible = any(a <= times[k] <= b for a, b in passes[station.name])
+            assert len(_sky_parts(sky)[0].get_data()[0]) == int(visible)
+        in_pass = any(a <= times[k] <= b for found in passes.values() for a, b in found)
+        assert clock.get_text().endswith("slowed 10×") == in_pass  # noqa: RUF001
+    # The track has the map's color in every panel
+    color = map_ax.lines[0].get_color()
+    for sky in skies:
+        assert _sky_parts(sky)[0].get_color() == color
+
+
+def test_animate_tracks_one_station_beside_the_map(kokee_passes):
+    anim = tplot.animate_tracks(kokee_passes, KOKEE_PARK, frames=4, cartopy=False)
+    map_ax, sky = anim._fig.axes
+    # Side by side: the sky is to the right of the map
+    assert sky.get_position().x0 > map_ax.get_position().x0
+    anim._func(3)
+    html = tplot.player(anim)
+    assert len(_player_frames(html)) == 4
+
+
+def test_animate_tracks_station_without_passes(kokee_passes):
+    anim = tplot.animate_tracks(
+        kokee_passes,
+        [KOKEE_PARK, COLLEGE_PARK],
+        frames=3,
+        radec_grid=True,
+        cartopy=False,
+    )
+    anim._func(1)
+    assert _sky_parts(anim._fig.axes[2])[1].get_text() == "No pass in this span"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"pass_slowdown": 0.5}, "pass_slowdown"),
+        ({"stations": []}, "at least one station"),
+        ({"frames": 1}, "frames"),
+    ],
+)
+def test_animate_tracks_rejects_bad_arguments(kokee_passes, kwargs, match):
+    stations = kwargs.pop("stations", KOKEE_PARK)
+    with pytest.raises(ValueError, match=match):
+        tplot.animate_tracks(kokee_passes, stations, cartopy=False, **kwargs)
+    twin = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Kokee Park")
+    with pytest.raises(ValueError, match="unique"):
+        tplot.animate_tracks(kokee_passes, [KOKEE_PARK, twin], cartopy=False)
+
+
+def test_animate_groundtrack_slows_down_for_stations(kokee_passes):
+    anim = tplot.animate_groundtrack(
+        kokee_passes,
+        frames=60,
+        stations=[KOKEE_PARK],
+        pass_slowdown=10,
+        cartopy=False,
+    )
+    texts = [anim._func(k)[-1].get_text() for k in range(60)]
+    assert sum(text.endswith("slowed 10×") for text in texts) > 15  # noqa: RUF001
+
+
+def test_frame_times_skip_gaps():
+    from tellurion.plot.animation import _frame_times, _gaps
+
+    # States at 0, then every 10 s from 1000 s to 1100 s: a 1000 s gap
+    seconds = np.r_[0.0, np.arange(1000, 1101, 10.0)]
+    assert _gaps(seconds, None) == []
+    assert _gaps(seconds, 1 * u.min) == [(0.0, 1000.0)]
+    times = _frame_times(seconds, 11, [], 1, _gaps(seconds, 1 * u.min))
+    # The gap gets no frames: after the first state, time jumps across it
+    np.testing.assert_allclose(times, [0, *np.arange(1010, 1101, 10.0)])
+    with pytest.raises(ValueError, match="no time to animate"):
+        _frame_times(np.array([0.0, 1000.0]), 5, [], 1, [(0.0, 1000.0)])
+
+
+def test_animate_skip_gaps_after_the_initial_state():
+    late = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        np.arange(18.75 * 3600, 20 * 3600, 30) * u.s,
+        propagator="brouwer-lyddane",
+        forceenv=tell.setgravity(5, 0),
+        output="pvt",
+    )
+    # The result begins with the initial state, 18.75 hours before the rest
+    seconds = (late.pvt().time - late.pvt().time[0]).to_value(u.s)
+    assert seconds[1] == pytest.approx(18.75 * 3600)
+    anim = tplot.animate_tracks(
+        late, COLLEGE_PARK, frames=20, skip_gaps=1 * u.hour, cartopy=False
+    )
+    clocks = [anim._func(k)[-1].get_text() for k in range(20)]
+    # Only the first frame is before the gap
+    hours = [float(text.split()[0]) for text in clocks]
+    assert hours[0] == 0 and all(h >= 18.75 for h in hours[1:])
+    with pytest.raises(ValueError, match="skip_gaps"):
+        tplot.animate_skytrack(late, COLLEGE_PARK, skip_gaps=-1 * u.s)
