@@ -114,6 +114,7 @@ include = ["tellurion*"]
 
 [tool.setuptools.package-data]
 "tellurion.ork" = ["_orekit_data/**/*"]
+"tellurion.plot" = ["data/*.csv", "data/*.LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
