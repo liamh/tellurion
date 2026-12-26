@@ -1223,6 +1223,7 @@ class TestDSSTPropagator:
             atol=1e-3,
         )
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_leo1_pvt(self, leo1):
         """Propagate LEO orbit with DSST (PVT)."""
         initstate = leo1["pvt"]
@@ -1233,6 +1234,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [2.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_leo1_kep(self, leo1):
         """Propagate LEO orbit with DSST (Keplerian elements)."""
         initstate = leo1["kep"]
@@ -1243,6 +1245,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [2.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_leo1_circular(self, leo1):
         """Propagate LEO orbit with DSST and circular elements (non-singular)."""
         initstate = leo1["pvt"].circular()
@@ -1253,6 +1256,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [2.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_ell2_pvt(self, ell2):
         """Propagate elliptical orbit with DSST (PVT)."""
         initstate = ell2["pvt"]
@@ -1263,6 +1267,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_ell2_kep(self, ell2):
         """Propagate elliptical orbit with DSST (Keplerian elements)."""
         initstate = ell2["kep"]
@@ -1273,6 +1278,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_geo1_pvt(self, geo1):
         """Propagate GEO orbit with DSST (PVT)."""
         initstate = geo1["pvt"]
@@ -1283,6 +1289,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_geo1_kep(self, geo1):
         """Propagate GEO orbit with DSST (Keplerian elements)."""
         initstate = geo1["kep"]
@@ -1293,6 +1300,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_geo1_circular(self, geo1):
         """Propagate GEO orbit with DSST and circular elements
         (fails for equatorial)."""
@@ -1304,6 +1312,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_geo1_equinoctial(self, geo1):
         """Propagate GEO orbit with DSST and equinoctial elements
         (handles equatorial)."""
@@ -1315,6 +1324,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [3.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_vang1_pvt(self, vang1):
         """Propagate Vanguard orbit with DSST (PVT)."""
         initstate = vang1["pvt"]
@@ -1325,6 +1335,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [5.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_vang1_kep(self, vang1):
         """Propagate Vanguard orbit with DSST (Keplerian elements)."""
         initstate = vang1["kep"]
@@ -1335,6 +1346,7 @@ class TestDSSTPropagator:
         result = tell.propagate(gen, [5.0 * u.day])
         assert result is not None
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_vs_numerical(self, leo1):
         """DSST and numerical propagators should give similar results (LEO)."""
         initstate = leo1["pvt"]
@@ -1362,6 +1374,7 @@ class TestDSSTPropagator:
             f"DSST vs numerical position diff: {position_diff} m"
         )
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_vs_numerical_ell2(self, ell2):
         """DSST and numerical propagators should give similar results (elliptical)."""
         initstate = ell2["pvt"]
@@ -1442,6 +1455,7 @@ class TestDSSTPropagator:
             and len(result.aux["eclipse"]) == 17
         )
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_ell2_eclipse(self, ell2):
         """DSST propagator with eclipse detection (elliptical)."""
         initstate = ell2["pvt"]
@@ -1468,6 +1482,7 @@ class TestDSSTPropagator:
             and len(result.aux["eclipse"]) == 17
         )
 
+    @pytest.mark.slow  # over 5 s
     def test_dsst_no_eclipse_events(self, leo1):
         """DSST propagator without eclipse detection."""
         initstate = leo1["pvt"]

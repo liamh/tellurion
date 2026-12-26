@@ -32,6 +32,7 @@ Before opening a pull request, run:
 ruff check tellurion tests
 ruff format --check tellurion tests
 pytest                       # everything, including the tutorials
+pytest -m "not slow"         # a quick check, under 2 minutes: no tests over about 5 s
 pytest -m "not tutorials"    # without the slow tutorial runs
 pytest tests/test_user_guide.py   # only the user guide's examples
 cd docs && python -m sphinx -M html source build -E   # the documentation
