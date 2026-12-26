@@ -17,6 +17,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 import tellurion.plot as tplot  # noqa: E402
 
+# Some tests check animations without playing them. Matplotlib warns when
+# such an animation is garbage-collected, which can be during a later test.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Animation was deleted without rendering anything:UserWarning"
+)
+
 
 @pytest.fixture(autouse=True)
 def _close_figures():
@@ -680,3 +686,119 @@ def test_map_track_colors_contrast_with_the_fills():
                     reverse=True,
                 )
                 assert (light + 0.05) / (dark + 0.05) >= 3, (vision, shade, fill)
+
+
+# --- animate_groundtrack and player -----------------------------------------------
+
+
+def test_animate_groundtrack_frames_and_timing(leo_result):
+    from matplotlib.animation import FuncAnimation
+
+    anim = tplot.animate_groundtrack(
+        leo_result, frames=10, duration=5 * u.s, cartopy=False
+    )
+    assert isinstance(anim, FuncAnimation)
+    assert list(anim.new_frame_seq()) == list(range(10))
+    assert anim.event_source.interval == pytest.approx(500)
+
+
+def test_animate_groundtrack_moves_the_satellite_along_the_track(leo_result):
+    anim = tplot.animate_groundtrack(leo_result, frames=10, cartopy=False)
+    ax = anim._fig.axes[0]
+    track = tell.earth_fixed_to_geodetic(leo_result.pvt())
+    lon = track["longitude"].to_value(u.deg)
+    lat = track["latitude"].to_value(u.deg)
+    # The whole track is drawn faintly underneath, without an end marker
+    faint = ax.lines[0]
+    assert faint.get_alpha() == pytest.approx(0.3)
+    assert "s" not in [line.get_marker() for line in ax.lines]
+
+    # Frame times are evenly spaced over the 270 minutes, 30 minutes apart,
+    # so with states a minute apart each frame falls on a state
+    for k in (0, 4, 9):
+        artists = anim._func(k)
+        *trail, marker, clock = artists
+        x, y = marker.get_data()
+        np.testing.assert_allclose([x[0], y[0]], [lon[30 * k], lat[30 * k]], atol=1e-9)
+        assert clock.get_text() == f"{30 * k / 60:.1f} h"
+        if k:
+            # The trail ends at the satellite
+            tx, ty = trail[-1].get_data()
+            np.testing.assert_allclose([tx[-1], ty[-1]], [x[0], y[0]], atol=1e-9)
+        else:
+            assert trail == []
+    # The trail drawn for one frame is removed for the next
+    before = len(ax.lines)
+    anim._func(5)
+    anim._func(9)
+    assert len(ax.lines) == before
+
+
+def test_animate_groundtrack_clock(leo_result):
+    anim = tplot.animate_groundtrack(
+        leo_result, frames=3, time_labels="absolute", cartopy=False
+    )
+    *_, clock = anim._func(2)
+    last = leo_result.pvt().time[-1].utc
+    assert clock.get_text() == last.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    anim = tplot.animate_groundtrack(
+        leo_result, frames=3, time_labels=None, cartopy=False
+    )
+    anim._func(1)
+    assert len(anim._fig.axes[0].texts) == 0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"frames": 1}, ValueError),
+        ({"frames": 2.5}, ValueError),
+        ({"duration": -1 * u.s}, ValueError),
+        ({"duration": 1 * u.m}, ValueError),
+        ({"time_labels": "utc"}, ValueError),
+    ],
+)
+def test_animate_groundtrack_rejects_bad_arguments(leo_result, kwargs, error):
+    with pytest.raises(error):
+        tplot.animate_groundtrack(leo_result, cartopy=False, **kwargs)
+
+
+def _player_frames(html):
+    """The frames of a player, as Pillow images."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    from tellurion.plot.animation import _PNG_FRAME
+
+    text = html if isinstance(html, str) else html.data
+    return [
+        Image.open(io.BytesIO(base64.b64decode(m.replace("\\", "").replace("\n", ""))))
+        for m in _PNG_FRAME.findall(text)
+    ]
+
+
+def test_player_stores_palette_frames_and_closes_the_figure(leo_result):
+    anim = tplot.animate_groundtrack(leo_result, frames=4, cartopy=False)
+    number = anim._fig.number
+    frames = _player_frames(tplot.player(anim, colors=32))
+    assert len(frames) == 4
+    assert all(frame.mode == "P" for frame in frames)
+    assert all(len(frame.getcolors()) <= 32 for frame in frames)
+    assert not plt.fignum_exists(number)
+
+
+def test_player_in_full_color(leo_result):
+    anim = tplot.animate_groundtrack(leo_result, frames=3, cartopy=False)
+    frames = _player_frames(tplot.player(anim, colors=None, loop=False))
+    assert len(frames) == 3
+    assert all(frame.mode in ("RGB", "RGBA") for frame in frames)
+
+
+@pytest.mark.parametrize("colors", [1, 300, 64.0])
+def test_player_rejects_bad_colors(leo_result, colors):
+    anim = tplot.animate_groundtrack(leo_result, frames=2, cartopy=False)
+    with pytest.raises(ValueError, match="colors"):
+        tplot.player(anim, colors=colors)

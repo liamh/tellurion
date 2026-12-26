@@ -22,6 +22,13 @@ that heading to the version and date and start a new empty
   vector over two months with `plot_parametric`: a circle at the J2 rate of
   the perigee, centered off the origin by J3, which explains the uneven
   perigee motion of a nearly circular orbit and shows a frozen orbit (#32).
+- `tellurion.plot.animate_groundtrack` plays a ground track as a movie: the
+  satellite moves along the track over the map, leaving the track flown,
+  with a clock, and `duration` sets how long the orbit takes to play.
+  `tellurion.plot.player` turns an animation into a player for notebooks and
+  web pages, with a slider and buttons to play, pause and step. It stores
+  PNG frames with a 64-color palette, a quarter of their full-color size.
+  The Plotting page shows one.
 
 ### Changed
 

@@ -180,6 +180,28 @@ non-default :ref:`Earth model <earth-model>`, pass
 ``earth_model=env.earth_model`` so that the latitudes use the same
 ellipsoid.
 
+Animating a ground track
+------------------------
+
+:func:`~tellurion.plot.animate_groundtrack` plays the orbit as a movie: the
+satellite moves along its ground track, leaving the track it has flown,
+with a clock in the corner. Each frame is a moment of the orbit, evenly
+spaced from the first state to the last, and ``duration`` sets how long the
+whole orbit takes to play. :func:`~tellurion.plot.player` turns it into a
+player with a slider and buttons to play, pause and step:
+
+.. jupyter-execute::
+
+    anim = tplot.animate_groundtrack(result, frames=60, duration=12*u.s,
+                                     stations=stations, visibility=True)
+    tplot.player(anim)
+
+The player stores each frame as a PNG image with a palette of 64 colors, so
+60 frames of a map take a little under 2 MB; ``colors=None`` keeps full
+color, and ``dpi=`` sets the resolution. Outside a notebook,
+``plt.show()`` plays the animation in a window, and
+``anim.save("track.mp4")`` writes a video if ffmpeg is installed.
+
 .. _plot-cartopy:
 
 Maps with Cartopy
@@ -215,6 +237,10 @@ API Reference
 .. autofunction:: tellurion.plot.plot_groundtrack
 
 .. autofunction:: tellurion.plot.plot_parametric
+
+.. autofunction:: tellurion.plot.animate_groundtrack
+
+.. autofunction:: tellurion.plot.player
 
 .. autofunction:: tellurion.plot.split_at_antimeridian
 
