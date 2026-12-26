@@ -11,6 +11,23 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Changed
+
+- The examples on the "Position, Velocity, and Time" page run when the docs
+  are built and in the test suite, and show their output (#123). The OEM
+  example reads the Artemis II Orion trajectory that the Multibody tutorial
+  uses. The Horizons example stays unrun, because it needs network access.
+
+### Fixed
+
+- Examples on the "Position, Velocity, and Time" page that were wrong or
+  couldn't run (#123):
+  - the position-only example gave meter values in km;
+  - the 3-D plot read meters as km, under a "(km, km/s, MJD)" comment;
+  - the time-series example rendered as a quote, not as code;
+  - the concatenation, time-series and event-label examples used names they
+    didn't define, and the event labels shown weren't what propagation gives.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added
