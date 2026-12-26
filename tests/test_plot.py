@@ -806,3 +806,147 @@ def test_player_rejects_bad_colors(leo_result, colors):
     anim = tplot.animate_groundtrack(leo_result, frames=2, cartopy=False)
     with pytest.raises(ValueError, match="colors"):
         tplot.player(anim, colors=colors)
+
+
+# --- plot_skytrack ---------------------------------------------------------------
+
+
+KOKEE_PARK = tell.Station(
+    tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m), "Kokee Park"
+)
+
+
+@pytest.fixture(scope="module")
+def kokee_passes():
+    """Three revolutions of leo2 every 30 s, with three passes over Kokee Park."""
+    return tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        np.arange(0, 290 * 60, 30) * u.s,
+        propagator="brouwer-lyddane",
+        forceenv=tell.setgravity(5, 0),
+        events={"visibility": [KOKEE_PARK]},
+        output="pvt",
+    )
+
+
+def _pass_lines(ax):
+    """The pass lines on a sky track: solid lines with more than one point."""
+    return [
+        line
+        for line in ax.lines
+        if line.get_linestyle() == "-"
+        and line.get_marker() in ("None", "")
+        and len(line.get_xdata()) > 1
+        and line.get_color() != "k"
+    ]
+
+
+def test_passes_split_at_the_minimum_elevation():
+    from tellurion.plot.skytrack import _passes
+
+    seconds = np.arange(8.0)
+    elevation = np.array([0, 5, 15, 20, 15, 5, 12, 0.0])
+    # Azimuth crosses north in the first pass, from 350° to 10°
+    azimuth = np.array([340, 345, 350, 10, 20, 30, 40, 50.0])
+    first, second = _passes(seconds, azimuth, elevation, 10.0)
+    # The first rises between states 1 and 2 and sets between 4 and 5,
+    # half-way in elevation, so half-way in time
+    np.testing.assert_allclose(first[0], [1.5, 2, 3, 4, 4.5])
+    np.testing.assert_allclose(first[2], [10, 15, 20, 15, 10])
+    np.testing.assert_allclose(first[1], [347.5, 350, 370, 380, 385])
+    # The second is one state, between two crossings
+    np.testing.assert_allclose(second[0], [5 + 5 / 7, 6, 6 + 2 / 12])
+    assert _passes(seconds, azimuth, elevation, 30.0) == []
+
+
+def test_plot_skytrack_passes_match_visibility_events(kokee_passes):
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK)
+    assert ax.name == "polar"
+    lines = _pass_lines(ax)
+    assert len(lines) == 3
+    # Each pass begins and ends on the 10° minimum elevation, r = 80°
+    for line in lines:
+        r = line.get_ydata()
+        np.testing.assert_allclose([r[0], r[-1]], [80, 80], atol=1e-9)
+        assert np.all(r <= 80 + 1e-9)
+    # The visibility events say when each pass rises and sets
+    transitions = kokee_passes.events["visibility"]["Kokee Park"]
+    times = transitions.time  # the states at each rise and set
+    from tellurion.plot.skytrack import _passes
+
+    seen = tell.state_to_observation(kokee_passes.pvt(), KOKEE_PARK).obs
+    seconds = (kokee_passes.pvt().time - kokee_passes.pvt().time[0]).to_value(u.s)
+    passes = _passes(
+        seconds, seen["azim"].to_value(u.deg), seen["elev"].to_value(u.deg), 10.0
+    )
+    edges = np.ravel([[p[0][0], p[0][-1]] for p in passes])
+    events = (times - kokee_passes.pvt().time[0]).to_value(u.s)
+    np.testing.assert_allclose(edges, events, atol=1.0)
+
+
+def test_plot_skytrack_follows_the_observations(kokee_passes):
+    ax = tplot.plot_skytrack(
+        kokee_passes, KOKEE_PARK, start_marker=False, end_marker=False
+    )
+    seen = tell.state_to_observation(kokee_passes.pvt(), KOKEE_PARK).obs
+    elevation = seen["elev"].to_value(u.deg)
+    azimuth = seen["azim"].to_value(u.deg)
+    above = elevation >= 10
+    theta = np.concatenate([line.get_xdata()[1:-1] for line in _pass_lines(ax)])
+    r = np.concatenate([line.get_ydata()[1:-1] for line in _pass_lines(ax)])
+    np.testing.assert_allclose(r, 90 - elevation[above], atol=1e-9)
+    np.testing.assert_allclose(np.degrees(theta) % 360, azimuth[above], atol=1e-9)
+    # North is up and azimuth runs clockwise
+    assert ax.get_theta_offset() == pytest.approx(np.pi / 2)
+    assert ax.get_theta_direction() == -1
+
+
+def test_plot_skytrack_shades_markers_and_label(kokee_passes):
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, color="red", label="leo2")
+    lines = _pass_lines(ax)
+    colors = [np.array(mcolors.to_rgb(line.get_color())) for line in lines]
+    np.testing.assert_allclose(colors[-1], [1, 0, 0])
+    assert colors[0][1] > colors[1][1] > colors[2][1]
+    assert [line.get_label() for line in lines].count("leo2") == 1
+    assert lines[-1].get_label() == "leo2"
+    markers = [line.get_marker() for line in ax.lines]
+    assert markers.count("o") == 3 and markers.count("s") == 3
+
+
+def test_plot_skytrack_time_ticks(kokee_passes):
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, time_ticks=1 * u.min)
+    labels = [text.get_text() for text in ax.texts]
+    minutes = [int(label.split()[0]) for label in labels]
+    # Only times within the passes, every minute
+    assert minutes == sorted(minutes)
+    assert all(label.endswith(" min") for label in labels)
+    seen = tell.state_to_observation(kokee_passes.pvt()[::2], KOKEE_PARK).obs
+    above = np.flatnonzero(seen["elev"].to_value(u.deg) >= 10)
+    assert set(above) <= set(minutes)
+
+
+def test_plot_skytrack_radec_grid_puts_the_pole_north(kokee_passes):
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, radec_grid=True)
+    grid = [line for line in ax.lines if line.get_linestyle() == ":"]
+    assert len(grid) == 12 + 5
+    # The RA lines end at the celestial pole, due north at an elevation of
+    # about the latitude; GCRF's pole is a few tenths of a degree from
+    # today's, by precession
+    for line in grid[:12]:
+        theta, r = line.get_xdata()[-1], line.get_ydata()[-1]
+        assert abs(r - (90 - 22.13)) < 0.6
+        assert abs((np.degrees(theta) + 180) % 360 - 180) < 1.5
+    hours = [text.get_text() for text in ax.texts]
+    assert set(hours) <= {f"{h}h" for h in range(0, 24, 2)}
+    assert len(hours) > 0
+
+
+def test_plot_skytrack_rejects_bad_input(kokee_passes):
+    with pytest.raises(ValueError, match="never above"):
+        tplot.plot_skytrack(
+            kokee_passes,
+            tell.Station(tell.lla(-80 * u.deg, 0 * u.deg, 0 * u.m), "Antarctica"),
+        )
+    _, ax = plt.subplots()
+    with pytest.raises(ValueError, match="polar"):
+        tplot.plot_skytrack(kokee_passes, KOKEE_PARK, ax=ax)
