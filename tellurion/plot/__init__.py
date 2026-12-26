@@ -1,6 +1,7 @@
 """Plots of Tellurion results with Matplotlib.
 
-Install the plotting dependencies with ``pip install "tellurion[plot]"``.
+Install the plotting dependencies with ``pip install "tellurion[plot]"``, or
+``pip install "tellurion[maps]"`` to also draw ground tracks on Cartopy maps.
 ``import tellurion`` does not import this module or Matplotlib; import it
 when you need it::
 

@@ -18,6 +18,11 @@ that heading to the version and date and start a new empty
   track is inside it. `tellurion.plot.visibility_circle` computes the
   circle (#34).
 
+- A `maps` extra: `tellurion[plot]` plus Cartopy, so that
+  `plot_groundtrack` draws on maps with coastlines. The documentation is
+  built with it, so the tutorials' ground tracks are maps, and the `dev`
+  extra includes it (#34).
+
 - `tellurion.plot`, an optional plotting module, installed with the `plot`
   extra (`pip install "tellurion[plot]"`), and a Plotting page in the user
   guide (#32). `plot_elements` draws orbital elements over time, one panel

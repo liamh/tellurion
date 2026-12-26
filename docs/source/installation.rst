@@ -46,6 +46,8 @@ only needed if you want to install dependencies individually:
    pip install "tellurion[spacetrack]" # for space-track.org element sets
    pip install "tellurion[oem]" # for CCSDS OEM reading
    pip install "tellurion[horizons]" # for JPL Horizons queries
+   pip install "tellurion[plot]" # for tellurion.plot
+   pip install "tellurion[maps]" # for tellurion.plot, with Cartopy maps
    pip install sphinx sphinx-automodapi sphinx-astropy numpydoc # for documentation
 
 Installing with conda

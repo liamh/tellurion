@@ -163,7 +163,12 @@ def _is_cartopy_axes(ax):
 
 def _new_axes(use_cartopy):
     if use_cartopy:
-        import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)
+        try:
+            import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)
+        except ModuleNotFoundError as error:
+            raise ImportError(
+                'cartopy=True needs Cartopy: pip install "tellurion[maps]"'
+            ) from error
 
         fig = plt.figure(figsize=(9, 4.8), layout="constrained")
         ax = fig.add_subplot(projection=ccrs.PlateCarree())
@@ -229,8 +234,9 @@ def plot_groundtrack(
         `visibility_circle`. Default False.
     cartopy : bool, optional
         Whether to make new axes with Cartopy: a Plate Carrée map with
-        coastlines. By default Cartopy is used if it is installed. Cartopy
-        downloads its coastline data the first time it draws them. Ignored
+        coastlines. By default Cartopy is used if it is installed; the
+        ``maps`` extra installs it. Cartopy downloads its coastline data the
+        first time it draws them. Ignored
         when ``ax`` is given.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the track, for example

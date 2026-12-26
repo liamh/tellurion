@@ -299,3 +299,19 @@ def test_plot_groundtrack_draws_visibility_circles(leo_result):
     )
     np.testing.assert_allclose(lon, expected[0])
     np.testing.assert_allclose(lat, expected[1])
+
+
+def test_plot_groundtrack_cartopy_hint_without_cartopy(leo_result, monkeypatch):
+    # A missing Cartopy names the extra that installs it
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_cartopy(name, *args, **kwargs):
+        if name.split(".")[0] == "cartopy":
+            raise ModuleNotFoundError(f"No module named {name!r}")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_cartopy)
+    with pytest.raises(ImportError, match=r"tellurion\[maps\]"):
+        tplot.plot_groundtrack(leo_result, cartopy=True)
