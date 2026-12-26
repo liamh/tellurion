@@ -34,7 +34,7 @@ that heading to the version and date and start a new empty
   center (#33). Passes are split where the elevation crosses the station's
   `minimum_elevation`, interpolated between states so they agree with the
   visibility events, and shaded from first to last, with start and end
-  markers and time ticks. `radec_grid=True` adds right ascension and
+  markers and time ticks. `radec_grid=True` adds dashed ochre right ascension and
   declination lines, computed with Tellurion's Earth orientation data, not
   Astropy's, so they line up with the track and need no network.
 

@@ -13,6 +13,11 @@ from .groundtrack import _shades
 # the station's offset from the Earth's center changes them by under 0.01″
 _SKY_DISTANCE = 1e14 * u.km
 
+# The RA/Dec grid is ochre, so it stands apart from the grey azimuth and
+# elevation grid and from a blue track, also for red-green color blindness
+RADEC_COLOR = "#b8860b"
+RADEC_LABEL_COLOR = "#8a6508"
+
 
 def _unwrap_degrees(angles):
     """Unwrap angles in degrees along each run between NaNs."""
@@ -118,10 +123,11 @@ def _radec_grid(ax, station, time, forceenv):
         ax.plot(
             np.radians(_unwrap_degrees(az)),
             90 - el,
-            color="0.55",
-            linewidth=0.6,
-            linestyle=":",
+            color=RADEC_COLOR,
+            linewidth=0.7,
+            linestyle="--",
             zorder=1,
+            gid="radec-grid",
         )
         if label is not None:
             # Label the hour line where it crosses the celestial equator
@@ -132,7 +138,7 @@ def _radec_grid(ax, station, time, forceenv):
                     90 - el[middle],
                     label,
                     fontsize=7,
-                    color="0.45",
+                    color=RADEC_LABEL_COLOR,
                     ha="center",
                     va="center",
                 )
@@ -189,7 +195,7 @@ def plot_skytrack(
     radec_grid : bool
         Draw lines of constant right ascension, every 2 hours and labeled
         where they cross the celestial equator, and of constant declination,
-        every 30°, dotted. Default False.
+        every 30°, dashed in ochre. Default False.
     grid_time : `~astropy.time.Time`, optional
         The time for the RA/Dec grid, which turns with the sky. By default
         the middle of the first pass.

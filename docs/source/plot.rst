@@ -254,7 +254,7 @@ begins and ends where the elevation crosses the minimum, interpolated
 between states, so with a sample every minute it agrees with the
 visibility events above to within a few seconds.
 
-``radec_grid=True`` adds dotted lines of constant right ascension, every two
+``radec_grid=True`` adds dashed ochre lines of constant right ascension, every two
 hours, and declination, every 30°, as the sky stands in the middle of the
 first pass, or at ``grid_time``. The hour lines meet at the celestial pole,
 due north and as high as the station's latitude:

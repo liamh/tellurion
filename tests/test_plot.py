@@ -927,8 +927,12 @@ def test_plot_skytrack_time_ticks(kokee_passes):
 
 def test_plot_skytrack_radec_grid_puts_the_pole_north(kokee_passes):
     ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, radec_grid=True)
-    grid = [line for line in ax.lines if line.get_linestyle() == ":"]
+    grid = [line for line in ax.lines if line.get_gid() == "radec-grid"]
     assert len(grid) == 12 + 5
+    # Ochre and dashed, apart from the grey sky grid and the blue track
+    for line in grid:
+        assert mcolors.to_hex(line.get_color()) == "#b8860b"
+        assert line.get_linestyle() == "--"
     # The RA lines end at the celestial pole, due north at an elevation of
     # about the latitude; GCRF's pole is a few tenths of a degree from
     # today's, by precession
