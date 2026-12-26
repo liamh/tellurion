@@ -25,7 +25,7 @@ from .groundtrack import (
     split_at_antimeridian,
 )
 from .passes import _access, _duration, _observe
-from .skytrack import _body_names, _passes, _sky_axes, _sky_background
+from .skytrack import _background, _passes, _sky_axes, _sky_background
 
 
 def _clock_label(states, seconds, span_unit, time_labels):
@@ -210,11 +210,10 @@ def _skytrack_layer(
     seconds,
     station,
     forceenv,
-    radec_grid,
+    background,
     color,
     style,
     grid_refresh=None,
-    bodies=(),
 ):
     """Draw a station's faint sky track; return the axes and an update.
 
@@ -238,19 +237,20 @@ def _skytrack_layer(
     def draw_grid(t):
         """Draw the sky's background as it stands at ``t``, replacing the last.
 
-        That's the RA/Dec grid and the Sun and Moon, as asked for.
+        That's the stars, the RA/Dec grid and the Sun and Moon, as asked for.
         """
         for artist in grid["artists"]:
             artist.remove()
-        lines, texts = len(ax.lines), len(ax.texts)
-        _sky_background(
-            ax, station, states.time[0] + t * u.s, forceenv, radec_grid, bodies
-        )
-        grid["artists"] = [*ax.lines[lines:], *ax.texts[texts:]]
+        lines, texts, collections = len(ax.lines), len(ax.texts), len(ax.collections)
+        _sky_background(ax, station, states.time[0] + t * u.s, forceenv, background)
+        grid["artists"] = [
+            *ax.lines[lines:],
+            *ax.texts[texts:],
+            *ax.collections[collections:],
+        ]
         grid["time"] = t
 
-    background = radec_grid or bool(bodies)
-    if background:
+    if background is not None:
         if refresh is None:
             # Fixed, as the sky stands in the middle of the first pass, as
             # plot_skytrack draws it
@@ -276,7 +276,11 @@ def _skytrack_layer(
 
     def update(t):
         changed = []
-        if background and refresh is not None and abs(t - grid["time"]) > refresh:
+        if (
+            background is not None
+            and refresh is not None
+            and abs(t - grid["time"]) > refresh
+        ):
             # The sky has turned more than grid_refresh's worth: redraw it
             draw_grid(t)
             changed = list(grid["artists"])
@@ -461,6 +465,7 @@ def animate_skytrack(
     radec_grid=False,
     sun=False,
     moon=False,
+    stars=False,
     grid_refresh=10 * u.min,
     time_labels="elapsed",
     pass_slowdown=1,
@@ -486,15 +491,15 @@ def animate_skytrack(
         As for `animate_groundtrack`.
     ax : `~matplotlib.axes.Axes`, optional
         Polar axes to draw on. By default a new figure is made.
-    forceenv, radec_grid, sun, moon
+    forceenv, radec_grid, sun, moon, stars
         As for `plot_skytrack`.
     grid_refresh : `~astropy.units.Quantity` or None
-        Redraw the RA/Dec grid and the Sun and Moon, as the sky stands at
-        the frame's time, when they are more than this out of date. The sky
-        turns 15° an hour, so the default, 10 minutes, keeps them within
-        2.5°, whether a pass lasts minutes, in low Earth orbit, or hours, in
-        medium Earth orbit. None draws them once, for the middle of the
-        first pass, as `plot_skytrack` does.
+        Redraw the RA/Dec grid, the Sun and Moon and the stars, as the sky
+        stands at the frame's time, when they are more than this out of
+        date. The sky turns 15° an hour, so the default, 10 minutes, keeps
+        them within 2.5°, whether a pass lasts minutes, in low Earth orbit,
+        or hours, in medium Earth orbit. None draws them once, for the
+        middle of the first pass, as `plot_skytrack` does.
     pass_slowdown : float
         Run time this many times slower during the passes, so they get more
         frames; the clock says so. Default 1, no slowdown. A pass is a few
@@ -528,11 +533,10 @@ def animate_skytrack(
         seconds,
         station,
         forceenv,
-        radec_grid,
+        _background(radec_grid, sun, moon, stars),
         style.get("color"),
         style,
         grid_refresh,
-        _body_names(sun, moon),
     )
     intervals = (
         _all_passes(source, states, seconds, [station], forceenv)[station.name]
@@ -565,6 +569,7 @@ def animate_tracks(
     radec_grid=False,
     sun=False,
     moon=False,
+    stars=False,
     grid_refresh=10 * u.min,
     time_labels="elapsed",
     pass_slowdown=1,
@@ -594,7 +599,7 @@ def animate_tracks(
         As for `animate_groundtrack`.
     earth_model, cartopy, land, water
         As for `plot_groundtrack`.
-    forceenv, radec_grid, sun, moon
+    forceenv, radec_grid, sun, moon, stars
         As for `plot_skytrack`.
     grid_refresh : `~astropy.units.Quantity` or None
         As for `animate_skytrack`.
@@ -619,6 +624,7 @@ def animate_tracks(
         frames, duration, time_labels, pass_slowdown, skip_gaps, grid_refresh
     )
     stations = _check_stations(stations, at_least_one=True)
+    background = _background(radec_grid, sun, moon, stars)
     states = state_series(source)
     seconds = (states.time - states.time[0]).to_value(u.s)
 
@@ -659,11 +665,10 @@ def animate_tracks(
             seconds,
             station,
             forceenv,
-            radec_grid,
+            background,
             color,
             track_style,
             grid_refresh,
-            _body_names(sun, moon),
         )
         updates.append(update)
 

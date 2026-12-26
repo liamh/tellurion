@@ -292,6 +292,29 @@ They are Orekit's Sun and Moon, from its planetary ephemeris, seen from the
 station as the satellite is, so the Moon's parallax, up to about 1°, is
 included. A marker is the body's center, not drawn to scale.
 
+.. _plot-sky-stars:
+
+The stars
+---------
+
+``stars=True`` draws the stars above the horizon at the grid's time, as
+dots sized by brightness, with names for those brighter than magnitude 1.
+It draws stars to magnitude 3, about 170 in the whole sky; a number, such as
+``stars=4``, sets the faintest magnitude instead, up to 4. Just before
+midnight in Hawaii in January, Orion is near the meridian, Sirius is in the
+south-southeast and Canopus is low in the south:
+
+.. jupyter-execute::
+
+    ax = tplot.plot_skytrack(result, kokee, stars=True, moon=True)
+
+The stars are those of the Yale Bright Star Catalogue (Hoffleit and Warren,
+1991) brighter than magnitude 4, bundled with Tellurion, with names from the
+IAU Catalog of Star Names (IAU Working Group on Star Names, CC BY 4.0). Their
+J2000 positions are placed as fixed directions in the GCRF, as the grid's
+are, without proper motion: the fastest of them, Alpha Centauri, has moved
+about 1.6 minutes of arc since 2000, far less than a dot.
+
 Passes over time
 ================
 
@@ -363,7 +386,7 @@ declination lines turn with the sky: a grid more than ``grid_refresh`` out
 of date, 10 minutes by default, is redrawn for the frame's time, so it is
 never more than 2.5° off, whether a pass lasts minutes or, in medium Earth
 orbit, hours. The Sun and the Moon, with ``sun=True`` and ``moon=True``,
-move by the same rule.
+and the stars, with ``stars=True``, move by the same rule.
 
 The evening's states are taken from ``day`` rather than propagated from
 18.75 hours: a propagation's result begins with the initial state, at the

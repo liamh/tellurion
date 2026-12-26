@@ -1,5 +1,10 @@
 """Sky tracks: a satellite's passes over a ground station, on its sky."""
 
+import csv
+import importlib.resources
+from functools import lru_cache
+from numbers import Real
+
 import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
@@ -111,6 +116,21 @@ def _sky_axes(ax, station, minimum):
     return ax
 
 
+def _fixed_directions(station, time, forceenv, ra, dec):
+    """Azimuth and elevation (deg) at ``time`` of directions fixed in the GCRF."""
+    direction = np.column_stack(
+        [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
+    )
+    points = tell.pvtcart(
+        direction * _SKY_DISTANCE,
+        time + np.zeros(ra.size) * u.s,
+        frame=tell.FrameDescriptor("Earth", "GCRF"),
+    )
+    kwargs = {} if forceenv is None else {"forceenv": forceenv}
+    seen = tell.state_to_observation(points, station, **kwargs).obs
+    return seen["azim"].to_value(u.deg), seen["elev"].to_value(u.deg)
+
+
 def _radec_grid(ax, station, time, forceenv):
     """Draw lines of constant right ascension and declination at ``time``."""
     lines = [
@@ -123,18 +143,7 @@ def _radec_grid(ax, station, time, forceenv):
     ]
     ra = np.concatenate([line[0] for line in lines]) * u.deg
     dec = np.concatenate([line[1] for line in lines]) * u.deg
-    direction = np.column_stack(
-        [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
-    )
-    points = tell.pvtcart(
-        direction * _SKY_DISTANCE,
-        time + np.zeros(ra.size) * u.s,
-        frame=tell.FrameDescriptor("Earth", "GCRF"),
-    )
-    kwargs = {} if forceenv is None else {"forceenv": forceenv}
-    seen = tell.state_to_observation(points, station, **kwargs).obs
-    azimuth = seen["azim"].to_value(u.deg)
-    elevation = seen["elev"].to_value(u.deg)
+    azimuth, elevation = _fixed_directions(station, time, forceenv, ra, dec)
     start = 0
     for line_ra, _, label in lines:
         stop = start + line_ra.size
@@ -205,17 +214,102 @@ def _sky_bodies(ax, station, time, forceenv, names):
         )
 
 
-def _sky_background(ax, station, time, forceenv, radec_grid, bodies):
-    """Draw what turns with the sky at ``time``: the RA/Dec grid and bodies."""
-    if radec_grid:
+# The bundled star table goes to this magnitude, and stars=True draws stars
+# to STARS_DEFAULT; stars brighter than STAR_LABEL_LIMIT are named
+STARS_LIMIT = 4.0
+STARS_DEFAULT = 3.0
+STAR_LABEL_LIMIT = 1.0
+STAR_COLOR = "#3b3b4f"
+
+
+@lru_cache(maxsize=1)
+def _bright_stars():
+    """The bundled bright-star table: RA and Dec (deg), magnitude, name."""
+    table = importlib.resources.files("tellurion.plot") / "data" / "bright_stars.csv"
+    with table.open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    return (
+        np.array([float(row["ra"]) for row in rows]),
+        np.array([float(row["dec"]) for row in rows]),
+        np.array([float(row["vmag"]) for row in rows]),
+        np.array([row["name"] for row in rows]),
+    )
+
+
+def _star_limit(stars):
+    """The magnitude limit for ``stars=``, or None to draw no stars."""
+    if stars is False or stars is None:
+        return None
+    if stars is True:
+        return STARS_DEFAULT
+    if isinstance(stars, Real) and not isinstance(stars, bool):
+        if stars <= STARS_LIMIT:
+            return float(stars)
+        raise ValueError(
+            f"stars goes to magnitude {STARS_LIMIT:g}, the faintest in the"
+            f" bundled table, not {stars:g}"
+        )
+    raise TypeError(f"stars must be True, False or a magnitude, not {stars!r}")
+
+
+def _star_size(magnitude):
+    """A star's marker area in points², larger for brighter stars."""
+    return 1.6 * (4.6 - magnitude) ** 2
+
+
+def _sky_stars(ax, station, time, forceenv, limit):
+    """Draw the stars brighter than magnitude ``limit`` that are up at ``time``."""
+    ra, dec, magnitude, names = _bright_stars()
+    keep = magnitude <= limit
+    ra, dec, magnitude, names = ra[keep], dec[keep], magnitude[keep], names[keep]
+    azimuth, elevation = _fixed_directions(
+        station, time, forceenv, ra * u.deg, dec * u.deg
+    )
+    up = elevation >= 0
+    ax.scatter(
+        np.radians(azimuth[up]),
+        90 - elevation[up],
+        s=_star_size(magnitude[up]),
+        color=STAR_COLOR,
+        linewidths=0,
+        zorder=1.5,
+        gid="sky-stars",
+    )
+    for a, e, m, name in zip(
+        azimuth[up], elevation[up], magnitude[up], names[up], strict=True
+    ):
+        if name and m < STAR_LABEL_LIMIT:
+            ax.annotate(
+                name,
+                (np.radians(a), 90 - e),
+                xytext=(4, 3),
+                textcoords="offset points",
+                fontsize=6.5,
+                color=STAR_COLOR,
+                gid="sky-stars",
+            )
+
+
+def _sky_background(ax, station, time, forceenv, background):
+    """Draw what moves with the sky at ``time``, as `_background` describes."""
+    if background["stars"] is not None:
+        _sky_stars(ax, station, time, forceenv, background["stars"])
+    if background["radec_grid"]:
         _radec_grid(ax, station, time, forceenv)
-    if bodies:
-        _sky_bodies(ax, station, time, forceenv, bodies)
+    if background["bodies"]:
+        _sky_bodies(ax, station, time, forceenv, background["bodies"])
 
 
-def _body_names(sun, moon):
-    """The names of the bodies to draw, for `_sky_bodies`."""
-    return [name for name, wanted in (("Sun", sun), ("Moon", moon)) if wanted]
+def _background(radec_grid=False, sun=False, moon=False, stars=False):
+    """What to draw on the sky behind the track, or None for nothing."""
+    background = {
+        "radec_grid": bool(radec_grid),
+        "bodies": [name for name, wanted in (("Sun", sun), ("Moon", moon)) if wanted],
+        "stars": _star_limit(stars),
+    }
+    if background["radec_grid"] or background["bodies"] or background["stars"]:
+        return background
+    return None
 
 
 def plot_skytrack(
@@ -231,6 +325,7 @@ def plot_skytrack(
     radec_grid=False,
     sun=False,
     moon=False,
+    stars=False,
     grid_time=None,
     **style,
 ):
@@ -275,9 +370,14 @@ def plot_skytrack(
     sun, moon : bool
         Mark the Sun, as a gold disk, and the Moon, as a grey one, where
         they are at ``grid_time``, if above the horizon. Default False.
+    stars : bool or float
+        Draw the stars above the horizon at ``grid_time``, as dots sized by
+        brightness, with names for those brighter than magnitude 1. True
+        draws stars to magnitude 3, about 170 in the whole sky; a number is
+        the faintest magnitude to draw, up to 4. Default False.
     grid_time : `~astropy.time.Time`, optional
-        The time for the RA/Dec grid and the Sun and Moon, which move with
-        the sky. By default the middle of the first pass.
+        The time for the RA/Dec grid, the Sun and Moon and the stars, which
+        move with the sky. By default the middle of the first pass.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the passes, for example
         ``label`` or ``color``. A ``label`` labels the last pass only.
@@ -301,7 +401,10 @@ def plot_skytrack(
     with the track; it is not an apparent-place sky chart. The Sun and the
     Moon are Orekit's, from its planetary ephemeris, seen from the station
     in the same way, so the Moon's parallax, up to about 1°, is included.
-    A marker is the body's center; it isn't drawn to scale. A pass that rises
+    A marker is the body's center; it isn't drawn to scale. The stars are
+    from the Yale Bright Star Catalogue, with names from the IAU Catalog of
+    Star Names, placed by their J2000 positions as fixed directions in the
+    GCRF, like the grid, without proper motion. A pass that rises
     or sets between states begins or ends where the elevation crossing is
     interpolated, so sample often enough to follow a pass: every 30 s to a
     minute in low Earth orbit.
@@ -322,12 +425,12 @@ def plot_skytrack(
         )
 
     ax = _sky_axes(ax, station, minimum)
-    bodies = _body_names(sun, moon)
-    if radec_grid or bodies:
+    background = _background(radec_grid, sun, moon, stars)
+    if background is not None:
         if grid_time is None:
             first = passes[0][0]
             grid_time = states.time[0] + (first[0] + first[-1]) / 2 * u.s
-        _sky_background(ax, station, grid_time, forceenv, radec_grid, bodies)
+        _sky_background(ax, station, grid_time, forceenv, background)
 
     label = style.pop("label", None)
     shades = None

@@ -1488,3 +1488,88 @@ def test_animate_skytrack_moves_the_moon(day_of_passes):
     assert 20 <= moves <= 32
     # Climbing the eastern sky through the evening
     assert positions[-1][1] < positions[0][1]
+
+
+def _stars(ax):
+    """The star dots on a sky, one collection, and the names drawn."""
+    dots = [c for c in ax.collections if c.get_gid() == "sky-stars"]
+    names = [t.get_text() for t in ax.texts if t.get_gid() == "sky-stars"]
+    return dots, names
+
+
+def test_bright_star_table():
+    from tellurion.plot.skytrack import _bright_stars
+
+    ra, dec, magnitude, names = _bright_stars()
+    assert len(ra) == 517
+    assert np.all(magnitude <= 4.0)
+    assert np.all((ra >= 0) & (ra < 360)) and np.all(np.abs(dec) <= 90)
+    assert names[np.argmin(magnitude)] == "Sirius"
+    # Names with spaces are read whole
+    assert "Rigil Kentaurus" in names
+    # T CrB, a nova listed at its 1946 peak, is left out
+    assert "T CrB" not in names and np.sum(magnitude <= 2) == 49
+
+
+def test_plot_skytrack_stars(kokee_passes):
+    from astropy.coordinates import AltAz, EarthLocation, SkyCoord
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    from tellurion.plot.skytrack import _bright_stars
+
+    when = kokee_passes.pvt().time[0] + 10 * u.min
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, stars=True, grid_time=when)
+    (dots,), names = _stars(ax)
+    # A January midnight in Hawaii: Orion is up, and the brightest stars up
+    # are named
+    assert {"Sirius", "Betelgeuse", "Rigel", "Procyon", "Canopus"} <= set(names)
+    assert "Vega" not in names  # below the northern horizon
+    # The dots agree with Astropy's altitude and azimuth for the stars'
+    # ICRS directions, without refraction, to within aberration, about 20″
+    ra, dec, magnitude, _ = _bright_stars()
+    location = EarthLocation(lat=22.13 * u.deg, lon=-159.67 * u.deg, height=1170 * u.m)
+    t = Time(when.utc.isot, scale="utc")
+    with iers.conf.set_temp("auto_download", False):
+        seen = SkyCoord(ra * u.deg, dec * u.deg).transform_to(
+            AltAz(obstime=t, location=location, pressure=0)
+        )
+    expected = (magnitude <= 3) & (seen.alt.deg >= 0)
+    theta, r = dots.get_offsets().T
+    assert len(theta) == np.sum(expected)
+    np.testing.assert_allclose(90 - r, seen.alt.deg[expected], atol=0.02)
+    difference = (np.degrees(theta) - seen.az.deg[expected] + 180) % 360 - 180
+    # Azimuth is ill-defined near the zenith: compare across the sky
+    np.testing.assert_allclose(difference * np.cos(np.radians(90 - r)), 0, atol=0.02)
+    # Brighter stars are bigger
+    sizes = dots.get_sizes()
+    assert sizes[np.argmin(magnitude[expected])] == sizes.max()
+
+    # A magnitude limit draws fewer; the table goes to magnitude 4
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK, stars=2, grid_time=when)
+    (fewer,), _ = _stars(ax)
+    assert 0 < len(fewer.get_offsets()) < len(theta)
+    with pytest.raises(ValueError, match="magnitude 4"):
+        tplot.plot_skytrack(kokee_passes, KOKEE_PARK, stars=5)
+    with pytest.raises(TypeError, match="stars"):
+        tplot.plot_skytrack(kokee_passes, KOKEE_PARK, stars="bright")
+    ax = tplot.plot_skytrack(kokee_passes, KOKEE_PARK)
+    assert _stars(ax) == ([], [])
+
+
+def test_animate_skytrack_turns_the_stars(day_of_passes):
+    states = day_of_passes.pvt()
+    evening = states[states.time >= states.time[0] + 18.75 * u.hour]
+    anim = tplot.animate_skytrack(evening, KOKEE_PARK, frames=64, stars=True)
+    ax = anim._fig.axes[0]
+    anim._func(0)
+    (dots,), _ = _stars(ax)
+    first = np.array(dots.get_offsets())
+    for k in range(1, 64):
+        anim._func(k)
+        # One set of stars at a time, replaced when redrawn
+        assert len(_stars(ax)[0]) == 1
+    # The sky turns: five hours on, the stars have moved
+    (dots,), _ = _stars(ax)
+    last = np.array(dots.get_offsets())
+    assert first.shape != last.shape or not np.allclose(first, last)
