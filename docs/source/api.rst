@@ -4,7 +4,9 @@
 API Reference
 #############
 
-Tellurion is intended to be used from a single top-level import::
+Tellurion is intended to be used from a single top-level import:
+
+.. jupyter-execute::
 
    import tellurion as tell
 
