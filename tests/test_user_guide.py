@@ -3,7 +3,10 @@
 Each page in docs/source with ``.. jupyter-execute::`` blocks is run here as
 the docs build runs it: its blocks in order, in one namespace. A failure's
 traceback shows the page and line. Network access is blocked, so executed
-examples must run offline. Deselect the runs with ``-m "not user_guide"``.
+examples must run offline. Cartopy is hidden, so that ground tracks, drawn on
+Cartopy maps where it's installed (as in the docs build), are drawn on plain
+axes here rather than downloading coastlines. Deselect the runs with
+``-m "not user_guide"``.
 
 An example that can't run, because it needs the network or an account for
 example, is a ``.. code-block:: python`` directly after a comment that gives
@@ -12,6 +15,7 @@ example on the pages is executed.
 """
 
 import ast
+import importlib.util
 import re
 import socket
 import textwrap
@@ -187,9 +191,22 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
 
 
+@pytest.fixture
+def no_cartopy(monkeypatch):
+    """Make Cartopy look uninstalled to code that checks with find_spec."""
+    find_spec = importlib.util.find_spec
+
+    def without_cartopy(name, *args, **kwargs):
+        if name == "cartopy" or name.startswith("cartopy."):
+            return None
+        return find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib.util, "find_spec", without_cartopy)
+
+
 @pytest.mark.user_guide
 @pytest.mark.parametrize("page", PAGES, ids=[page.stem for page in PAGES])
-def test_user_guide_examples_run(page, no_network):
+def test_user_guide_examples_run(page, no_network, no_cartopy):
     namespace = {"__name__": "__main__"}
     for _line, code, options in executed_blocks(page):
         # The traceback names the page and its line

@@ -119,8 +119,7 @@ circle, dashed:
         tell.Station(tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m), "College Park"),
         tell.Station(tell.lla(22.13*u.deg, -159.67*u.deg, 1170*u.m), "Kokee Park"),
     ]
-    ax = tplot.plot_groundtrack(result, stations=stations, visibility=True,
-                                cartopy=False)
+    ax = tplot.plot_groundtrack(result, stations=stations, visibility=True)
 
 While the track is inside a station's circle, the satellite is above the
 station's ``minimum_elevation``, 10° by default, so each crossing is a pass.
@@ -162,8 +161,7 @@ the track's color, from light for the first to the full color for the last:
 
 .. jupyter-execute::
 
-    ax = tplot.plot_groundtrack(result, revolutions=True,
-                                time_ticks=30*u.min, cartopy=False)
+    ax = tplot.plot_groundtrack(result, revolutions=True, time_ticks=30*u.min)
 
 A revolution here is one orbital period, counted from the first state:
 
@@ -187,11 +185,12 @@ ellipsoid.
 Maps with Cartopy
 -----------------
 
-Without Cartopy, the track is drawn on plain longitude and latitude axes,
-as above. If `Cartopy <https://scitools.org.uk/cartopy/>`_ is installed,
-new ground-track axes are a Plate Carrée map with coastlines, unless
-``cartopy=False`` is given. Cartopy downloads the coastline data the first
-time it draws them. For another projection, pass Cartopy axes:
+If `Cartopy <https://scitools.org.uk/cartopy/>`_ is installed, new
+ground-track axes are a Plate Carrée map with coastlines, as on this page.
+Without it, or with ``cartopy=False``, the track is drawn on plain longitude
+and latitude axes with the same limits and labels. Cartopy downloads the
+coastline data the first time it draws them. For another projection, pass
+Cartopy axes:
 
 .. not run: needs Cartopy, which downloads coastline data the first time it draws them
 
