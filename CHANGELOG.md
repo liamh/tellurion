@@ -11,6 +11,8 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
 ### Added
 
 - Time along a ground track (#34). `plot_groundtrack` marks the last
@@ -699,7 +701,8 @@ that heading to the version and date and start a new empty
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/liamh/tellurion/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/liamh/tellurion/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/liamh/tellurion/compare/v0.1.0...v0.1.1
