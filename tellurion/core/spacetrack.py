@@ -17,8 +17,8 @@ import tellurion.astro.time as atime
 # OSCULATING:
 # sent_badpvt = tell.kepler(sentst.els, sentst.time).pvt() # This no longer works
 # A better choice would be to use Orekit to propagate/convert;
-# sentgen = tell.prepare(isssent['SENTINEL 3A'], 1*u.day)
-# tell.magdiff(sentgen['pvt0'].cartesian, sent_badpvt.cartesian)
+# sentpvt = tell.propagate(sentst, 0*u.s, output='pvt').final_state
+# tell.magdiff(sentpvt.cartesian, sent_badpvt.cartesian)
 
 
 def _spacetrack(module="spacetrack"):

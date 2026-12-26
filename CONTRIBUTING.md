@@ -33,6 +33,7 @@ ruff check tellurion tests
 ruff format --check tellurion tests
 pytest                       # everything, including the tutorials
 pytest -m "not tutorials"    # without the slow tutorial runs
+pytest tests/test_user_guide.py   # only the user guide's examples
 cd docs && python -m sphinx -M html source build -E   # the documentation
 ```
 
@@ -61,8 +62,29 @@ goes inside the `tellurion/` package.
 `demos/obsdemo.py` is the last of the old demos and stays until its
 tutorials are written (#92); don't add to `demos/`.
 
-User-guide examples are being made to run in the test suite (#123). Until
-then, check by hand that a new example runs.
+### User-guide examples
+
+Write a user-guide example as a `.. jupyter-execute::` block, so that it
+runs. The documentation build runs it and shows its output, and
+`tests/test_user_guide.py` runs it with the other tests. Both fail if it
+raises.
+
+- **One namespace per page:** a page's executed blocks run in order and
+  share their variables, so a block can use what an earlier one defined.
+  Define what the examples need in the first block, or in a short setup
+  block, rather than relying on names the page never defines.
+- **Offline:** the test blocks network access. An example that needs the
+  network, credentials or a file the repository doesn't have stays a plain
+  code block (`::` or `.. code-block:: python`); say in the text what it
+  needs.
+- **Quick:** keep each example to a few seconds. Use a short span, a few
+  samples or a smaller gravity field to show an option, rather than a run
+  that takes minutes.
+- **Errors on purpose:** an example that shows an error gets the `:raises:`
+  option, and the test then expects it to raise.
+
+Many pages still have plain code blocks from before this rule; they are
+being converted page by page (#123).
 
 ## Writing a tutorial
 

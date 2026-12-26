@@ -42,3 +42,9 @@ States from JPL Horizons and from CCSDS OEM files are covered in
    :caption: AstroPy integration
 
    astropy_extensions
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Plotting
+
+   plot

@@ -47,6 +47,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import tellurion as tell
+import tellurion.plot as tplot
 
 # %% [markdown]
 # ## Describe an orbit
@@ -126,23 +127,18 @@ result.ephemeris()[:5]
 # ## Plot it
 #
 # Where on the Earth is the spacecraft? Convert each state to latitude,
-# longitude and altitude, and plot the *ground track*, the path beneath it:
+# longitude and altitude. {py:mod}`tellurion.plot` plots the *ground track*,
+# the path beneath it, from the result; the altitude is plotted from the
+# converted states:
 
 # %%
 track = tell.earth_fixed_to_geodetic(states)
-longitude = track["longitude"].to_value(u.deg)
 latitude = track["latitude"].to_value(u.deg)
 altitude = track["altitude"].to(u.km)
 
-# Break the line where it wraps from 180° to -180°
-wrap = np.flatnonzero(np.abs(np.diff(longitude)) > 180) + 1
 fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7))
-for lon, lat in zip(np.split(longitude, wrap), np.split(latitude, wrap), strict=True):
-    top.plot(lon, lat, color="C0")
-top.plot(longitude[0], latitude[0], "o", color="C0")
-top.set(xlim=(-180, 180), ylim=(-90, 90), xlabel="Longitude (degrees)",
-        ylabel="Latitude (degrees)", title="Ground track, three orbits")
-top.grid(True, alpha=0.3)
+tplot.plot_groundtrack(result, ax=top)
+top.set_title("Ground track, three orbits")
 bottom.plot(times.to_value(u.hour), altitude)
 bottom.set(xlabel="Hours", ylabel="Altitude (km)")
 fig.tight_layout()

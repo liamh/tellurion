@@ -11,6 +11,82 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Added
+
+- Time along a ground track (#34). `plot_groundtrack` marks the last
+  state with a square, as well as the first with a circle, so the direction
+  of travel shows (`end_marker=False` turns it off). `time_ticks=10*u.min`
+  puts a dot on the track at that interval, labeled with the elapsed time,
+  or with the UTC time with `time_labels="absolute"`. `revolutions=True`
+  draws each orbital period, counted from the first state, in its own shade
+  of the track's color. The "Earth-fixed output and ground tracks" tutorial
+  uses it to show each orbit's westward shift.
+
+- `plot_groundtrack(..., visibility=True)` draws each station's visibility
+  circle: the satellite is above the station's minimum elevation while the
+  track is inside it. `tellurion.plot.visibility_circle` computes the
+  circle (#34).
+
+- A `maps` extra: `tellurion[plot]` plus Cartopy, so that
+  `plot_groundtrack` draws on maps with coastlines. The documentation is
+  built with it, so the tutorials' ground tracks are maps, and the `dev`
+  extra includes it (#34).
+
+- `tellurion.plot`, an optional plotting module, installed with the `plot`
+  extra (`pip install "tellurion[plot]"`), and a Plotting page in the user
+  guide (#32). `plot_elements` draws orbital elements over time, one panel
+  per element. `plot_groundtrack` draws a ground track, split at the ±180°
+  meridian, with ground stations, on a Cartopy map with coastlines if
+  Cartopy is installed. Both take a propagation result, a series of states
+  or an ephemeris table, accept `ax=`, and return the axes.
+  `import tellurion` doesn't import Matplotlib.
+
+- The Quickstart, "Earth-fixed output and ground tracks" and "Mean and
+  osculating elements" tutorials use `tellurion.plot` for their ground
+  tracks and element plots, in place of their own plotting code (#32).
+  `plot_groundtrack` sets up empty axes passed as `ax=` as a map.
+
+- `tests/test_user_guide.py` runs the user guide's executed examples with
+  the other tests, each page's blocks in order and offline, so a broken
+  example fails a test, not only the documentation build. The contributor
+  guide says how to write examples so that they run (#123).
+
+### Fixed
+
+- `elementval` and `tselements` give equinoctial or circular elements from
+  a Cartesian state when the names need them, as the user guide said they
+  did, instead of raising `KeyError`: for example
+  `tselements(ephem, ["sma", "ex", "ey", "hx", "hy", "ml"])`. Names from
+  more than one element type in one request raise `ValueError`; names the
+  types share (`sma`, `inc`, `raan`) give Keplerian values as before (#147).
+
+- Python no longer hangs at exit when Tellurion's first Orekit call ran in
+  a worker thread, for example in a thread pool or in Streamlit's
+  `AppTest`. The thread that starts the JVM is detached from Java right
+  away, and re-attaches as a daemon thread on its next Java call (#144).
+
+- Several user-guide examples that couldn't have run: the eclipse example
+  called `ephemeris()` on the transitions, which are already a table with
+  the default output (only a PVT has that method), the element workflow used
+  NumPy without importing it, and `tselements` was given equinoctial
+  element names, which it doesn't accept.
+
+### Changed
+
+- The release checklist, `RELEASE.md`, says to merge `develop` into
+  `production` with a merge commit, never a squash, and to fast-forward
+  `develop` to the release tag afterwards.
+- The user guide's propagation examples use one-step propagation, and run
+  when the docs are built, so they can't go stale (#23, #123). This covers
+  the Propagation page, the installation quickstart, the element workflow
+  and the Lambert example. Two-step propagation keeps its own section,
+  which says when it's still useful and why one-step is the better default.
+- The Propagation page no longer compares the propagators' speed. DSST's
+  speed claims, including a 2–10× speed-up over numerical integration, are
+  under review in #119.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
@@ -625,7 +701,8 @@ that heading to the version and date and start a new empty
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/liamh/tellurion/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/liamh/tellurion/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/liamh/tellurion/compare/v0.1.0...v0.1.1

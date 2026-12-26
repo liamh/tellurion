@@ -15,7 +15,9 @@ Basic Usage
 ===========
 
 Use top-level Tellurion imports and pass two :class:`tellurion.PositionT`
-objects with valid epochs::
+objects with valid epochs:
+
+.. jupyter-execute::
 
     import astropy.units as u
     import tellurion as tell
@@ -26,10 +28,11 @@ objects with valid epochs::
     )
 
     tof = 45.0 * u.minute
-    gen = tell.prepare(pvt0, tof, propagator="keplerian")
-    pvtf = tell.propagate(gen, [tof], output="pvt")[-1]
+    pvtf = tell.propagate(pvt0, tof, propagator="keplerian",
+                          output="pvt").final_state
 
     pvt1_lambert, pvt2_lambert = tell.lambert(pvt0.position, pvtf.position)
+    print(pvt1_lambert.velocity_vector - pvt0.velocity_vector)
 
 The function returns a two-row :class:`~tellurion.PositionVelocityT`, which
 unpacks into the transfer state at the initial epoch and the transfer state at

@@ -11,7 +11,7 @@
 
 ## Release (on `production`)
 
-- [ ] Merge the PR to `production`
+- [ ] Merge the PR to `production` with a **merge commit** ("Create a merge commit", or `gh pr merge N --merge`), not a squash or rebase. `production` must stay contained in `develop`: a squash leaves `production` with a commit `develop` lacks, and the next release PR then conflicts
 - [ ] Verify the merge commit is on `production`: `git log origin/production --oneline -1`
 - [ ] Create an annotated tag: `git tag -a vX.Y.Z -m "Release X.Y.Z"` (e.g., `v0.2.0`)
 - [ ] Push the tag: `git push origin vX.Y.Z`
@@ -21,6 +21,7 @@
 
 ## Post-Release (on `develop`)
 
+- [ ] Fast-forward `develop` to the release tag, so the tag is in its history: `git checkout develop && git merge --ff-only vX.Y.Z && git push origin develop`. This adds no commit, since the merge commit has the same files as `develop`. If `develop` has moved on, merge `production` into `develop` instead
 - [ ] Verify PyPI installation works: `pip install --upgrade tellurion`
 - [ ] Create a GitHub Release from the tag on GitHub (optional but recommended for visibility)
 - [ ] Announce the release if applicable

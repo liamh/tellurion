@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tellurion"
-version = "0.2.0"
+version = "0.2.1"
 description = "Astrodynamics and satellite navigation using Orekit and AstroPy"
 authors = [{name = "Liam Healy"}]
 readme = "README.md"
@@ -52,6 +52,17 @@ horizons = [
     "astroquery>=0.4.7",
 ]
 
+# Plots (tellurion.plot)
+plot = [
+    "matplotlib>=3.7",
+]
+
+# Plots, with ground tracks drawn on maps with coastlines
+maps = [
+    "tellurion[plot]",
+    "cartopy>=0.22",
+]
+
 # Documentation dependencies
 docs = [
     "sphinx>=7.0",
@@ -78,7 +89,7 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5,spacetrack]",
+    "tellurion[hdf5,spacetrack,maps]",
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells
@@ -114,6 +125,7 @@ markers = [
     "hdf5: tests requiring astropy-hdf5io (deselect with '-m not hdf5')",
     "propagation_fast: short propagation refactor and regression tests",
     "tutorials: run each published tutorial as a script (slow)",
+    "user_guide: run the user guide's executed examples",
 ]
 
 # Check, fix and format one file, or everything CI checks:

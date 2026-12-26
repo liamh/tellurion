@@ -1,5 +1,6 @@
 """Lazy Orekit/JVM initialization and symbol loading for tellurion.ork."""
 
+import threading
 from importlib import import_module, util as importlib_util
 from threading import Lock
 
@@ -67,9 +68,13 @@ def init_orekit():
                 "Restart your Python session after fixing the problem."
             ) from _INIT_ERROR
         try:
+            import jpype
             import orekit_jpype as orekit
 
+            starting = not jpype.isJVMStarted()
             orekit.initVM()
+            if starting and threading.current_thread() is not threading.main_thread():
+                _release_starting_thread()
             from java.io import File
             from org.orekit.data import DataContext, DirectoryCrawler
 
@@ -93,6 +98,20 @@ def init_orekit():
                 "Install/configure Java + orekit-jpype, then call "
                 "`tellurion.ork.init_orekit()`."
             ) from exc
+
+
+def _release_starting_thread():
+    """Detach the thread that started the JVM, so it can't block exit.
+
+    The thread that starts the JVM is attached to it as a non-daemon thread,
+    and Python's exit waits for every non-daemon Java thread. When that thread
+    is a worker thread (a web app's session thread, for example), the
+    interpreter then hangs at exit. Detached, the thread re-attaches on its
+    next Java call as a daemon thread, as other Python threads do.
+    """
+    import jpype
+
+    jpype.java.lang.Thread.detach()
 
 
 def ensure_orekit_initialized():
