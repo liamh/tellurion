@@ -65,6 +65,10 @@ that heading to the version and date and start a new empty
 - The Quickstart tutorial draws its ground track on a map when Cartopy is
   installed, as in the docs and in Colab, where its setup cell now installs
   `tellurion[maps]`; the altitude is plotted in its own figure.
+- In the documentation, the section navigation nests the current page's
+  headings under it, so a page's sections are in the sidebar where the page
+  is listed, instead of in a separate "On this page" list below the
+  navigation.
 - A new Cartopy map from `plot_groundtrack` fills land in a subtle tan and
   water in pale blue, with the new `land=` and `water=` keywords to change
   or leave out either (#32). The track on it is dark purple unless a
