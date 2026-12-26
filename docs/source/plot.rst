@@ -310,6 +310,39 @@ satellite climbs to about 82°, where the range is least, about 530 km, and
 the range rate passes through zero, from approaching at 6.5 km/s to receding
 at the same speed: the swing in Doppler shift a station tracks.
 
+Animating passes
+================
+
+:func:`~tellurion.plot.animate_tracks` plays the ground track and each
+station's sky together, on one clock: as the satellite crosses a station's
+circle on the map, it crosses that station's sky. Under each sky, a line
+gives the satellite's elevation and azimuth while it is in view, and the
+time to its next rise otherwise. Here are the last five and a quarter hours
+of the day above, when the satellite passes over both stations:
+
+.. jupyter-execute::
+
+    states = day.pvt()
+    evening = states[states.time >= states.time[0] + 18.75*u.hour]
+    anim = tplot.animate_tracks(evening, stations, frames=100,
+                                duration=15*u.s, pass_slowdown=10)
+    tplot.player(anim)
+
+A pass lasts only a few minutes, so with frames evenly spaced in time, a
+pass would get only a frame or two. ``pass_slowdown=10`` runs time ten times
+slower while any station can see the satellite: the passes, 26 of the 315
+minutes, get 47 of the 100 frames instead of about 8, and the clock says
+"slowed 10×" while they play.
+:func:`~tellurion.plot.animate_skytrack` animates one station's sky alone,
+and :func:`~tellurion.plot.animate_groundtrack` also takes
+``pass_slowdown``, for the passes over its ``stations``.
+
+The evening's states are taken from ``day`` rather than propagated from
+18.75 hours: a propagation's result begins with the initial state, at the
+epoch, and an animation would spend most of its frames on the hours between.
+To animate such a result, pass ``skip_gaps=1*u.hour``: gaps between states
+longer than that get no frames, and the clock jumps across them.
+
 API Reference
 =============
 
@@ -326,6 +359,10 @@ API Reference
 .. autofunction:: tellurion.plot.plot_observations
 
 .. autofunction:: tellurion.plot.animate_groundtrack
+
+.. autofunction:: tellurion.plot.animate_skytrack
+
+.. autofunction:: tellurion.plot.animate_tracks
 
 .. autofunction:: tellurion.plot.player
 
