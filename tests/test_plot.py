@@ -56,6 +56,24 @@ def test_import_tellurion_does_not_import_matplotlib():
     assert out.stdout.strip() == "False"
 
 
+def test_plotly_is_imported_only_for_3d():
+    # Neither import tellurion nor import tellurion.plot imports Plotly; and
+    # without it, plot_orbit3d says how to install it
+    code = (
+        "import sys, tellurion, tellurion.plot\n"
+        "print('plotly' in sys.modules)\n"
+        "sys.modules['plotly'] = None\n"
+        "try:\n    tellurion.plot.plot_orbit3d(None)\n"
+        "except ImportError as exc:\n    print(exc)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    first, hint = out.stdout.strip().splitlines()
+    assert first == "False"
+    assert 'pip install "tellurion[plot]"' in hint
+
+
 def test_missing_matplotlib_gives_install_hint():
     code = (
         "import sys; sys.modules['matplotlib'] = None\n"
@@ -1662,3 +1680,101 @@ def test_plot_groundtrack_cartopy_keyword_is_deprecated(leo_result):
         pytest.raises(TypeError, match="map= only"),
     ):
         tplot.plot_groundtrack(leo_result, map=True, cartopy=False)
+
+
+def _trace(fig, name):
+    (trace,) = [t for t in fig.data if t.name == name]
+    return trace
+
+
+def _xyz(trace):
+    return np.column_stack([trace.x, trace.y, trace.z]).astype(float)
+
+
+def test_plot_orbit3d_inertial(leo_result):
+    pytest.importorskip("plotly")
+    fig = tplot.plot_orbit3d(leo_result, coastlines=False, name="leo1")
+    assert [t.name for t in fig.data] == [
+        "Earth",
+        "Earth grid",
+        "leo1",
+        "leo1 start",
+        "leo1 end",
+    ]
+    # The orbit is the states in the GCRF, in kilometers
+    gcrf = tell.transform_state(leo_result.pvt(), tell.FrameDescriptor("Earth", "GCRF"))
+    np.testing.assert_allclose(
+        _xyz(_trace(fig, "leo1")), gcrf.position_vector.to_value(u.km), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        _xyz(_trace(fig, "leo1 end"))[0], gcrf.position_vector.to_value(u.km)[-1]
+    )
+    assert fig.layout.scene.aspectmode == "data"
+    assert fig.layout.scene.xaxis.title.text == "x, GCRF (km)"
+
+    # The Earth is turned as it stands at the first state: the prime
+    # meridian's equator crossing is at the Earth rotation angle from the
+    # GCRF's x axis, as Astropy computes it, to within the equinox and CIO
+    # offsets and polar motion, well under a tenth of a degree
+    from astropy.time import Time
+
+    # The grid is five parallels of 181 points, then twelve meridians of 91
+    # from 180° W, each followed by a gap; the seventh meridian is the
+    # prime meridian, and its middle point is on the equator
+    grid = _xyz(_trace(fig, "Earth grid"))
+    prime = grid[5 * 182 + 6 * 92 + 45]
+    assert np.linalg.norm(prime) == pytest.approx(6378.1366 * 1.002, rel=1e-6)
+    t0 = Time(leo_result.pvt().time[0].utc.isot, scale="utc")
+    era = t0.earth_rotation_angle("tio").deg
+    angle = np.degrees(np.arctan2(prime[1], prime[0]))
+    assert abs((angle - era + 180) % 360 - 180) < 0.1
+
+
+def test_plot_orbit3d_earth_fixed_and_combined(leo_result):
+    pytest.importorskip("plotly")
+    fig = tplot.plot_orbit3d(leo_result, frame="earth-fixed", coastlines=False)
+    itrf = tell.transform_state(
+        leo_result.pvt(),
+        tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED),
+    )
+    np.testing.assert_allclose(
+        _xyz(_trace(fig, "orbit")), itrf.position_vector.to_value(u.km), atol=1e-6
+    )
+    assert fig.layout.scene.xaxis.title.text == "x, ITRF (km)"
+    # Earth-fixed, the grid isn't turned: the prime meridian is on +x
+    grid = _xyz(_trace(fig, "Earth grid"))
+    assert np.nanmax(grid[:, 0]) == pytest.approx(6378.1366 * 1.002, rel=1e-6)
+    assert _trace(fig, "orbit").line.color == "#1f77b4"
+
+    # A second orbit joins the figure, in its own color, under one Earth
+    states = leo_result.pvt()
+    later = states[states.time >= states.time[0] + 1 * u.hour]
+    same = tplot.plot_orbit3d(
+        later, fig=fig, frame="earth-fixed", name="later", end_marker=False
+    )
+    assert same is fig
+    assert [t.name for t in fig.data].count("Earth") == 1
+    assert _trace(fig, "later").line.color != _trace(fig, "orbit").line.color
+    assert "later end" not in [t.name for t in fig.data]
+
+
+def test_plot_orbit3d_options(leo_result):
+    pytest.importorskip("plotly")
+    fig = tplot.plot_orbit3d(
+        leo_result, earth=False, start_marker=False, end_marker=False
+    )
+    assert [t.name for t in fig.data] == ["orbit"]
+    with pytest.raises(ValueError, match="earth-fixed"):
+        tplot.plot_orbit3d(leo_result, frame="ITRF")
+
+
+def test_plot_orbit3d_coastlines(leo_result):
+    pytest.importorskip("plotly")
+    pytest.importorskip("cartopy")
+    fig = tplot.plot_orbit3d(leo_result, frame="earth-fixed", coastlines=True)
+    coast = _xyz(_trace(fig, "coastlines"))
+    shown = coast[np.all(np.isfinite(coast), axis=1)]
+    # On the Earth's surface, between the polar and equatorial radii
+    radius = np.linalg.norm(shown, axis=1) / 1.002
+    assert np.all((radius > 6356.7) & (radius < 6378.2))
+    assert len(shown) > 1000

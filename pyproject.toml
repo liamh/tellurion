@@ -55,6 +55,7 @@ horizons = [
 # Plots (tellurion.plot)
 plot = [
     "matplotlib>=3.7",
+    "plotly>=5.0",
 ]
 
 # Plots, with ground tracks drawn on maps with coastlines
