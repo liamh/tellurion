@@ -73,6 +73,22 @@ def sfdict(sfvbl):
 kepeltma_names = ["ecc", "sma", "inc", "argper", "raan", "ma"]
 kepeltta_names = ["ecc", "sma", "inc", "argper", "raan", "ta"]
 timeelements = ["ta", "ma"]
+_KEP_ORDER = [
+    "sma",
+    "ecc",
+    "inc",
+    "argper",
+    "raan",
+    "ma",
+    "ta",
+    "radper",
+    "radapo",
+    "altper",
+    "altapo",
+    "memo",
+    "period",
+]
+"""Field order of Keplerian element sets, whatever the input order."""
 
 
 class ElementSetT:
@@ -307,6 +323,18 @@ def _plane(given, mu, radius):
     return out
 
 
+def _fixed_order(values, order):
+    """Return ``values`` with its fields in the fixed ``order``.
+
+    Names not in ``order`` come last, in their given order.
+    """
+    rank = {name: index for index, name in enumerate(order)}
+    return {
+        name: values[name]
+        for name in sorted(values, key=lambda name: rank.get(name, len(rank)))
+    }
+
+
 def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup):
     """Check and normalize the elements given to `kepler`, `equinoctial` or
     `circular`.
@@ -401,6 +429,9 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
     arrays, broadcast together, with one value per time when ``time`` is a
     series. ``raan``, ``argper`` and the anomaly are returned in
     [0°, 360°); ``inc`` is not wrapped.
+
+    The fields are always in the order ``sma, ecc, inc, argper, raan``, then
+    ``ma`` or ``ta``, then the derived quantities, whatever the input order.
     """
     oes, isscalar = _element_values(
         oes,
@@ -441,6 +472,7 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
         )
         for name in plane_names[2:]
     }
+    values = _fixed_order(values, _KEP_ORDER)
     kepsq = quant.make_quantity(
         values, {name: _keppt[name] for name in values}, isscalar, unitlookup
     )
@@ -470,12 +502,16 @@ def iskepels(obj, est=True):
 equeltma_names = ["sma", "ex", "ey", "hx", "hy", "ml"]  # mean longitude
 equeltta_names = ["sma", "ex", "ey", "hx", "hy", "tl"]  # true longitude
 equtimeelements = ["ml", "tl"]
+_EQU_ORDER = ["sma", "ex", "ey", "hx", "hy", "ml", "tl"]
+"""Field order of equinoctial element sets, whatever the input order."""
 
 # --- Circular elements ---
 # a, ex=e·cos(αω), ey=e·sin(αω), i, Ω, u (latitude argument)
 circeltma_names = ["sma", "cex", "cey", "inc", "raan", "mla"]  # mean latitude arg
 circeltta_names = ["sma", "cex", "cey", "inc", "raan", "tla"]  # true latitude arg
 circtimeelements = ["mla", "tla"]
+_CIRC_ORDER = ["sma", "cex", "cey", "inc", "raan", "mla", "tla"]
+"""Field order of circular element sets, whatever the input order."""
 
 _equpt = {
     "sma": "length",
@@ -511,7 +547,8 @@ def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
 
     All of sma, ex, ey, hx and hy, and exactly one of ml and tl, are
     required; values are checked as for `kepler`. The longitude is returned
-    in [0°, 360°).
+    in [0°, 360°). The fields are always in the order ``sma, ex, ey, hx, hy``,
+    then ``ml`` or ``tl``, whatever the input order.
     """
     oes, isscalar = _element_values(
         oes,
@@ -522,6 +559,7 @@ def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
         "equinoctial",
         unitlookup,
     )
+    oes = _fixed_order(oes, _EQU_ORDER)
     eqsq = quant.make_quantity(
         oes, {name: _equpt[name] for name in oes}, isscalar, unitlookup
     )
@@ -555,7 +593,9 @@ def circular(oes, time=None, unitlookup=tunits.prefunits):
 
     All of sma, cex, cey, inc and raan, and exactly one of mla and tla, are
     required; values are checked as for `kepler`. ``raan`` and the latitude
-    argument are returned in [0°, 360°); ``inc`` is not wrapped.
+    argument are returned in [0°, 360°); ``inc`` is not wrapped. The fields
+    are always in the order ``sma, cex, cey, inc, raan``, then ``mla`` or
+    ``tla``, whatever the input order.
     """
     oes, isscalar = _element_values(
         oes,
@@ -566,6 +606,7 @@ def circular(oes, time=None, unitlookup=tunits.prefunits):
         "circular",
         unitlookup,
     )
+    oes = _fixed_order(oes, _CIRC_ORDER)
     csq = quant.make_quantity(
         oes, {name: _circpt[name] for name in oes}, isscalar, unitlookup
     )

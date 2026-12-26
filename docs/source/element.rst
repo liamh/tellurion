@@ -157,6 +157,17 @@ Fields of the structured Quantity are accessed by name:
     print(kep.elements['ecc'])
     print(kep.elements['inc'])
 
+The fields of an element set are always in a fixed order, whatever order the
+input dictionary used, so the same orbit gives the same structure:
+
+- Keplerian (`kepler`): ``sma, ecc, inc, argper, raan``, then ``ma`` or ``ta``,
+  then the derived quantities ``radper, radapo, altper, altapo, memo, period``.
+- Equinoctial (`equinoctial`): ``sma, ex, ey, hx, hy``, then ``ml`` or ``tl``.
+- Circular (`circular`): ``sma, cex, cey, inc, raan``, then ``mla`` or ``tla``.
+
+Element sets converted from a state (``pvt.kepler()``, ``pvt.equinoctial()``
+and ``pvt.circular()``) use the same orders.
+
 Unpacking
 ---------
 

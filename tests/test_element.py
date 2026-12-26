@@ -240,6 +240,61 @@ def test_kepler_vector_elements():
     np.testing.assert_allclose(kep.elements["ecc"], [0.60573583, 0], atol=1e-8)
 
 
+def test_element_field_order_is_fixed():
+    """Field order does not depend on the input dict, and equal orbits compare equal."""
+    kep = {
+        "sma": 8000 * u.km,
+        "ecc": 0.1 * u.dimensionless_unscaled,
+        "inc": 28.5 * u.deg,
+        "argper": 10 * u.deg,
+        "raan": 20 * u.deg,
+        "ma": 30 * u.deg,
+    }
+    kep_order = ("sma", "ecc", "inc", "argper", "raan", "ma")
+    kep_std = tell.kepler(kep)
+    kep_rev = tell.kepler(dict(reversed(list(kep.items()))))
+    assert kep_std.dtype.names[: len(kep_order)] == kep_order
+    assert kep_rev.dtype == kep_std.dtype
+    assert kep_rev == kep_std
+    np.testing.assert_array_equal(
+        tell.quantity_to_array(kep_rev), tell.quantity_to_array(kep_std)
+    )
+
+    eq = {
+        "sma": 8000 * u.km,
+        "ex": 0.05,
+        "ey": 0.01,
+        "hx": 0.02,
+        "hy": 0.03,
+        "ml": 40 * u.deg,
+    }
+    eq_order = ("sma", "ex", "ey", "hx", "hy", "ml")
+    eq_std = tell.equinoctial(eq)
+    eq_rev = tell.equinoctial(dict(reversed(list(eq.items()))))
+    assert eq_std.dtype.names == eq_order
+    assert eq_rev.dtype == eq_std.dtype
+    np.testing.assert_array_equal(
+        tell.quantity_to_array(eq_rev), tell.quantity_to_array(eq_std)
+    )
+
+    circ = {
+        "sma": 8000 * u.km,
+        "cex": 0.05,
+        "cey": 0.01,
+        "inc": 28.5 * u.deg,
+        "raan": 20 * u.deg,
+        "mla": 40 * u.deg,
+    }
+    circ_order = ("sma", "cex", "cey", "inc", "raan", "mla")
+    circ_std = tell.circular(circ)
+    circ_rev = tell.circular(dict(reversed(list(circ.items()))))
+    assert circ_std.dtype.names == circ_order
+    assert circ_rev.dtype == circ_std.dtype
+    np.testing.assert_array_equal(
+        tell.quantity_to_array(circ_rev), tell.quantity_to_array(circ_std)
+    )
+
+
 def test_kepler_hyperbolic():
     kep = tell.kepler(
         {
