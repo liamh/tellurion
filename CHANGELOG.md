@@ -51,6 +51,9 @@ that heading to the version and date and start a new empty
   passes so they get more frames, and the clock says so, and `skip_gaps=`,
   which gives no frames to long gaps between states, such as the one after
   a result's initial state.
+  With `radec_grid=True`, the animated skies' RA/Dec grid turns with the
+  sky: it is redrawn when more than `grid_refresh` (default 10 minutes) out
+  of date.
 - A `slow` test marker, for tests over about 5 s: the long DSST
   propagations, the tutorial runs, and the user guide's Plotting and
   Propagation pages. `pytest -m "not slow"` is a quick check, about 90 s

@@ -337,6 +337,12 @@ minutes, get 47 of the 100 frames instead of about 8, and the clock says
 and :func:`~tellurion.plot.animate_groundtrack` also takes
 ``pass_slowdown``, for the passes over its ``stations``.
 
+With ``radec_grid=True``, the animated skies' right ascension and
+declination lines turn with the sky: a grid more than ``grid_refresh`` out
+of date, 10 minutes by default, is redrawn for the frame's time, so it is
+never more than 2.5° off, whether a pass lasts minutes or, in medium Earth
+orbit, hours.
+
 The evening's states are taken from ``day`` rather than propagated from
 18.75 hours: a propagation's result begins with the initial state, at the
 epoch, and an animation would spend most of its frames on the hours between.
