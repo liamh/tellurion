@@ -86,6 +86,8 @@ models matter, use newer data: download it into a directory of your own,
 and point ``TELLURION_OREKIT_DATA`` at it before Tellurion first uses
 Orekit:
 
+.. not run: downloads the Orekit data, which needs network access
+
 .. code-block:: python
 
    from pathlib import Path
@@ -260,12 +262,14 @@ To install Tellurion with HDF5 support from PyPI:
 Once installed, HDF5 serialization is enabled automatically when you import
 Tellurion — no extra import is needed in your code:
 
+.. not run: writes a file in the current directory; the HDF5 Serialization page runs the same steps
+
 .. code-block:: python
 
    import tellurion as tell
    from fsc.hdf5_io import save, load
 
-   pvt = tell.pvtcart(state, time)
+   pvt = tell.pvt(tell.sample_orbit("leo1"))
    save(pvt, 'orbit.hdf5')
 
    loaded = load('orbit.hdf5')
@@ -283,7 +287,7 @@ Verifying Your Installation
 
 To verify the installation worked:
 
-.. code-block:: python
+.. jupyter-execute::
 
    import tellurion
    print(tellurion.__version__)
@@ -329,7 +333,7 @@ Tellurion now initializes Java/Orekit lazily:
   object, e.g. ``some_pvt.kepler()`` or ``some_est.pvt()``)
 * you can also initialize explicitly:
 
-.. code-block:: python
+.. jupyter-execute::
 
    import tellurion as tell
    tell.init_orekit()
@@ -342,7 +346,7 @@ Tellurion now initializes Java/Orekit lazily:
 
 To verify HDF5 support is available:
 
-.. code-block:: python
+.. jupyter-execute::
 
    import tellurion as tell
    _ = tell.posvel_hdf5

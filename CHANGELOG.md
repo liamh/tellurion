@@ -32,6 +32,13 @@ that heading to the version and date and start a new empty
   when the docs are built and in the test suite, so the page shows real
   output (#123). The error examples are checked to raise. The random
   examples use a seeded generator, so their output is repeatable.
+- The Propagation and Installation pages' examples are executed blocks too,
+  except those that need the network or a Space-Track account, so every
+  user-guide page that can run its examples does (#123).
+- A test fails on any Python example in the user guide that isn't executed,
+  unless a `.. not run: <reason>` comment before it says why (#123). The
+  examples that need the network, a Space-Track account or Cartopy's
+  downloads carry one. CONTRIBUTING describes the marker.
 
 ### Fixed
 
@@ -55,6 +62,10 @@ that heading to the version and date and start a new empty
   had changed. The "traditional" construction it compares with
   `make_quantity` built a one-row array, not the scalar `make_quantity`
   gives (#123).
+- The Propagation page's parameter Jacobian example read a Jacobian from a
+  prepared propagation without drag-parameter partials, so it raised
+  `KeyError`; it now prepares one with the drag area selected. The
+  Installation page's HDF5 example used undefined names (#123).
 
 ## [0.2.1] - 2026-12-25
 

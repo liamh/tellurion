@@ -184,7 +184,11 @@ center and reference plane. Horizons vector epochs are TDB; ``start_time`` and `
 anything :func:`tellurion.abstime` does and are sent as ISO 8601 TDB, and the
 returned times display in ISO 8601. Epochs are read from Horizons' calendar
 dates (printed to 0.1 ms), so regular steps come out exact. This needs
-network access, so it isn't run here::
+network access, so it isn't run here:
+
+.. not run: queries JPL Horizons, which needs network access
+
+.. code-block:: python
 
     pvt = tell.horizons(
         target_id="-1024",

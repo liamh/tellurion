@@ -15,7 +15,11 @@ space-track.org account
 <https://www.space-track.org/auth/createAccount>`_ if you do not
 already have one. The first call prompts for your username and
 password; to avoid that, define ``stclient`` in your Python startup
-file::
+file:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     import spacetrack
     stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
@@ -37,6 +41,8 @@ whose values are :class:`~tellurion.MeanElementSetT`.
 Latest element set by NORAD ID
 ==============================
 
+.. not run: needs a Space-Track account
+
 .. code-block:: python
 
     import tellurion as tell
@@ -55,6 +61,8 @@ days.
 Element sets over a time range
 ==============================
 
+.. not run: needs a Space-Track account
+
 .. code-block:: python
 
     hist = tell.spacetrack_history(25544, "2026-10-01", "2026-10-07")
@@ -68,7 +76,11 @@ Element sets over a time range
 accepts. Objects with no data in the range are absent from the result.
 
 To keep only objects still in orbit now, use ``in_orbit=True``. This
-first looks up the IDs in ``satcat`` and drops those with a decay date::
+first looks up the IDs in ``satcat`` and drops those with a decay date:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     hist = tell.spacetrack_history([25544, 41335], "2026-10-01",
                                    "2026-10-07", in_orbit=True)
@@ -85,6 +97,8 @@ Comparison, range and pattern values are written with
 Find satellites by name
 -----------------------
 
+.. not run: needs a Space-Track account
+
 .. code-block:: python
 
     import spacetrack.operators as op
@@ -97,7 +111,11 @@ Select by orbit shape
 ---------------------
 
 Highly elliptical orbits, perigee altitude below 500 km and apogee
-altitude above 35000 km::
+altitude above 35000 km:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     sats = tell.spacetrack_query(
         periapsis=op.less_than(500),
@@ -111,7 +129,9 @@ altitude above 35000 km::
 Select by inclination range
 ---------------------------
 
-::
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     polar = tell.spacetrack_query(inclination=op.inclusive_range(97, 99),
                                   limit=50)
@@ -120,12 +140,20 @@ Other request classes
 ---------------------
 
 For classes other than ``gp`` and ``gp_history`` the result is the list
-of raw record dictionaries::
+of raw record dictionaries:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     cat = tell.spacetrack_query("satcat", norad_cat_id=25544, current="Y")
     cat[0]["LAUNCH"]
 
-The ``gp_history`` class can also be queried directly::
+The ``gp_history`` class can also be queried directly:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     h = tell.spacetrack_query("gp_history", norad_cat_id=25544,
                               epoch=op.inclusive_range("2026-10-01",
@@ -140,7 +168,11 @@ The ``gp`` class holds every object that has not been marked decayed.
 That includes lost and deep-space objects whose last element set is
 decades old; for example Giotto (NORAD 15875) has a 1985 epoch.
 ``spacetrack_query`` therefore restricts ``gp`` queries to epochs
-within the last ``recent`` days, **30 by default**::
+within the last ``recent`` days, **30 by default**:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     tell.spacetrack_query(periapsis=op.less_than(500))             # last 30 days
     tell.spacetrack_query(periapsis=op.less_than(500), recent=7)   # last 7 days
@@ -185,7 +217,11 @@ fields as space-track gives them (``MEAN_MOTION_DOT`` and
 a sixth of the second, n̈/6, not the derivatives themselves. Like ``B``
 (B* converted to m²/kg), they matter only to SGP4.
 
-A series supports ``len()``, indexing and iteration, like a numpy array::
+A series supports ``len()``, indexing and iteration, like a numpy array:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     iss[-1]                 # newest element set, a single set
     iss[:3]                 # first three, a series

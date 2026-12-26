@@ -25,7 +25,9 @@ Getting Started
 One-Step Direct Propagation
 ---------------------------
 
-Pass an initial state and requested times to :func:`tellurion.propagate`::
+Pass an initial state and requested times to :func:`tellurion.propagate`:
+
+.. jupyter-execute::
 
     import astropy.units as u
     import tellurion as tell
@@ -82,7 +84,9 @@ The output frame is available as ``result.frame``. An ephemeris table records
 it too, in ``table.meta["frame"]``, and states taken from the table with
 ``.pvt()`` are tagged with it.
 
-For example, select DSST or Brouwer-Lyddane with an explicit state type::
+For example, select DSST or Brouwer-Lyddane with an explicit state type:
+
+.. jupyter-execute::
 
     dsst = tell.propagate(initial, [5, 10]*u.min, propagator='dsst',
                           forceenv=tell.setgravity(2, 0), state_type='osculating',
@@ -93,7 +97,11 @@ For example, select DSST or Brouwer-Lyddane with an explicit state type::
     mean_state = bl.trajectory.at(7*u.min).states
 
 For SGP4, supply a scalar ``MeanElementSetT`` obtained from
-:func:`~tellurion.spacetrack_latest`; ``propagator='auto'`` selects SGP4::
+:func:`~tellurion.spacetrack_latest`; ``propagator='auto'`` selects SGP4:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     iss = tell.spacetrack_latest(25544, stclient=stclient)[25544]
     sgp4 = tell.propagate(iss, [5, 10]*u.min, mode='ephemeris', output='pvt')
@@ -130,7 +138,9 @@ One-Step Callback Propagation
 -----------------------------
 
 Use ``mode='callback'`` to process each reached sample without accumulating
-the state and derivative series in the result::
+the state and derivative series in the result:
+
+.. jupyter-execute::
 
     def consume(state, derivatives):
         print(state.time, state.position_vector)
@@ -179,7 +189,9 @@ One-Step Ephemeris Propagation
 
 Use ``mode='ephemeris'`` to generate a reusable bounded trajectory. The result
 includes the reached requested samples, as in direct mode, and a
-``result.trajectory`` that can be queried later::
+``result.trajectory`` that can be queried later:
+
+.. jupyter-execute::
 
     events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
@@ -237,7 +249,9 @@ sampled matrix is relative to the initial epoch, not the previous sample.
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
 matrices for Keplerian, numerical, Brouwer-Lyddane, or multibody propagation.
 To request a drag-parameter Jacobian in a numerical run, select the parameter
-in :func:`~tellurion.dragforce`::
+in :func:`~tellurion.dragforce`:
+
+.. jupyter-execute::
 
     forceenv = tell.dragforce(tell.setgravity(2, 0), 'hp',
                              dragcoef=[1.0, True], dragarea=1.0)
@@ -574,7 +588,9 @@ and compare with the initial state; a fully converged mean orbit reproduces
 it. In tests on low Earth orbits, the default tolerance of 1e-5 left
 position differences of 15 to 50 m (up to 100 m with damping 0.25), 1e-8
 a few centimeters, and 1e-10 under a millimeter, with no noticeable change
-in run time::
+in run time:
+
+.. jupyter-execute::
 
     check = tell.propagate(initstate, 0*u.s, propagator='brouwer-lyddane',
                            forceenv=tell.setgravity(5, 0),
@@ -693,7 +709,9 @@ differ: it includes the initial state, even for scalar time requests. See
 read by :func:`~tellurion.abstime` relative to the initial epoch, like the
 times given to :func:`~tellurion.propagate`: a duration (negative to
 propagate backward), including a number of seconds or a string such as
-``'1d 2hr'``, or an absolute time::
+``'1d 2hr'``, or an absolute time:
+
+.. jupyter-execute::
 
     gen = tell.prepare(initstate, 6*u.hour)
     gen = tell.prepare(initstate, '2025-01-01T06:00:00')
@@ -752,10 +770,17 @@ altitude stop:
 If drag-parameter partial derivatives are enabled in the force model, the
 final parameter Jacobian is also stored, with one column per selected
 parameter, named ``'drag coefficient'`` or ``'drag area'``. Area derivatives
-are per m²::
+are per m²:
 
+.. jupyter-execute::
+
+    drag = tell.dragforce(tell.setgravity(2, 0), 'hp',
+                          dragcoef=2.2, dragarea=[1.0, True])
+    gen = tell.prepare(initstate, 6*u.hour, events=events, forceenv=drag,
+                       propagator='numerical')
     pjac = gen['final']['parameters jacobian']
-    names = gen['final']['parameter names']  # e.g. ('drag area',)
+    names = gen['final']['parameter names']
+    print(names, pjac.shape)
 
 Only the numerical propagator provides drag-parameter derivatives, and the
 DSST and SGP4 propagators provide no derivatives; requesting them raises
@@ -982,7 +1007,9 @@ Force Environments
 it does not configure integration controls, events or output frames.
 :func:`tellurion.setgravity`, :func:`tellurion.kepleranalytic` and
 :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
-objects. A configuration can also be constructed directly::
+objects. A configuration can also be constructed directly:
+
+.. jupyter-execute::
 
     env = tell.ForceEnvironment(
         gravity_degree=20, gravity_order=20, mass=1000*u.kg,
@@ -1067,7 +1094,9 @@ The name is given in two places:
 
 The two default to the same model. If you choose a non-default model for
 propagation, pass the environment's value to the conversion functions too, so
-that a ground track's altitude agrees with the altitude events::
+that a ground track's altitude agrees with the altitude events:
+
+.. jupyter-execute::
 
     env = tell.setgravity(2, 0, earth_model="wgs84")
     result = tell.propagate(initial, times, forceenv=env, output="pvt")
@@ -1082,7 +1111,9 @@ point-mass force model. An Astropy ``EarthLocation`` used as a station keeps
 its Cartesian position whatever the Earth model, because Astropy has already
 converted it with its own ellipsoid (WGS84 unless another was given); see
 :ref:`astropy-sites` for a caveat about heights from ``EarthLocation.of_site``. For
-example, both of these use WGS84 for all Earth geometry::
+example, both of these use WGS84 for all Earth geometry:
+
+.. jupyter-execute::
 
     earth_env = tell.setgravity(2, 0, earth_model="wgs84")
     multibody_env = tell.ForceEnvironment(
@@ -1461,7 +1492,9 @@ Propagators produce states in an inertial frame (``result.frame``, for
 example Earth/EME2000). To express a satellite in Earth-centered,
 Earth-fixed coordinates, transform the states to the
 :ref:`Earth-fixed ITRF frame <earth-fixed-frame>`. Each state is rotated at
-its own epoch::
+its own epoch:
+
+.. jupyter-execute::
 
     itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     result = tell.propagate(initial, np.linspace(0, 90, 31)*u.min,
@@ -1479,7 +1512,9 @@ Geodetic latitude, longitude and altitude of the sub-satellite point
 (the ground track) come from :func:`~tellurion.earth_fixed_to_geodetic`;
 see :ref:`geodetic-coordinates`. It accepts the propagated states directly,
 transforming them to ITRF at each epoch, so the explicit transform above is
-only needed when you want the Earth-fixed Cartesian state itself::
+only needed when you want the Earth-fixed Cartesian state itself:
+
+.. jupyter-execute::
 
     track = tell.earth_fixed_to_geodetic(result.pvt())
     print(track["latitude"], track["longitude"], track["altitude"])
@@ -1496,7 +1531,9 @@ the IERS 2010 ellipsoid unless ``earth_model`` is given. If the propagation
 used a non-default :ref:`Earth model <earth-model>`, pass
 ``earth_model=env.earth_model`` so the ground track matches the altitude
 events. To keep the ground track with an ephemeris
-table::
+table:
+
+.. jupyter-execute::
 
     table = result.ephemeris()
     table["lla"] = track
@@ -1724,7 +1761,9 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity:
                          forceenv=env, frame=eci, output="pvt")
     out.ephemeris().pprint_all(max_width=-1)
 
-The same environment supports the other one-step modes::
+The same environment supports the other one-step modes:
+
+.. jupyter-execute::
 
     result = tell.propagate(init, [1, 6]*u.day, forceenv=env,
                             mode="ephemeris", frame=eci, output="pvt")
@@ -1766,7 +1805,9 @@ Multibody events
 
 Events are independent of the selected point-mass bodies: for example, an
 Earth eclipse detector can be requested even if Earth is not a force source.
-Use the existing Earth-event options, supplying only those needed::
+Use the existing Earth-event options, supplying only those needed:
+
+.. jupyter-execute::
 
     from astropy.coordinates import EarthLocation
 
@@ -1806,7 +1847,9 @@ other eclipse or observer bodies is not yet supported.
 Multibody state-transition matrices
 -----------------------------------
 
-Request an STM with ``events={"stm": True}``::
+Request an STM with ``events={"stm": True}``:
+
+.. jupyter-execute::
 
     result = tell.propagate(init, [1, 3, 6]*u.day, forceenv=env,
                             events={"stm": True}, mode="ephemeris",
@@ -1832,7 +1875,9 @@ Converting between frames
 -------------------------
 
 Any supported state can be moved between Earth-centered and barycentric frames
-with :func:`tellurion.transform_pvt` (including the origin's velocity)::
+with :func:`tellurion.transform_pvt` (including the origin's velocity):
+
+.. jupyter-execute::
 
     bary = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
     earth_view = tell.transform_pvt(cruise, tell.FrameDescriptor("Earth", "EME2000"))
@@ -1848,7 +1893,11 @@ with frame descriptors, and can be used as initial states or as reference
 trajectories to compare against. A Horizons query with ``center="@399"`` and
 ``refplane="earth"`` returns an Earth-centered state with ICRF-aligned axes,
 tagged Earth/GCRF. This can be propagated directly; the multibody propagator
-transforms it to barycentric ICRF, including the Earth's position and velocity::
+transforms it to barycentric ICRF, including the Earth's position and velocity:
+
+.. not run: queries JPL Horizons, which needs network access
+
+.. code-block:: python
 
     ref = tell.horizons("-1024", "@399",
                         "2026-04-02T02:00:00", "2026-04-05T02:00:00", "1h")

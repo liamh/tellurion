@@ -3,10 +3,15 @@
 Each page in docs/source with ``.. jupyter-execute::`` blocks is run here as
 the docs build runs it: its blocks in order, in one namespace. A failure's
 traceback shows the page and line. Network access is blocked, so executed
-examples must run offline; examples that need the network or credentials
-stay plain code blocks. Deselect the runs with ``-m "not user_guide"``.
+examples must run offline. Deselect the runs with ``-m "not user_guide"``.
+
+An example that can't run, because it needs the network or an account for
+example, is a ``.. code-block:: python`` directly after a comment that gives
+the reason, ``.. not run: <reason>``. A test checks that every other Python
+example on the pages is executed.
 """
 
+import ast
 import re
 import socket
 import textwrap
@@ -21,6 +26,61 @@ if not SOURCE.is_dir():  # pragma: no cover - tests run outside a checkout
 
 _DIRECTIVE = re.compile(r"^(\s*)\.\. jupyter-execute::\s*$")
 _OPTION = re.compile(r"^\s+:([\w-]+):")
+_PYTHON_BLOCK = re.compile(r"^(\s*)\.\. code-block::\s*(python|py|pycon|ipython)\s*$")
+_NOT_RUN = re.compile(r"^\s*\.\. not run: \S")
+_TELLURION_CODE = re.compile(r"\btell\.|^\s*(import|from)\s", re.MULTILINE)
+
+
+def _block_body(lines, i, indent):
+    """Return the index after the block whose body starts at ``i``, and the body."""
+    start = i
+    while i < len(lines) and (
+        not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > indent
+    ):
+        i += 1
+    return i, textwrap.dedent("\n".join(lines[start:i])).strip("\n")
+
+
+def _parses_as_python(code):
+    try:
+        ast.parse(code)
+    except SyntaxError:
+        return False
+    return True
+
+
+def unrun_python_blocks(path):
+    """Return ``(line, reason)`` for each Python example that isn't executed.
+
+    These are ``.. code-block:: python`` blocks, whose reason is the
+    ``.. not run:`` comment before them (None if there's none), and literal
+    ``::`` blocks that parse as Python and use Tellurion or import something,
+    which can't carry a reason. ``line`` is the 1-based line of the directive
+    or of the ``::`` paragraph.
+    """
+    lines = path.read_text(encoding="utf-8").splitlines()
+    found = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        indent = len(line) - len(line.lstrip())
+        block = _PYTHON_BLOCK.match(line)
+        if block:
+            before = next(
+                (lines[j] for j in range(i - 1, -1, -1) if lines[j].strip()), ""
+            )
+            reason = before.strip().removeprefix(".. not run:").strip()
+            found.append((i + 1, reason if _NOT_RUN.match(before) else None))
+            i += 1
+            continue
+        if line.rstrip().endswith("::") and not line.lstrip().startswith(".."):
+            end, code = _block_body(lines, i + 1, indent)
+            if code and _parses_as_python(code) and _TELLURION_CODE.search(code):
+                found.append((i + 1, None))
+            i = end
+            continue
+        i += 1
+    return found
 
 
 def executed_blocks(path):
@@ -83,6 +143,38 @@ def test_executed_blocks_parsed(tmp_path):
     exec(compile(blocks[0][1], str(page), "exec"), namespace)  # noqa: S102
     assert namespace["y"] == 2
     assert blocks[1][1].splitlines()[15] == "1 / 0"
+
+
+def test_unrun_python_blocks_found(tmp_path):
+    page = tmp_path / "page.rst"
+    page.write_text(
+        "A literal block::\n\n    x = tell.f()\n\n"
+        "Shell output::\n\n    $ ls -l\n\n"
+        ".. not run: needs the network\n\n.. code-block:: python\n\n    fetch()\n\n"
+        ".. code-block:: python\n\n    no_reason()\n\n"
+        ".. jupyter-execute::\n\n    import tellurion as tell\n",
+        encoding="utf-8",
+    )
+    assert unrun_python_blocks(page) == [
+        (1, None),
+        (11, "needs the network"),
+        (15, None),
+    ]
+
+
+def test_every_python_example_runs_or_says_why_not():
+    """An example that isn't executed is a code block with a reason (#123)."""
+    missing = [
+        f"{path.name}:{line}"
+        for path in sorted(SOURCE.glob("*.rst"))
+        for line, reason in unrun_python_blocks(path)
+        if reason is None
+    ]
+    assert not missing, (
+        "Python examples that neither run nor give a reason; make each a "
+        "'.. jupyter-execute::' block, or a '.. code-block:: python' after a "
+        "'.. not run: <reason>' comment: " + ", ".join(missing)
+    )
 
 
 @pytest.fixture
