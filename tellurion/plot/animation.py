@@ -34,7 +34,9 @@ def _clock_label(states, seconds, span_unit, time_labels):
     return f"{(states.time[0] + seconds * u.s).utc.strftime('%Y-%m-%d %H:%M:%S')} UTC"
 
 
-def _check_animation(frames, duration, time_labels, pass_slowdown, skip_gaps=None):
+def _check_animation(
+    frames, duration, time_labels, pass_slowdown, skip_gaps=None, grid_refresh=None
+):
     """Check the options every animation shares; return the duration."""
     if time_labels not in ("elapsed", "absolute", None):
         raise ValueError(
@@ -51,6 +53,12 @@ def _check_animation(frames, duration, time_labels, pass_slowdown, skip_gaps=Non
         skip_gaps = u.Quantity(skip_gaps)
         if skip_gaps.unit.physical_type != "time" or skip_gaps <= 0:
             raise ValueError(f"skip_gaps must be a positive time, not {skip_gaps}")
+    if grid_refresh is not None:
+        grid_refresh = u.Quantity(grid_refresh)
+        if grid_refresh.unit.physical_type != "time" or grid_refresh <= 0:
+            raise ValueError(
+                f"grid_refresh must be a positive time or None, not {grid_refresh}"
+            )
     return duration
 
 
@@ -196,7 +204,9 @@ def _groundtrack_layer(
     return ax, color, update
 
 
-def _skytrack_layer(ax, states, seconds, station, forceenv, radec_grid, color, style):
+def _skytrack_layer(
+    ax, states, seconds, station, forceenv, radec_grid, color, style, grid_refresh=None
+):
     """Draw a station's faint sky track; return the axes and an update.
 
     The update takes an orbit time in seconds and draws the passes flown so
@@ -213,10 +223,27 @@ def _skytrack_layer(ax, states, seconds, station, forceenv, radec_grid, color, s
     )
     line_style = {k: v for k, v in style.items() if k not in ("alpha", "label")}
     ax = _sky_axes(ax, station, minimum)
+    grid = {"time": None, "artists": []}
+    refresh = None if grid_refresh is None else u.Quantity(grid_refresh).to_value(u.s)
+
+    def draw_grid(t):
+        """Draw the RA/Dec grid as the sky stands at ``t``, replacing the last."""
+        for artist in grid["artists"]:
+            artist.remove()
+        lines, texts = len(ax.lines), len(ax.texts)
+        _radec_grid(ax, station, states.time[0] + t * u.s, forceenv)
+        grid["artists"] = [*ax.lines[lines:], *ax.texts[texts:]]
+        grid["time"] = t
+
     if radec_grid:
-        # The sky as it stands in the middle of the first pass, as plot_skytrack
-        middle = (passes[0][0][0] + passes[0][0][-1]) / 2 if passes else seconds[-1] / 2
-        _radec_grid(ax, station, states.time[0] + middle * u.s, forceenv)
+        if refresh is None:
+            # Fixed, as the sky stands in the middle of the first pass, as
+            # plot_skytrack draws it
+            draw_grid(
+                (passes[0][0][0] + passes[0][0][-1]) / 2 if passes else seconds[-1] / 2
+            )
+        else:
+            draw_grid(seconds[0])
     if color is None:
         color = line_style.get("color", "C0")
     line_style["color"] = color
@@ -233,6 +260,11 @@ def _skytrack_layer(ax, states, seconds, station, forceenv, radec_grid, color, s
     )
 
     def update(t):
+        changed = []
+        if radec_grid and refresh is not None and abs(t - grid["time"]) > refresh:
+            # The sky has turned more than grid_refresh's worth: redraw it
+            draw_grid(t)
+            changed = list(grid["artists"])
         marker.set_data([], [])
         text = "No pass in this span" if not passes else "No more passes"
         for trail, (s, a, e) in zip(trails, passes, strict=True):
@@ -250,7 +282,7 @@ def _skytrack_layer(ax, states, seconds, station, forceenv, radec_grid, color, s
                 text = f"In view: elevation {now_e:.0f}°, azimuth {now_a % 360:.0f}°"
             trail.set_data(np.radians(ta), 90 - te)
         status.set_text(text)
-        return [*trails, marker, status]
+        return [*changed, *trails, marker, status]
 
     return ax, update
 
@@ -412,6 +444,7 @@ def animate_skytrack(
     ax=None,
     forceenv=None,
     radec_grid=False,
+    grid_refresh=10 * u.min,
     time_labels="elapsed",
     pass_slowdown=1,
     skip_gaps=None,
@@ -438,6 +471,13 @@ def animate_skytrack(
         Polar axes to draw on. By default a new figure is made.
     forceenv, radec_grid
         As for `plot_skytrack`.
+    grid_refresh : `~astropy.units.Quantity` or None
+        Redraw the RA/Dec grid, as the sky stands at the frame's time, when
+        it is more than this out of date. The sky turns 15° an hour, so the
+        default, 10 minutes, keeps the grid within 2.5°, whether a pass
+        lasts minutes, in low Earth orbit, or hours, in medium Earth orbit.
+        None draws it once, for the middle of the first pass, as
+        `plot_skytrack` does.
     pass_slowdown : float
         Run time this many times slower during the passes, so they get more
         frames; the clock says so. Default 1, no slowdown. A pass is a few
@@ -460,11 +500,21 @@ def animate_skytrack(
     linearly, so sample often enough to follow a pass: every 20 or 30
     seconds in low Earth orbit.
     """
-    duration = _check_animation(frames, duration, time_labels, pass_slowdown, skip_gaps)
+    duration = _check_animation(
+        frames, duration, time_labels, pass_slowdown, skip_gaps, grid_refresh
+    )
     states = state_series(source)
     seconds = (states.time - states.time[0]).to_value(u.s)
     ax, update = _skytrack_layer(
-        ax, states, seconds, station, forceenv, radec_grid, style.get("color"), style
+        ax,
+        states,
+        seconds,
+        station,
+        forceenv,
+        radec_grid,
+        style.get("color"),
+        style,
+        grid_refresh,
     )
     intervals = (
         _all_passes(source, states, seconds, [station], forceenv)[station.name]
@@ -495,6 +545,7 @@ def animate_tracks(
     forceenv=None,
     visibility=True,
     radec_grid=False,
+    grid_refresh=10 * u.min,
     time_labels="elapsed",
     pass_slowdown=1,
     skip_gaps=None,
@@ -525,6 +576,8 @@ def animate_tracks(
         As for `plot_groundtrack`.
     forceenv, radec_grid
         As for `plot_skytrack`.
+    grid_refresh : `~astropy.units.Quantity` or None
+        As for `animate_skytrack`.
     visibility : bool
         Draw each station's visibility circle on the map. Default True.
     pass_slowdown : float
@@ -542,7 +595,9 @@ def animate_tracks(
         The animation; see `animate_groundtrack`. Its figure is
         ``anim._fig``.
     """
-    duration = _check_animation(frames, duration, time_labels, pass_slowdown, skip_gaps)
+    duration = _check_animation(
+        frames, duration, time_labels, pass_slowdown, skip_gaps, grid_refresh
+    )
     stations = _check_stations(stations, at_least_one=True)
     states = state_series(source)
     seconds = (states.time - states.time[0]).to_value(u.s)
@@ -579,7 +634,15 @@ def animate_tracks(
     for spec, station in zip(sky_specs, stations, strict=True):
         sky_ax = fig.add_subplot(spec, projection="polar")
         _, update = _skytrack_layer(
-            sky_ax, states, seconds, station, forceenv, radec_grid, color, track_style
+            sky_ax,
+            states,
+            seconds,
+            station,
+            forceenv,
+            radec_grid,
+            color,
+            track_style,
+            grid_refresh,
         )
         updates.append(update)
 

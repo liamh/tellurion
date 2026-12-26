@@ -1342,3 +1342,71 @@ def test_animate_skip_gaps_after_the_initial_state():
     assert hours[0] == 0 and all(h >= 18.75 for h in hours[1:])
     with pytest.raises(ValueError, match="skip_gaps"):
         tplot.animate_skytrack(late, COLLEGE_PARK, skip_gaps=-1 * u.s)
+
+
+def _grid_hours(ax):
+    """Where each RA hour label of a sky panel is, as (label, azimuth°)."""
+    return {
+        text.get_text(): round(np.degrees(text.get_position()[0]) % 360, 3)
+        for text in ax.texts
+        if text.get_text().endswith("h") and text.get_text()[:-1].isdigit()
+    }
+
+
+def test_animate_skytrack_redraws_a_stale_grid(day_of_passes):
+    states = day_of_passes.pvt()
+    evening = states[states.time >= states.time[0] + 18.75 * u.hour]
+    anim = tplot.animate_skytrack(
+        evening, KOKEE_PARK, frames=64, radec_grid=True
+    )  # 315 minutes, 5 minutes a frame: a grid lasts two frames, then is stale
+    ax = anim._fig.axes[0]
+
+    def grid_lines():
+        return [line for line in ax.lines if line.get_gid() == "radec-grid"]
+
+    count = len(grid_lines())
+    assert count == 17
+    seen, redraws = None, 0
+    for k in range(64):
+        anim._func(k)
+        # One grid at a time: the old one is removed when it is redrawn
+        assert len(grid_lines()) == count
+        hours = _grid_hours(ax)
+        if seen is not None and hours != seen:
+            redraws += 1
+        seen = hours
+    # A redraw every 10 minutes or so of the 315, not every frame
+    assert 20 <= redraws <= 32
+
+    # The hours turn with the sky: an hour later, a label is 15° on along
+    # the equator, westward; compare one that is up at both times
+    fixed = tplot.animate_skytrack(
+        evening, KOKEE_PARK, frames=64, radec_grid=True, grid_refresh=None
+    )
+    first = _grid_hours(fixed._fig.axes[0])
+    for k in range(64):
+        fixed._func(k)
+    assert _grid_hours(fixed._fig.axes[0]) == first
+
+
+def test_animate_tracks_grid_refresh_option(kokee_passes):
+    with pytest.raises(ValueError, match="grid_refresh"):
+        tplot.animate_tracks(
+            kokee_passes,
+            KOKEE_PARK,
+            radec_grid=True,
+            grid_refresh=0 * u.s,
+            cartopy=False,
+        )
+    anim = tplot.animate_tracks(
+        kokee_passes,
+        KOKEE_PARK,
+        frames=5,
+        radec_grid=True,
+        grid_refresh=1 * u.min,
+        cartopy=False,
+    )
+    sky = anim._fig.axes[1]
+    before = _grid_hours(sky)
+    anim._func(4)
+    assert _grid_hours(sky) != before
