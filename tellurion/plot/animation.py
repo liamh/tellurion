@@ -144,7 +144,7 @@ def _groundtrack_layer(
     earth_model,
     stations,
     visibility,
-    cartopy,
+    use_map,
     land,
     water,
     style,
@@ -169,7 +169,7 @@ def _groundtrack_layer(
         stations=stations,
         end_marker=False,
         visibility=visibility,
-        cartopy=cartopy,
+        map=use_map,
         land=land,
         water=water,
         **faint,
@@ -360,7 +360,7 @@ def animate_groundtrack(
     pass_slowdown=1,
     skip_gaps=None,
     forceenv=None,
-    cartopy=None,
+    map=None,
     land=LAND_COLOR,
     water=WATER_COLOR,
     **style,
@@ -384,7 +384,7 @@ def animate_groundtrack(
     ax : `~matplotlib.axes.Axes`, optional
         Axes to draw on, plain or Cartopy. By default a new figure is made,
         as by `plot_groundtrack`.
-    earth_model, stations, visibility, cartopy, land, water
+    earth_model, stations, visibility, map, land, water
         As for `plot_groundtrack`.
     time_labels : {"elapsed", "absolute", None}
         The clock: ``"elapsed"`` (the default), time since the first state;
@@ -432,7 +432,7 @@ def animate_groundtrack(
         earth_model,
         stations,
         visibility,
-        cartopy,
+        map,
         land,
         water,
         style,
@@ -578,7 +578,7 @@ def animate_tracks(
     time_labels="elapsed",
     pass_slowdown=1,
     skip_gaps=None,
-    cartopy=None,
+    map=None,
     land=LAND_COLOR,
     water=WATER_COLOR,
     **style,
@@ -601,7 +601,7 @@ def animate_tracks(
         unique.
     frames, duration, time_labels
         As for `animate_groundtrack`.
-    earth_model, cartopy, land, water
+    earth_model, map, land, water
         As for `plot_groundtrack`.
     forceenv, radec_grid, sun, moon, stars, constellations
         As for `plot_skytrack`.
@@ -641,11 +641,10 @@ def animate_tracks(
         fig = plt.figure(figsize=(max(9, 3.6 * count), 4.6 + 3.8), layout="constrained")
         grid = fig.add_gridspec(2, count, height_ratios=[4.6, 3.8])
         map_spec, sky_specs = grid[0, :], [grid[1, k] for k in range(count)]
-    if cartopy is None:
-        cartopy = importlib.util.find_spec("cartopy") is not None
-    map_ax = _new_axes(cartopy, land, water, fig=fig, spec=map_spec)
+    use_map = importlib.util.find_spec("cartopy") is not None if map is None else map
+    map_ax = _new_axes(use_map, land, water, fig=fig, spec=map_spec)
     track_style = dict(style)
-    if cartopy and (land is not None or water is not None):
+    if use_map and (land is not None or water is not None):
         track_style.setdefault("color", MAP_TRACK_COLOR)
 
     map_ax, color, map_update = _groundtrack_layer(
@@ -655,7 +654,7 @@ def animate_tracks(
         earth_model,
         stations,
         visibility,
-        cartopy,
+        use_map,
         land,
         water,
         track_style,

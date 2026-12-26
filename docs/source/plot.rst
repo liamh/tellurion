@@ -209,7 +209,7 @@ Maps with Cartopy
 
 If `Cartopy <https://scitools.org.uk/cartopy/>`_ is installed, new
 ground-track axes are a Plate Carrée map with coastlines, as on this page.
-Without it, or with ``cartopy=False``, the track is drawn on plain longitude
+Without it, or with ``map=False``, the track is drawn on plain longitude
 and latitude axes with the same limits and labels. Cartopy downloads the
 coastline data the first time it draws them. For another projection, pass
 Cartopy axes:

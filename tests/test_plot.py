@@ -174,7 +174,7 @@ def test_split_at_antimeridian_no_crossing():
 
 
 def test_plot_groundtrack_matches_geodetic_conversion(leo_result):
-    ax = tplot.plot_groundtrack(leo_result, cartopy=False)
+    ax = tplot.plot_groundtrack(leo_result, map=False)
     lon, lat = ax.lines[0].get_data()
     track = tell.earth_fixed_to_geodetic(leo_result.pvt())
     finite = np.isfinite(lon)
@@ -197,7 +197,7 @@ def test_plot_groundtrack_stations_and_earth_model(leo_result):
     ]
     ax = tplot.plot_groundtrack(
         leo_result,
-        cartopy=False,
+        map=False,
         stations=stations,
         start_marker=False,
         end_marker=False,
@@ -307,7 +307,7 @@ def test_visibility_circle_rejects_nonpositive_altitude():
 def test_plot_groundtrack_draws_visibility_circles(leo_result):
     svalbard = tell.Station(tell.lla(78.2 * u.deg, 15.4 * u.deg, 0 * u.m), "Svalbard")
     ax = tplot.plot_groundtrack(
-        leo_result, cartopy=False, stations=[COLLEGE_PARK, svalbard], visibility=True
+        leo_result, map=False, stations=[COLLEGE_PARK, svalbard], visibility=True
     )
     # Track, start and end markers, then a marker and a dashed circle for
     # each station
@@ -336,7 +336,7 @@ def test_plot_groundtrack_cartopy_hint_without_cartopy(leo_result, monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", no_cartopy)
     with pytest.raises(ImportError, match=r"tellurion\[maps\]"):
-        tplot.plot_groundtrack(leo_result, cartopy=True)
+        tplot.plot_groundtrack(leo_result, map=True)
 
 
 # --- time ticks and revolutions ----------------------------------------------
@@ -347,7 +347,7 @@ def _track_lines(ax):
 
 
 def test_plot_groundtrack_time_ticks_elapsed(leo_result):
-    ax = tplot.plot_groundtrack(leo_result, cartopy=False, time_ticks=30 * u.min)
+    ax = tplot.plot_groundtrack(leo_result, map=False, time_ticks=30 * u.min)
     ticks = ax.lines[-1]
     assert ticks.get_marker() == "o"
     lon, lat = ticks.get_data()
@@ -361,11 +361,11 @@ def test_plot_groundtrack_time_ticks_elapsed(leo_result):
 
 
 def test_plot_groundtrack_time_ticks_in_hours_and_absolute(leo_result):
-    ax = tplot.plot_groundtrack(leo_result, cartopy=False, time_ticks=1 * u.hour)
+    ax = tplot.plot_groundtrack(leo_result, map=False, time_ticks=1 * u.hour)
     assert [text.get_text() for text in ax.texts] == ["1 h", "2 h", "3 h", "4 h"]
 
     ax = tplot.plot_groundtrack(
-        leo_result, cartopy=False, time_ticks=1 * u.hour, time_labels="absolute"
+        leo_result, map=False, time_ticks=1 * u.hour, time_labels="absolute"
     )
     times = leo_result.pvt().time[60::60].utc
     expected = [times[0].strftime("%Y-%m-%d %H:%M UTC")]
@@ -373,7 +373,7 @@ def test_plot_groundtrack_time_ticks_in_hours_and_absolute(leo_result):
     assert [text.get_text() for text in ax.texts] == expected
 
     ax = tplot.plot_groundtrack(
-        leo_result, cartopy=False, time_ticks=1 * u.hour, time_labels=None
+        leo_result, map=False, time_ticks=1 * u.hour, time_labels=None
     )
     assert len(ax.texts) == 0
     assert len(ax.lines[-1].get_data()[0]) == 4
@@ -394,7 +394,7 @@ def test_interpolate_track_across_the_antimeridian():
 
 def test_plot_groundtrack_revolutions(leo_result):
     ax = tplot.plot_groundtrack(
-        leo_result, cartopy=False, revolutions=True, color="red", label="leo1"
+        leo_result, map=False, revolutions=True, color="red", label="leo1"
     )
     lines = _track_lines(ax)
     # 270 minutes is a little under three periods of leo1
@@ -413,14 +413,14 @@ def test_plot_groundtrack_revolutions(leo_result):
 
 
 def test_plot_groundtrack_revolutions_join(leo_result):
-    ax = tplot.plot_groundtrack(leo_result, cartopy=False, revolutions=True)
+    ax = tplot.plot_groundtrack(leo_result, map=False, revolutions=True)
     lines = _track_lines(ax)
     for before, after in itertools.pairwise(lines):
         end = [v[np.isfinite(v)][-1] for v in before.get_data()]
         start = [v[np.isfinite(v)][0] for v in after.get_data()]
         np.testing.assert_allclose(end, start)
     # Without revolutions, the track is one line in one color
-    ax = tplot.plot_groundtrack(leo_result, cartopy=False)
+    ax = tplot.plot_groundtrack(leo_result, map=False)
     assert len(_track_lines(ax)) == 1
 
 
@@ -435,7 +435,7 @@ def test_plot_groundtrack_revolutions_join(leo_result):
 def test_plot_groundtrack_rejects_bad_time_options(leo_result, option, value):
     kwargs = {"time_ticks": 10 * u.min} | {option: value}
     with pytest.raises(ValueError, match=option):
-        tplot.plot_groundtrack(leo_result, cartopy=False, **kwargs)
+        tplot.plot_groundtrack(leo_result, map=False, **kwargs)
 
 
 def test_plot_groundtrack_revolutions_and_ticks_with_cartopy(leo_result):
@@ -635,7 +635,7 @@ def test_map_fills_can_be_left_out_and_a_color_given(leo_result):
 
 
 def test_given_and_plain_axes_are_not_filled(leo_result):
-    ax = tplot.plot_groundtrack(leo_result, cartopy=False, revolutions=True)
+    ax = tplot.plot_groundtrack(leo_result, map=False, revolutions=True)
     np.testing.assert_allclose(ax.get_facecolor()[:3], [1, 1, 1])
     blue = np.array(mcolors.to_rgb("C0"))
     np.testing.assert_allclose(_track_lines(ax)[-1].get_color(), blue)
@@ -700,16 +700,14 @@ def test_map_track_colors_contrast_with_the_fills():
 def test_animate_groundtrack_frames_and_timing(leo_result):
     from matplotlib.animation import FuncAnimation
 
-    anim = tplot.animate_groundtrack(
-        leo_result, frames=10, duration=5 * u.s, cartopy=False
-    )
+    anim = tplot.animate_groundtrack(leo_result, frames=10, duration=5 * u.s, map=False)
     assert isinstance(anim, FuncAnimation)
     assert list(anim.new_frame_seq()) == list(range(10))
     assert anim.event_source.interval == pytest.approx(500)
 
 
 def test_animate_groundtrack_moves_the_satellite_along_the_track(leo_result):
-    anim = tplot.animate_groundtrack(leo_result, frames=10, cartopy=False)
+    anim = tplot.animate_groundtrack(leo_result, frames=10, map=False)
     ax = anim._fig.axes[0]
     track = tell.earth_fixed_to_geodetic(leo_result.pvt())
     lon = track["longitude"].to_value(u.deg)
@@ -742,15 +740,13 @@ def test_animate_groundtrack_moves_the_satellite_along_the_track(leo_result):
 
 def test_animate_groundtrack_clock(leo_result):
     anim = tplot.animate_groundtrack(
-        leo_result, frames=3, time_labels="absolute", cartopy=False
+        leo_result, frames=3, time_labels="absolute", map=False
     )
     *_, clock = anim._func(2)
     last = leo_result.pvt().time[-1].utc
     assert clock.get_text() == last.strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    anim = tplot.animate_groundtrack(
-        leo_result, frames=3, time_labels=None, cartopy=False
-    )
+    anim = tplot.animate_groundtrack(leo_result, frames=3, time_labels=None, map=False)
     anim._func(1)
     assert len(anim._fig.axes[0].texts) == 0
 
@@ -767,7 +763,7 @@ def test_animate_groundtrack_clock(leo_result):
 )
 def test_animate_groundtrack_rejects_bad_arguments(leo_result, kwargs, error):
     with pytest.raises(error):
-        tplot.animate_groundtrack(leo_result, cartopy=False, **kwargs)
+        tplot.animate_groundtrack(leo_result, map=False, **kwargs)
 
 
 def _player_frames(html):
@@ -787,7 +783,7 @@ def _player_frames(html):
 
 
 def test_player_stores_palette_frames_and_closes_the_figure(leo_result):
-    anim = tplot.animate_groundtrack(leo_result, frames=4, cartopy=False)
+    anim = tplot.animate_groundtrack(leo_result, frames=4, map=False)
     number = anim._fig.number
     frames = _player_frames(tplot.player(anim, colors=32))
     assert len(frames) == 4
@@ -797,7 +793,7 @@ def test_player_stores_palette_frames_and_closes_the_figure(leo_result):
 
 
 def test_player_in_full_color(leo_result):
-    anim = tplot.animate_groundtrack(leo_result, frames=3, cartopy=False)
+    anim = tplot.animate_groundtrack(leo_result, frames=3, map=False)
     frames = _player_frames(tplot.player(anim, colors=None, loop=False))
     assert len(frames) == 3
     assert all(frame.mode in ("RGB", "RGBA") for frame in frames)
@@ -805,7 +801,7 @@ def test_player_in_full_color(leo_result):
 
 @pytest.mark.parametrize("colors", [1, 300, 64.0])
 def test_player_rejects_bad_colors(leo_result, colors):
-    anim = tplot.animate_groundtrack(leo_result, frames=2, cartopy=False)
+    anim = tplot.animate_groundtrack(leo_result, frames=2, map=False)
     with pytest.raises(ValueError, match="colors"):
         tplot.player(anim, colors=colors)
 
@@ -1230,7 +1226,7 @@ def test_animate_tracks_panels_share_one_clock(day_of_passes):
         [COLLEGE_PARK, KOKEE_PARK],
         frames=60,
         pass_slowdown=10,
-        cartopy=False,
+        map=False,
     )
     map_ax, *skies = anim._fig.axes
     assert [ax.name for ax in skies] == ["polar", "polar"]
@@ -1265,7 +1261,7 @@ def test_animate_tracks_panels_share_one_clock(day_of_passes):
 
 
 def test_animate_tracks_one_station_beside_the_map(kokee_passes):
-    anim = tplot.animate_tracks(kokee_passes, KOKEE_PARK, frames=4, cartopy=False)
+    anim = tplot.animate_tracks(kokee_passes, KOKEE_PARK, frames=4, map=False)
     map_ax, sky = anim._fig.axes
     # Side by side: the sky is to the right of the map
     assert sky.get_position().x0 > map_ax.get_position().x0
@@ -1280,7 +1276,7 @@ def test_animate_tracks_station_without_passes(kokee_passes):
         [KOKEE_PARK, COLLEGE_PARK],
         frames=3,
         radec_grid=True,
-        cartopy=False,
+        map=False,
     )
     anim._func(1)
     assert _sky_parts(anim._fig.axes[2])[1].get_text() == "No pass in this span"
@@ -1297,10 +1293,10 @@ def test_animate_tracks_station_without_passes(kokee_passes):
 def test_animate_tracks_rejects_bad_arguments(kokee_passes, kwargs, match):
     stations = kwargs.pop("stations", KOKEE_PARK)
     with pytest.raises(ValueError, match=match):
-        tplot.animate_tracks(kokee_passes, stations, cartopy=False, **kwargs)
+        tplot.animate_tracks(kokee_passes, stations, map=False, **kwargs)
     twin = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Kokee Park")
     with pytest.raises(ValueError, match="unique"):
-        tplot.animate_tracks(kokee_passes, [KOKEE_PARK, twin], cartopy=False)
+        tplot.animate_tracks(kokee_passes, [KOKEE_PARK, twin], map=False)
 
 
 def test_animate_groundtrack_slows_down_for_stations(kokee_passes):
@@ -1309,7 +1305,7 @@ def test_animate_groundtrack_slows_down_for_stations(kokee_passes):
         frames=60,
         stations=[KOKEE_PARK],
         pass_slowdown=10,
-        cartopy=False,
+        map=False,
     )
     texts = [anim._func(k)[-1].get_text() for k in range(60)]
     assert sum(text.endswith("slowed 10×") for text in texts) > 15  # noqa: RUF001
@@ -1341,7 +1337,7 @@ def test_animate_skip_gaps_after_the_initial_state():
     seconds = (late.pvt().time - late.pvt().time[0]).to_value(u.s)
     assert seconds[1] == pytest.approx(18.75 * 3600)
     anim = tplot.animate_tracks(
-        late, COLLEGE_PARK, frames=20, skip_gaps=1 * u.hour, cartopy=False
+        late, COLLEGE_PARK, frames=20, skip_gaps=1 * u.hour, map=False
     )
     clocks = [anim._func(k)[-1].get_text() for k in range(20)]
     # Only the first frame is before the gap
@@ -1403,7 +1399,7 @@ def test_animate_tracks_grid_refresh_option(kokee_passes):
             KOKEE_PARK,
             radec_grid=True,
             grid_refresh=0 * u.s,
-            cartopy=False,
+            map=False,
         )
     anim = tplot.animate_tracks(
         kokee_passes,
@@ -1411,7 +1407,7 @@ def test_animate_tracks_grid_refresh_option(kokee_passes):
         frames=5,
         radec_grid=True,
         grid_refresh=1 * u.min,
-        cartopy=False,
+        map=False,
     )
     sky = anim._fig.axes[1]
     before = _grid_hours(sky)
@@ -1645,7 +1641,7 @@ def test_animate_tracks_turns_the_constellations(kokee_passes):
         frames=5,
         constellations=True,
         grid_refresh=1 * u.min,
-        cartopy=False,
+        map=False,
     )
     sky = anim._fig.axes[1]
     (before,) = _constellation_line(sky)
@@ -1654,3 +1650,15 @@ def test_animate_tracks_turns_the_constellations(kokee_passes):
     (after,) = _constellation_line(sky)
     assert after is not before
     assert not np.array_equal(first, after.get_ydata(), equal_nan=True)
+
+
+def test_plot_groundtrack_cartopy_keyword_is_deprecated(leo_result):
+    # cartopy= was map='s name in 0.2.1, and still works, with a warning
+    with pytest.warns(DeprecationWarning, match="use map= instead"):
+        ax = tplot.plot_groundtrack(leo_result, cartopy=False)
+    assert ax.name == "rectilinear"
+    with (
+        pytest.warns(DeprecationWarning, match="use map= instead"),
+        pytest.raises(TypeError, match="map= only"),
+    ):
+        tplot.plot_groundtrack(leo_result, map=True, cartopy=False)
