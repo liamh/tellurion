@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Time along a ground track (#34). `plot_groundtrack` marks the last
+  state with a square, as well as the first with a circle, so the direction
+  of travel shows (`end_marker=False` turns it off). `time_ticks=10*u.min`
+  puts a dot on the track at that interval, labeled with the elapsed time,
+  or with the UTC time with `time_labels="absolute"`. `revolutions=True`
+  draws each orbital period, counted from the first state, in its own shade
+  of the track's color. The "Earth-fixed output and ground tracks" tutorial
+  uses it to show each orbit's westward shift.
+
 - `plot_groundtrack(..., visibility=True)` draws each station's visibility
   circle: the satellite is above the station's minimum elevation while the
   track is inside it. `tellurion.plot.visibility_circle` computes the

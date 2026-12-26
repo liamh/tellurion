@@ -110,11 +110,12 @@ track[:3]
 # wraps from 180° to −180° as the track crosses the antimeridian, so a plain
 # line plot would draw a line across the whole map there. The line has to be
 # broken at each wrap: {py:func}`~tellurion.plot.plot_groundtrack` does that,
-# with {py:func}`~tellurion.plot.split_at_antimeridian`, and marks the start
-# with a circle:
+# with {py:func}`~tellurion.plot.split_at_antimeridian`. It marks the start
+# with a circle and the end with a square, and `revolutions=True` draws each
+# orbit in its own shade, from light for the first to dark for the last:
 
 # %%
-ax = tplot.plot_groundtrack(states)
+ax = tplot.plot_groundtrack(states, revolutions=True)
 ax.set_title("leo1, three orbits")
 plt.show()
 
@@ -134,9 +135,9 @@ np.column_stack([lon, lat])[gap - 2 : gap + 3]
 #
 # ### The track moves west
 #
-# Each orbit's track lies west of the one before, because the Earth turns
-# eastward beneath the orbit. In one orbit the Earth turns through
-# $\omega_E P$; meanwhile $J_2$ turns the orbit's plane westward, at the
+# Each orbit's track, a shade darker, lies west of the one before, because
+# the Earth turns eastward beneath the orbit. In one orbit the Earth turns
+# through $\omega_E P$; meanwhile $J_2$ turns the orbit's plane westward, at the
 # node rate $\dot\Omega$ of the
 # {doc}`Numerical propagation and perturbations <numerical_propagation>`
 # tutorial, so the shift is $(\omega_E - \dot\Omega) P$. Find where the
@@ -221,14 +222,15 @@ np.testing.assert_allclose(slope, flattening_term, rtol=0.05)
 day = np.arange(0, 86401, 120) * u.s
 tracks = {}
 ax = None  # the first track makes the axes, and the second draws on them
-# The circles mark the starts: geo1's whole track is close to one point
+# The circles mark the starts: geo1's whole track is close to one point.
+# Both tracks end where they start, so there's no end marker.
 for name in ("geo1", "gps1"):
     orbit = tell.propagate(
         tell.sample_orbit(name), day, propagator="keplerian", output="pvt"
     )
     tracks[name] = tell.earth_fixed_to_geodetic(orbit.pvt())
 
-    ax = tplot.plot_groundtrack(orbit, ax=ax, label=name)
+    ax = tplot.plot_groundtrack(orbit, ax=ax, end_marker=False, label=name)
 
 ax.legend()
 ax.set_title("geo1 and gps1, one day")
