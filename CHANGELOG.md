@@ -17,6 +17,12 @@ that heading to the version and date and start a new empty
   are built and in the test suite, and show their output (#123). The OEM
   example reads the Artemis II Orion trajectory that the Multibody tutorial
   uses. The Horizons example stays unrun, because it needs network access.
+- The examples on the Elements, Ground Stations and Observations, Lambert
+  solver, AstroPy Extensions and API Reference pages run when the docs are
+  built and in the test suite, and show their output (#123). The visibility
+  example propagates a sample orbit for a day, and the Lambert frames
+  example shows the error for an Earth-fixed position before transforming
+  it.
 
 ### Fixed
 
@@ -27,6 +33,11 @@ that heading to the version and date and start a new empty
   - the time-series example rendered as a quote, not as code;
   - the concatenation, time-series and event-label examples used names they
     didn't define, and the event labels shown weren't what propagation gives.
+- Examples on the Elements, Ground Stations and Observations, and Lambert
+  solver pages that couldn't run (#123): the predicates used `kep.els`, now
+  `kep.elements`, and a state they didn't define, and the visibility and
+  Lambert examples used names they didn't define. A broken paragraph on the
+  Elements page rendered as a quote.
 
 ## [0.2.1] - 2026-12-25
 
