@@ -23,6 +23,11 @@ that heading to the version and date and start a new empty
   example propagates a sample orbit for a day, and the Lambert frames
   example shows the error for an Earth-fixed position before transforming
   it.
+- The HDF5 Serialization page's examples run when the docs are built and in
+  the test suite (#123). They write into a temporary folder that's removed
+  afterwards. The recursive-save example uses nested dicts rather than
+  Munch, which isn't a Tellurion dependency, and says a Munch saves the same
+  way.
 
 ### Fixed
 
@@ -38,6 +43,9 @@ that heading to the version and date and start a new empty
   `kep.elements`, and a state they didn't define, and the visibility and
   Lambert examples used names they didn't define. A broken paragraph on the
   Elements page rendered as a quote.
+- The HDF5 Serialization page's examples couldn't run: they used `obj`,
+  `state_array`, `time` and `propagated_pvt` without defining them, and the
+  file tree shown wasn't what `print_tree` prints (#123).
 
 ## [0.2.1] - 2026-12-25
 
