@@ -18,6 +18,10 @@ that heading to the version and date and start a new empty
   evolves (#32). With `time_ticks`, ticks cross the curve at that interval,
   like the ties of a railroad track, labeled with elapsed or UTC time. The
   Plotting page shows a frozen orbit's eccentricity vector.
+- The Mean and osculating elements tutorial plots `leo2`'s eccentricity
+  vector over two months with `plot_parametric`: a circle at the J2 rate of
+  the perigee, centered off the origin by J3, which explains the uneven
+  perigee motion of a nearly circular orbit and shows a frozen orbit (#32).
 
 ### Changed
 
