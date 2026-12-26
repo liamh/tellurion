@@ -213,3 +213,89 @@ def test_plot_groundtrack_with_cartopy(leo_result):
     assert len(track) >= 3
     assert {line.get_color() for line in track} == {track[0].get_color()}
     assert [line.get_label() for line in track].count("leo1") == 1
+
+
+# --- visibility_circle ---------------------------------------------------------
+
+
+def _central_angle(lon1, lat1, lon2, lat2):
+    lon1, lat1, lon2, lat2 = map(np.radians, (lon1, lat1, lon2, lat2))
+    cos = np.sin(lat1) * np.sin(lat2) + np.cos(lat1) * np.cos(lat2) * np.cos(
+        lon2 - lon1
+    )
+    return np.degrees(np.arccos(np.clip(cos, -1, 1)))
+
+
+COLLEGE_PARK = tell.Station(
+    tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "College Park"
+)
+
+
+def test_visibility_circle_radius():
+    # With no elevation mask, the circle is where the satellite is on the horizon
+    station = tell.Station(
+        tell.lla(0 * u.deg, 10 * u.deg, 0 * u.m), "Equator", minimum_elevation=0 * u.deg
+    )
+    lon, lat = tplot.visibility_circle(station, 500 * u.km)
+    radius = 6378.1366
+    expected = np.degrees(np.arccos(radius / (radius + 500)))
+    np.testing.assert_allclose(_central_angle(10, 0, lon, lat), expected, rtol=1e-9)
+    np.testing.assert_allclose([lon[0], lat[0]], [lon[-1], lat[-1]])
+    assert np.all((lon >= -180) & (lon < 180))
+
+
+def test_visibility_circle_matches_visibility_events():
+    # Where the track is inside the circle, the station sees the satellite,
+    # apart from samples very near the circle (spherical-Earth approximation)
+    result = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        np.arange(0, 1440, 0.5) * u.min,
+        propagator="keplerian",
+        events={"visibility": [COLLEGE_PARK]},
+        output="pvt",
+    )
+    states = result.pvt()
+    visible = states.aux["College Park visibility"] == "y"
+    track = tell.earth_fixed_to_geodetic(states)
+    lon, lat = tplot.visibility_circle(COLLEGE_PARK, np.mean(track["altitude"]))
+    radius = _central_angle(-76.94, 38.99, lon[0], lat[0])
+    distance = _central_angle(
+        -76.94,
+        38.99,
+        track["longitude"].to_value(u.deg),
+        track["latitude"].to_value(u.deg),
+    )
+    assert visible.sum() > 10
+    disagree = (distance < radius) != visible
+    assert np.all(np.abs(distance[disagree] - radius) < 0.3)
+
+
+def test_visibility_circle_around_a_pole():
+    station = tell.Station(tell.lla(78.2 * u.deg, 15.4 * u.deg, 0 * u.m), "Svalbard")
+    lon, lat = tplot.visibility_circle(station, 800 * u.km)
+    # The circle encloses the North Pole, so it crosses every meridian
+    assert lon.min() < -170 and lon.max() > 170
+    assert lat.min() > 50
+
+
+def test_visibility_circle_rejects_nonpositive_altitude():
+    with pytest.raises(ValueError, match="positive"):
+        tplot.visibility_circle(COLLEGE_PARK, 0 * u.km)
+
+
+def test_plot_groundtrack_draws_visibility_circles(leo_result):
+    svalbard = tell.Station(tell.lla(78.2 * u.deg, 15.4 * u.deg, 0 * u.m), "Svalbard")
+    ax = tplot.plot_groundtrack(
+        leo_result, cartopy=False, stations=[COLLEGE_PARK, svalbard], visibility=True
+    )
+    # Track, start marker, then a marker and a dashed circle for each station
+    assert len(ax.lines) == 6
+    circles = [line for line in ax.lines if line.get_linestyle() == "--"]
+    assert len(circles) == 2
+    lon, lat = circles[0].get_data()
+    altitude = np.mean(tell.earth_fixed_to_geodetic(leo_result.pvt())["altitude"])
+    expected = tplot.split_at_antimeridian(
+        *tplot.visibility_circle(COLLEGE_PARK, altitude)
+    )
+    np.testing.assert_allclose(lon, expected[0])
+    np.testing.assert_allclose(lat, expected[1])
