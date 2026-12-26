@@ -20,8 +20,11 @@ Getting Started
 Basic Usage
 -----------
 
-Creating a position-velocity state from Cartesian coordinates::
+Creating a position-velocity state from Cartesian coordinates:
 
+.. jupyter-execute::
+
+    import astropy.units as u
     import numpy as np
     import tellurion as tell
 
@@ -47,7 +50,9 @@ converted to UTC.
 Working with Multiple Epochs
 -----------------------------
 
-Create an ephemeris from multiple states::
+Create an ephemeris from multiple states:
+
+.. jupyter-execute::
 
     # Array with time as last column (7 columns total)
     states = np.array([
@@ -64,17 +69,17 @@ Create an ephemeris from multiple states::
     print(ephemeris)
 
     # Create ephemeris in spherical coordinates
-    pvt.ephemeris(coordinate_type='spherical')
+    print(pvt.ephemeris(coordinate_type='spherical'))
 
 Position-Only Objects
 ---------------------
 
-For position without velocity information::
+For position without velocity information:
 
-    import astropy.units as u
+.. jupyter-execute::
 
     # Just position (3 elements)
-    position = np.array([5740132.6835, 3314067.15, 0.0]) * u.km
+    position = np.array([5740.1326835, 3314.06715, 0.0]) * u.km
     time = tell.abstime('2025-01-01T00:00:00')
 
     pt = tell.pvtcart(position, time)
@@ -90,7 +95,9 @@ State objects can carry a typed :class:`~tellurion.FrameDescriptor` describing
 the coordinate origin and axis convention. This metadata does not resolve an
 Orekit frame or perform a coordinate transformation; it makes the state
 coordinates explicit for later operations. Existing states default to
-``frame=None`` to preserve existing behavior::
+``frame=None`` to preserve existing behavior:
+
+.. jupyter-execute::
 
     earth_eme2000 = tell.FrameDescriptor(
         origin="Earth",
@@ -103,9 +110,12 @@ coordinates explicit for later operations. Existing states default to
         kind=tell.FrameKind.INERTIAL,
     )
     pvt = tell.pvtcart(state, time, frame=earth_eme2000)
+    pvt.frame
 
 Local orbital frames can record their frame kind and, when available, a
-reference identifier::
+reference identifier:
+
+.. jupyter-execute::
 
     lvlh_frame = tell.FrameDescriptor(
         origin="reference spacecraft",
@@ -130,10 +140,30 @@ segment ``CENTER_NAME`` and ``REF_FRAME`` metadata become the PVT's frame
 descriptor. OEM state units (km and km/s) are retained. Epochs keep the
 file's ``TIME_SYSTEM`` (UTC, TT, TDB, TAI, ...); GPS epochs are converted to
 TAI, and a time system Astropy doesn't have, such as MET, raises
-``ValueError``::
+``ValueError``. For example, ``oem_path`` here is the Artemis II Orion
+trajectory used in the :doc:`tutorials/multibody` tutorial, recorded from
+JPL Horizons by the query in :ref:`horizons-queries`:
 
-    pvt = tell.oempvt("trajectory.oem")
-    print(pvt.frame)
+.. jupyter-execute::
+   :hide-code:
+
+    from pathlib import Path
+
+    # The docs are built from the repository root or from docs/
+    oem_path = next(
+        path
+        for path in (
+            Path(base) / "tutorials/data/artemis2_orion.oem"
+            for base in (".", "source", "docs/source")
+        )
+        if path.exists()
+    )
+
+.. jupyter-execute::
+
+    orion = tell.oempvt(oem_path)
+    print(orion.frame)
+    print(orion.time[[0, -1]].iso)
 
 If consecutive OEM segments change frame, the reader returns a tuple of PVTs,
 one per contiguous frame run. This keeps states in unlike frames separate.
@@ -153,7 +183,8 @@ The returned PVT uses km and km/s, and its ``frame`` records the requested
 center and reference plane. Horizons vector epochs are TDB; ``start_time`` and ``stop_time`` accept
 anything :func:`tellurion.abstime` does and are sent as ISO 8601 TDB, and the
 returned times display in ISO 8601. Epochs are read from Horizons' calendar
-dates (printed to 0.1 ms), so regular steps come out exact::
+dates (printed to 0.1 ms), so regular steps come out exact. This needs
+network access, so it isn't run here::
 
     pvt = tell.horizons(
         target_id="-1024",
@@ -183,7 +214,9 @@ with a supported descriptor can be transformed at its epoch, including the frame
 rotation, and their contributions to velocity. In Orekit, GCRF and ICRF have aligned axes but
 different origins; GCRF and EME2000 share Earth's center but differ by a
 small frame-bias rotation. Merely changing a descriptor does not transform
-coordinates::
+coordinates:
+
+.. jupyter-execute::
 
     earth_eme2000 = tell.FrameDescriptor("Earth", "EME2000")
     barycentric_icrf = tell.FrameDescriptor(
@@ -193,6 +226,8 @@ coordinates::
     earth_state = tell.pvtcart(state, time, frame=earth_eme2000)
     barycentric_state = earth_state.transform_to(barycentric_icrf)
     earth_state_again = tell.transform_state(barycentric_state, earth_eme2000)
+    print(barycentric_state.position_vector.to(u.au))
+    print(earth_state_again.position_vector - earth_state.position_vector)
 
 Both interfaces also accept a ``PositionT`` and return a position without
 inventing a velocity. For a ``PositionVelocityT``, the full state is
@@ -200,10 +235,13 @@ transformed. ``transform_pvt`` remains available for PVTs.
 
 .. _earth-fixed-frame:
 
-The Earth-fixed (ECEF) frame rotates with the Earth::
+The Earth-fixed (ECEF) frame rotates with the Earth:
+
+.. jupyter-execute::
 
     itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     earth_fixed_state = earth_state.transform_to(itrf)
+    print(earth_fixed_state.velocity_vector)
 
 It resolves to Orekit's ITRF under IERS 2010 conventions, the same
 terrestrial frame used by the force environment's Earth model. ``"ITRS"`` is
@@ -217,7 +255,9 @@ relative to the rotating Earth, so it differs from the inertial velocity even
 for the same position. See :ref:`prop-earth-fixed` for propagated
 trajectories and ground tracks.
 
-The Moon-centered frames are::
+The Moon-centered frames are:
+
+.. jupyter-execute::
 
     moon_icrf = tell.FrameDescriptor("Moon", "ICRF")
     moon_equator = tell.FrameDescriptor(
@@ -225,6 +265,7 @@ The Moon-centered frames are::
     moon_fixed = tell.FrameDescriptor(
         "Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
     lunar_state = tell.transform_pvt(barycentric_state, moon_equator)
+    print(np.linalg.norm(lunar_state.position_vector).to(u.km))  # Earth-Moon distance
 
 ``moon_icrf`` has fixed ICRF-aligned axes and a translating lunar origin.
 ``moon_equator`` is Orekit's Moon/inertial frame: its Z axis follows the
@@ -282,11 +323,15 @@ geodetic coordinates. See :ref:`spherical-coordinates`.
 
 :func:`tellurion.geodetic_to_earth_fixed` and
 :func:`tellurion.earth_fixed_to_geodetic` convert between LLA and Earth-fixed
-Cartesian coordinates::
+Cartesian coordinates:
+
+.. jupyter-execute::
 
     coordinates = tell.lla(38*u.deg, -77*u.deg, 13*u.m)
     xyz = tell.geodetic_to_earth_fixed(coordinates, earth_model="wgs84")
     recovered = tell.earth_fixed_to_geodetic(xyz, earth_model="wgs84")
+    print(xyz)
+    print(recovered)
 
 ``earth_fixed_to_geodetic`` also accepts a ``PositionT`` or
 ``PositionVelocityT``, scalar or series. A state tagged with the
@@ -366,12 +411,15 @@ Angles are returned in degrees, with ``rtasc``/``lon`` in [0°, 360°) and
 ``decl``/``lat`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
 radial speed in km/s (see :ref:`units`). A state can also be created from
 spherical coordinates in any units, and its ``.cartesian`` is computed when
-first used::
+first used:
+
+.. jupyter-execute::
 
     pvt = tell.pvtcart(states, None)          # untagged: rtasc, decl
     sph = pvt.spherical
+    print(sph.dtype.names)
     same = tell.PositionVelocityT(time=pvt.time, spherical=sph)
-    same.cartesian                            # agrees with pvt.cartesian
+    print(same.position_vector - pvt.position_vector)   # agrees with pvt
 
 The field names given must suit the frame passed with them, or
 :class:`ValueError` is raised. If a state's ``frame`` is changed afterwards,
@@ -391,6 +439,8 @@ Creating Time Series
 
 Convert position-velocity states to :class:`~astropy.timeseries.TimeSeries`:
 
+.. jupyter-execute::
+
     pvt = tell.pvtcart(states, None)
     ts = pvt.ephemeris()
 
@@ -402,13 +452,16 @@ Convert position-velocity states to :class:`~astropy.timeseries.TimeSeries`:
 Converting Back from TimeSeries
 -------------------------------
 
-AstroPy TimeSeries and Table Row objects have a ``.pvt()`` method added::
+AstroPy TimeSeries and Table Row objects have a ``.pvt()`` method added:
+
+.. jupyter-execute::
 
     # From TimeSeries
     pvt = ts.pvt()
 
     # From a single row
     single_state = ts[0].pvt()
+    print(single_state.time)
 
 An ephemeris table records the states' frame descriptor in
 ``ts.meta["frame"]`` (``None`` for untagged states), and ``.pvt()`` on the
@@ -426,7 +479,9 @@ Manipulating Ephemerides
 Indexing and Slicing
 --------------------
 
-Access individual epochs or ranges::
+Access individual epochs or ranges:
+
+.. jupyter-execute::
 
     pvt = tell.pvtcart(states, None)
 
@@ -434,7 +489,7 @@ Access individual epochs or ranges::
     first = pvt[0]
 
     # Get subset
-    subset = pvt[2:8]
+    subset = pvt[1:3]
 
     # Iterate over epochs
     for epoch in pvt:
@@ -443,16 +498,20 @@ Access individual epochs or ranges::
 Concatenation and Merging
 --------------------------
 
-Combine data from multiple sources::
+Combine data from multiple sources:
 
-    pvt1 = tell.pvtcart(states1, None)
-    pvt2 = tell.pvtcart(states2, None)
+.. jupyter-execute::
 
-    # Concatenate (in-place)
-    pvt1.concatenate(pvt2)
+    pvt1 = tell.pvtcart(states[:2], None)
+    pvt2 = tell.pvtcart(states[2:], None)
 
     # Merge and sort by time (returns new object)
-    pvt_combined = pvt1.merge(pvt2)
+    pvt_combined = pvt2.merge(pvt1)
+    print(pvt_combined.time.iso)
+
+    # Concatenate (in-place: pvt1 now has all three states)
+    pvt1.concatenate(pvt2)
+    print(len(pvt1))
 
 All the objects must be of the same type and frame, and either all have
 times or none do.
@@ -460,10 +519,13 @@ times or none do.
 Time Ordering
 -------------
 
-Sort ephemerides by time::
+Sort ephemerides by time:
+
+.. jupyter-execute::
 
     # If data is out of order
-    pvt_ordered = pvt.timeorder()
+    pvt_ordered = pvt[::-1].timeorder()
+    print(pvt_ordered.time.iso)
 
 The sort is stable: states with equal times keep their order.
 
@@ -483,13 +545,18 @@ Auxiliary attributes
 ``aux`` holds discrete attributes of each state, such as the event labels
 added by propagation (see :ref:`event`). It is a dict. For a series,
 each value is a NumPy array with one entry per state, indexed like ``time``.
-For a single state, each value is one entry::
+For a single state, each value is one entry. Here an orbit is sampled every
+5 minutes, labeled sunlit (``'s'``) or in the Earth's umbra (``'u'``):
 
-    states = tell.propagate(initial, times, events={"eclipse": [True, True]},
-                            output="pvt").pvt()
-    states.aux["eclipse"]          # array(['s', 'p', 'u', ...])
-    states[0].aux["eclipse"]       # 's'
-    states[1:3].aux["eclipse"]     # array(['p', 'u'])
+.. jupyter-execute::
+
+    initial = tell.pvt(tell.sample_orbit("leo1"))
+    times = np.arange(0, 100, 5) * u.min
+    sampled = tell.propagate(initial, times, events={"eclipse": [True, True]},
+                             output="pvt").pvt()
+    print(sampled.aux["eclipse"])
+    print(sampled[0].aux["eclipse"])
+    print(sampled[10:14].aux["eclipse"])
 
 Slicing, sorting and concatenation keep each label with its state. When
 concatenated objects don't all have a key, the missing entries are empty
@@ -512,34 +579,41 @@ Array Conversion
 
 Convert to/from numpy arrays. ``to_array`` and ``pvtcart`` have matching
 defaults (km, km/s, and the time as a UTC MJD), so an array reads back
-unchanged::
+unchanged:
+
+.. jupyter-execute::
 
     arr = pvt.to_array()
     # Shape: (N, 7) for position+velocity+time
     # Or: (N, 4) for position+time only
     pvt_new = tell.pvtcart(arr, None)
+    print(arr.shape, pvt_new == pvt)
 
 The array records neither its units nor its time scale. To use others,
-pass the same choices both ways::
+pass the same choices both ways:
+
+.. jupyter-execute::
 
     arr = pvt.to_array(specunits=tell.siunits, time_scale="tt")   # m, m/s, TT
     pvt_new = tell.pvtcart(arr, None, tell.siunits, time_scale="tt")
+    print(arr[0, :3])
 
 The frame and auxiliary attributes are not stored in the array.
 
 Example creating and plotting states
 ====================================
 
-Here's a complete example using the test data:
+Here's a complete example. The states are written in SI units, meters,
+meters per second and MJD, so ``tell.siunits`` tells
+:func:`~tellurion.pvtcart` how to read them:
 
-.. plot::
-   :include-source:
+.. jupyter-execute::
 
    import numpy as np
    import matplotlib.pyplot as plt
    import tellurion as tell
 
-   # Satellite states (km, km/s, MJD)
+   # Satellite states (m, m/s, MJD)
    states = np.array([
    [ 5740132.683490001, 3314067.150000001, -0.00000000000000006, -2750.8268400000006, 4764.5718400000005, 5501.65367,60676.],
    [ 4581815.808644368, 4512263.175312268, 1616826.6335879106, -4891.448994499806, 3141.5916389405356, 5166.42266339148, 60676.00347222222],
@@ -556,7 +630,7 @@ Here's a complete example using the test data:
    [-1034645.9485367368, -5247728.383318046, -4027343.1166760908, 7112.606686790984, 830.5532761846525, -2837.0231062026755, 60676.041666666664]])
 
    # Create position-velocity-time object
-   pvt = tell.pvtcart(states, None)
+   pvt = tell.pvtcart(states, None, tell.siunits)
 
    # Extract positions
    pos = pvt.position_vector.to('km').value
@@ -569,8 +643,7 @@ Here's a complete example using the test data:
    ax.set_xlabel('X (km)')
    ax.set_ylabel('Y (km)')
    ax.set_zlabel('Z (km)')
-   ax.set_title('Satellite Orbit')
-   plt.show()
+   ax.set_title('Satellite Orbit');
 
 .. _posvel-relative-frames:
 
@@ -633,7 +706,7 @@ The LVLH frame is centered on the reference spacecraft with three axes,
 Use :func:`tellurion.lvlh` for inertial -> LVLH relative coordinates and
 :func:`tellurion.inv_lvlh` for LVLH -> inertial reconstruction.
 
-.. code-block:: python
+.. jupyter-execute::
 
     import tellurion as tell
 
@@ -647,6 +720,8 @@ Use :func:`tellurion.lvlh` for inertial -> LVLH relative coordinates and
     rel_lvlh_si = tell.lvlh(secondary, primary, tell.siunits)
 
     secondary_reconstructed = tell.inv_lvlh(rel_lvlh, primary)
+    print(rel_lvlh.position_vector)
+    print(secondary_reconstructed.position_vector - secondary.position_vector)
 
 NTW frame
 ---------
@@ -660,7 +735,7 @@ The NTW frame is centered on the reference spacecraft with axes:
 Use :func:`tellurion.ntw` for inertial -> NTW relative coordinates and
 :func:`tellurion.inv_ntw` for NTW -> inertial reconstruction.
 
-.. code-block:: python
+.. jupyter-execute::
 
     import tellurion as tell
 
@@ -673,6 +748,7 @@ Use :func:`tellurion.ntw` for inertial -> NTW relative coordinates and
     rel_ntw = tell.ntw(secondary, primary, tell.siunits)
 
     secondary_reconstructed = tell.inv_ntw(rel_ntw, primary)
+    print(rel_ntw.position_vector)
 
 
 API Reference
