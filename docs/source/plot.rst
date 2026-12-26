@@ -410,6 +410,45 @@ epoch, and an animation would spend most of its frames on the hours between.
 To animate such a result, pass ``skip_gaps=1*u.hour``: gaps between states
 longer than that get no frames, and the clock jumps across them.
 
+Orbits in 3D
+============
+
+:func:`~tellurion.plot.plot_orbit3d` draws an orbit around the Earth in 3D,
+with Plotly. Turn it with the mouse, zoom with the scroll wheel, and hover
+over the orbit for the time and position. By default it is drawn in the
+inertial GCRF, where the three revolutions nearly close on themselves:
+
+.. jupyter-execute::
+    :hide-code:
+
+    import plotly.io as pio
+    pio.renderers.default = "notebook_connected"
+
+.. jupyter-execute::
+
+    fig = tplot.plot_orbit3d(result, name="leo2")
+    fig
+
+The Earth is a pale ellipsoid with lines of latitude and longitude every
+30°, and the coastlines when Cartopy is installed. In the inertial frame it
+is drawn turned as it stands at the first state, with the same Earth
+orientation as the ground tracks, so the orbit starts over the right place.
+The Earth turns under the orbit about 15° an hour, so later in the orbit the
+drawn Earth is behind.
+
+With ``frame="earth-fixed"`` the orbit is drawn in the ITRF, which turns
+with the Earth, so each revolution crosses the equator further west, as the
+ground track does:
+
+.. jupyter-execute::
+
+    fig = tplot.plot_orbit3d(result, frame="earth-fixed", name="leo2")
+    fig
+
+Pass ``fig=`` to add another orbit to a figure; the Earth is drawn once,
+and each orbit gets its own color. Save a figure as a page that works
+without Python with ``fig.write_html("orbit.html")``.
+
 API Reference
 =============
 
@@ -424,6 +463,8 @@ API Reference
 .. autofunction:: tellurion.plot.plot_access
 
 .. autofunction:: tellurion.plot.plot_observations
+
+.. autofunction:: tellurion.plot.plot_orbit3d
 
 .. autofunction:: tellurion.plot.animate_groundtrack
 
