@@ -10,6 +10,8 @@ when you need it::
     tplot.plot_elements(result, ["sma", "ecc"])
     tplot.plot_groundtrack(result)
     tplot.plot_skytrack(result, station)
+    tplot.plot_observations(result, station)
+    tplot.plot_access(result, stations)
     tplot.plot_parametric(result, "ex", "ey", time_ticks=1 * u.day)
 
 Each function takes Tellurion objects directly: a
@@ -27,13 +29,16 @@ from .animation import animate_groundtrack, player
 from .elements import plot_elements
 from .groundtrack import plot_groundtrack, split_at_antimeridian, visibility_circle
 from .parametric import plot_parametric
+from .passes import plot_access, plot_observations
 from .skytrack import plot_skytrack
 
 __all__ = [
     "animate_groundtrack",
     "player",
+    "plot_access",
     "plot_elements",
     "plot_groundtrack",
+    "plot_observations",
     "plot_parametric",
     "plot_skytrack",
     "split_at_antimeridian",

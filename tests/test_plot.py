@@ -14,9 +14,11 @@ import tellurion as tell
 
 matplotlib = pytest.importorskip("matplotlib")
 import matplotlib.colors as mcolors  # noqa: E402
+import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 import tellurion.plot as tplot  # noqa: E402
+from tellurion.plot._states import elapsed  # noqa: E402
 
 # Some tests check animations without playing them. Matplotlib warns when
 # such an animation is garbage-collected, which can be during a later test.
@@ -954,3 +956,181 @@ def test_plot_skytrack_rejects_bad_input(kokee_passes):
     _, ax = plt.subplots()
     with pytest.raises(ValueError, match="polar"):
         tplot.plot_skytrack(kokee_passes, KOKEE_PARK, ax=ax)
+
+
+# --- plot_observations and plot_access -------------------------------------------
+
+
+COLLEGE_PARK = tell.Station(
+    tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "College Park"
+)
+MCDONALD = tell.Station(
+    tell.lla(30.6717 * u.deg, -104.0217 * u.deg, 2075 * u.m),
+    "McDonald",
+    minimum_elevation=20 * u.deg,
+)
+
+
+@pytest.fixture(scope="module")
+def day_of_passes():
+    """A day of leo1 every 30 s, with visibility events at three stations."""
+    return tell.propagate(
+        tell.pvt(tell.sample_orbit("leo1")),
+        np.arange(0, 86400, 30) * u.s,
+        propagator="brouwer-lyddane",
+        forceenv=tell.setgravity(5, 0),
+        events={"visibility": [KOKEE_PARK, COLLEGE_PARK, MCDONALD]},
+        output="pvt",
+    )
+
+
+def _access_of(source, station):
+    from tellurion.plot.passes import _access, _observe
+
+    states = source.pvt() if hasattr(source, "pvt") else source
+    seconds = (states.time - states.time[0]).to_value(u.s)
+    return np.array(
+        _access(source, states, station, seconds, _observe(states, station, None))
+    )
+
+
+def test_access_from_events_matches_interpolation(day_of_passes):
+    for station in (KOKEE_PARK, COLLEGE_PARK, MCDONALD):
+        from_events = _access_of(day_of_passes, station)
+        interpolated = _access_of(day_of_passes.pvt(), station)
+        assert len(from_events) == len(interpolated) > 0
+        np.testing.assert_allclose(from_events, interpolated, atol=3.0)
+    # The events are the propagator's rise and set times
+    events = day_of_passes.events["visibility"]["College Park"]
+    start = day_of_passes.pvt().time[0]
+    np.testing.assert_allclose(
+        _access_of(day_of_passes, COLLEGE_PARK).ravel(),
+        (events.time - start).to_value(u.s),
+    )
+
+
+def test_access_from_an_ephemeris_table_result(kokee_passes):
+    table = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        np.arange(0, 290 * 60, 30) * u.s,
+        propagator="brouwer-lyddane",
+        forceenv=tell.setgravity(5, 0),
+        events={"visibility": [KOKEE_PARK]},
+    )
+    assert hasattr(table.events["visibility"]["Kokee Park"], "colnames")
+    np.testing.assert_allclose(
+        _access_of(table, KOKEE_PARK), _access_of(kokee_passes, KOKEE_PARK)
+    )
+
+
+def test_access_cuts_a_pass_under_way_at_the_first_state(day_of_passes):
+    states = day_of_passes.pvt()
+    whole = _access_of(states, COLLEGE_PARK)
+    rise, sets = whole[0]
+    middle = int(
+        np.searchsorted((states.time - states.time[0]).to_value(u.s), (rise + sets) / 2)
+    )
+    cut = _access_of(states[middle:], COLLEGE_PARK)
+    assert cut[0][0] == 0
+    offset = (states.time[middle] - states.time[0]).to_value(u.s)
+    assert cut[0][1] == pytest.approx(sets - offset)
+
+
+def test_plot_observations_follows_the_observations(day_of_passes):
+    names = ("azim", "elev", "range", "rangerate")
+    axes = tplot.plot_observations(day_of_passes, COLLEGE_PARK, names)
+    assert len(axes) == 4
+    seen = tell.state_to_observation(day_of_passes.pvt(), COLLEGE_PARK).obs
+    for axis, name, unit in zip(
+        axes[1:], names[1:], (u.deg, u.km, u.km / u.s), strict=True
+    ):
+        np.testing.assert_allclose(axis.lines[0].get_ydata(), seen[name].to_value(unit))
+    # Azimuth breaks where it wraps from 360° to 0°, instead of joining them
+    azimuth = axes[0].lines[0].get_ydata()
+    assert np.isnan(azimuth).any()
+    assert np.nanmax(np.abs(np.diff(azimuth))) < 180
+    # Each pass is shaded on each axes
+    passes = len(day_of_passes.events["visibility"]["College Park"]) // 2
+    for axis in axes:
+        assert len(axis.patches) == passes
+    # The elevation axes marks the horizon and the minimum elevation
+    levels = sorted(line.get_ydata()[0] for line in axes[1].lines[1:])
+    assert levels == [0, 10]
+
+
+def test_plot_observations_zooms_to_a_pass(day_of_passes):
+    passes = _access_of(day_of_passes, COLLEGE_PARK)
+    axes = tplot.plot_observations(day_of_passes, COLLEGE_PARK, pass_index=-1)
+    rise, sets = passes[-1]
+    margin = (sets - rise) / 5
+    # A pass of minutes is labeled in minutes, not the day's hours
+    assert axes[-1].get_xlabel().endswith("(min)")
+    scale = 60
+    np.testing.assert_allclose(
+        axes[-1].get_xlim(), [(rise - margin) / scale, (sets + margin) / scale]
+    )
+    # Range is scaled to the pass: within a few thousand km, not the day's
+    low, high = axes[1].get_ylim()
+    assert high - low < 3000
+    with pytest.raises(ValueError, match="out of range"):
+        tplot.plot_observations(day_of_passes, COLLEGE_PARK, pass_index=len(passes))
+
+
+def test_plot_observations_absolute_time_and_one_quantity(day_of_passes):
+    ax = tplot.plot_observations(day_of_passes, KOKEE_PARK, "elev", time="absolute")
+    assert not isinstance(ax, np.ndarray)
+    assert ax.get_xlabel() == "Time (UTC)"
+    start = mdates.date2num(day_of_passes.pvt().time[0].utc.datetime)
+    assert ax.lines[0].get_xdata()[0] == pytest.approx(start)
+
+
+def test_plot_observations_rejects_bad_input(day_of_passes):
+    with pytest.raises(ValueError, match="unknown quantity 'doppler'"):
+        tplot.plot_observations(day_of_passes, KOKEE_PARK, ("elev", "doppler"))
+    with pytest.raises(ValueError, match="time must be"):
+        tplot.plot_observations(day_of_passes, KOKEE_PARK, time="local")
+    _, ax = plt.subplots()
+    with pytest.raises(ValueError, match="1 axes for 2 quantities"):
+        tplot.plot_observations(day_of_passes, KOKEE_PARK, ax=ax)
+
+
+def test_plot_access_rows_bars_and_summary(day_of_passes):
+    stations = [KOKEE_PARK, COLLEGE_PARK, MCDONALD]
+    ax = tplot.plot_access(day_of_passes, stations)
+    labels = [tick.get_text() for tick in ax.get_yticklabels()]
+    # The first station is the top row
+    assert [label.split("\n")[0] for label in labels] == [
+        "McDonald",
+        "College Park",
+        "Kokee Park",
+    ]
+    bars = ax.collections  # in the stations' order
+    _, unit = elapsed(day_of_passes.pvt().time)
+    scale = (1 * unit).to_value(u.s)
+    for station, bar, label in zip(stations, bars, labels[::-1], strict=True):
+        passes = _access_of(day_of_passes, station)
+        starts = [path.vertices[:, 0].min() for path in bar.get_paths()]
+        np.testing.assert_allclose(starts, passes[:, 0] / scale)
+        total = (passes[:, 1] - passes[:, 0]).sum() / 60
+        count = len(passes)
+        assert label.endswith(
+            f"{count} pass{'' if count == 1 else 'es'}, {total:.1f} min"
+        )
+    # McDonald's 20° minimum gives it the fewest passes
+    assert len(bars[2].get_paths()) < len(bars[1].get_paths())
+    # Each station takes the next color
+    colors = {mcolors.to_hex(bar.get_facecolor()[0]) for bar in bars}
+    assert len(colors) == 3
+
+
+def test_plot_access_options_and_errors(day_of_passes):
+    ax = tplot.plot_access(
+        day_of_passes.pvt(), KOKEE_PARK, time="absolute", summary=False, color="purple"
+    )
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["Kokee Park"]
+    assert mcolors.to_hex(ax.collections[0].get_facecolor()[0]) == "#800080"
+    twin = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Kokee Park")
+    with pytest.raises(ValueError, match="unique"):
+        tplot.plot_access(day_of_passes, [KOKEE_PARK, twin])
+    with pytest.raises(ValueError, match="at least one station"):
+        tplot.plot_access(day_of_passes, [])
