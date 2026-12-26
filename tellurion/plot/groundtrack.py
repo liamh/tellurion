@@ -10,7 +10,7 @@ import numpy as np
 import tellurion as tell
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 
-from ._states import state_series
+from ._states import check_time_ticks, state_series, tick_label, tick_times
 
 
 def split_at_antimeridian(longitude, latitude):
@@ -201,16 +201,6 @@ def _shades(color, count):
     return [tuple(rgb + (1 - rgb) * f) for f in lightness]
 
 
-def _tick_label(states, seconds, interval, time_labels, first):
-    if time_labels == "elapsed":
-        value = (seconds * u.s).to_value(interval.unit)
-        return f"{value:g} {interval.unit.to_string()}"
-    when = (states.time[0] + seconds * u.s).utc
-    whole_minutes = interval.to_value(u.s) % 60 == 0
-    clock = when.strftime("%H:%M" if whole_minutes else "%H:%M:%S")
-    return f"{when.strftime('%Y-%m-%d')} {clock} UTC" if first else clock
-
-
 def _is_cartopy_axes(ax):
     return hasattr(ax, "projection") and hasattr(ax, "coastlines")
 
@@ -295,7 +285,8 @@ def plot_groundtrack(
     time_labels : {"elapsed", "absolute", None}
         How to label the time ticks: ``"elapsed"`` (the default), time since
         the first state, in the interval's unit; ``"absolute"``, the UTC
-        time, with the date on the first label; or None for no labels.
+        time, with the date on the first label (and only the date on the
+        others, from an interval of a day); or None for no labels.
     revolutions : bool
         Draw each revolution in a shade of the track's color, from light for
         the first to the full color for the last. A revolution is one
@@ -336,14 +327,7 @@ def plot_groundtrack(
     With ``revolutions``, a ``label`` in ``style`` labels the last
     revolution only, so the legend has one entry for the track.
     """
-    if time_labels not in ("elapsed", "absolute", None):
-        raise ValueError(
-            f"time_labels must be 'elapsed', 'absolute' or None, not {time_labels!r}"
-        )
-    if time_ticks is not None:
-        time_ticks = u.Quantity(time_ticks)
-        if time_ticks.unit.physical_type != "time" or time_ticks <= 0:
-            raise ValueError(f"time_ticks must be a positive time, not {time_ticks}")
+    time_ticks = check_time_ticks(time_ticks, time_labels)
     states = state_series(source)
     kwargs = {} if earth_model is None else {"earth_model": earth_model}
     track = tell.earth_fixed_to_geodetic(states, **kwargs)
@@ -390,15 +374,14 @@ def plot_groundtrack(
     if end_marker:
         ax.plot(raw_lon[-1], raw_lat[-1], "s", color=color, **extra)
     if time_ticks is not None:
-        step = time_ticks.to_value(u.s)
-        at = np.arange(step, seconds[-1] + step * 1e-9, step)
+        at = tick_times(seconds, time_ticks)
         tlon, tlat = _interpolate_track(seconds, raw_lon, raw_lat, at)
         ax.plot(tlon, tlat, "o", color=color, markersize=3, linestyle="none", **extra)
         if time_labels is not None:
             coords = extra["transform"]._as_mpl_transform(ax) if extra else "data"
             for i, (t, x, y) in enumerate(zip(at, tlon, tlat, strict=True)):
                 ax.annotate(
-                    _tick_label(states, t, time_ticks, time_labels, i == 0),
+                    tick_label(states, t, time_ticks, time_labels, i == 0),
                     (x, y),
                     xycoords=coords,
                     xytext=(3, 3),

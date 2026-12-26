@@ -442,3 +442,133 @@ def test_plot_groundtrack_revolutions_and_ticks_with_cartopy(leo_result):
     colors = {line.get_color() for line in _track_lines(ax)}
     assert len(colors) == 3
     assert len(ax.texts) == 9
+
+
+@pytest.fixture(scope="module")
+def eccentric_result():
+    """Three revolutions of leo2, eccentric enough to have a perigee."""
+    return tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        np.arange(0, 290) * u.min,
+        propagator="keplerian",
+        output="pvt",
+    )
+
+
+def _marker_angle(tick):
+    """The angle in degrees by which a tick's marker is turned."""
+    matrix = tick._marker.get_user_transform().get_matrix()
+    return np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0]))
+
+
+def test_plot_parametric_draws_the_elements_against_each_other(eccentric_result):
+    ax = tplot.plot_parametric(eccentric_result, "ma", "ta")
+    curve, start, end = ax.lines
+    x, y = curve.get_data()
+    rows = [tell.elementval(s, ["ma", "ta"]) for s in eccentric_result.pvt()]
+    ma, ta = (u.Quantity(column) for column in zip(*rows, strict=True))
+    # Each wrap from 360° to 0°, of both together here, leaves one gap,
+    # where a point is NaN
+    gaps = np.isnan(x) | np.isnan(y)
+    wraps = np.count_nonzero(np.abs(np.diff(ma.to_value(u.deg))) > 180)
+    assert wraps == 3
+    assert np.count_nonzero(gaps) == wraps
+    np.testing.assert_allclose(x[~gaps], ma.to_value(u.deg))
+    np.testing.assert_allclose(y[~gaps], ta.to_value(u.deg))
+    assert start.get_marker() == "o" and end.get_marker() == "s"
+    assert (ax.get_xlabel(), ax.get_ylabel()) == ("ma (deg)", "ta (deg)")
+
+
+def test_plot_parametric_ticks_cross_the_curve(eccentric_result):
+    fig, ax = plt.subplots()
+    tplot.plot_parametric(
+        eccentric_result,
+        "ma",
+        "radper",
+        ax=ax,
+        time_ticks=30 * u.min,
+        start_marker=False,
+        end_marker=False,
+    )
+    ticks = ax.lines[1:]
+    assert len(ticks) == 9
+    # The states are a minute apart, so the ticks fall on states
+    states = eccentric_result.pvt()[30::30]
+    ma = u.Quantity([tell.elementval(s, "ma") for s in states]).to_value(u.deg)
+    tx = np.array([tick.get_xdata()[0] for tick in ticks])
+    np.testing.assert_allclose(tx, ma, atol=1e-6)
+    assert [text.get_text() for text in ax.texts] == [
+        f"{m} min" for m in range(30, 271, 30)
+    ]
+
+    # radper is constant, to rounding, so the curve is horizontal on screen
+    # and each tick, a "|" marker, is turned by about 0° or 180° and stays
+    # vertical
+    for tick in ticks:
+        turn = _marker_angle(tick) % 180
+        assert min(turn, 180 - turn) < 1
+
+
+def test_plot_parametric_tick_on_a_sloping_curve_is_perpendicular():
+    from tellurion.plot.parametric import _draw_ticks
+
+    fig, ax = plt.subplots(figsize=(4, 4))
+    seconds = np.array([0.0, 100.0])
+    xvalues = np.array([0.0, 1.0]) * u.km
+    yvalues = np.array([0.0, 3.0]) * u.km
+    ax.plot(xvalues.value, yvalues.value)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 3)
+    states = tell.pvt(tell.sample_orbit("leo1"))
+    _draw_ticks(ax, states, seconds, xvalues, yvalues, 50 * u.s, None, "C0")
+    middle, last = ax.lines[1:]
+    np.testing.assert_allclose(middle.get_data(), ([0.5], [1.5]))
+    np.testing.assert_allclose(last.get_data(), ([1.0], [3.0]))
+    # The line goes corner to corner of square axes, at 45° on screen; the
+    # "|" marker turned by 45° crosses it at a right angle
+    np.testing.assert_allclose(_marker_angle(middle), 45, atol=0.5)
+    np.testing.assert_allclose(_marker_angle(last), 45, atol=0.5)
+
+
+def test_parametric_interpolation_across_a_wrap():
+    from tellurion.plot.parametric import _interpolate
+
+    seconds = np.array([0.0, 10.0])
+    np.testing.assert_allclose(
+        _interpolate(
+            seconds, np.array([350.0, 10.0]) * u.deg, np.array([2.5, 5.0, 7.5])
+        ),
+        [355.0, 0.0, 5.0],
+    )
+    np.testing.assert_allclose(
+        _interpolate(seconds, np.array([170.0, -170.0]) * u.deg, np.array([5.0, 7.5])),
+        [-180.0, -175.0],
+    )
+    np.testing.assert_allclose(
+        _interpolate(seconds, np.array([1.0, 3.0]) * u.km, np.array([5.0])), [2.0]
+    )
+
+
+def test_absolute_tick_labels_a_day_apart_give_dates(leo_result):
+    from tellurion.plot._states import tick_label
+
+    states = leo_result.pvt()
+    start = states.time[0].utc
+    first = tick_label(states, 86400.0, 1 * u.day, "absolute", True)
+    later = tick_label(states, 2 * 86400.0, 1 * u.day, "absolute", False)
+    assert first == (start + 1 * u.day).strftime("%Y-%m-%d %H:%M UTC")
+    assert later == (start + 2 * u.day).strftime("%b %d")
+
+
+@pytest.mark.parametrize(
+    ("args", "kwargs", "error"),
+    [
+        (("ma", ["ta"]), {}, TypeError),
+        (("ma", "ta"), {"time_ticks": -1 * u.min}, ValueError),
+        (("ma", "ta"), {"time_ticks": 1 * u.km}, ValueError),
+        (("ma", "ta"), {"time_labels": "utc"}, ValueError),
+    ],
+)
+def test_plot_parametric_rejects_bad_arguments(leo_result, args, kwargs, error):
+    with pytest.raises(error):
+        tplot.plot_parametric(leo_result, *args, **kwargs)

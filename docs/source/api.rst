@@ -78,5 +78,6 @@ Optional; import :mod:`tellurion.plot` separately (see :doc:`plot`).
 
 * :func:`tellurion.plot.plot_elements`
 * :func:`tellurion.plot.plot_groundtrack`
+* :func:`tellurion.plot.plot_parametric`
 * :func:`tellurion.plot.split_at_antimeridian`
 * :func:`tellurion.plot.visibility_circle`

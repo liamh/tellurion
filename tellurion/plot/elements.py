@@ -4,9 +4,7 @@ import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 
-import tellurion as tell
-
-from ._states import break_at_jumps, elapsed, state_series
+from ._states import axis_label, break_at_jumps, elapsed, element_columns, state_series
 
 
 def plot_elements(source, elements, *, ax=None, time="elapsed", forceenv=None, **style):
@@ -54,9 +52,7 @@ def plot_elements(source, elements, *, ax=None, time="elapsed", forceenv=None, *
         raise ValueError(f"time must be 'elapsed' or 'absolute', not {time!r}")
 
     states = state_series(source)
-    kwargs = {} if forceenv is None else {"forceenv": forceenv}
-    rows = [tell.elementval(state, names, **kwargs) for state in states]
-    columns = [u.Quantity([row[i] for row in rows]) for i in range(len(names))]
+    columns = element_columns(states, names, forceenv)
 
     if ax is None:
         _, axes = plt.subplots(
@@ -90,10 +86,7 @@ def plot_elements(source, elements, *, ax=None, time="elapsed", forceenv=None, *
         if values.unit.physical_type == "angle":
             xs, y = break_at_jumps(x, y, 180 * u.deg.to(values.unit))
         axis.plot(xs, y, **style)
-        if values.unit == u.dimensionless_unscaled:
-            axis.set_ylabel(name)
-        else:
-            axis.set_ylabel(f"{name} ({values.unit.to_string()})")
+        axis.set_ylabel(axis_label(name, values))
         axis.grid(True, alpha=0.3)
     axes[-1].set_xlabel(xlabel)
     if time == "absolute":
