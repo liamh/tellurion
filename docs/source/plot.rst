@@ -156,7 +156,11 @@ Without Cartopy, the track is drawn on plain longitude and latitude axes,
 as above. If `Cartopy <https://scitools.org.uk/cartopy/>`_ is installed,
 new ground-track axes are a Plate Carrée map with coastlines, unless
 ``cartopy=False`` is given. Cartopy downloads the coastline data the first
-time it draws them. For another projection, pass Cartopy axes::
+time it draws them. For another projection, pass Cartopy axes:
+
+.. not run: needs Cartopy, which downloads coastline data the first time it draws them
+
+.. code-block:: python
 
     import cartopy.crs as ccrs
     import matplotlib.pyplot as plt

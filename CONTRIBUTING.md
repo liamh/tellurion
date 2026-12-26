@@ -73,18 +73,27 @@ raises.
   share their variables, so a block can use what an earlier one defined.
   Define what the examples need in the first block, or in a short setup
   block, rather than relying on names the page never defines.
-- **Offline:** the test blocks network access. An example that needs the
-  network, credentials or a file the repository doesn't have stays a plain
-  code block (`::` or `.. code-block:: python`); say in the text what it
-  needs.
+- **Offline:** the test blocks network access. An example that can't run,
+  because it needs the network, credentials or a file the repository doesn't
+  have, is a `.. code-block:: python` directly after a comment giving the
+  reason:
+
+  ```rst
+  .. not run: queries JPL Horizons, which needs network access
+
+  .. code-block:: python
+
+      pvt = tell.horizons(...)
+  ```
+
+  The comment doesn't appear on the page, so say in the text too what the
+  example needs. A test fails on any other Python example that isn't
+  executed, including a `::` literal block that uses Tellurion.
 - **Quick:** keep each example to a few seconds. Use a short span, a few
   samples or a smaller gravity field to show an option, rather than a run
   that takes minutes.
 - **Errors on purpose:** an example that shows an error gets the `:raises:`
   option, and the test then expects it to raise.
-
-Many pages still have plain code blocks from before this rule; they are
-being converted page by page (#123).
 
 ## Writing a tutorial
 
