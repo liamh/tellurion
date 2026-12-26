@@ -28,6 +28,10 @@ that heading to the version and date and start a new empty
   afterwards. The recursive-save example uses nested dicts rather than
   Munch, which isn't a Tellurion dependency, and says a Munch saves the same
   way.
+- The Structured Quantities page's `>>>` examples are executed blocks, run
+  when the docs are built and in the test suite, so the page shows real
+  output (#123). The error examples are checked to raise. The random
+  examples use a seeded generator, so their output is repeatable.
 
 ### Fixed
 
@@ -46,6 +50,11 @@ that heading to the version and date and start a new empty
 - The HDF5 Serialization page's examples couldn't run: they used `obj`,
   `state_array`, `time` and `propagated_pvt` without defining them, and the
   file tree shown wasn't what `print_tree` prints (#123).
+- The Structured Quantities page's outputs were stale: Astropy now prints a
+  unit for each field, `(deg, deg)` rather than `deg`, and an error message
+  had changed. The "traditional" construction it compares with
+  `make_quantity` built a one-row array, not the scalar `make_quantity`
+  gives (#123).
 
 ## [0.2.1] - 2026-12-25
 
