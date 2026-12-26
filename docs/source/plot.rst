@@ -248,7 +248,7 @@ the ground tracks above, with a dot every two minutes:
     ax = tplot.plot_skytrack(result, kokee, time_ticks=2*u.min)
 
 Each pass runs from west to east, as the orbit is prograde. The first
-passes nearly overhead, at about 80°; the next two reach only about 39° and
+passes nearly overhead, at about 82°; the next two reach only about 39° and
 34°, because each revolution's track crosses about 25° further west. The
 states here are a minute apart, so the drawn first pass cuts the corner and
 peaks near 70°: sample every 20 or 30 seconds to follow a pass closely. A
@@ -306,7 +306,7 @@ Park's first:
                                    pass_index=0)
 
 With a state every 20 seconds, the curves follow the pass closely. The
-satellite climbs to about 81°, where the range is least, about 530 km, and
+satellite climbs to about 82°, where the range is least, about 530 km, and
 the range rate passes through zero, from approaching at 6.5 km/s to receding
 at the same speed: the swing in Doppler shift a station tracks.
 
