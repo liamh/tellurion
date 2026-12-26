@@ -72,7 +72,9 @@ Ground tracks
 :func:`~tellurion.plot.plot_groundtrack` plots the geodetic latitude and
 longitude of the point below the satellite, from
 :func:`~tellurion.earth_fixed_to_geodetic`. The track is split where it
-crosses the ±180° meridian, so no line runs across the map. Ground stations
+crosses the ±180° meridian, so no line runs across the map. A circle marks
+the first state and a square the last, so the direction of travel shows;
+``start_marker=False`` and ``end_marker=False`` turn them off. Ground stations
 are marked and labeled, and ``visibility=True`` draws each one's visibility
 circle, dashed:
 
@@ -114,11 +116,36 @@ Each revolution's track crosses the equator about 25° west of the last,
 as the Earth turns under the orbit. See :doc:`tutorials/ground_tracks` for
 the track's shape explained and checked.
 
-The circle marks the first state. Sample often enough that the track moves
-less than 180° of longitude between states: every few minutes in low Earth
-orbit. If the propagation used a non-default
-:ref:`Earth model <earth-model>`, pass ``earth_model=env.earth_model`` so
-that the latitudes use the same ellipsoid.
+Time along the track
+--------------------
+
+``time_ticks`` puts a dot on the track at an interval from the first
+state, labeled with the time since then; ``time_labels="absolute"`` labels
+them with the UTC time instead, and ``time_labels=None`` leaves them
+unlabeled. ``revolutions=True`` draws each revolution in its own shade of
+the track's color, from light for the first to the full color for the last:
+
+.. jupyter-execute::
+
+    ax = tplot.plot_groundtrack(result, revolutions=True,
+                                time_ticks=30*u.min, cartopy=False)
+
+A revolution here is one orbital period, counted from the first state:
+
+.. jupyter-execute::
+
+    tell.elementval(result.pvt()[0], "period").to(u.min)
+
+That's the Keplerian period of the first state's osculating elements.
+Perturbations such as J2 make the real period differ a little, so over many
+revolutions the shading drifts from where each revolution begins.
+
+Sample often enough that the track moves less than 180° of longitude
+between states: every few minutes in low Earth orbit. That also keeps the
+interpolated time ticks close to the track. If the propagation used a
+non-default :ref:`Earth model <earth-model>`, pass
+``earth_model=env.earth_model`` so that the latitudes use the same
+ellipsoid.
 
 .. _plot-cartopy:
 

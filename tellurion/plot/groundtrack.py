@@ -3,6 +3,7 @@
 import importlib.util
 
 import astropy.units as u
+import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -134,27 +135,80 @@ def _station_lonlat(station):
 
 
 def _plot_split(ax, lon, lat, extra, style):
-    """Plot a line with NaN gaps, returning its first Line2D.
+    """Plot a line with NaN gaps, returning its Line2D objects.
 
     On plain axes it is one line. Cartopy reprojects lines with Shapely,
     which warns on NaN gaps, so there each piece is its own line, in one
     color and with one legend label.
     """
     if not extra:
-        (line,) = ax.plot(lon, lat, **style)
-        return line
-    line = None
+        return ax.plot(lon, lat, **style)
+    lines = []
     for piece in np.split(np.arange(lon.size), np.flatnonzero(np.isnan(lon))):
         keep = piece[np.isfinite(lon[piece])]
         if keep.size == 0:
             continue
         piece_style = dict(style)
-        if line is not None:
+        if lines:
             piece_style.pop("label", None)
-            piece_style["color"] = line.get_color()
-        (segment,) = ax.plot(lon[keep], lat[keep], **(extra | piece_style))
-        line = line or segment
-    return line
+            piece_style["color"] = lines[0].get_color()
+        lines += ax.plot(lon[keep], lat[keep], **(extra | piece_style))
+    return lines
+
+
+def _interpolate_track(seconds, lon, lat, at):
+    """The track at times ``at``, interpolated linearly between samples.
+
+    The longitude is unwrapped before interpolating, so a time between two
+    samples on either side of the ±180° meridian lands on the right side.
+    """
+    unwrapped = np.degrees(np.unwrap(np.radians(lon)))
+    ilon = np.interp(at, seconds, unwrapped)
+    return (ilon + 180) % 360 - 180, np.interp(at, seconds, lat)
+
+
+def _revolution_pieces(seconds, lon, lat, period):
+    """Split a track into pieces one orbital period long, from the first state.
+
+    Each piece ends with the interpolated point where the next begins, so
+    that the pieces join.
+    """
+    edges = np.arange(period, seconds[-1], period)
+    blon, blat = _interpolate_track(seconds, lon, lat, edges)
+    bounds = np.concatenate([[seconds[0]], edges, [seconds[-1]]])
+    pieces = []
+    for k in range(bounds.size - 1):
+        inside = (seconds > bounds[k]) & (seconds < bounds[k + 1])
+        plon, plat = lon[inside], lat[inside]
+        if k > 0:
+            plon, plat = np.r_[blon[k - 1], plon], np.r_[blat[k - 1], plat]
+        else:
+            plon, plat = np.r_[lon[0], plon], np.r_[lat[0], plat]
+        if k < edges.size:
+            plon, plat = np.r_[plon, blon[k]], np.r_[plat, blat[k]]
+        else:
+            plon, plat = np.r_[plon, lon[-1]], np.r_[plat, lat[-1]]
+        pieces.append((plon, plat))
+    return pieces
+
+
+def _shades(color, count):
+    """``count`` shades of ``color``, from light to the full color."""
+    rgb = np.array(mcolors.to_rgb(color))
+    if count == 1:
+        return [tuple(rgb)]
+    lightness = np.linspace(0.6, 0, count)
+    return [tuple(rgb + (1 - rgb) * f) for f in lightness]
+
+
+def _tick_label(states, seconds, interval, time_labels, first):
+    if time_labels == "elapsed":
+        value = (seconds * u.s).to_value(interval.unit)
+        return f"{value:g} {interval.unit.to_string()}"
+    when = (states.time[0] + seconds * u.s).utc
+    whole_minutes = interval.to_value(u.s) % 60 == 0
+    clock = when.strftime("%H:%M" if whole_minutes else "%H:%M:%S")
+    return f"{when.strftime('%Y-%m-%d')} {clock} UTC" if first else clock
 
 
 def _is_cartopy_axes(ax):
@@ -201,6 +255,10 @@ def plot_groundtrack(
     earth_model=None,
     stations=(),
     start_marker=True,
+    end_marker=True,
+    time_ticks=None,
+    time_labels="elapsed",
+    revolutions=False,
     visibility=False,
     cartopy=None,
     **style,
@@ -226,7 +284,23 @@ def plot_groundtrack(
     stations : sequence of `~tellurion.Station`, optional
         Ground stations to mark and label.
     start_marker : bool
-        Mark the first state. Default True.
+        Mark the first state with a circle. Default True.
+    end_marker : bool
+        Mark the last state with a square, so that the direction of travel
+        shows. Default True.
+    time_ticks : `~astropy.units.Quantity`, optional
+        Draw a dot on the track at this interval from the first state, for
+        example ``10*u.min``. The track is interpolated linearly between
+        states, so the dots needn't fall on sample times.
+    time_labels : {"elapsed", "absolute", None}
+        How to label the time ticks: ``"elapsed"`` (the default), time since
+        the first state, in the interval's unit; ``"absolute"``, the UTC
+        time, with the date on the first label; or None for no labels.
+    revolutions : bool
+        Draw each revolution in a shade of the track's color, from light for
+        the first to the full color for the last. A revolution is one
+        orbital period, counted from the first state; see the notes. Default
+        False.
     visibility : bool
         Draw each station's visibility circle, dashed: the satellite is
         above the station's ``minimum_elevation`` while the track is inside
@@ -252,11 +326,30 @@ def plot_groundtrack(
     The track is split where it crosses the ±180° meridian (see
     `split_at_antimeridian`), so sample often enough that it moves less than
     180° of longitude between states.
+
+    The orbital period for ``revolutions`` is the Keplerian period of the
+    first state's osculating elements, from ``elementval(state, "period")``.
+    Perturbations make the true period differ a little, for example by J2 in
+    low Earth orbit, so over many revolutions the pieces drift from where
+    the satellite starts a revolution.
+
+    With ``revolutions``, a ``label`` in ``style`` labels the last
+    revolution only, so the legend has one entry for the track.
     """
+    if time_labels not in ("elapsed", "absolute", None):
+        raise ValueError(
+            f"time_labels must be 'elapsed', 'absolute' or None, not {time_labels!r}"
+        )
+    if time_ticks is not None:
+        time_ticks = u.Quantity(time_ticks)
+        if time_ticks.unit.physical_type != "time" or time_ticks <= 0:
+            raise ValueError(f"time_ticks must be a positive time, not {time_ticks}")
     states = state_series(source)
     kwargs = {} if earth_model is None else {"earth_model": earth_model}
     track = tell.earth_fixed_to_geodetic(states, **kwargs)
-    lon, lat = split_at_antimeridian(track["longitude"], track["latitude"])
+    raw_lon = track["longitude"].to_value(u.deg)
+    raw_lat = track["latitude"].to_value(u.deg)
+    seconds = (states.time - states.time[0]).to_value(u.s)
 
     if ax is None:
         if cartopy is None:
@@ -270,9 +363,49 @@ def plot_groundtrack(
 
         extra["transform"] = ccrs.PlateCarree()
 
-    line = _plot_split(ax, lon, lat, extra, style)
+    if revolutions:
+        period = tell.elementval(states[0], "period").to_value(u.s)
+        pieces = _revolution_pieces(seconds, raw_lon, raw_lat, period)
+    else:
+        pieces = [(raw_lon, raw_lat)]
+    label = style.pop("label", None)
+    shades = None
+    for k, piece in enumerate(pieces):
+        piece_style = dict(style)
+        if k == len(pieces) - 1 and label is not None:
+            piece_style["label"] = label
+        if shades is not None:
+            piece_style["color"] = shades[k]
+        drawn = _plot_split(ax, *split_at_antimeridian(*piece), extra, piece_style)
+        if shades is None:
+            # The first piece takes the track's color, from style or the
+            # color cycle; the revolutions are shades of it
+            color = drawn[0].get_color()
+            shades = _shades(color, len(pieces))
+            for line in drawn:
+                line.set_color(shades[0])
+
     if start_marker:
-        ax.plot(lon[0], lat[0], "o", color=line.get_color(), **extra)
+        ax.plot(raw_lon[0], raw_lat[0], "o", color=color, **extra)
+    if end_marker:
+        ax.plot(raw_lon[-1], raw_lat[-1], "s", color=color, **extra)
+    if time_ticks is not None:
+        step = time_ticks.to_value(u.s)
+        at = np.arange(step, seconds[-1] + step * 1e-9, step)
+        tlon, tlat = _interpolate_track(seconds, raw_lon, raw_lat, at)
+        ax.plot(tlon, tlat, "o", color=color, markersize=3, linestyle="none", **extra)
+        if time_labels is not None:
+            coords = extra["transform"]._as_mpl_transform(ax) if extra else "data"
+            for i, (t, x, y) in enumerate(zip(at, tlon, tlat, strict=True)):
+                ax.annotate(
+                    _tick_label(states, t, time_ticks, time_labels, i == 0),
+                    (x, y),
+                    xycoords=coords,
+                    xytext=(3, 3),
+                    textcoords="offset points",
+                    fontsize=7,
+                    color=color,
+                )
     altitude = np.mean(track["altitude"])
     for station in stations:
         slon, slat = _station_lonlat(station)

@@ -1,5 +1,6 @@
 """Tests for tellurion.plot (#32), with Matplotlib's Agg backend (conftest.py)."""
 
+import itertools
 import subprocess
 import sys
 import warnings
@@ -169,7 +170,12 @@ def test_plot_groundtrack_matches_geodetic_conversion(leo_result):
     # Three revolutions cross the antimeridian, each splitting the line
     assert np.isnan(lon).sum() >= 2
     assert ax.get_xlim() == (-180, 180)
-    assert len(ax.lines) == 2  # the track and the start marker
+    # The track, the start marker (a circle) and the end marker (a square)
+    assert len(ax.lines) == 3
+    start, end = ax.lines[1:]
+    assert (start.get_marker(), end.get_marker()) == ("o", "s")
+    np.testing.assert_allclose(start.get_data(), [lon[:1], lat[:1]])
+    np.testing.assert_allclose(end.get_data(), [lon[-1:], lat[-1:]])
 
 
 def test_plot_groundtrack_stations_and_earth_model(leo_result):
@@ -181,6 +187,7 @@ def test_plot_groundtrack_stations_and_earth_model(leo_result):
         cartopy=False,
         stations=stations,
         start_marker=False,
+        end_marker=False,
         earth_model="wgs84",
         color="red",
     )
@@ -198,7 +205,8 @@ def test_plot_groundtrack_on_given_axes(leo_result):
     ax.set_xlim(-100, 0)
     tplot.plot_groundtrack(leo_result, ax=ax, start_marker=False, label="again")
     assert ax.get_xlim() == (-100, 0)
-    assert len(ax.lines) == 3
+    # Track, start and end markers, then a track and end marker
+    assert len(ax.lines) == 5
 
 
 def test_plot_groundtrack_with_cartopy(leo_result):
@@ -208,8 +216,8 @@ def test_plot_groundtrack_with_cartopy(leo_result):
         warnings.simplefilter("error")  # no Shapely warning about NaN gaps
         assert tplot.plot_groundtrack(leo_result, ax=ax, label="leo1") is ax
         ax.figure.canvas.draw()
-    # One line per piece between antimeridian crossings, then the start marker
-    *track, marker = ax.lines
+    # One line per piece between antimeridian crossings, then the markers
+    *track, start, end = ax.lines
     assert len(track) >= 3
     assert {line.get_color() for line in track} == {track[0].get_color()}
     assert [line.get_label() for line in track].count("leo1") == 1
@@ -288,8 +296,9 @@ def test_plot_groundtrack_draws_visibility_circles(leo_result):
     ax = tplot.plot_groundtrack(
         leo_result, cartopy=False, stations=[COLLEGE_PARK, svalbard], visibility=True
     )
-    # Track, start marker, then a marker and a dashed circle for each station
-    assert len(ax.lines) == 6
+    # Track, start and end markers, then a marker and a dashed circle for
+    # each station
+    assert len(ax.lines) == 7
     circles = [line for line in ax.lines if line.get_linestyle() == "--"]
     assert len(circles) == 2
     lon, lat = circles[0].get_data()
@@ -315,3 +324,121 @@ def test_plot_groundtrack_cartopy_hint_without_cartopy(leo_result, monkeypatch):
     monkeypatch.setattr(builtins, "__import__", no_cartopy)
     with pytest.raises(ImportError, match=r"tellurion\[maps\]"):
         tplot.plot_groundtrack(leo_result, cartopy=True)
+
+
+# --- time ticks and revolutions ----------------------------------------------
+
+
+def _track_lines(ax):
+    return [line for line in ax.lines if line.get_marker() in ("None", "", None)]
+
+
+def test_plot_groundtrack_time_ticks_elapsed(leo_result):
+    ax = tplot.plot_groundtrack(leo_result, cartopy=False, time_ticks=30 * u.min)
+    ticks = ax.lines[-1]
+    assert ticks.get_marker() == "o"
+    lon, lat = ticks.get_data()
+    # Every 30 minutes from the first state, to the last at 270 minutes; the
+    # states are a minute apart, so the ticks fall on states
+    track = tell.earth_fixed_to_geodetic(leo_result.pvt()[30::30])
+    np.testing.assert_allclose(lon, track["longitude"].to_value(u.deg), atol=1e-9)
+    np.testing.assert_allclose(lat, track["latitude"].to_value(u.deg), atol=1e-9)
+    labels = [text.get_text() for text in ax.texts]
+    assert labels == [f"{m} min" for m in range(30, 271, 30)]
+
+
+def test_plot_groundtrack_time_ticks_in_hours_and_absolute(leo_result):
+    ax = tplot.plot_groundtrack(leo_result, cartopy=False, time_ticks=1 * u.hour)
+    assert [text.get_text() for text in ax.texts] == ["1 h", "2 h", "3 h", "4 h"]
+
+    ax = tplot.plot_groundtrack(
+        leo_result, cartopy=False, time_ticks=1 * u.hour, time_labels="absolute"
+    )
+    times = leo_result.pvt().time[60::60].utc
+    expected = [times[0].strftime("%Y-%m-%d %H:%M UTC")]
+    expected += [t.strftime("%H:%M") for t in times[1:]]
+    assert [text.get_text() for text in ax.texts] == expected
+
+    ax = tplot.plot_groundtrack(
+        leo_result, cartopy=False, time_ticks=1 * u.hour, time_labels=None
+    )
+    assert len(ax.texts) == 0
+    assert len(ax.lines[-1].get_data()[0]) == 4
+
+
+def test_interpolate_track_across_the_antimeridian():
+    from tellurion.plot.groundtrack import _interpolate_track
+
+    lon, lat = _interpolate_track(
+        np.array([0.0, 10.0]),
+        np.array([179.0, -179.0]),
+        np.array([0.0, 2.0]),
+        [2.5, 7.5],
+    )
+    np.testing.assert_allclose(lon, [179.5, -179.5])
+    np.testing.assert_allclose(lat, [0.5, 1.5])
+
+
+def test_plot_groundtrack_revolutions(leo_result):
+    ax = tplot.plot_groundtrack(
+        leo_result, cartopy=False, revolutions=True, color="red", label="leo1"
+    )
+    lines = _track_lines(ax)
+    # 270 minutes is a little under three periods of leo1
+    period = tell.elementval(leo_result.pvt()[0], "period").to(u.min)
+    assert 2 < (270 * u.min / period) < 3
+    assert len(lines) == 3
+    colors = [np.array(line.get_color()) for line in lines]
+    # Shades of red, lightest first, and the last is the full color
+    np.testing.assert_allclose(colors[-1], [1, 0, 0])
+    assert all(c[0] == 1 for c in colors)
+    assert colors[0][1] > colors[1][1] > colors[2][1]
+    assert [line.get_label() for line in lines].count("leo1") == 1
+    assert lines[-1].get_label() == "leo1"
+    # The markers are in the full color
+    assert ax.lines[-1].get_color() == "red"
+
+
+def test_plot_groundtrack_revolutions_join(leo_result):
+    ax = tplot.plot_groundtrack(leo_result, cartopy=False, revolutions=True)
+    lines = _track_lines(ax)
+    for before, after in itertools.pairwise(lines):
+        end = [v[np.isfinite(v)][-1] for v in before.get_data()]
+        start = [v[np.isfinite(v)][0] for v in after.get_data()]
+        np.testing.assert_allclose(end, start)
+    # Without revolutions, the track is one line in one color
+    ax = tplot.plot_groundtrack(leo_result, cartopy=False)
+    assert len(_track_lines(ax)) == 1
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("time_labels", "utc"),
+        ("time_ticks", -10 * u.min),
+        ("time_ticks", 10 * u.km),
+    ],
+)
+def test_plot_groundtrack_rejects_bad_time_options(leo_result, option, value):
+    kwargs = {"time_ticks": 10 * u.min} | {option: value}
+    with pytest.raises(ValueError, match=option):
+        tplot.plot_groundtrack(leo_result, cartopy=False, **kwargs)
+
+
+def test_plot_groundtrack_revolutions_and_ticks_with_cartopy(leo_result):
+    ccrs = pytest.importorskip("cartopy.crs")
+    _, ax = plt.subplots(subplot_kw={"projection": ccrs.PlateCarree()})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        tplot.plot_groundtrack(
+            leo_result,
+            ax=ax,
+            revolutions=True,
+            time_ticks=30 * u.min,
+            time_labels="absolute",
+        )
+        ax.figure.canvas.draw()
+    # Each revolution is several lines on Cartopy axes, all in its shade
+    colors = {line.get_color() for line in _track_lines(ax)}
+    assert len(colors) == 3
+    assert len(ax.texts) == 9
