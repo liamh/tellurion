@@ -1,0 +1,291 @@
+"""Sky tracks: a satellite's passes over a ground station, on its sky."""
+
+import astropy.units as u
+import matplotlib.pyplot as plt
+import numpy as np
+
+import tellurion as tell
+
+from ._states import check_time_ticks, state_series, tick_label, tick_times
+from .groundtrack import _shades
+
+# The distance at which RA/Dec grid directions are placed: far enough that
+# the station's offset from the Earth's center changes them by under 0.01″
+_SKY_DISTANCE = 1e14 * u.km
+
+# The RA/Dec grid is ochre, so it stands apart from the grey azimuth and
+# elevation grid and from a blue track, also for red-green color blindness
+RADEC_COLOR = "#b8860b"
+RADEC_LABEL_COLOR = "#8a6508"
+
+
+def _unwrap_degrees(angles):
+    """Unwrap angles in degrees along each run between NaNs."""
+    angles = np.asarray(angles, dtype=float).copy()
+    finite = np.isfinite(angles)
+    edges = np.flatnonzero(np.diff(np.r_[False, finite, False].astype(int)))
+    for start, stop in zip(edges[::2], edges[1::2], strict=True):
+        angles[start:stop] = np.degrees(np.unwrap(np.radians(angles[start:stop])))
+    return angles
+
+
+def _passes(seconds, azimuth, elevation, minimum):
+    """Split a track into passes above ``minimum`` elevation, in degrees.
+
+    Returns ``(seconds, azimuth, elevation)`` for each pass. Azimuth is
+    unwrapped, so a pass crossing north doesn't jump by 360°. A pass that
+    rises or sets between states starts or ends at the interpolated point
+    where the elevation crosses ``minimum``.
+    """
+    azimuth = _unwrap_degrees(azimuth)
+    above = elevation >= minimum
+    edges = np.flatnonzero(np.diff(np.r_[False, above, False].astype(int)))
+    passes = []
+    for start, stop in zip(edges[::2], edges[1::2], strict=True):
+        s, a, e = seconds[start:stop], azimuth[start:stop], elevation[start:stop]
+        for before, after, at_start in (
+            (start - 1, start, True),
+            (stop - 1, stop, False),
+        ):
+            if before < 0 or after >= seconds.size:
+                continue
+            f = (minimum - elevation[before]) / (elevation[after] - elevation[before])
+            point = [
+                seconds[before] + f * (seconds[after] - seconds[before]),
+                azimuth[before] + f * (azimuth[after] - azimuth[before]),
+                minimum,
+            ]
+            if at_start:
+                s, a, e = np.r_[point[0], s], np.r_[point[1], a], np.r_[point[2], e]
+            else:
+                s, a, e = np.r_[s, point[0]], np.r_[a, point[1]], np.r_[e, point[2]]
+        passes.append((s, a, e))
+    return passes
+
+
+def _sky_axes(ax, station, minimum):
+    """Set up polar axes as the sky: north up, east right, zenith at the center."""
+    if ax is None:
+        _, ax = plt.subplots(
+            subplot_kw={"projection": "polar"}, figsize=(6, 6), layout="constrained"
+        )
+    elif ax.name != "polar":
+        raise ValueError(
+            "a sky track needs polar axes: subplot_kw={'projection': 'polar'}"
+        )
+    ax.set_theta_zero_location("N")
+    ax.set_theta_direction(-1)
+    ax.set_rlim(0, 90)
+    ax.set_rticks([0, 30, 60, 90])
+    ax.set_yticklabels(["90°", "60°", "30°", "0°"], fontsize=8)
+    ax.set_rlabel_position(22.5)
+    ax.set_thetagrids(
+        np.arange(0, 360, 45), ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    )
+    ax.grid(True, alpha=0.4)
+    if minimum > 0:
+        theta = np.linspace(0, 2 * np.pi, 361)
+        ax.plot(theta, np.full(theta.size, 90 - minimum), "k--", linewidth=0.8)
+    ax.set_title(station.name, pad=18)
+    return ax
+
+
+def _radec_grid(ax, station, time, forceenv):
+    """Draw lines of constant right ascension and declination at ``time``."""
+    lines = [
+        (np.full(91, ra), np.linspace(-90, 90, 91), f"{ra // 15:.0f}h")
+        for ra in range(0, 360, 30)
+    ]
+    lines += [
+        (np.linspace(0, 360, 145), np.full(145, dec), None)
+        for dec in (-60, -30, 0, 30, 60)
+    ]
+    ra = np.concatenate([line[0] for line in lines]) * u.deg
+    dec = np.concatenate([line[1] for line in lines]) * u.deg
+    direction = np.column_stack(
+        [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
+    )
+    points = tell.pvtcart(
+        direction * _SKY_DISTANCE,
+        time + np.zeros(ra.size) * u.s,
+        frame=tell.FrameDescriptor("Earth", "GCRF"),
+    )
+    kwargs = {} if forceenv is None else {"forceenv": forceenv}
+    seen = tell.state_to_observation(points, station, **kwargs).obs
+    azimuth = seen["azim"].to_value(u.deg)
+    elevation = seen["elev"].to_value(u.deg)
+    start = 0
+    for line_ra, _, label in lines:
+        stop = start + line_ra.size
+        az = azimuth[start:stop].copy()
+        el = elevation[start:stop].copy()
+        az[el < 0] = np.nan
+        ax.plot(
+            np.radians(_unwrap_degrees(az)),
+            90 - el,
+            color=RADEC_COLOR,
+            linewidth=0.7,
+            linestyle="--",
+            zorder=1,
+            gid="radec-grid",
+        )
+        if label is not None:
+            # Label the hour line where it crosses the celestial equator
+            middle = line_ra.size // 2
+            if el[middle] >= 0:
+                ax.text(
+                    np.radians(az[middle]),
+                    90 - el[middle],
+                    label,
+                    fontsize=7,
+                    color=RADEC_LABEL_COLOR,
+                    ha="center",
+                    va="center",
+                )
+        start = stop
+
+
+def plot_skytrack(
+    source,
+    station,
+    *,
+    ax=None,
+    forceenv=None,
+    start_marker=True,
+    end_marker=True,
+    time_ticks=None,
+    time_labels="elapsed",
+    radec_grid=False,
+    grid_time=None,
+    **style,
+):
+    """Plot a satellite's passes over a ground station, on the station's sky.
+
+    The sky is a disk seen from below, looking up: north at the top, east to
+    the right, azimuth clockwise, the zenith at the center and the horizon
+    at the edge, with the distance from the center 90° minus the elevation.
+    Each pass is the part of the track above the station's
+    ``minimum_elevation``, drawn as a dashed circle; with several passes,
+    each is a shade of the track's color, from light for the first to the
+    full color for the last.
+
+    Parameters
+    ----------
+    source : PropagationResult, PositionVelocityT or ephemeris table
+        The states to plot, as for `plot_groundtrack`. Their frame must be
+        known, as it is for propagation results.
+    station : `~tellurion.Station`
+        The ground station, whose ``minimum_elevation`` sets where a pass
+        begins and ends.
+    ax : `~matplotlib.axes.Axes`, optional
+        Polar axes to draw on. By default a new figure is made.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Force environment for the azimuth and elevation, as for
+        `~tellurion.state_to_observation`: its Earth model places the
+        station.
+    start_marker : bool
+        Mark where each pass begins with a circle. Default True.
+    end_marker : bool
+        Mark where each pass ends with a square. Default True.
+    time_ticks : `~astropy.units.Quantity`, optional
+        Draw a dot on the passes at this interval from the first state, for
+        example ``1*u.min``, interpolated between states.
+    time_labels : {"elapsed", "absolute", None}
+        How to label the time ticks, as for `plot_groundtrack`.
+    radec_grid : bool
+        Draw lines of constant right ascension, every 2 hours and labeled
+        where they cross the celestial equator, and of constant declination,
+        every 30°, dashed in ochre. Default False.
+    grid_time : `~astropy.time.Time`, optional
+        The time for the RA/Dec grid, which turns with the sky. By default
+        the middle of the first pass.
+    **style
+        Passed to `~matplotlib.axes.Axes.plot` for the passes, for example
+        ``label`` or ``color``. A ``label`` labels the last pass only.
+
+    Returns
+    -------
+    `~matplotlib.axes.Axes`
+        The polar axes.
+
+    Raises
+    ------
+    ValueError
+        If the satellite is never above the station's minimum elevation.
+
+    Notes
+    -----
+    Azimuth and elevation are geometric, from
+    `~tellurion.state_to_observation`, without refraction or aberration.
+    The RA/Dec grid is computed the same way, with Tellurion's Earth
+    orientation data, for directions fixed in the GCRF, so that it lines up
+    with the track; it is not an apparent-place sky chart. A pass that rises
+    or sets between states begins or ends where the elevation crossing is
+    interpolated, so sample often enough to follow a pass: every 30 s to a
+    minute in low Earth orbit.
+    """
+    time_ticks = check_time_ticks(time_ticks, time_labels)
+    states = state_series(source)
+    kwargs = {} if forceenv is None else {"forceenv": forceenv}
+    seen = tell.state_to_observation(states, station, **kwargs).obs
+    azimuth = seen["azim"].to_value(u.deg)
+    elevation = seen["elev"].to_value(u.deg)
+    seconds = (states.time - states.time[0]).to_value(u.s)
+    minimum = station.minimum_elevation.to_value(u.deg)
+    passes = _passes(seconds, azimuth, elevation, minimum)
+    if not passes:
+        raise ValueError(
+            f"the satellite is never above {station.name}'s minimum elevation"
+            f" of {minimum:g}°; propagate over a pass"
+        )
+
+    ax = _sky_axes(ax, station, minimum)
+    if radec_grid:
+        if grid_time is None:
+            first = passes[0][0]
+            grid_time = states.time[0] + (first[0] + first[-1]) / 2 * u.s
+        _radec_grid(ax, station, grid_time, forceenv)
+
+    label = style.pop("label", None)
+    shades = None
+    for k, (s, a, e) in enumerate(passes):
+        piece_style = dict(style)
+        if k == len(passes) - 1 and label is not None:
+            piece_style["label"] = label
+        if shades is not None:
+            piece_style["color"] = shades[k]
+        (line,) = ax.plot(np.radians(a), 90 - e, zorder=3, **piece_style)
+        if shades is None:
+            shades = _shades(line.get_color(), len(passes))
+            line.set_color(shades[0])
+        color = shades[k]
+        if start_marker:
+            ax.plot(np.radians(a[0]), 90 - e[0], "o", color=color, zorder=4)
+        if end_marker:
+            ax.plot(np.radians(a[-1]), 90 - e[-1], "s", color=color, zorder=4)
+        if time_ticks is not None:
+            at = tick_times(seconds, time_ticks)
+            at = at[(at >= s[0]) & (at <= s[-1])]
+            ta, te = np.interp(at, s, a), np.interp(at, s, e)
+            ax.plot(
+                np.radians(ta),
+                90 - te,
+                "o",
+                color=color,
+                markersize=3,
+                linestyle="none",
+                zorder=4,
+            )
+            if time_labels is not None:
+                for i, (t, x, y) in enumerate(zip(at, ta, te, strict=True)):
+                    ax.annotate(
+                        tick_label(
+                            states, t, time_ticks, time_labels, i == 0 and k == 0
+                        ),
+                        (np.radians(x), 90 - y),
+                        xytext=(3, 3),
+                        textcoords="offset points",
+                        fontsize=7,
+                        color=color,
+                    )
+    return ax

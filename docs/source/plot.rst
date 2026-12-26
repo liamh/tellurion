@@ -229,6 +229,46 @@ Cartopy axes:
 Cartopy isn't part of the ``plot`` extra, because it is a larger install;
 the ``maps`` extra adds it.
 
+Sky tracks
+==========
+
+:func:`~tellurion.plot.plot_skytrack` shows a satellite's passes as the
+station sees them: the sky as a disk, looking up, with north at the top,
+east to the right, the zenith at the center and the horizon at the edge.
+The distance from the center is 90° minus the elevation, and the dashed
+circle is the station's ``minimum_elevation``. Each part of the track above
+it is a pass, in its own shade, from light for the first to the full color
+for the last. A circle marks where each pass rises above the minimum
+elevation and a square where it sets. Here are Kokee Park's three passes from
+the ground tracks above, with a dot every two minutes:
+
+.. jupyter-execute::
+
+    kokee = stations[1]
+    ax = tplot.plot_skytrack(result, kokee, time_ticks=2*u.min)
+
+Each pass runs from west to east, as the orbit is prograde. The first
+climbs to about 70°, nearly overhead; the next two reach only about 39° and
+33°, because each revolution's track crosses about 25° further west. A pass
+begins and ends where the elevation crosses the minimum, interpolated
+between states, so with a sample every minute it agrees with the
+visibility events above to within a few seconds.
+
+``radec_grid=True`` adds dashed ochre lines of constant right ascension, every two
+hours, and declination, every 30°, as the sky stands in the middle of the
+first pass, or at ``grid_time``. The hour lines meet at the celestial pole,
+due north and as high as the station's latitude:
+
+.. jupyter-execute::
+
+    ax = tplot.plot_skytrack(result, kokee, radec_grid=True)
+
+Azimuth and elevation are geometric, from
+:func:`~tellurion.state_to_observation`, with no refraction or aberration.
+The grid is computed the same way, with Tellurion's Earth orientation data
+and directions fixed in the GCRF, so it lines up with the track; it is not
+an apparent-place star chart.
+
 API Reference
 =============
 
@@ -237,6 +277,8 @@ API Reference
 .. autofunction:: tellurion.plot.plot_groundtrack
 
 .. autofunction:: tellurion.plot.plot_parametric
+
+.. autofunction:: tellurion.plot.plot_skytrack
 
 .. autofunction:: tellurion.plot.animate_groundtrack
 

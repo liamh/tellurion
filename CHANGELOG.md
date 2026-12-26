@@ -29,6 +29,14 @@ that heading to the version and date and start a new empty
   web pages, with a slider and buttons to play, pause and step. It stores
   PNG frames with a 64-color palette, a quarter of their full-color size.
   The Plotting page shows one.
+- `tellurion.plot.plot_skytrack` draws a satellite's passes over a ground
+  station on its sky: an azimuth-elevation disk, north up, zenith at the
+  center (#33). Passes are split where the elevation crosses the station's
+  `minimum_elevation`, interpolated between states so they agree with the
+  visibility events, and shaded from first to last, with start and end
+  markers and time ticks. `radec_grid=True` adds dashed ochre right ascension and
+  declination lines, computed with Tellurion's Earth orientation data, not
+  Astropy's, so they line up with the track and need no network.
 
 ### Changed
 
