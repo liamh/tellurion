@@ -7,7 +7,8 @@ examples must run offline. Cartopy is hidden, so that ground tracks, drawn on
 Cartopy maps where it's installed (as in the docs build), are drawn on plain
 axes here rather than downloading coastlines. Pages listed in ``ISOLATED``
 run in a fresh process, while an issue makes them depend on what ran
-before. Deselect the runs with ``-m "not user_guide"``.
+before. Deselect the runs with ``-m "not user_guide"``, or only the slow
+pages, listed in ``SLOW``, with ``-m "not slow"``.
 
 An example that can't run, because it needs the network or an account for
 example, is a ``.. code-block:: python`` directly after a comment that gives
@@ -138,6 +139,10 @@ ISOLATED = {
 }
 _CHILD = "TELLURION_USER_GUIDE_CHILD"
 
+# Pages whose examples take over about 5 s, marked slow, so that a quick check,
+# -m "not slow", leaves them out
+SLOW = {"plot", "prop"}
+
 
 def test_pages_with_executed_examples_found():
     assert SOURCE / "prop.rst" in PAGES
@@ -219,7 +224,14 @@ def no_cartopy(monkeypatch):
 
 
 @pytest.mark.user_guide
-@pytest.mark.parametrize("page", PAGES, ids=[page.stem for page in PAGES])
+@pytest.mark.parametrize(
+    "page",
+    [
+        pytest.param(page, marks=pytest.mark.slow) if page.stem in SLOW else page
+        for page in PAGES
+    ],
+    ids=[page.stem for page in PAGES],
+)
 def test_user_guide_examples_run(page, no_network, no_cartopy):
     if page.stem in ISOLATED and not os.environ.get(_CHILD):
         # Rerun this test alone in a new process, which blocks the network and
