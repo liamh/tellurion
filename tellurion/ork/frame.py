@@ -32,9 +32,14 @@ _EARTH = {"earth"}
 _SSB = {"solar system barycenter", "solar-system barycenter", "ssb"}
 
 
-class _MoonTranslation:
-    def __init__(self):
-        self.body = CelestialBodyFactory.getMoon()
+class _BodyTranslation:
+    """An Orekit TransformProvider from the ICRF to a body-centered frame.
+
+    The frame has ICRF axes and its origin at ``body``.
+    """
+
+    def __init__(self, body):
+        self.body = body
         self.parent = FramesFactory.getICRF()
 
     def getTransform(self, date):
@@ -43,11 +48,27 @@ class _MoonTranslation:
             return FieldTransform(date, pv)
         return Transform(date, pv)
 
+    def getStaticTransform(self, date):
+        # TransformProvider's default getStaticTransform is a Java default
+        # method, which a JPype proxy doesn't inherit; Orekit calls it, for
+        # example in TopocentricFrame.getAzimuth. A Transform is also a
+        # StaticTransform, as a FieldTransform is a FieldStaticTransform.
+        return self.getTransform(date)
+
+
+def _body_icrf(body, name):
+    provider = jpype.JProxy(TransformProvider, inst=_BodyTranslation(body))
+    return Frame(FramesFactory.getICRF(), provider, name, True)
+
 
 @lru_cache(maxsize=1)
 def _moon_icrf():
-    provider = jpype.JProxy(TransformProvider, inst=_MoonTranslation())
-    return Frame(FramesFactory.getICRF(), provider, "Moon/ICRF", True)
+    return _body_icrf(CelestialBodyFactory.getMoon(), "Moon/ICRF")
+
+
+@lru_cache(maxsize=1)
+def _sun_icrf():
+    return _body_icrf(CelestialBodyFactory.getSun(), "Sun/ICRF")
 
 
 def _key(value):
@@ -66,8 +87,8 @@ def resolve_orekit_frame(descriptor):
       same frame as the force environment's Earth), and named ITRF
       realizations such as ``ITRF2014`` or ``ITRF-93``, as used in OEM
       files;
-    * barycentric ICRF, Moon-centered ICRF-aligned axes, Orekit's lunar
-      equator/node frame, and its Moon body-oriented frame.
+    * barycentric ICRF, Sun- and Moon-centered ICRF-aligned axes, Orekit's
+      lunar equator/node frame, and its Moon body-oriented frame.
     """
     if not isinstance(descriptor, FrameDescriptor):
         raise TypeError("descriptor must be a FrameDescriptor")
@@ -110,6 +131,8 @@ def resolve_orekit_frame(descriptor):
         return FramesFactory.getICRF()
     if origin == "moon" and axes in {"icrf", "icrf/earth-equator"}:
         return _moon_icrf()
+    if origin == "sun" and axes == "icrf":
+        return _sun_icrf()
     raise ValueError(
         "Unsupported inertial frame descriptor "
         f"(origin={descriptor.origin!r}, axes={descriptor.axes!r})"
@@ -140,6 +163,7 @@ def _known_descriptors():
         FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED),
         FrameDescriptor("Solar System Barycenter", "ICRF"),
         FrameDescriptor("Moon", "ICRF"),
+        FrameDescriptor("Sun", "ICRF"),
         FrameDescriptor("Moon", "Orekit Moon equator", FrameKind.CUSTOM),
         FrameDescriptor("Moon", "IAU Moon", FrameKind.BODY_FIXED),
     )

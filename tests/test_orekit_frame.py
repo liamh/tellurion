@@ -16,6 +16,7 @@ MOON_FIXED = tell.FrameDescriptor("Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
 MOON_EQUATOR = tell.FrameDescriptor(
     "Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM
 )
+SUN_ICRF = tell.FrameDescriptor("Sun", "ICRF")
 
 
 def test_resolve_supported_inertial_frames():
@@ -23,6 +24,7 @@ def test_resolve_supported_inertial_frames():
     assert tell.resolve_orekit_frame(EARTH_GCRF).getName() == "GCRF"
     assert tell.resolve_orekit_frame(SSB_ICRF).getName() == "ICRF"
     assert tell.resolve_orekit_frame(MOON_ICRF).getName() == "Moon/ICRF"
+    assert tell.resolve_orekit_frame(SUN_ICRF).getName() == "Sun/ICRF"
     assert tell.resolve_orekit_frame(MOON_FIXED).getName() == "Moon/rotating"
     assert tell.resolve_orekit_frame(MOON_EQUATOR).getName() == "Moon/inertial"
     assert (
@@ -381,3 +383,60 @@ def test_earth_orbit_helpers_reject_moon_frame():
     ):
         with pytest.raises(ValueError, match="frame does not match"):
             action()
+
+
+def test_sun_icrf_origin():
+    from org.orekit.bodies import CelestialBodyFactory
+    from org.orekit.frames import FramesFactory
+
+    from tellurion.ork import convert
+
+    state = tell.pvtcart([1e6, -2e5, 3e5], tell.abstime("2026-01-01"), frame=SUN_ICRF)
+    bary = tell.transform_state(state, SSB_ICRF)
+    sun = CelestialBodyFactory.getSun().getPVCoordinates(
+        convert._abstime_to_okad(state.time), FramesFactory.getICRF()
+    )
+    sun_pos = np.array(
+        [sun.getPosition().getX(), sun.getPosition().getY(), sun.getPosition().getZ()]
+    )
+    np.testing.assert_allclose(
+        bary.position_vector.to_value(u.m),
+        sun_pos + state.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-3,
+    )
+    from tellurion.ork.frame import describe_orekit_frame
+
+    assert describe_orekit_frame(tell.resolve_orekit_frame(SUN_ICRF)) == SUN_ICRF
+
+
+@pytest.mark.parametrize(
+    ("descriptor", "low", "high"),
+    [
+        # Sun to Earth distance in early January, near perihelion
+        (SUN_ICRF, 1.470e8, 1.472e8),
+        # Moon to station distance: perigee to apogee, less an Earth radius
+        (MOON_ICRF, 3.50e5, 4.07e5),
+    ],
+)
+def test_observe_a_body_centered_frame(descriptor, low, high):
+    """A body's center, the origin of its frame, seen from a station.
+
+    The topocentric frame asks a frame's transform provider for a static
+    transform, which the Sun's and Moon's ICRF frames give explicitly, as a
+    JPype proxy doesn't inherit Java default methods.
+    """
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "CP")
+    times = tell.abstime("2026-01-01T00:00:00") + np.arange(0, 24, 6) * u.hour
+    origin = tell.pvtcart(np.zeros((times.size, 3)) * u.km, times, frame=descriptor)
+    seen = tell.state_to_observation(origin, station).obs
+    distance = seen["range"].to_value(u.km)
+    assert np.all((distance > low) & (distance < high))
+    # The same as observing the body's position in the GCRF
+    gcrf = tell.transform_state(origin, EARTH_GCRF)
+    direct = tell.state_to_observation(gcrf, station).obs
+    for name in ("azim", "elev"):
+        np.testing.assert_allclose(
+            seen[name].to_value(u.deg), direct[name].to_value(u.deg), atol=1e-9
+        )
+    np.testing.assert_allclose(distance, direct["range"].to_value(u.km), rtol=1e-12)
