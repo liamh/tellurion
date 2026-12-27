@@ -35,8 +35,9 @@ that heading to the version and date and start a new empty
   water are filled in the filled ground-track maps' colors (`land=`,
   `water=`), with the orbit in their track's dark purple. `fig=` adds orbits
   to a figure. The figure stores its numbers as four-byte floats, keeping
-  it about a megabyte. The `plot` extra now includes Plotly;
-  `import tellurion.plot` doesn't import it.
+  it about a megabyte. The `plot` extra now includes Plotly 6.0 or later,
+  which writes arrays in binary (Plotly 5 makes pages about three times as
+  large); `import tellurion.plot` doesn't import it.
 - `plot_skytrack`, `animate_skytrack` and `animate_tracks` mark the Sun and
   the Moon with `sun=True` and `moon=True`, where they are when the RA/Dec
   grid is drawn, if above the horizon. In the animations they move by the
