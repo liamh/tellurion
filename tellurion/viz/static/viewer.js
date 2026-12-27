@@ -3,7 +3,11 @@
 // Loads CesiumJS from jsDelivr once per page, then shows the widget's CZML
 // on a globe with a timeline and an animation dial. Python sets the CZML,
 // the height and the imagery; an ion token, when used, comes by message so
-// it is never saved with the notebook.
+// it is never saved with the notebook. The camera mode, the tracked object
+// and the clock's time are synced both ways.
+
+// Report the clock's time to Python at most this often while it runs
+const TIME_REPORT_MS = 250;
 
 const loading = {};
 
@@ -87,9 +91,53 @@ function interval(Cesium, czml) {
   });
 }
 
+// The largest distance from the Earth's center in the CZML's positions, m
+function extent(czml) {
+  let largest = 0;
+  for (const packet of czml) {
+    const position = packet.position || {};
+    const values = position.cartesian || position.cartesianVelocity;
+    if (!Array.isArray(values)) continue;
+    const stride = position.cartesianVelocity ? 7 : 4;
+    // Each sample is [t, x, y, z] or [t, x, y, z, vx, vy, vz]
+    for (let k = 0; k + 3 < values.length; k += stride) {
+      largest = Math.max(largest, Math.hypot(values[k + 1], values[k + 2], values[k + 3]));
+    }
+  }
+  return largest;
+}
+
+// A first view of the whole Earth and every orbit, looking at the first
+// object where it is at the view's time
+function overview(Cesium, viewer, czml, source) {
+  const earth = Cesium.Ellipsoid.WGS84.maximumRadius;
+  const radius = Math.max(earth, extent(czml)) * 1.1;
+  const frustum = viewer.camera.frustum;
+  const half = Math.min(frustum.fovy, frustum.fov) / 2;
+  const distance = radius / Math.sin(half);
+  let longitude = 0;
+  let latitude = 20;
+  const entity = source && source.entities.values.find((e) => e.position);
+  const where = entity && entity.position.getValue(viewer.clock.currentTime);
+  if (where) {
+    const place = Cesium.Cartographic.fromCartesian(where);
+    if (place) {
+      longitude = Cesium.Math.toDegrees(place.longitude);
+      latitude = Math.max(-60, Math.min(60, Cesium.Math.toDegrees(place.latitude)));
+    }
+  }
+  viewer.camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, distance - earth),
+  });
+}
+
 async function render({ model, el }) {
   const container = document.createElement("div");
   container.className = "tellurion-cesium";
+  // Positioned here rather than only in viewer.css, so the camera button
+  // sits on the view wherever the stylesheet isn't applied
+  container.style.position = "relative";
+  container.style.width = "100%";
   container.style.height = `${model.get("height")}px`;
   el.appendChild(container);
   const status = (key, value) => {
@@ -124,43 +172,164 @@ async function render({ model, el }) {
     if (queued === 0) status("globe", "loaded");
   });
 
+  // The camera: in the inertial view it keeps still among the stars and
+  // the Earth turns under it, by following the ICRF-to-fixed rotation
+  // after each update; in the Earth-fixed view it turns with the Earth.
+  // Following an object overrides both.
+  const camera = viewer.camera;
+  const inertial = (scene, time) => {
+    if (scene.mode !== Cesium.SceneMode.SCENE3D || viewer.trackedEntity) return;
+    const icrfToFixed = Cesium.Transforms.computeIcrfToFixedMatrix(time);
+    if (!icrfToFixed) return;
+    const offset = Cesium.Cartesian3.clone(camera.position);
+    camera.lookAtTransform(Cesium.Matrix4.fromRotationTranslation(icrfToFixed), offset);
+  };
+  // Hand the camera to the inertial view without a jump: its position,
+  // in Earth-fixed axes, becomes the same position in ICRF axes
+  const anchor = () => {
+    const icrfToFixed = Cesium.Transforms.computeIcrfToFixedMatrix(viewer.clock.currentTime);
+    if (!icrfToFixed) return;
+    const fixedToIcrf = Cesium.Matrix3.transpose(icrfToFixed, new Cesium.Matrix3());
+    const offset = Cesium.Matrix3.multiplyByVector(
+      fixedToIcrf, camera.positionWC, new Cesium.Cartesian3(),
+    );
+    camera.lookAtTransform(Cesium.Matrix4.fromRotationTranslation(icrfToFixed), offset);
+  };
+  const toggle = document.createElement("button");
+  toggle.className = "tellurion-cesium-camera cesium-button";
+  toggle.type = "button";
+  Object.assign(toggle.style, {
+    position: "absolute",
+    top: "5px",
+    left: "5px",
+    zIndex: "10",
+    margin: "0",
+  });
+  container.appendChild(toggle);
+  function setCamera() {
+    const mode = model.get("camera");
+    viewer.scene.postUpdate.removeEventListener(inertial);
+    if (mode === "inertial") {
+      if (!viewer.trackedEntity) anchor();
+      viewer.scene.postUpdate.addEventListener(inertial);
+    } else if (!viewer.trackedEntity) {
+      // Back to Earth-fixed: keep the view where it is, in fixed axes
+      const position = camera.positionWC.clone();
+      const direction = camera.directionWC.clone();
+      const up = camera.upWC.clone();
+      camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      camera.setView({ destination: position, orientation: { direction, up } });
+    }
+    toggle.textContent = mode === "inertial" ? "Inertial view" : "Earth-fixed view";
+    toggle.title =
+      mode === "inertial"
+        ? "The camera keeps still among the stars; click to turn with the Earth"
+        : "The camera turns with the Earth; click to keep still among the stars";
+    status("camera", mode);
+  }
+  toggle.addEventListener("click", () => {
+    model.set("camera", model.get("camera") === "inertial" ? "fixed" : "inertial");
+    model.save_changes();
+  });
+
+  // Following an object: from Python's `tracked`, or a double click
+  let source;
+  function setTracked() {
+    const id = model.get("tracked");
+    const entity = id && source ? source.entities.getById(id) : undefined;
+    if (viewer.trackedEntity !== entity) viewer.trackedEntity = entity;
+    status("tracked", entity ? entity.id : "");
+  }
+  viewer.trackedEntityChanged.addEventListener((entity) => {
+    const id = entity ? entity.id : "";
+    status("tracked", id);
+    if (model.get("tracked") !== id) {
+      model.set("tracked", id);
+      model.save_changes();
+    }
+    if (!entity) setCamera();
+  });
+
+  // The clock's time: reported to Python, throttled, and set from it
+  let reported = "";
+  let lastReport = 0;
+  let pending;
+  function report() {
+    pending = undefined;
+    const iso = Cesium.JulianDate.toIso8601(viewer.clock.currentTime, 3);
+    lastReport = Date.now();
+    if (iso === reported) return;
+    reported = iso;
+    status("time", iso);
+    model.set("time", iso);
+    model.save_changes();
+  }
+  viewer.clock.onTick.addEventListener(() => {
+    if (pending) return;
+    const wait = TIME_REPORT_MS - (Date.now() - lastReport);
+    pending = setTimeout(report, Math.max(0, wait));
+  });
+  function setTime() {
+    const iso = model.get("time");
+    if (!iso || iso === reported) return;
+    const time = Cesium.JulianDate.fromIso8601(iso);
+    reported = Cesium.JulianDate.toIso8601(time, 3);
+    viewer.clock.currentTime = time;
+    status("time", reported);
+  }
+
   let generation = 0;
+  // Whether the view has been framed on what's shown: once, on the first
+  // CZML, whether given at the start or added later
+  let framed = false;
   async function load(keepView) {
     const mine = ++generation;
     const czml = model.get("czml");
     const clock = viewer.clock;
     const time = clock.currentTime.clone();
-    const camera = viewer.camera;
     const view = {
       destination: camera.positionWC.clone(),
       orientation: { direction: camera.directionWC.clone(), up: camera.upWC.clone() },
     };
     const animating = clock.shouldAnimate;
     try {
-      let source;
+      let loaded;
       if (czml.length) {
         // Cesium turns INERTIAL positions to the Earth with the IAU 2006
         // ICRF-to-fixed data; without it loaded for the span, it falls back
         // to an approximation
         const span = interval(Cesium, czml);
         if (span) await Cesium.Transforms.preloadIcrfFixed(span);
-        source = await Cesium.CzmlDataSource.load(czml);
+        loaded = await Cesium.CzmlDataSource.load(czml);
       }
       if (mine !== generation) return;
+      viewer.trackedEntity = undefined;
       viewer.dataSources.removeAll();
+      source = loaded;
       if (source) {
         await viewer.dataSources.add(source);
         viewer.clockTrackedDataSource = source;
       }
-      if (keepView) {
+      if (keepView && framed) {
         const inside =
           !source ||
           (Cesium.JulianDate.lessThanOrEquals(clock.startTime, time) &&
             Cesium.JulianDate.lessThanOrEquals(time, clock.stopTime));
         if (inside) clock.currentTime = time;
         clock.shouldAnimate = animating;
+        camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
         camera.setView(view);
+      } else {
+        setTime();
+        if (source) {
+          camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+          overview(Cesium, viewer, czml, source);
+          framed = true;
+        }
       }
+      setTracked();
+      setCamera();
+      report();
       status("entities", source ? source.entities.values.length : 0);
     } catch (error) {
       status("error", String(error));
@@ -173,11 +342,17 @@ async function render({ model, el }) {
   const resize = () => {
     container.style.height = `${model.get("height")}px`;
   };
-  model.on("change:czml", reload);
-  model.on("change:height", resize);
+  const listeners = {
+    "change:czml": reload,
+    "change:height": resize,
+    "change:camera": setCamera,
+    "change:tracked": setTracked,
+    "change:time": setTime,
+  };
+  for (const [event, listener] of Object.entries(listeners)) model.on(event, listener);
   return () => {
-    model.off("change:czml", reload);
-    model.off("change:height", resize);
+    for (const [event, listener] of Object.entries(listeners)) model.off(event, listener);
+    if (pending) clearTimeout(pending);
     viewer.destroy();
   };
 }

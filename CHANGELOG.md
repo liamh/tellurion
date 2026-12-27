@@ -19,7 +19,12 @@ that heading to the version and date and start a new empty
   imagery is Natural Earth II, shipped with CesiumJS, or OpenStreetMap, or
   Cesium ion's with a token that isn't saved with the notebook. `add()` and
   `clear()` change what's shown, keeping the view's time and camera, and
-  the ICRF-to-fixed data is loaded before inertial CZML is shown.
+  the ICRF-to-fixed data is loaded before inertial CZML is shown. The view
+  is driven from Python and read back: `camera` is `"inertial"` (still
+  among the stars) or `"fixed"` (turning with the Earth), with a button on
+  the view; `track(id)` follows an object, as a double click does; and
+  `goto(time)` moves the clock, which `current_time` reads back as an
+  Astropy `Time`.
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
   new `viz` extra (#25). `viz.czml` turns a series of states into packets in
   Earth's GCRF (CZML's inertial frame), transformed with Orekit;
