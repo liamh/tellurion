@@ -15,25 +15,38 @@ function loadCesium(version) {
   if (window.Cesium) return Promise.resolve(window.Cesium);
   if (loading[version]) return loading[version];
   const base = `https://cdn.jsdelivr.net/npm/cesium@${version}/Build/Cesium/`;
-  // Outside http(s), as in VS Code's webviews or an about:srcdoc frame,
-  // CesiumJS takes its CDN worker modules for cross-origin URLs and starts
-  // each worker with a bare `import "name";`, which can't load: no globe is
-  // drawn and no error is raised. Import the worker's full URL instead, as
-  // czml3 does for about:srcdoc.
-  if (!/^https?:$/.test(location.protocol) && !window.__tellurionBlob) {
+  // CesiumJS starts each web worker from a blob: URL holding one line,
+  // `import "<worker module>";`. Outside http(s) that fails without an
+  // error, and no globe is drawn:
+  // - in VS Code's webviews or an about:srcdoc frame, CesiumJS takes its
+  //   CDN modules for same-origin ones and imports a bare `"name"`, which
+  //   can't load; import the worker's full URL instead, as czml3 does;
+  // - in a page opened from file://, the page's origin is opaque, and a
+  //   blob: URL it makes can't start a module worker; a data: URL with the
+  //   same import can.
+  if (!/^https?:$/.test(location.protocol) && !window.__tellurionWorkers) {
+    window.__tellurionWorkers = true;
     const NativeBlob = window.Blob;
-    window.__tellurionBlob = true;
+    const sources = new WeakMap();
     window.Blob = class extends NativeBlob {
       constructor(parts, options) {
-        const bare =
+        const line =
           parts && parts.length === 1 && typeof parts[0] === "string" &&
-          /^import "([\w-]+)";$/.exec(parts[0]);
-        if (bare) {
-          parts = [`import ${JSON.stringify(`${base}Workers/${bare[1]}.js`)};`];
+          /^import "([^"]+)";$/.exec(parts[0]);
+        if (line && /^[\w-]+$/.test(line[1])) {
+          parts = [`import ${JSON.stringify(`${base}Workers/${line[1]}.js`)};`];
         }
         super(parts, options);
+        if (line) sources.set(this, parts[0]);
       }
     };
+    if (location.protocol === "file:") {
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (object) =>
+        sources.has(object)
+          ? `data:text/javascript;charset=utf-8,${encodeURIComponent(sources.get(object))}`
+          : createObjectURL(object);
+    }
   }
   loading[version] = new Promise((resolve, reject) => {
     const css = document.createElement("link");
@@ -138,7 +151,9 @@ async function render({ model, el }) {
   // sits on the view wherever the stylesheet isn't applied
   container.style.position = "relative";
   container.style.width = "100%";
-  container.style.height = `${model.get("height")}px`;
+  // A height of 0 fills the window, as in a page saved with save_html
+  const height = () => (model.get("height") ? `${model.get("height")}px` : "100vh");
+  container.style.height = height();
   el.appendChild(container);
   const status = (key, value) => {
     container.dataset[key] = value;
@@ -340,7 +355,7 @@ async function render({ model, el }) {
   await load(false);
   const reload = () => load(true);
   const resize = () => {
-    container.style.height = `${model.get("height")}px`;
+    container.style.height = height();
   };
   const listeners = {
     "change:czml": reload,
