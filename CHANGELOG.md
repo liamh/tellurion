@@ -24,7 +24,10 @@ that heading to the version and date and start a new empty
   among the stars) or `"fixed"` (turning with the Earth), with a button on
   the view; `track(id)` follows an object, as a double click does; and
   `goto(time)` moves the clock, which `current_time` reads back as an
-  Astropy `Time`.
+  Astropy `Time`. `save_html(path)` writes the view as one web page that
+  works without Python, opened from disk or a web server; CesiumJS's web
+  workers start from `data:` URLs in a page opened from a file, where
+  `blob:` URLs can't start them and no globe was drawn.
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
   new `viz` extra (#25). `viz.czml` turns a series of states into packets in
   Earth's GCRF (CZML's inertial frame), transformed with Orekit;

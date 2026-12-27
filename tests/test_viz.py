@@ -404,3 +404,72 @@ def test_viewer_goto_a_leap_second():
     viewer.goto("2016-12-31T23:59:60.5")
     assert viewer.time == "2016-12-31T23:59:60.500Z"
     assert viewer.current_time.utc.isot == "2016-12-31T23:59:60.500"
+
+
+def _saved_state(page):
+    start = page.index("const state = ") + len("const state = ")
+    end = page.index(";\nconst handlers")
+    return json.loads(page[start:end].replace("<\\/", "</"))
+
+
+def test_save_html(leo_states, tmp_path):
+    viewer = viz.show(leo_states, name="leo1", title="One orbit")
+    viewer.goto(leo_states.time[30])
+    viewer.camera = "fixed"
+    viewer.track("leo1")
+    path = tmp_path / "leo1.html"
+    viewer.save_html(path)
+    page = path.read_text()
+    assert page.startswith("<!DOCTYPE html>")
+    assert "<title>One orbit</title>" in page
+    # The viewer's script, as a module of the page, started on the state
+    assert "export default" not in page
+    assert "async function render(" in page
+    assert 'render({ model, el: document.getElementById("tellurion-viewer") });' in page
+    state = _saved_state(page)
+    assert state["czml"] == viewer.czml
+    # It opens where the view is, filling the window
+    assert state["time"] == viewer.time
+    assert state["camera"] == "fixed"
+    assert state["tracked"] == "leo1"
+    assert state["height"] == 0
+    assert state["imagery"] == "offline"
+    viewer.save_html(tmp_path / "titled.html", title="A <b>title</b>")
+    assert (
+        "<title>A &lt;b&gt;title&lt;/b&gt;</title>"
+        in (tmp_path / "titled.html").read_text()
+    )
+
+
+def test_save_html_keeps_scripts_closed(leo_states, tmp_path):
+    # A description with "</script>" can't end the page's script early
+    viewer = viz.CesiumViewer(
+        viz.czml(leo_states, description="<p>a</p></script><script>alert(1)</script>")
+    )
+    viewer.save_html(tmp_path / "page.html")
+    page = (tmp_path / "page.html").read_text()
+    assert page.count("</script>") == 1
+    assert _saved_state(page)["czml"][1]["description"].endswith("alert(1)</script>")
+
+
+def test_save_html_never_writes_the_ion_token(leo_states, tmp_path):
+    token = "secret-token"  # noqa: S105 - a stand-in, not a real token
+    viewer = viz.CesiumViewer(leo_states, imagery="ion", ion_token=token)
+    with pytest.warns(UserWarning, match="offline imagery"):
+        viewer.save_html(tmp_path / "page.html")
+    page = (tmp_path / "page.html").read_text()
+    assert token not in page
+    assert _saved_state(page)["imagery"] == "offline"
+    viz.CesiumViewer(leo_states, imagery="osm").save_html(tmp_path / "osm.html")
+    assert _saved_state((tmp_path / "osm.html").read_text())["imagery"] == "osm"
+    with pytest.raises(ValueError, match="nothing is shown"):
+        viz.CesiumViewer().save_html(tmp_path / "empty.html")
+
+
+def test_front_end_handles_file_pages():
+    from importlib.resources import files
+
+    script = (files("tellurion.viz") / "static" / "viewer.js").read_text()
+    # Workers from a file:// page start from data: URLs, not blob: URLs
+    assert 'location.protocol === "file:"' in script
+    assert "data:text/javascript" in script

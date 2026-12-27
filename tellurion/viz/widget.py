@@ -1,8 +1,10 @@
 """The CesiumViewer widget: CZML on a CesiumJS globe in Jupyter."""
 
+import html
 import json
 import os
 import pathlib
+import warnings
 
 import anywidget
 import czml3
@@ -164,6 +166,59 @@ class CesiumViewer(anywidget.AnyWidget):
                 )
         self.time = _millisecond(time)
 
+    def save_html(self, path, title=None):
+        """Save the view as a web page that works without Python.
+
+        One HTML file, with the CZML and the viewer's code inside it; it
+        loads CesiumJS from jsDelivr, so it needs network access, and works
+        opened from a file as well as from a web server. It opens where the
+        view is now: at its time, with its camera mode and the object it
+        follows, and fills the browser's window.
+
+        Parameters
+        ----------
+        path : str or path-like
+            The file to write.
+        title : str, optional
+            The page's title. Default: the document's name.
+
+        Warns
+        -----
+        UserWarning
+            With ``imagery="ion"``: the page uses the offline imagery, since
+            the token isn't written to the file.
+        """
+        if not self.czml:
+            raise ValueError("nothing is shown to save")
+        imagery = self.imagery
+        if imagery == "ion":
+            warnings.warn(
+                "the page uses the offline imagery: the Cesium ion token isn't "
+                "written to the file",
+                UserWarning,
+                stacklevel=2,
+            )
+            imagery = "offline"
+        state = {
+            "czml": self.czml,
+            "height": 0,
+            "imagery": imagery,
+            "cesium_version": self.cesium_version,
+            "camera": self.camera,
+            "tracked": self.tracked,
+            "time": self.time,
+        }
+        if title is None:
+            title = self._title or self.czml[0].get("name") or "Orbits"
+        page = _PAGE.format(
+            title=html.escape(title),
+            css=_STATIC.joinpath("viewer.css").read_text(encoding="utf-8"),
+            script=_front_end(),
+            # In a <script>, "</" could end it early; "<\/" reads the same
+            state=json.dumps(state).replace("</", "<\\/"),
+        )
+        pathlib.Path(path).write_text(page, encoding="utf-8")
+
     @property
     def current_time(self):
         """The view's time as an Astropy `~astropy.time.Time` in UTC, or None."""
@@ -200,6 +255,56 @@ class CesiumViewer(anywidget.AnyWidget):
             ]
             document = czml_document(*lists, name=self._title)
         return json.loads(document.dumps())
+
+
+_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+html, body {{ margin: 0; height: 100%; overflow: hidden; background: #000; }}
+{css}</style>
+</head>
+<body>
+<div id="tellurion-viewer"></div>
+<script type="module">
+{script}
+// The widget's state, saved by tellurion.viz.CesiumViewer.save_html; the
+// model stands in for Jupyter's, with no Python to talk to
+const state = {state};
+const handlers = {{}};
+const model = {{
+  get: (key) => state[key],
+  set: (key, value) => {{
+    const old = state[key];
+    state[key] = value;
+    if (old !== value) (handlers[`change:${{key}}`] || []).forEach((h) => h());
+  }},
+  on: (event, handler) => {{
+    (handlers[event] = handlers[event] || []).push(handler);
+  }},
+  off: (event, handler) => {{
+    handlers[event] = (handlers[event] || []).filter((h) => h !== handler);
+  }},
+  send: () => {{}},
+  save_changes: () => {{}},
+}};
+render({{ model, el: document.getElementById("tellurion-viewer") }});
+</script>
+</body>
+</html>
+"""
+
+
+def _front_end():
+    """The viewer's script, as a page's module rather than anywidget's."""
+    script = _STATIC.joinpath("viewer.js").read_text(encoding="utf-8")
+    export = "export default { render };"
+    if export not in script:  # pragma: no cover - guards edits to viewer.js
+        raise RuntimeError("viewer.js no longer ends with its export")
+    return script.replace(export, "")
 
 
 def _parse(iso):

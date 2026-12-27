@@ -43,9 +43,41 @@ notebook cell. The examples on this page propagate three revolutions of the
     viewer = viz.show(result.pvt(), name="leo2", color="#7b3294")
     viewer
 
-.. image:: _static/cesium_viewer.png
-   :alt: The leo2 orbit drawn in purple around a globe with Natural Earth
-         imagery, with Cesium's animation dial and timeline below.
+Here is that viewer, saved as a web page with ``viewer.save_html`` (see
+`Saving a web page`_) while these docs were built; turn it, zoom it and play
+it as in Jupyter:
+
+.. jupyter-execute::
+    :hide-code:
+
+    import os
+    import tempfile
+
+    import numpy as np
+    import astropy.units as u
+    import tellurion as tell
+    import tellurion.viz as viz
+
+    _initial = tell.pvt(tell.sample_orbit("leo2"))
+    _result = tell.propagate(_initial, np.arange(0, 290)*u.min,
+                             propagator="brouwer-lyddane",
+                             forceenv=tell.setgravity(5, 0), output="pvt")
+    _viewer = viz.show(_result.pvt(), name="leo2", color="#7b3294",
+                       title="Three revolutions of leo2")
+    # conf.py names the folder the docs build copies to the site; run
+    # anywhere else, the page goes to a temporary folder
+    if os.environ.get("TELLURION_DOCS_PAGES"):
+        _viewer.save_html(os.path.join(os.environ["TELLURION_DOCS_PAGES"],
+                                       "cesium_leo2.html"))
+    else:
+        with tempfile.TemporaryDirectory() as _folder:
+            _viewer.save_html(os.path.join(_folder, "cesium_leo2.html"))
+
+.. raw:: html
+
+   <iframe src="cesium_leo2.html" title="The leo2 orbit on a CesiumJS globe"
+           style="width: 100%; height: 500px; border: 0;" loading="lazy"
+           allowfullscreen></iframe>
 
 Drag to turn the globe, scroll to zoom, and press play on the dial, or drag
 the timeline, to fly the satellite along its orbit; click it for its name.
@@ -102,7 +134,26 @@ environment variable; the token is sent to the browser but isn't saved with
 the notebook.
 
 The viewer shows nothing where no kernel runs it, as in a notebook rendered
-on GitHub; save a CZML file to look at it elsewhere.
+on GitHub; save it as a web page to look at it elsewhere.
+
+Saving a web page
+-----------------
+
+``viewer.save_html`` writes the view as one HTML file, with the CZML and the
+viewer inside it, which works without Python: open it from disk, put it on
+a web server, or send it to someone.
+
+.. not run: writes a file in the current directory
+
+.. code-block:: python
+
+    viewer.save_html("leo2.html")
+
+The page fills the browser's window and opens where the view is: at its
+time, with its camera mode and the object it follows. It loads CesiumJS
+from jsDelivr, so it needs network access. A viewer with
+``imagery="ion"`` is saved with the offline imagery, since the token isn't
+written to the file.
 
 Writing CZML
 ============
@@ -174,7 +225,7 @@ API Reference
 .. autofunction:: tellurion.viz.show
 
 .. autoclass:: tellurion.viz.CesiumViewer
-   :members: add, clear, track, goto, current_time
+   :members: add, clear, track, goto, current_time, save_html
 
 .. autofunction:: tellurion.viz.czml
 

@@ -125,6 +125,17 @@ exclude_patterns = []
 # -- Options for HTML output -------------------------------------------------
 html_theme = 'pydata_sphinx_theme'
 html_static_path = ['_static']
+# Pages that the examples write while the docs build, such as the Cesium
+# page's live viewer, saved with CesiumViewer.save_html into _pages beside
+# this file; copied to the root of the built site. The examples' kernels
+# run from wherever Sphinx was started, so they find the folder through the
+# environment, which they inherit; run anywhere else, they write to a
+# temporary folder. myst-nb also runs this file as a notebook, without
+# __file__, from this folder.
+_here = os.path.dirname(os.path.abspath(globals().get('__file__', 'conf.py')))
+os.makedirs(os.path.join(_here, '_pages'), exist_ok=True)
+os.environ['TELLURION_DOCS_PAGES'] = os.path.join(_here, '_pages')
+html_extra_path = ['_pages']
 html_theme_options = dict(globals().get('html_theme_options', {}))
 html_theme_options['secondary_sidebar_items'] = []
 html_theme_options['show_toc_level'] = 4
