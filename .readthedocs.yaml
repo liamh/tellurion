@@ -18,3 +18,4 @@ python:
         - hdf5    # the Working with results tutorial saves and loads results
         - oem     # the Multibody tutorial reads an OEM file
         - maps    # the tutorials' ground tracks are drawn on maps
+        - viz     # the Cesium page writes CZML
