@@ -7,7 +7,9 @@ import pathlib
 import anywidget
 import czml3
 import traitlets
+from astropy.time import Time
 
+import tellurion as tell
 from tellurion.core.posvel import PositionVelocityT
 
 from .czml import Packets, czml, czml_document
@@ -16,6 +18,8 @@ from .czml import Packets, czml, czml_document
 CESIUM_VERSION = "1.148.1"
 
 IMAGERY = ("offline", "osm", "ion")
+
+CAMERAS = ("inertial", "fixed")
 
 _STATIC = pathlib.Path(__file__).parent / "static"
 
@@ -40,10 +44,25 @@ class CesiumViewer(anywidget.AnyWidget):
         notebook.
     height : int, default 500
         The height in pixels.
+    camera : {"inertial", "fixed"}, default "inertial"
+        How the camera moves as time passes: ``"inertial"`` keeps it still
+        among the stars, so the Earth turns under the orbits; ``"fixed"``
+        turns it with the Earth, as for ground tracks and stations. A
+        button on the view switches between them, and `camera` follows.
     ion_token : str, optional
         A Cesium ion access token, for ``imagery="ion"``.
-    name : str, optional
+    title : str, optional
         The document's name.
+
+    Attributes
+    ----------
+    camera : str
+        ``"inertial"`` or ``"fixed"``; set it to change the view.
+    tracked : str
+        The id of the object the camera follows, or ``""``; set by `track`
+        or by double-clicking an object in the view.
+    current_time : `~astropy.time.Time`
+        The view's time; see `goto`.
 
     Notes
     -----
@@ -59,9 +78,21 @@ class CesiumViewer(anywidget.AnyWidget):
     height = traitlets.Int(500).tag(sync=True)
     imagery = traitlets.Unicode("offline").tag(sync=True)
     cesium_version = traitlets.Unicode(CESIUM_VERSION).tag(sync=True)
+    camera = traitlets.Unicode("inertial").tag(sync=True)
+    tracked = traitlets.Unicode("").tag(sync=True)
+    # The view's time, ISO 8601 UTC to the millisecond: set from Python by
+    # goto, and reported by the browser, about four times a second as the
+    # clock runs
+    time = traitlets.Unicode("").tag(sync=True)
 
     def __init__(
-        self, *items, imagery="offline", height=500, ion_token=None, name=None
+        self,
+        *items,
+        imagery="offline",
+        height=500,
+        camera="inertial",
+        ion_token=None,
+        title=None,
     ):
         if imagery not in IMAGERY:
             raise ValueError(
@@ -76,11 +107,67 @@ class CesiumViewer(anywidget.AnyWidget):
                     "environment variable"
                 )
         self._ion_token = token
-        self._name = name
+        self._title = title
         self._items = []
-        super().__init__(imagery=imagery, height=height)
+        super().__init__(imagery=imagery, height=height, camera=camera)
         self.on_msg(self._on_message)
         self.add(*items)
+
+    @traitlets.validate("camera")
+    def _check_camera(self, proposal):
+        if proposal["value"] not in CAMERAS:
+            raise traitlets.TraitError(
+                f"camera must be one of {', '.join(CAMERAS)}, not {proposal['value']!r}"
+            )
+        return proposal["value"]
+
+    @traitlets.observe("czml")
+    def _czml_changed(self, change):
+        clock = change["new"][0].get("clock", {}) if change["new"] else {}
+        if not change["new"]:
+            self.time = ""
+            self.tracked = ""
+            return
+        if self.tracked and self.tracked not in self._ids():
+            self.tracked = ""
+        if not self.time and clock.get("currentTime"):
+            # Until the browser reports, the view starts at the clock's time
+            self.time = _millisecond(_parse(clock["currentTime"]))
+
+    def _ids(self):
+        return [p["id"] for p in self.czml if p.get("id") != "document"]
+
+    def track(self, id=None):
+        """Follow an object with the camera, by its packet id; None to stop."""
+        if id is None:
+            self.tracked = ""
+            return
+        if id not in self._ids():
+            known = ", ".join(self._ids()) or "none"
+            raise ValueError(f"no object {id!r} is shown; the ids are: {known}")
+        self.tracked = id
+
+    def goto(self, time):
+        """Move the view to ``time``, anything `tellurion.abstime` takes."""
+        if not self.czml:
+            raise ValueError("nothing is shown yet to go to a time in")
+        time = tell.abstime(time)
+        if not time.isscalar:
+            raise ValueError("goto takes a single time")
+        interval = self.czml[0].get("clock", {}).get("interval")
+        if interval:
+            start, end = (_parse(t) for t in interval.split("/"))
+            if time < start or time > end:
+                raise ValueError(
+                    f"{time.utc.isot} is outside the view's span, "
+                    f"{start.utc.isot} to {end.utc.isot}"
+                )
+        self.time = _millisecond(time)
+
+    @property
+    def current_time(self):
+        """The view's time as an Astropy `~astropy.time.Time` in UTC, or None."""
+        return _parse(self.time) if self.time else None
 
     def _on_message(self, _widget, content, _buffers):
         if isinstance(content, dict) and content.get("type") == "ready":
@@ -111,8 +198,18 @@ class CesiumViewer(anywidget.AnyWidget):
                 else item
                 for item in self._items
             ]
-            document = czml_document(*lists, name=self._name)
+            document = czml_document(*lists, name=self._title)
         return json.loads(document.dumps())
+
+
+def _parse(iso):
+    """An ISO 8601 UTC string, with or without the Z, as a UTC Time."""
+    return Time(iso.rstrip("Z"), format="isot", scale="utc")
+
+
+def _millisecond(time):
+    """A time as ISO 8601 UTC to the millisecond, as CesiumJS reports it."""
+    return Time(time, precision=3).utc.isot + "Z"
 
 
 def _packet_list(item):
@@ -128,14 +225,23 @@ def _packet_list(item):
     )
 
 
-def show(*items, imagery="offline", height=500, ion_token=None, name=None, **style):
+def show(
+    *items,
+    imagery="offline",
+    height=500,
+    camera="inertial",
+    ion_token=None,
+    title=None,
+    **style,
+):
     """Show trajectories on a CesiumJS globe in Jupyter.
 
     Each `~tellurion.PositionVelocityT` series is turned into packets with
     `czml`, with the style keywords (``name=``, ``color=``, ``path=`` and so
     on); other items, packets or a `czml3.Document`, are shown as they are.
     Several series without names are named ``orbit 1``, ``orbit 2``, and so
-    on.
+    on. ``imagery=``, ``height=``, ``camera=`` and ``ion_token=`` go to the
+    `CesiumViewer`, and ``title=`` names the document.
 
     Returns
     -------
@@ -154,5 +260,10 @@ def show(*items, imagery="offline", height=500, ion_token=None, name=None, **sty
         else:
             packets.append(item)
     return CesiumViewer(
-        *packets, imagery=imagery, height=height, ion_token=ion_token, name=name
+        *packets,
+        imagery=imagery,
+        height=height,
+        camera=camera,
+        ion_token=ion_token,
+        title=title,
     )

@@ -243,7 +243,7 @@ def _ids(viewer):
 
 
 def test_viewer_shows_packets_and_states(leo_states):
-    viewer = viz.CesiumViewer(viz.czml(leo_states, name="leo1"), name="demo")
+    viewer = viz.CesiumViewer(viz.czml(leo_states, name="leo1"), title="demo")
     assert _ids(viewer) == ["document", "leo1"]
     assert viewer.czml[0]["name"] == "demo"
     assert viewer.czml[0]["clock"]["range"] == "LOOP_STOP"
@@ -317,9 +317,16 @@ def test_viewer_ion_token_is_not_saved(leo_states, monkeypatch):
 
 
 def test_show(leo_states):
-    viewer = viz.show(leo_states, color="#7b3294", height=300, name="one")
+    viewer = viz.show(leo_states, color="#7b3294", height=300, name="leo 1")
     assert isinstance(viewer, viz.CesiumViewer)
     assert viewer.height == 300
+    # name= names the orbit, as for czml; title= names the document
+    assert _ids(viewer) == ["document", "leo-1"]
+    assert viewer.czml[1]["label"]["text"] == "leo 1"
+    viewer.track("leo-1")
+    titled = viz.show(leo_states, name="leo1", title="demo")
+    assert titled.czml[0]["name"] == "demo"
+    assert _ids(titled) == ["document", "leo1"]
     assert viewer.czml[1]["point"]["color"]["rgba"] == [123, 50, 148, 255]
     # Several series get numbered names
     two = viz.show(leo_states, leo_states[::2])
@@ -339,3 +346,61 @@ def test_viewer_front_end_is_packaged():
     from tellurion.viz.widget import CESIUM_VERSION
 
     assert viz.CesiumViewer().cesium_version == CESIUM_VERSION
+
+
+def test_viewer_camera(leo_states):
+    viewer = viz.CesiumViewer(leo_states)
+    assert viewer.camera == "inertial"
+    viewer.camera = "fixed"
+    assert viz.CesiumViewer(leo_states, camera="fixed").camera == "fixed"
+    assert viz.show(leo_states, camera="fixed").camera == "fixed"
+    with pytest.raises(Exception, match="camera must be one of"):
+        viewer.camera = "orbit"
+
+
+def test_viewer_track(leo_states):
+    viewer = viz.show(leo_states, leo_states[::2])
+    viewer.track("orbit-2")
+    assert viewer.tracked == "orbit-2"
+    viewer.track()
+    assert viewer.tracked == ""
+    with pytest.raises(ValueError, match="orbit-1, orbit-2"):
+        viewer.track("orbit")
+    # An object that goes away is no longer followed
+    viewer.track("orbit-1")
+    viewer.clear()
+    assert viewer.tracked == ""
+    viewer.add(viz.czml(leo_states, name="other"))
+    assert viewer.tracked == ""
+
+
+def test_viewer_goto_and_current_time(leo_states):
+    viewer = viz.CesiumViewer(viz.czml(leo_states))
+    # Before the browser reports, the view is at the clock's start
+    assert abs(viewer.current_time - leo_states.time[0]) < 1 * u.ms
+    target = leo_states.time[0] + 1234.5678 * u.s
+    viewer.goto(target)
+    assert viewer.current_time.scale == "utc"
+    assert abs(viewer.current_time - target) <= 0.5 * u.ms
+    # A time in any scale
+    viewer.goto(target.tt)
+    assert abs(viewer.current_time - target) <= 0.5 * u.ms
+    with pytest.raises(ValueError, match="outside the view's span"):
+        viewer.goto(leo_states.time[-1] + 1 * u.h)
+    with pytest.raises(ValueError, match="single time"):
+        viewer.goto(leo_states.time[:2])
+    # The browser's report sets it too
+    viewer.time = "2026-01-01T07:00:00.250Z"
+    assert viewer.current_time.utc.isot == "2026-01-01T07:00:00.250"
+    viewer.clear()
+    assert viewer.current_time is None
+    with pytest.raises(ValueError, match="nothing is shown"):
+        viewer.goto(target)
+
+
+def test_viewer_goto_a_leap_second():
+    times = Time("2016-12-31T23:55:00", scale="utc") + np.arange(21) * 30 * u.s
+    viewer = viz.CesiumViewer(_circular(times))
+    viewer.goto("2016-12-31T23:59:60.5")
+    assert viewer.time == "2016-12-31T23:59:60.500Z"
+    assert viewer.current_time.utc.isot == "2016-12-31T23:59:60.500"

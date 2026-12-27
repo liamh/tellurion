@@ -52,8 +52,46 @@ the timeline, to fly the satellite along its orbit; click it for its name.
 ``viewer.add(...)`` shows more orbits in the same view, keeping its time and
 camera, and ``viewer.clear()`` removes them. Several series passed to
 :func:`~tellurion.viz.show` at once are named ``orbit 1``, ``orbit 2`` and
-so on, unless named; style keywords such as ``color=`` go to
-:func:`~tellurion.viz.czml`.
+so on, unless named; ``name=`` and the other style keywords, such as
+``color=``, go to :func:`~tellurion.viz.czml`, and ``title=`` names the
+document.
+
+Driving the view from Python
+----------------------------
+
+The viewer and Python share the view's camera, the object it follows and
+its time, each way:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    viewer.goto("2026-01-01T12:00")   # the clock jumps to 12:00 UTC
+    viewer.track("leo2")              # the camera follows the satellite
+    viewer.track()                    # and stops
+    viewer.camera = "fixed"           # the camera turns with the Earth
+
+The camera starts inertial: it keeps still among the stars, and the Earth
+turns under the orbits, as in :func:`~tellurion.plot.animate_orbit3d`'s
+inertial view. Earth-fixed, it turns with the Earth, as for ground tracks
+and stations. The button at the top left switches between them, and
+``viewer.camera`` follows it. Double-clicking an object follows it too, and
+sets ``viewer.tracked`` to its id.
+
+``viewer.current_time`` is the view's time, as an Astropy
+:class:`~astropy.time.Time` in UTC; the browser reports it about four times
+a second as the clock runs, so pause the animation at a moment of interest
+and look up the state there:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    state = result.trajectory.at(viewer.current_time).states
+
+with a result propagated with ``mode="ephemeris"``, which keeps a
+trajectory to query between the samples. ``viewer.goto`` takes any time
+:func:`~tellurion.abstime` takes, within the span shown.
 
 The viewer loads CesiumJS from a CDN, so the browser needs network access,
 but no Cesium account: the globe's imagery is Natural Earth II, which
@@ -136,7 +174,7 @@ API Reference
 .. autofunction:: tellurion.viz.show
 
 .. autoclass:: tellurion.viz.CesiumViewer
-   :members: add, clear
+   :members: add, clear, track, goto, current_time
 
 .. autofunction:: tellurion.viz.czml
 
