@@ -6,10 +6,11 @@ Orbits in Cesium
 
 :mod:`tellurion.viz` shows orbits on a 3D globe with
 `CesiumJS <https://cesium.com/platform/cesiumjs/>`_, with imagery, a timeline
-and an animation clock, in Jupyter. It writes the trajectories as CZML, the
-JSON that CesiumJS reads, with `czml3 <https://github.com/Stoops-ML/czml3>`_,
-and shows them with an `anywidget <https://anywidget.dev>`_ widget; install
-both with the ``viz`` extra:
+and an animation clock, in Jupyter. It hands the trajectories to CesiumJS as
+CZML (see `Orbits as CZML files`_), written with
+`czml3 <https://github.com/Stoops-ML/czml3>`_, and shows them with an
+`anywidget <https://anywidget.dev>`_ widget; install both with the ``viz``
+extra:
 
 .. code-block:: bash
 
@@ -23,9 +24,10 @@ For a 3D look that needs neither a kernel nor network access once drawn,
 Showing orbits in Jupyter
 =========================
 
-:func:`~tellurion.viz.show` puts a series of states on the globe in a
-notebook cell. The examples on this page propagate three revolutions of the
-:ref:`sample orbit <sample-orbits>` ``leo2``, every minute:
+:func:`~tellurion.viz.show` puts what :func:`~tellurion.propagate` returned
+on the globe in a notebook cell. The examples on this page propagate three
+revolutions of the :ref:`sample orbit <sample-orbits>` ``leo2``, every
+minute:
 
 .. not run: the viewer needs a live Jupyter kernel and a browser
 
@@ -40,10 +42,11 @@ notebook cell. The examples on this page propagate three revolutions of the
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
                             forceenv=tell.setgravity(5, 0), output="pvt")
-    viewer = viz.show(result.pvt(), name="leo2", color="#7b3294")
+    viewer = viz.show(result, name="leo2", color="#7b3294")
     viewer
 
-Here is that viewer, saved as a web page with ``viewer.save_html`` (see
+``result.plot.cesium(name="leo2", color="#7b3294")`` does the same, beside
+the result's other plots (see :doc:`plot`). Here is that viewer, saved as a web page with ``viewer.save_html`` (see
 `Saving a web page`_) while these docs were built; turn it, zoom it and play
 it as in Jupyter:
 
@@ -62,7 +65,7 @@ it as in Jupyter:
     _result = tell.propagate(_initial, np.arange(0, 290)*u.min,
                              propagator="brouwer-lyddane",
                              forceenv=tell.setgravity(5, 0), output="pvt")
-    _viewer = viz.show(_result.pvt(), name="leo2", color="#7b3294",
+    _viewer = viz.show(_result, name="leo2", color="#7b3294",
                        title="Three revolutions of leo2")
     # conf.py names the folder the docs build copies to the site; run
     # anywhere else, the page goes to a temporary folder
@@ -80,13 +83,36 @@ it as in Jupyter:
            allowfullscreen></iframe>
 
 Drag to turn the globe, scroll to zoom, and press play on the dial, or drag
-the timeline, to fly the satellite along its orbit; click it for its name.
-``viewer.add(...)`` shows more orbits in the same view, keeping its time and
-camera, and ``viewer.clear()`` removes them. Several series passed to
-:func:`~tellurion.viz.show` at once are named ``orbit 1``, ``orbit 2`` and
-so on, unless named; ``name=`` and the other style keywords, such as
-``color=``, go to :func:`~tellurion.viz.czml`, and ``title=`` names the
-document.
+the timeline, to fly the satellite along its orbit; click it for its name,
+the propagator and its osculating elements at the start. ``viewer.add(...)``
+shows more orbits in the same view, keeping its time and camera, and
+``viewer.clear()`` removes them. ``name=`` and the other style keywords,
+such as ``color=``, go to :func:`~tellurion.viz.czml`, and ``title=`` names
+the document.
+
+What you can show
+-----------------
+
+:func:`~tellurion.viz.show`, :func:`~tellurion.viz.czml` and
+``viewer.add`` take any of these, as many as you like:
+
+- a :class:`~tellurion.PropagationResult`, from ``output="pvt"``: its
+  samples, named after its propagator. When it stopped early, at an
+  altitude event for example, the trajectory ends at the stop, not at the
+  last sample before it. A result from ``mode="callback"`` keeps no samples
+  to show.
+- a :class:`~tellurion.PropagationEphemeris`, ``result.trajectory`` from
+  ``mode="ephemeris"``: sampled evenly from its start to its end, 120 times
+  a period unless ``step=`` says otherwise.
+- a :class:`~tellurion.MeanElementSetT`, such as one from Space-Track:
+  propagated with SGP4 from its epoch for one period, or ``duration=``, and
+  named after the object.
+- a series of states, :class:`~tellurion.PositionVelocityT`, or an
+  ephemeris table.
+
+Unnamed orbits keep those names, numbered where two would be the same, so
+that each has its own id. A multibody result, in the solar system
+barycentre's frame, is shown around the Earth like any other.
 
 Driving the view from Python
 ----------------------------
@@ -155,11 +181,43 @@ from jsDelivr, so it needs network access. A viewer with
 ``imagery="ion"`` is saved with the offline imagery, since the token isn't
 written to the file.
 
-Writing CZML
-============
+Orbits as CZML files
+====================
 
-:func:`~tellurion.viz.czml`, which :func:`~tellurion.viz.show` calls, turns a series of states into CZML packets: a
-point and a label that move along the trajectory, drawing it as a path.
+You don't need this section to show orbits in Jupyter or to save a web
+page: the viewer does both for you. It's for taking the orbits beyond
+tellurion, for example to:
+
+- show them in your own CesiumJS web page or application, such as a
+  mission website or a course page;
+- send them to someone who doesn't use Python, who can drop the file on
+  `Cesium Sandcastle <https://sandcastle.cesium.com>`_ in a browser;
+- combine them with other objects in one scene, such as aircraft,
+  vehicles or ground assets that another program wrote for Cesium;
+- keep a scenario as one file, to reload later or compare with another
+  run;
+- change how an orbit looks, with czml3, in ways the style keywords don't
+  cover, and show the changed packets with :func:`~tellurion.viz.show`;
+- check exactly what the viewer is given, when something looks wrong.
+
+`CZML <https://github.com/AnalyticalGraphicsInc/czml-writer/wiki/CZML-Guide>`_
+is the file format CesiumJS reads to animate a scene:
+`JSON <https://www.json.org/json-en.html>`_ text that describes objects and
+how they change with time, much as `KML <https://developers.google.com/kml>`_
+describes places for Google Earth. A CZML document is a list of *packets*.
+The first describes the document itself and its clock: when the animation
+starts and ends and how fast it runs. Each of the others is one object, here
+a satellite, with properties such as a position, a label, a color and the
+path it draws. A property can change with time: a position is a list of
+time-tagged samples, which CesiumJS interpolates between, and the object's
+*availability* is the span when it exists. CZML can describe much more, such
+as ground stations, the lines of sight between objects and colors that
+change at events.
+
+To write it, :func:`~tellurion.viz.czml`, which :func:`~tellurion.viz.show`
+calls too, turns a result, or anything else the viewer can show, into
+packets: a point and a label
+that move along the trajectory, drawing it as a path.
 :func:`~tellurion.viz.czml_document` gathers packets, from one orbit or
 several, into a document with a clock, and
 :func:`~tellurion.viz.write_czml` saves it:
@@ -175,7 +233,7 @@ several, into a document with a clock, and
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
                             forceenv=tell.setgravity(5, 0), output="pvt")
-    packets = viz.czml(result.pvt(), name="leo2", color="#7b3294")
+    packets = viz.czml(result, name="leo2", color="#7b3294")
     document = viz.czml_document(packets, name="Three revolutions of leo2")
     orbit = document.packets[1]
     print(orbit.id, orbit.position.referenceFrame, orbit.availability.start,

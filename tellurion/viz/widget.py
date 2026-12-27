@@ -12,9 +12,8 @@ import traitlets
 from astropy.time import Time
 
 import tellurion as tell
-from tellurion.core.posvel import PositionVelocityT
 
-from .czml import Packets, czml, czml_document
+from .czml import Packets, _is_source, _slug, czml, czml_document
 
 # The CesiumJS release the viewer loads from jsDelivr
 CESIUM_VERSION = "1.148.1"
@@ -317,16 +316,48 @@ def _millisecond(time):
     return Time(time, precision=3).utc.isot + "Z"
 
 
+def _number_repeats(packets, items):
+    """Number default names that repeat, so each orbit has its own id."""
+    made = [p for p, item in zip(packets, items, strict=True) if _is_source(item)]
+    names = [p[0].name for p in made]
+    counts = {name: names.count(name) for name in names}
+    seen = {}
+    for packet_list in made:
+        name = packet_list[0].name
+        if counts[name] > 1:
+            seen[name] = seen.get(name, 0) + 1
+            numbered = f"{name} {seen[name]}"
+            packet = packet_list[0]
+            packet_list[0] = packet.model_copy(
+                update={
+                    "name": numbered,
+                    "id": _slug(numbered),
+                    "label": packet.label.model_copy(update={"text": numbered}),
+                    "description": _renamed(packet.description, name, numbered),
+                }
+            )
+
+
+def _renamed(description, old, new):
+    """The default description, with its heading renamed."""
+    heading = f"<p><b>{html.escape(old)}</b></p>"
+    text = description if isinstance(description, str) else None
+    if text is None or not text.startswith(heading):
+        return description
+    return f"<p><b>{html.escape(new)}</b></p>" + text[len(heading) :]
+
+
 def _packet_list(item):
-    if isinstance(item, PositionVelocityT):
+    if _is_source(item):
         return czml(item)
     if isinstance(item, (czml3.Document, Packets)):
         return item
     if isinstance(item, list) and all(isinstance(p, czml3.Packet) for p in item):
         return item
     raise TypeError(
-        "expected packets from tellurion.viz.czml, a czml3.Document or a "
-        f"PositionVelocityT series, not {type(item).__name__}"
+        "expected packets from tellurion.viz.czml, a czml3.Document, states, "
+        f"a propagation result, an ephemeris or an element set, not "
+        f"{type(item).__name__}"
     )
 
 
@@ -341,29 +372,24 @@ def show(
 ):
     """Show trajectories on a CesiumJS globe in Jupyter.
 
-    Each `~tellurion.PositionVelocityT` series is turned into packets with
-    `czml`, with the style keywords (``name=``, ``color=``, ``path=`` and so
-    on); other items, packets or a `czml3.Document`, are shown as they are.
-    Several series without names are named ``orbit 1``, ``orbit 2``, and so
-    on. ``imagery=``, ``height=``, ``camera=`` and ``ion_token=`` go to the
-    `CesiumViewer`, and ``title=`` names the document.
+    Each series of states, propagation result, ephemeris or element set is
+    turned into packets with `czml`, with the style keywords (``name=``,
+    ``color=``, ``path=`` and so on); other items, packets or a
+    `czml3.Document`, are shown as they are. When several such items have
+    no ``name=``, each keeps its own default (the propagator, the object's
+    name, or ``orbit``), numbered where two would be the same: ``numerical
+    1``, ``numerical 2``. ``imagery=``, ``height=``, ``camera=`` and
+    ``ion_token=`` go to the `CesiumViewer`, and ``title=`` names the
+    document.
 
     Returns
     -------
     CesiumViewer
         The viewer, to display, add to, or clear.
     """
-    series = [item for item in items if isinstance(item, PositionVelocityT)]
-    number = iter(range(1, len(series) + 1))
-    packets = []
-    for item in items:
-        if isinstance(item, PositionVelocityT):
-            options = dict(style)
-            if len(series) > 1 and "name" not in options:
-                options["name"] = f"orbit {next(number)}"
-            packets.append(czml(item, **options))
-        else:
-            packets.append(item)
+    packets = [czml(item, **style) if _is_source(item) else item for item in items]
+    if "name" not in style and "id" not in style:
+        _number_repeats(packets, items)
     return CesiumViewer(
         *packets,
         imagery=imagery,

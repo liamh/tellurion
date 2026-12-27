@@ -28,9 +28,14 @@ that heading to the version and date and start a new empty
   works without Python, opened from disk or a web server; CesiumJS's web
   workers start from `data:` URLs in a page opened from a file, where
   `blob:` URLs can't start them and no globe was drawn.
+  `result.plot.cesium()` shows a result with `viz.show`.
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
-  new `viz` extra (#25). `viz.czml` turns a series of states into packets in
-  Earth's GCRF (CZML's inertial frame), transformed with Orekit;
+  new `viz` extra (#25). `viz.czml` turns what `propagate` returns into
+  packets in Earth's GCRF (CZML's inertial frame), transformed with Orekit:
+  a result (ending at its stop when an event stopped it early), an
+  ephemeris (sampled 120 times a period), an SGP4 element set (propagated
+  for a period), or a series of states. Each is named after its propagator
+  or object and described by its osculating elements, in Cesium's info box;
   `viz.czml_document` adds a clock and `viz.write_czml` saves the file.
   Sample times count SI seconds, so a trajectory across a leap second has
   no jump, and coarse sampling gets a warning. `import tellurion` doesn't
