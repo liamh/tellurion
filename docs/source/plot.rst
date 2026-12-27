@@ -456,8 +456,30 @@ into it; states in another frame, such as one centered on the Moon, are
 drawn in the GCRF, so that the Earth is at the center.
 
 Pass ``fig=`` to add another orbit to a figure, in the figure's frame; the
-Earth is drawn once, and each orbit gets its own color. Save a figure as a page that works
-without Python with ``fig.write_html("orbit.html")``.
+Earth is drawn once, and each orbit gets its own color. Save a figure as a
+page that works without Python with ``fig.write_html("orbit.html")``.
+
+:func:`~tellurion.plot.animate_orbit3d` animates an orbit in 3D: a marker
+flies along the faint orbit, drawing it as it goes, with a clock, a play
+button and a time slider, and the figure can be turned while it plays. In
+an inertial frame the Earth turns under the orbit: whenever it is more than
+``earth_refresh``, 10 minutes by default, out of date, it is redrawn as it
+stands at the frame's time, so it is never more than 2.5° off. Here is the
+first revolution:
+
+.. jupyter-execute::
+
+    states = result.pvt()
+    period = tell.elementval(states[0], "period")
+    first = states[states.time <= states.time[0] + period]
+    tplot.animate_orbit3d(first, frames=60, name="leo2")
+
+Each redraw adds the whole Earth to the figure, so while the Earth turns
+its surface is drawn every 3° rather than every degree; even so, a long
+span makes a large page, a few megabytes for a few revolutions in low Earth
+orbit. With ``earth_refresh=None`` the Earth stands as it was at the first
+state, and in the Earth-fixed frame it stands still, so neither adds to the
+figure as the animation runs.
 
 API Reference
 =============
@@ -475,6 +497,8 @@ API Reference
 .. autofunction:: tellurion.plot.plot_observations
 
 .. autofunction:: tellurion.plot.plot_orbit3d
+
+.. autofunction:: tellurion.plot.animate_orbit3d
 
 .. autofunction:: tellurion.plot.animate_groundtrack
 

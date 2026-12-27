@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.plot.animate_orbit3d` animates an orbit in 3D with Plotly: a
+  marker flies along the faint orbit, drawing it as it goes, with a clock, a
+  play button and a time slider (#32). In an inertial frame the Earth turns
+  under the orbit, redrawn when it is more than `earth_refresh` (10 minutes)
+  out of date; key frames hold each turned Earth, so the figure stays a few
+  megabytes. It takes `plot_orbit3d`'s options and the 2D animations'
+  `frames=`, `duration=`, `time_labels=` and `skip_gaps=`.
 - `tellurion.plot.plot_orbit3d` draws an orbit around the Earth in 3D with
   Plotly, interactive in Jupyter and in exported HTML (#32). The orbit is in
   the states' own Earth-centered inertial frame by default, such as EME2000,
@@ -22,8 +29,9 @@ that heading to the version and date and start a new empty
   longitude grid; with Cartopy installed, it has coastlines and its land and
   water are filled in the filled ground-track maps' colors (`land=`,
   `water=`), with the orbit in their track's dark purple. `fig=` adds orbits
-  to a figure. The `plot` extra now includes Plotly; `import tellurion.plot`
-  doesn't import it.
+  to a figure. The figure stores its numbers as four-byte floats, keeping
+  it about a megabyte. The `plot` extra now includes Plotly;
+  `import tellurion.plot` doesn't import it.
 - `plot_skytrack`, `animate_skytrack` and `animate_tracks` mark the Sun and
   the Moon with `sun=True` and `moon=True`, where they are when the RA/Dec
   grid is drawn, if above the horizon. In the animations they move by the

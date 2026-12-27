@@ -1864,3 +1864,84 @@ def test_plot_orbit3d_turns_the_earth_by_one_rotation(leo_result):
         states.frame,
     ).position_vector.to_value(u.km)
     np.testing.assert_allclose(_to_frame(points, rotation), direct, atol=1e-6)
+
+
+def _frames(fig):
+    return {f.name: f for f in fig.frames}
+
+
+def test_animate_orbit3d_flies_the_orbit(leo_result):
+    pytest.importorskip("plotly")
+    states = leo_result.pvt()
+    fig = tplot.animate_orbit3d(
+        leo_result, frame="earth-fixed", frames=10, coastlines=False, name="leo1"
+    )
+    frames = _frames(fig)
+    # Earth-fixed, the Earth stands still: no key frames to turn it
+    assert sorted(frames, key=int) == [str(k) for k in range(10)]
+    assert all(f.baseframe is None for f in fig.frames)
+    # Play and Pause, and a slider step for each frame
+    (menu,) = fig.layout.updatemenus
+    assert [b.label for b in menu.buttons] == ["Play", "Pause"]
+    assert len(fig.layout.sliders[0].steps) == 10
+    # The marker is where the satellite is at each frame, here on a state,
+    # and the flown orbit ends there
+    itrf = tell.transform_state(
+        states, tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    ).position_vector.to_value(u.km)
+    seconds = (states.time - states.time[0]).to_value(u.s)
+    times = np.linspace(seconds[0], seconds[-1], 10)
+    for k in (0, 4, 9):
+        trail, marker = frames[str(k)].data
+        expected = [np.interp(times[k], seconds, itrf[:, j]) for j in range(3)]
+        np.testing.assert_allclose([marker.x[0], marker.y[0], marker.z[0]], expected)
+        np.testing.assert_allclose([trail.x[-1], trail.y[-1], trail.z[-1]], expected)
+    # The clock, elapsed by default
+    assert frames["9"].layout.annotations[0].text == "4.5 h"
+    assert fig.layout.annotations[0].text == "0.0 h"
+
+
+def test_animate_orbit3d_turns_the_earth(leo_result):
+    pytest.importorskip("plotly")
+    from tellurion.plot.orbit3d import _rotation
+
+    states = leo_result.pvt()
+    fig = tplot.animate_orbit3d(leo_result, frames=28, coastlines=False)
+    frames = _frames(fig)
+    keys = [f for f in fig.frames if f.name.startswith("earth")]
+    # 270 minutes, 10 minutes a frame: the Earth turns about every other
+    # frame, once it is more than 10 minutes out of date
+    assert 12 <= len(keys) <= 15
+    seconds = (states.time - states.time[0]).to_value(u.s)
+    times = np.linspace(seconds[0], seconds[-1], 28)
+    for k in range(28):
+        frame = frames[str(k)]
+        base = frames[frame.baseframe]
+        # The key frame's Earth is turned as it stands within 10 minutes of
+        # this frame: within 2.5° of the right place
+        surface = base.data[0]
+        equator = np.shape(surface.x)[1] // 2
+        point = np.array(
+            [surface.x[0][equator], surface.y[0][equator], surface.z[0][equator]]
+        )
+        turned = _rotation(states.time[0] + times[k] * u.s, states.frame)
+        # Undo the frame's own turn: the point goes back to where it is on
+        # the Earth if the key frame is up to date
+        back = turned.T @ point
+        angle = np.degrees(np.arctan2(back[1], back[0]))
+        start = _rotation(states.time[0], states.frame).T @ np.array(
+            [
+                fig.data[0].x[0][equator],
+                fig.data[0].y[0][equator],
+                fig.data[0].z[0][equator],
+            ]
+        )
+        expected = np.degrees(np.arctan2(start[1], start[0]))
+        assert abs((angle - expected + 180) % 360 - 180) <= 2.6
+
+    fixed = tplot.animate_orbit3d(
+        leo_result, frames=10, coastlines=False, earth_refresh=None
+    )
+    assert not [f for f in fixed.frames if f.name.startswith("earth")]
+    with pytest.raises(ValueError, match="grid_refresh"):
+        tplot.animate_orbit3d(leo_result, earth_refresh=0 * u.s)
