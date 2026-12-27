@@ -61,6 +61,7 @@ plot = [
 # Orbits in 3D in CesiumJS, through CZML (tellurion.viz)
 viz = [
     "czml3>=4.0",
+    "anywidget>=0.10",
 ]
 
 # Plots, with ground tracks drawn on maps with coastlines
@@ -121,6 +122,7 @@ include = ["tellurion*"]
 [tool.setuptools.package-data]
 "tellurion.ork" = ["_orekit_data/**/*"]
 "tellurion.plot" = ["data/*.csv", "data/*.LICENSE"]
+"tellurion.viz" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

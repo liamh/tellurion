@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.viz.show` shows orbits on a CesiumJS globe in Jupyter, in a
+  `CesiumViewer` widget built with anywidget, now in the `viz` extra (#25).
+  It loads CesiumJS 1.148.1 from jsDelivr and needs no Cesium account: the
+  imagery is Natural Earth II, shipped with CesiumJS, or OpenStreetMap, or
+  Cesium ion's with a token that isn't saved with the notebook. `add()` and
+  `clear()` change what's shown, keeping the view's time and camera, and
+  the ICRF-to-fixed data is loaded before inertial CZML is shown.
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
   new `viz` extra (#25). `viz.czml` turns a series of states into packets in
   Earth's GCRF (CZML's inertial frame), transformed with Orekit;

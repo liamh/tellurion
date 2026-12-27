@@ -4,24 +4,72 @@
 Orbits in Cesium
 *****************
 
-:mod:`tellurion.viz` writes trajectories as CZML, the JSON that
-`CesiumJS <https://cesium.com/platform/cesiumjs/>`_ reads, to show orbits on
-a 3D globe with imagery, a timeline and an animation clock. It builds the
-CZML with `czml3 <https://github.com/Stoops-ML/czml3>`_; install both with
-the ``viz`` extra:
+:mod:`tellurion.viz` shows orbits on a 3D globe with
+`CesiumJS <https://cesium.com/platform/cesiumjs/>`_, with imagery, a timeline
+and an animation clock, in Jupyter. It writes the trajectories as CZML, the
+JSON that CesiumJS reads, with `czml3 <https://github.com/Stoops-ML/czml3>`_,
+and shows them with an `anywidget <https://anywidget.dev>`_ widget; install
+both with the ``viz`` extra:
 
 .. code-block:: bash
 
    python -m pip install "tellurion[viz]"
 
-``import tellurion`` doesn't import :mod:`tellurion.viz` or czml3. For a
-quick 3D look without leaving Python, :func:`~tellurion.plot.plot_orbit3d`
-draws with Plotly instead (see :doc:`plot`).
+``import tellurion`` doesn't import :mod:`tellurion.viz`, czml3 or anywidget.
+For a 3D look that needs neither a kernel nor network access once drawn,
+:func:`~tellurion.plot.plot_orbit3d` draws with Plotly instead (see
+:doc:`plot`).
+
+Showing orbits in Jupyter
+=========================
+
+:func:`~tellurion.viz.show` puts a series of states on the globe in a
+notebook cell. The examples on this page propagate three revolutions of the
+:ref:`sample orbit <sample-orbits>` ``leo2``, every minute:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    import numpy as np
+    import astropy.units as u
+    import tellurion as tell
+    import tellurion.viz as viz
+
+    initial = tell.pvt(tell.sample_orbit("leo2"))
+    result = tell.propagate(initial, np.arange(0, 290)*u.min,
+                            propagator="brouwer-lyddane",
+                            forceenv=tell.setgravity(5, 0), output="pvt")
+    viewer = viz.show(result.pvt(), name="leo2", color="#7b3294")
+    viewer
+
+.. image:: _static/cesium_viewer.png
+   :alt: The leo2 orbit drawn in purple around a globe with Natural Earth
+         imagery, with Cesium's animation dial and timeline below.
+
+Drag to turn the globe, scroll to zoom, and press play on the dial, or drag
+the timeline, to fly the satellite along its orbit; click it for its name.
+``viewer.add(...)`` shows more orbits in the same view, keeping its time and
+camera, and ``viewer.clear()`` removes them. Several series passed to
+:func:`~tellurion.viz.show` at once are named ``orbit 1``, ``orbit 2`` and
+so on, unless named; style keywords such as ``color=`` go to
+:func:`~tellurion.viz.czml`.
+
+The viewer loads CesiumJS from a CDN, so the browser needs network access,
+but no Cesium account: the globe's imagery is Natural Earth II, which
+ships with CesiumJS. Pass ``imagery="osm"`` for OpenStreetMap, or
+``imagery="ion"`` for Cesium ion's world imagery, with a token from a free
+Cesium ion account as ``ion_token=`` or in the ``CESIUM_ION_TOKEN``
+environment variable; the token is sent to the browser but isn't saved with
+the notebook.
+
+The viewer shows nothing where no kernel runs it, as in a notebook rendered
+on GitHub; save a CZML file to look at it elsewhere.
 
 Writing CZML
 ============
 
-:func:`~tellurion.viz.czml` turns a series of states into CZML packets: a
+:func:`~tellurion.viz.czml`, which :func:`~tellurion.viz.show` calls, turns a series of states into CZML packets: a
 point and a label that move along the trajectory, drawing it as a path.
 :func:`~tellurion.viz.czml_document` gathers packets, from one orbit or
 several, into a document with a clock, and
@@ -63,9 +111,11 @@ What the CZML holds
 The trajectory is in Earth's GCRF, CZML's ``INERTIAL`` frame, transformed
 with Orekit from the states' own frame: here EME2000, about half a meter
 away in low Earth orbit. CesiumJS turns inertial positions to the rotating
-Earth itself; to keep it from approximating that turn, a viewer should call
-``Cesium.Transforms.preloadIcrfFixed`` for the document's time span before
-loading it.
+Earth itself, with the IAU 2006 ICRF-to-fixed data;
+:class:`~tellurion.viz.CesiumViewer` loads it for the document's time span
+before showing it, and another viewer should call
+``Cesium.Transforms.preloadIcrfFixed`` too, or CesiumJS approximates the
+turn.
 
 Times are ISO 8601 UTC strings, and each sample is the number of SI seconds
 since the first, counted in TAI, so that a trajectory across a leap second
@@ -82,6 +132,11 @@ seconds. Pass ``clock=`` to :func:`~tellurion.viz.czml_document` for another.
 
 API Reference
 =============
+
+.. autofunction:: tellurion.viz.show
+
+.. autoclass:: tellurion.viz.CesiumViewer
+   :members: add, clear
 
 .. autofunction:: tellurion.viz.czml
 

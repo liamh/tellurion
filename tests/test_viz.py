@@ -61,17 +61,21 @@ def _samples(packet, width=4):
     return np.reshape(values, (-1, width))
 
 
-def test_import_tellurion_does_not_import_czml3():
-    code = "import sys, tellurion; print('czml3' in sys.modules)"
+def test_import_tellurion_does_not_import_czml3_or_anywidget():
+    code = (
+        "import sys, tellurion\n"
+        "print(any(m in sys.modules for m in ('czml3', 'anywidget', 'ipywidgets')))"
+    )
     out = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert out.stdout.strip().splitlines()[-1] == "False"
 
 
-def test_missing_czml3_names_the_extra():
+@pytest.mark.parametrize("module", ["czml3", "anywidget"])
+def test_missing_dependency_names_the_extra(module):
     code = (
-        "import sys; sys.modules['czml3'] = None\n"
+        f"import sys; sys.modules[{module!r}] = None\n"
         "try:\n"
         "    import tellurion.viz\n"
         "except ImportError as e:\n"
@@ -80,7 +84,7 @@ def test_missing_czml3_names_the_extra():
     out = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
-    assert 'pip install "tellurion[viz]"' in out.stdout
+    assert f'needs {module}: python -m pip install "tellurion[viz]"' in out.stdout
 
 
 def test_czml_positions_are_gcrf(leo_states):
@@ -229,3 +233,109 @@ def test_czml_document_and_file(leo_states, tmp_path):
 
     with pytest.raises(ValueError, match="unique"):
         viz.czml_document(leo, viz.czml(leo_states, name="leo1"))
+
+
+# --- The CesiumViewer widget ---------------------------------------------------
+
+
+def _ids(viewer):
+    return [packet["id"] for packet in viewer.czml]
+
+
+def test_viewer_shows_packets_and_states(leo_states):
+    viewer = viz.CesiumViewer(viz.czml(leo_states, name="leo1"), name="demo")
+    assert _ids(viewer) == ["document", "leo1"]
+    assert viewer.czml[0]["name"] == "demo"
+    assert viewer.czml[0]["clock"]["range"] == "LOOP_STOP"
+    assert viewer.imagery == "offline"
+    assert viewer.height == 500
+    # What the browser gets is the JSON of the document
+    expected = json.loads(viz.czml_document(viz.czml(leo_states, name="leo1")).dumps())
+    assert viewer.czml[1] == expected[1]
+    # A series of states is turned into packets
+    assert _ids(viz.CesiumViewer(leo_states)) == ["document", "orbit"]
+
+
+def test_viewer_add_and_clear(leo_states):
+    viewer = viz.CesiumViewer(viz.czml(leo_states, name="leo1"))
+    changes = []
+    viewer.observe(lambda change: changes.append(change["new"]), names="czml")
+    times = leo_states.time[0] + np.arange(0, 400, 2) * u.min
+    viewer.add(viz.czml(_circular(times, radius=12000.0), name="high"))
+    assert _ids(viewer) == ["document", "leo1", "high"]
+    # The clock now spans both
+    assert viewer.czml[0]["clock"]["interval"].endswith(_iso(times[-1]))
+    viewer.clear()
+    assert viewer.czml == []
+    assert [len(c) for c in changes] == [3, 0]
+    viewer.add(viz.czml(leo_states, name="again"))
+    assert _ids(viewer) == ["document", "again"]
+    with pytest.raises(ValueError, match="unique"):
+        viewer.add(viz.czml(leo_states, name="again"))
+    with pytest.raises(TypeError, match="czml3.Document"):
+        viewer.add("leo1")
+
+
+def test_viewer_keeps_a_documents_clock(leo_states):
+    clock = {"multiplier": 10, "currentTime": _iso(leo_states.time[5])}
+    document = viz.czml_document(viz.czml(leo_states), clock=clock)
+    viewer = viz.CesiumViewer(document)
+    assert viewer.czml[0]["clock"]["multiplier"] == 10
+    # With more objects, a new document spans them all
+    viewer.add(viz.czml(leo_states, name="second"))
+    assert _ids(viewer) == ["document", "orbit", "second"]
+    assert viewer.czml[0]["clock"]["multiplier"] != 10
+
+
+def test_viewer_ion_token_is_not_saved(leo_states, monkeypatch):
+    monkeypatch.delenv("CESIUM_ION_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="CESIUM_ION_TOKEN"):
+        viz.CesiumViewer(leo_states, imagery="ion")
+    with pytest.raises(ValueError, match="imagery"):
+        viz.CesiumViewer(leo_states, imagery="bing")
+    token = "secret-token"  # noqa: S105 - a stand-in, not a real token
+    viewer = viz.CesiumViewer(leo_states, imagery="ion", ion_token=token)
+    # Not in the widget's state, which the notebook saves
+    assert "secret-token" not in json.dumps(viewer.get_state(), default=str)
+    # Sent when the browser says it's ready
+    sent = []
+    monkeypatch.setattr(viewer, "send", sent.append)
+    viewer._on_message(viewer, {"type": "ready"}, [])
+    assert sent == [{"type": "ion_token", "token": "secret-token"}]
+    monkeypatch.setenv("CESIUM_ION_TOKEN", "from-env")
+    viewer = viz.CesiumViewer(leo_states, imagery="ion")
+    sent = []
+    monkeypatch.setattr(viewer, "send", sent.append)
+    viewer._on_message(viewer, {"type": "ready"}, [])
+    assert sent == [{"type": "ion_token", "token": "from-env"}]
+    # Without ion, nothing is sent
+    viewer = viz.CesiumViewer(leo_states)
+    sent = []
+    monkeypatch.setattr(viewer, "send", sent.append)
+    viewer._on_message(viewer, {"type": "ready"}, [])
+    assert sent == []
+
+
+def test_show(leo_states):
+    viewer = viz.show(leo_states, color="#7b3294", height=300, name="one")
+    assert isinstance(viewer, viz.CesiumViewer)
+    assert viewer.height == 300
+    assert viewer.czml[1]["point"]["color"]["rgba"] == [123, 50, 148, 255]
+    # Several series get numbered names
+    two = viz.show(leo_states, leo_states[::2])
+    assert _ids(two) == ["document", "orbit-1", "orbit-2"]
+    mixed = viz.show(viz.czml(leo_states, name="given"), leo_states)
+    assert _ids(mixed) == ["document", "given", "orbit"]
+
+
+def test_viewer_front_end_is_packaged():
+    from importlib.resources import files
+
+    static = files("tellurion.viz") / "static"
+    script = (static / "viewer.js").read_text()
+    assert "export default { render }" in script
+    assert "preloadIcrfFixed" in script
+    assert (static / "viewer.css").is_file()
+    from tellurion.viz.widget import CESIUM_VERSION
+
+    assert viz.CesiumViewer().cesium_version == CESIUM_VERSION

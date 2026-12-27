@@ -96,6 +96,8 @@ Cesium
 
 Optional; import :mod:`tellurion.viz` separately (see :doc:`viz`).
 
+* :func:`tellurion.viz.show`
+* :class:`tellurion.viz.CesiumViewer`
 * :func:`tellurion.viz.czml`
 * :func:`tellurion.viz.czml_document`
 * :func:`tellurion.viz.write_czml`
