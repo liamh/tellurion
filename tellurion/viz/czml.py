@@ -17,6 +17,10 @@ from tellurion.core.spacetrack import MeanElementSetT
 
 EME2000 = tell.FrameDescriptor("Earth", "EME2000")
 GCRF = tell.FrameDescriptor("Earth", "GCRF")
+ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+
+# The frames to write a trajectory in, by name: CZML's two
+FRAMES = {"inertial": GCRF, "fixed": ITRF}
 
 # Lagrange interpolation through six samples, as Cesium's own examples use
 INTERPOLATION_DEGREE = 5
@@ -119,13 +123,26 @@ def czml(
     assume_frame=None,
     step=None,
     duration=None,
+    frame="inertial",
+    ground_track=False,
 ):
     """CZML packets that show a satellite's trajectory in CesiumJS.
 
-    The trajectory is written in Earth's GCRF, CZML's ``INERTIAL`` frame,
+    The trajectory is written in Earth's GCRF, CZML's ``INERTIAL`` frame, or
+    with ``frame="fixed"`` in Earth's ITRF, CZML's ``FIXED`` frame,
     transformed with Orekit from the states' own frame. CesiumJS shows a
     point and a label moving along it, drawing the orbit as a path, between
     the first state and the last.
+
+    Which frame to choose: CesiumJS turns inertial positions to the rotating
+    Earth itself, with no Earth orientation parameters, so it takes UT1 to
+    be UTC and ignores polar motion. UT1-UTC is up to 0.9 s, during which
+    the Earth turns by up to about 400 m at the equator. Fixed positions are
+    turned in Orekit, with the IERS data, so each sample's place over the
+    Earth is exact, as for a ground track or a pass over a station. The
+    path drawn is the same orbit either way, in the frame it's written in:
+    inertial, an ellipse; fixed, a curve that winds around the Earth as it
+    turns.
 
     Parameters
     ----------
@@ -173,17 +190,28 @@ def czml(
         Default: 1/120 of the period.
     duration : `~astropy.units.Quantity`, optional
         For an element set, how long to propagate. Default: one period.
+    frame : {"inertial", "fixed"}, default "inertial"
+        The frame to write the trajectory in: Earth's GCRF, or its ITRF.
+    ground_track : bool, default False
+        Add a packet for the ground track: the point below the satellite on
+        the WGS84 ellipsoid, CesiumJS's Earth, as geodetic latitude and
+        longitude computed in ITRF at the same times, whatever ``frame``,
+        drawing its path on the ground. Its id is the satellite's with
+        ``-ground-track`` added.
 
     Returns
     -------
     Packets
-        A list of `czml3.Packet`, to pass to `czml_document`.
+        A list of `czml3.Packet`, to pass to `czml_document`: the
+        satellite's, then the ground track's.
 
     Warns
     -----
     UserWarning
         When samples are more than 1/20 of the osculating period apart.
     """
+    if frame not in FRAMES:
+        raise ValueError(f"frame must be one of {', '.join(FRAMES)}, not {frame!r}")
     states, final, default_name, propagator = _trajectory(source, step, duration)
     if states.frame is None:
         if assume_frame is None:
@@ -219,16 +247,11 @@ def czml(
             stacklevel=2,
         )
 
-    gcrf = _gcrf(states)
-    xyz = gcrf.position_vector.to_value(u.m)
-    vxyz = gcrf.velocity_vector.to_value(u.m / u.s)
-    if final is not None:
-        if final.frame is None:
-            final = final.copy()
-            final.frame = states.frame
-        last = _gcrf(final)
-        xyz = np.vstack([xyz, last.position_vector.to_value(u.m)])
-        vxyz = np.vstack([vxyz, last.velocity_vector.to_value(u.m / u.s)])
+    if final is not None and final.frame is None:
+        final = final.copy()
+        final.frame = states.frame
+    target = FRAMES[frame]
+    xyz, vxyz = _positions(states, final, target)
     if use_velocity:
         samples = np.column_stack([seconds, xyz, vxyz])
         coordinates = {"cartesianVelocity": samples.ravel().tolist()}
@@ -252,7 +275,7 @@ def czml(
         availability=czml3.TimeInterval(start=epoch, end=_iso(end, "end")),
         position=czml3.Position(
             epoch=epoch,
-            referenceFrame=czml3.enums.ReferenceFrames.INERTIAL,
+            referenceFrame=getattr(czml3.enums.ReferenceFrames, frame.upper()),
             interpolationAlgorithm=algorithm,
             interpolationDegree=INTERPOLATION_DEGREE,
             **coordinates,
@@ -283,11 +306,71 @@ def czml(
             ),
         ),
     )
-    return Packets([packet], start, end, period)
+    packets = [packet]
+    if ground_track:
+        if frame == "fixed":
+            fixed = xyz
+        else:
+            fixed, _ = _positions(states, final, ITRF)
+        packets.append(_ground_track(packet, fixed, seconds, epoch, rgba))
+    return Packets(packets, start, end, period)
 
 
-def _gcrf(states):
-    return states if states.frame == GCRF else tell.transform_state(states, GCRF)
+def _positions(states, final, target):
+    """Positions and velocities in ``target``, in SI units, with the final
+    state's appended when there is one.
+    """
+    xyz, vxyz = [], []
+    for part in (states, final):
+        if part is None:
+            continue
+        moved = part if part.frame == target else tell.transform_state(part, target)
+        xyz.append(np.reshape(moved.position_vector.to_value(u.m), (-1, 3)))
+        vxyz.append(np.reshape(moved.velocity_vector.to_value(u.m / u.s), (-1, 3)))
+    return np.vstack(xyz), np.vstack(vxyz)
+
+
+def _ground_track(satellite, fixed, seconds, epoch, rgba):
+    """The packet of a satellite's ground track, from its ITRF positions."""
+    geodetic = tell.earth_fixed_to_geodetic(fixed * u.m, earth_model="wgs84")
+    latitude = geodetic["latitude"].to_value(u.deg)
+    longitude = geodetic["longitude"].to_value(u.deg)
+    samples = np.column_stack([seconds, longitude, latitude, np.zeros_like(seconds)])
+    name = f"{satellite.name} ground track"
+    path = satellite.path
+    return czml3.Packet(
+        id=f"{satellite.id}-ground-track",
+        name=name,
+        description=(
+            f"<p><b>{html.escape(name)}</b></p><p>The point below "
+            f"{html.escape(satellite.name)} on the WGS84 ellipsoid, computed "
+            "in ITRF.</p>"
+        ),
+        availability=satellite.availability,
+        position=czml3.Position(
+            epoch=epoch,
+            referenceFrame=czml3.enums.ReferenceFrames.FIXED,
+            interpolationAlgorithm=czml3.enums.InterpolationAlgorithms.LAGRANGE,
+            interpolationDegree=INTERPOLATION_DEGREE,
+            cartographicDegrees=samples.ravel().tolist(),
+        ),
+        point=czml3.Point(
+            color=czml3.Color(rgba=rgba),
+            pixelSize=5,
+        ),
+        path=czml3.Path(
+            show=path.show,
+            width=2,
+            leadTime=path.leadTime,
+            trailTime=path.trailTime,
+            resolution=path.resolution,
+            material=czml3.PolylineMaterial(
+                solidColor=czml3.SolidColorMaterial(
+                    color=czml3.Color(rgba=[*rgba[:3], 160])
+                ),
+            ),
+        ),
+    )
 
 
 def _trajectory(source, step=None, duration=None):

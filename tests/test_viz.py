@@ -640,3 +640,109 @@ def test_front_end_handles_file_pages():
     # Workers from a file:// page start from data: URLs, not blob: URLs
     assert 'location.protocol === "file:"' in script
     assert "data:text/javascript" in script
+
+
+# --- Earth-fixed frame and ground track (I4) --------------------------------------
+
+ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+
+
+def test_czml_in_the_fixed_frame(leo_states):
+    (packet,) = viz.czml(leo_states, frame="fixed")
+    assert packet.position.referenceFrame == czml3.enums.ReferenceFrames.FIXED
+    expected = tell.transform_pvt(leo_states, ITRF).position_vector.to_value(u.m)
+    np.testing.assert_allclose(_samples(packet)[:, 1:], expected, rtol=0, atol=1e-3)
+    (inertial,) = viz.czml(leo_states)
+    assert inertial.position.referenceFrame == czml3.enums.ReferenceFrames.INERTIAL
+    np.testing.assert_array_equal(_samples(packet)[:, 0], _samples(inertial)[:, 0])
+    (velocity,) = viz.czml(leo_states, frame="fixed", use_velocity=True)
+    expected = tell.transform_pvt(leo_states, ITRF).velocity_vector.to_value(u.m / u.s)
+    np.testing.assert_allclose(
+        _samples(velocity, 7)[:, 4:], expected, rtol=0, atol=1e-6
+    )
+    with pytest.raises(ValueError, match="inertial, fixed"):
+        viz.czml(leo_states, frame="ITRF")
+
+
+def _orekit_geodetic(states):
+    """Geodetic latitude and longitude on WGS84, from Orekit called directly."""
+    from org.hipparchus.geometry.euclidean.threed import Vector3D
+    from org.orekit.bodies import OneAxisEllipsoid
+    from org.orekit.frames import FramesFactory
+    from org.orekit.utils import Constants, IERSConventions
+
+    from tellurion.ork.convert import _abstime_to_okad
+
+    itrf = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+    earth = OneAxisEllipsoid(
+        Constants.WGS84_EARTH_EQUATORIAL_RADIUS, Constants.WGS84_EARTH_FLATTENING, itrf
+    )
+    eme2000 = FramesFactory.getEME2000()
+    result = []
+    for state in states:
+        x, y, z = map(float, state.position_vector.to_value(u.m))
+        point = earth.transform(
+            Vector3D(x, y, z), eme2000, _abstime_to_okad(state.time)
+        )
+        result.append(
+            [np.degrees(point.getLatitude()), np.degrees(point.getLongitude())]
+        )
+    return np.array(result)
+
+
+@pytest.mark.parametrize("frame", ["inertial", "fixed"])
+def test_czml_ground_track(leo_states, frame):
+    states = leo_states[::4]
+    satellite, track = viz.czml(states, name="leo1", frame=frame, ground_track=True)
+    assert track.id == "leo1-ground-track"
+    assert track.name == "leo1 ground track"
+    assert track.position.referenceFrame == czml3.enums.ReferenceFrames.FIXED
+    assert track.availability == satellite.availability
+    assert track.position.epoch == satellite.position.epoch
+    samples = np.reshape(track.position.cartographicDegrees.values, (-1, 4))
+    np.testing.assert_array_equal(samples[:, 0], _samples(satellite)[:, 0])
+    np.testing.assert_array_equal(samples[:, 3], 0)
+    expected = _orekit_geodetic(states)
+    np.testing.assert_allclose(samples[:, 2], expected[:, 0], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(samples[:, 1], expected[:, 1], rtol=0, atol=1e-9)
+    document = viz.czml_document(viz.czml(states, ground_track=True))
+    czml3.Document.model_validate_json(document.dumps())
+
+
+def test_ground_track_of_a_result_that_stopped_early():
+    initial = tell.kepler(
+        {
+            "altper": 160 * u.km,
+            "altapo": 20250 * u.km,
+            "inc": 28.5 * u.deg,
+            "argper": 0 * u.deg,
+            "raan": 0 * u.deg,
+            "ma": 180 * u.deg,
+        },
+        tell.abstime("2026-01-01 08:05:00"),
+    ).pvt()
+    result = tell.propagate(
+        initial,
+        np.arange(0, 300, 2) * u.min,
+        events={"altitude": 5000 * u.km, "eclipse": [], "visibility": []},
+        forceenv=tell.setgravity(2, 0),
+        propagator="keplerian",
+        output="pvt",
+    )
+    satellite, track = viz.czml(result, frame="fixed", ground_track=True)
+    samples = np.reshape(track.position.cartographicDegrees.values, (-1, 4))
+    assert len(samples) == len(_samples(satellite)) == len(result.pvt()) + 1
+    last = _orekit_geodetic([tell.transform_pvt(result.final_state, EME2000)])
+    np.testing.assert_allclose(samples[-1, 2:0:-1], last[0], rtol=0, atol=1e-9)
+
+
+def test_show_numbers_ground_tracks_with_their_orbits(leo_states):
+    viewer = viz.show(leo_states, leo_states[::2], ground_track=True)
+    assert _ids(viewer) == [
+        "document",
+        "orbit-1",
+        "orbit-1-ground-track",
+        "orbit-2",
+        "orbit-2-ground-track",
+    ]
+    assert viewer.czml[2]["name"] == "orbit 1 ground track"

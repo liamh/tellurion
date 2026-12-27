@@ -29,6 +29,11 @@ that heading to the version and date and start a new empty
   workers start from `data:` URLs in a page opened from a file, where
   `blob:` URLs can't start them and no globe was drawn.
   `result.plot.cesium()` shows a result with `viz.show`.
+- `viz.czml` and `viz.show` take `frame="fixed"`, to write a trajectory in
+  Earth's ITRF (CZML's `FIXED` frame), turned with the IERS data in Orekit
+  rather than by CesiumJS without them, and `ground_track=True`, to add the
+  point below the satellite on the WGS84 ellipsoid as a second packet (#25).
+- An unsupported Earth-fixed frame descriptor now says which are supported.
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
   new `viz` extra (#25). `viz.czml` turns what `propagate` returns into
   packets in Earth's GCRF (CZML's inertial frame), transformed with Orekit:
