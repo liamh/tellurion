@@ -1,6 +1,7 @@
 """Tests for tellurion.plot (#32), with Matplotlib's Agg backend (conftest.py)."""
 
 import gc
+import importlib.util
 import itertools
 import subprocess
 import sys
@@ -1701,16 +1702,14 @@ def test_plot_orbit3d_inertial(leo_result):
         "leo1 start",
         "leo1 end",
     ]
-    # The orbit is the states in the GCRF, in kilometers
-    gcrf = tell.transform_state(leo_result.pvt(), tell.FrameDescriptor("Earth", "GCRF"))
-    np.testing.assert_allclose(
-        _xyz(_trace(fig, "leo1")), gcrf.position_vector.to_value(u.km), atol=1e-6
-    )
-    np.testing.assert_allclose(
-        _xyz(_trace(fig, "leo1 end"))[0], gcrf.position_vector.to_value(u.km)[-1]
-    )
+    # The orbit is the states in their own frame, EME2000, in kilometers
+    states = leo_result.pvt()
+    assert states.frame.axes == "EME2000"
+    own = states.position_vector.to_value(u.km)
+    np.testing.assert_allclose(_xyz(_trace(fig, "leo1")), own, atol=1e-9)
+    np.testing.assert_allclose(_xyz(_trace(fig, "leo1 end"))[0], own[-1])
     assert fig.layout.scene.aspectmode == "data"
-    assert fig.layout.scene.xaxis.title.text == "x, GCRF (km)"
+    assert fig.layout.scene.xaxis.title.text == f"x, {states.frame.axes} (km)"
 
     # The Earth is turned as it stands at the first state: the prime
     # meridian's equator crossing is at the Earth rotation angle from the
@@ -1740,11 +1739,13 @@ def test_plot_orbit3d_earth_fixed_and_combined(leo_result):
     np.testing.assert_allclose(
         _xyz(_trace(fig, "orbit")), itrf.position_vector.to_value(u.km), atol=1e-6
     )
-    assert fig.layout.scene.xaxis.title.text == "x, ITRF (km)"
+    assert fig.layout.scene.xaxis.title.text == f"x, {itrf.frame.axes} (km)"
     # Earth-fixed, the grid isn't turned: the prime meridian is on +x
     grid = _xyz(_trace(fig, "Earth grid"))
     assert np.nanmax(grid[:, 0]) == pytest.approx(6378.1366 * 1.002, rel=1e-6)
-    assert _trace(fig, "orbit").line.color == "#1f77b4"
+    # Blue on a plain Earth, and the filled maps' purple on a filled one
+    expected = "#7b3294" if importlib.util.find_spec("cartopy") else "#1f77b4"
+    assert _trace(fig, "orbit").line.color == expected
 
     # A second orbit joins the figure, in its own color, under one Earth
     states = leo_result.pvt()
@@ -1778,3 +1779,88 @@ def test_plot_orbit3d_coastlines(leo_result):
     radius = np.linalg.norm(shown, axis=1) / 1.002
     assert np.all((radius > 6356.7) & (radius < 6378.2))
     assert len(shown) > 1000
+
+
+def test_plot_orbit3d_frames(leo_result):
+    pytest.importorskip("plotly")
+    states = leo_result.pvt()
+    gcrf = tell.FrameDescriptor("Earth", "GCRF")
+    in_gcrf = tell.transform_state(states, gcrf)
+    # States in the GCRF are drawn in it; the Earth turns with the frame,
+    # so the drawing differs from EME2000's by the frame bias, a few
+    # thousandths of a degree
+    fig = tplot.plot_orbit3d(in_gcrf, coastlines=False)
+    assert fig.layout.scene.xaxis.title.text == f"x, {in_gcrf.frame.axes} (km)"
+    eme = tplot.plot_orbit3d(states, coastlines=False)
+    a, b = _xyz(_trace(fig, "Earth grid")), _xyz(_trace(eme, "Earth grid"))
+    shown = np.all(np.isfinite(a), axis=1)
+    cos = np.sum(a[shown] * b[shown], axis=1) / (
+        np.linalg.norm(a[shown], axis=1) * np.linalg.norm(b[shown], axis=1)
+    )
+    bias = np.degrees(np.arccos(np.clip(cos, -1, 1))).max()
+    assert 0 < bias < 0.01
+
+    # An orbit added to the EME2000 figure is drawn in EME2000, whatever its
+    # own frame; and an Earth-fixed orbit can't join an inertial figure
+    tplot.plot_orbit3d(in_gcrf, fig=eme, name="from GCRF")
+    np.testing.assert_allclose(
+        _xyz(_trace(eme, "from GCRF")), states.position_vector.to_value(u.km), atol=1e-6
+    )
+    with pytest.raises(ValueError, match="frame='inertial'"):
+        tplot.plot_orbit3d(states, fig=eme, frame="earth-fixed")
+
+    # States in a frame not centered on the Earth are drawn in the GCRF
+    moon = tell.transform_state(states, tell.FrameDescriptor("Moon", "ICRF"))
+    fig = tplot.plot_orbit3d(moon, coastlines=False)
+    assert fig.layout.scene.xaxis.title.text == f"x, {in_gcrf.frame.axes} (km)"
+    np.testing.assert_allclose(
+        _xyz(_trace(fig, "orbit")), in_gcrf.position_vector.to_value(u.km), atol=1e-3
+    )
+
+
+def test_plot_orbit3d_land_and_water(leo_result):
+    pytest.importorskip("plotly")
+    pytest.importorskip("cartopy")
+    fig = tplot.plot_orbit3d(leo_result, frame="earth-fixed", coastlines=False)
+    earth = _trace(fig, "Earth")
+    # The filled ground-track maps' colors, tan land and pale blue water,
+    # and their purple track
+    assert [c[1] for c in earth.colorscale] == ["#e3eef7"] * 2 + ["#efe6d2"] * 2
+    assert _trace(fig, "orbit").line.color == "#7b3294"
+    # The grid has a point every degree, longitude by latitude
+    on_land = np.asarray(earth.surfacecolor)
+    assert on_land.shape == (361, 181)
+
+    def at(lat, lon):
+        return on_land[lon + 180, lat + 90]
+
+    assert at(0, 20) == 1  # central Africa
+    assert at(40, -100) == 1  # Kansas
+    assert at(0, -150) == 0  # the Pacific
+    assert at(-40, 80) == 0  # the Indian Ocean
+    # Land is about 29% of the Earth's surface; weight the points by area
+    weight = np.cos(np.radians(np.arange(-90, 91)))[None, :]
+    share = np.sum(on_land * weight) / np.sum(np.ones_like(on_land) * weight)
+    assert 0.26 < share < 0.32
+
+    # Unfilled, the Earth is all water blue, and the orbit is blue
+    plain = tplot.plot_orbit3d(leo_result, land=None, coastlines=False)
+    assert not np.any(plain.data[0].surfacecolor)
+    assert _trace(plain, "orbit").line.color == "#1f77b4"
+
+
+def test_plot_orbit3d_turns_the_earth_by_one_rotation(leo_result):
+    # Turning the Earth by one rotation, from three axes, places points as
+    # the full frame transformation does
+    from tellurion.plot.orbit3d import _ITRF, _rotation, _to_frame
+
+    states = leo_result.pvt()
+    time = states.time[0]
+    points = np.array([[6378.0, 0, 0], [0, 6378.0, 0], [1000.0, -4000, 4500]])
+    rotation = _rotation(time, states.frame)
+    np.testing.assert_allclose(rotation @ rotation.T, np.eye(3), atol=1e-12)
+    direct = tell.transform_state(
+        tell.pvtcart(points * u.km, time + np.zeros(3) * u.s, frame=_ITRF),
+        states.frame,
+    ).position_vector.to_value(u.km)
+    np.testing.assert_allclose(_to_frame(points, rotation), direct, atol=1e-6)

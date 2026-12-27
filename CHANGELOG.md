@@ -15,11 +15,15 @@ that heading to the version and date and start a new empty
 
 - `tellurion.plot.plot_orbit3d` draws an orbit around the Earth in 3D with
   Plotly, interactive in Jupyter and in exported HTML (#32). The orbit is in
-  the inertial GCRF by default, with the Earth turned as it stands at the
-  first state, or in the Earth-fixed ITRF with `frame="earth-fixed"`. The
-  Earth is an ellipsoid with a latitude and longitude grid, and coastlines
-  when Cartopy is installed. `fig=` adds orbits to a figure. The `plot`
-  extra now includes Plotly; `import tellurion.plot` doesn't import it.
+  the states' own Earth-centered inertial frame by default, such as EME2000,
+  or the GCRF for states in another frame, with the Earth turned as it
+  stands at the first state; or in the Earth-fixed ITRF with
+  `frame="earth-fixed"`. The Earth is an ellipsoid with a latitude and
+  longitude grid; with Cartopy installed, it has coastlines and its land and
+  water are filled in the filled ground-track maps' colors (`land=`,
+  `water=`), with the orbit in their track's dark purple. `fig=` adds orbits
+  to a figure. The `plot` extra now includes Plotly; `import tellurion.plot`
+  doesn't import it.
 - `plot_skytrack`, `animate_skytrack` and `animate_tracks` mark the Sun and
   the Moon with `sun=True` and `moon=True`, where they are when the RA/Dec
   grid is drawn, if above the horizon. In the animations they move by the
