@@ -193,7 +193,7 @@ def test_czml_warns_when_sampled_coarsely(leo_states):
 def test_czml_checks_its_input(leo_states):
     with pytest.raises(ValueError, match="propagate"):
         viz.czml(leo_states[0])
-    with pytest.raises(TypeError, match=r"result\.pvt\(\)"):
+    with pytest.raises(TypeError, match="propagation result"):
         viz.czml(object())
     frameless = leo_states.copy()
     frameless.frame = None
@@ -333,6 +333,173 @@ def test_show(leo_states):
     assert _ids(two) == ["document", "orbit-1", "orbit-2"]
     mixed = viz.show(viz.czml(leo_states, name="given"), leo_states)
     assert _ids(mixed) == ["document", "given", "orbit"]
+    # Defaults that differ stay as they are; repeats are numbered,
+    # descriptions too
+    result = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo1")),
+        np.arange(0, 20) * u.min,
+        propagator="keplerian",
+        output="pvt",
+    )
+    assert _ids(viz.show(result, leo_states)) == ["document", "keplerian", "orbit"]
+    both = viz.show(result, result)
+    assert _ids(both) == ["document", "keplerian-1", "keplerian-2"]
+    assert both.czml[2]["label"]["text"] == "keplerian 2"
+    assert both.czml[2]["description"].startswith("<p><b>keplerian 2</b></p>")
+
+
+# --- Results, ephemerides and element sets (I5) ---------------------------------
+
+ISS_TLE = (
+    "1 25544U 98067A   24306.50000000  .00001234  00000-0  23456-4 0  9991",
+    "2 25544  51.6436 150.1234 0001234  90.1234 270.0123 15.49567890123456",
+)
+
+
+def _gcrf_xyz(states):
+    return tell.transform_state(states, GCRF).position_vector.to_value(u.m)
+
+
+@pytest.mark.parametrize("propagator", ["keplerian", "numerical"])
+def test_czml_of_a_result(propagator):
+    initial = tell.pvt(tell.sample_orbit("leo1"))
+    result = tell.propagate(
+        initial, np.arange(0, 30) * u.min, propagator=propagator, output="pvt"
+    )
+    (packet,) = viz.czml(result)
+    assert packet.name == packet.id == propagator
+    np.testing.assert_allclose(
+        _samples(packet)[:, 1:], _gcrf_xyz(result.pvt()), rtol=0, atol=1e-3
+    )
+    # The default description: the frame, the propagator and the elements
+    assert f"<td>{propagator}</td>" in packet.description
+    assert "Earth EME2000" in packet.description
+    assert "inclination" in packet.description
+    assert viz.czml(result, description="mine")[0].description == "mine"
+    document = viz.czml_document([packet])
+    czml3.Document.model_validate_json(document.dumps())
+
+
+def test_czml_of_a_multibody_result():
+    environment = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
+    initial = tell.pvt(tell.sample_orbit("leo1"))
+    result = tell.propagate(
+        initial, np.arange(0, 30) * u.min, forceenv=environment, output="pvt"
+    )
+    assert result.pvt().frame.origin != "Earth"
+    (packet,) = viz.czml(result)
+    np.testing.assert_allclose(
+        _samples(packet)[:, 1:], _gcrf_xyz(result.pvt()), rtol=0, atol=1e-3
+    )
+    # Elements about the Earth, not the barycentre
+    assert "<th>period</th><td>9" in packet.description
+
+
+def test_czml_of_a_result_that_stopped_early():
+    initial = tell.kepler(
+        {
+            "altper": 160 * u.km,
+            "altapo": 20250 * u.km,
+            "inc": 28.5 * u.deg,
+            "argper": 0 * u.deg,
+            "raan": 0 * u.deg,
+            "ma": 180 * u.deg,
+        },
+        tell.abstime("2026-01-01 08:05:00"),
+    ).pvt()
+    result = tell.propagate(
+        initial,
+        np.arange(0, 300, 2) * u.min,
+        events={"altitude": 5000 * u.km, "eclipse": [], "visibility": []},
+        forceenv=tell.setgravity(2, 0),
+        propagator="keplerian",
+        output="pvt",
+    )
+    assert result.termination_reason == "altitude"
+    (packet,) = viz.czml(result)
+    stop = result.final_state.time
+    assert packet.availability.end == viz.czml.__globals__["_iso"](stop, "end")
+    samples = _samples(packet)
+    zero = tell.abstime(packet.position.epoch.rstrip("Z"))
+    assert samples[-1, 0] == pytest.approx((stop - zero).to_value(u.s), abs=1e-6)
+    np.testing.assert_allclose(
+        samples[-1, 1:], _gcrf_xyz(result.final_state), rtol=0, atol=1e-3
+    )
+
+
+def test_czml_of_a_callback_result():
+    result = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo1")),
+        np.arange(0, 3) * u.min,
+        propagator="keplerian",
+        mode="callback",
+        callback=lambda *args: None,
+    )
+    with pytest.raises(ValueError, match="callback"):
+        viz.czml(result)
+
+
+def test_czml_of_an_ephemeris():
+    initial = tell.pvt(tell.sample_orbit("leo1"))
+    result = tell.propagate(initial, 90 * u.min, mode="ephemeris")
+    trajectory = result.trajectory
+    (packet,) = viz.czml(trajectory)
+    samples = _samples(packet)
+    # Evenly spaced, about 1/120 of the period, from the start to the end
+    steps = np.diff(samples[:, 0])
+    np.testing.assert_allclose(steps, steps[0], rtol=0, atol=1e-6)
+    period = tell.elementval(initial, "period").to_value(u.s)
+    assert period / 120 * 0.99 < steps[0] <= period / 120
+    span = (trajectory.end_time - trajectory.start_time).to_value(u.s)
+    assert samples[-1, 0] - samples[0, 0] == pytest.approx(span, abs=1e-6)
+    times = trajectory.start_time + samples[:, 0] * u.s
+    np.testing.assert_allclose(
+        samples[:, 1:], _gcrf_xyz(trajectory.at(times).states), rtol=0, atol=1e-3
+    )
+    with pytest.warns(UserWarning, match="1/20 of the"):
+        (coarse,) = viz.czml(trajectory, step=10 * u.min)
+    assert len(_samples(coarse)) == 10
+
+
+def test_czml_of_an_element_set():
+    elset = tell.MeanElementSetT(
+        {}, tell.abstime("2024-11-01T12:00:00"), ISS_TLE, "SGP4", {}
+    )
+    (packet,) = viz.czml(elset)
+    assert packet.name == "NORAD 25544"
+    assert packet.id == "norad-25544"
+    assert "<td>sgp4</td>" in packet.description
+    samples = _samples(packet)
+    # One period, from the mean motion in the TLE
+    period = 86400 / 15.49567890123456
+    assert samples[-1, 0] - samples[0, 0] == pytest.approx(period, abs=1e-6)
+    assert len(samples) == 121
+    reference = tell.propagate(elset, samples[:, 0] * u.s, output="pvt")
+    np.testing.assert_allclose(
+        samples[:, 1:], _gcrf_xyz(reference.pvt()), rtol=0, atol=1e-3
+    )
+    named = tell.MeanElementSetT(
+        {}, elset.time, ISS_TLE, "SGP4", {"name": "ISS (ZARYA)"}
+    )
+    (short,) = viz.czml(named, duration=10 * u.min, step=1 * u.min)
+    assert short.name == "ISS (ZARYA)"
+    assert len(_samples(short)) == 11
+    series = tell.MeanElementSetT(
+        {},
+        elset.time + [0, 1] * u.day,
+        [list(ISS_TLE[:1]) * 2, list(ISS_TLE[1:]) * 2],
+        "SGP4",
+        {},
+    )
+    with pytest.raises(ValueError, match="one"):
+        viz.czml(series)
+
+
+def test_plot_cesium(leo_states):
+    viewer = leo_states.plot.cesium(name="leo 1", height=200)
+    assert _ids(viewer) == ["document", "leo-1"]
+    assert viewer.height == 200
+    assert "cesium" in dir(leo_states.plot)
 
 
 def test_viewer_front_end_is_packaged():

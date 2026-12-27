@@ -1,5 +1,6 @@
 """CZML export of Tellurion states, with czml3."""
 
+import html
 import math
 import re
 import warnings
@@ -11,7 +12,10 @@ from astropy.time import Time
 
 import tellurion as tell
 from tellurion.core.posvel import PositionVelocityT
+from tellurion.core.propagation import PropagationEphemeris, PropagationResult
+from tellurion.core.spacetrack import MeanElementSetT
 
+EME2000 = tell.FrameDescriptor("Earth", "EME2000")
 GCRF = tell.FrameDescriptor("Earth", "GCRF")
 
 # Lagrange interpolation through six samples, as Cesium's own examples use
@@ -25,6 +29,19 @@ COARSEST_STEP = 1 / 20
 PLAY_TIME = 30 * u.s
 
 DEFAULT_COLOR = "#1f77b4"
+
+# Sampling an ephemeris or an element set: this many samples a period
+SAMPLES_PER_PERIOD = 120
+
+# The elements in the default description: name, unit, format
+DESCRIPTION_ELEMENTS = (
+    ("sma", "semi-major axis", u.km, "{:.3f} km"),
+    ("ecc", "eccentricity", u.one, "{:.6f}"),
+    ("inc", "inclination", u.deg, "{:.4f}°"),
+    ("raan", "right ascension of the node", u.deg, "{:.4f}°"),
+    ("argper", "argument of perigee", u.deg, "{:.4f}°"),
+    ("period", "period", u.min, "{:.3f} min"),
+)
 
 
 def _iso(time, edge="start"):
@@ -100,6 +117,8 @@ def czml(
     description=None,
     use_velocity=False,
     assume_frame=None,
+    step=None,
+    duration=None,
 ):
     """CZML packets that show a satellite's trajectory in CesiumJS.
 
@@ -110,12 +129,25 @@ def czml(
 
     Parameters
     ----------
-    source : `~tellurion.PositionVelocityT`
-        A series of states, with a frame and in time order. Sample often
-        enough for the orbit to look smooth: every minute or so in low
-        Earth orbit.
+    source : states, result, ephemeris or element set
+        What to show:
+
+        - a `~tellurion.PositionVelocityT` series, with a frame and in time
+          order, or an ephemeris table;
+        - a `~tellurion.PropagationResult`: its samples, and, when it
+          stopped early, its final state, so the trajectory ends where it
+          stopped;
+        - a `~tellurion.PropagationEphemeris` (``result.trajectory``),
+          sampled evenly from its start to its end;
+        - a single `~tellurion.MeanElementSetT`, propagated with SGP4 from
+          its epoch for ``duration``.
+
+        Sample often enough for the orbit to look smooth: every minute or
+        so in low Earth orbit.
     name : str, optional
-        The label, and the name in Cesium's info box. Default ``"orbit"``.
+        The label, and the name in Cesium's info box. Default: the
+        propagator of a result, the name of an element set, or
+        ``"orbit"``.
     id : str, optional
         The packet's id, unique in a document. Default: ``name`` in lower
         case, with hyphens between words.
@@ -128,13 +160,19 @@ def czml(
         How much of the path to draw ahead of the satellite and behind it.
         Default: all of it.
     description : str, optional
-        HTML shown in Cesium's info box.
+        HTML shown in Cesium's info box. Default: a table of the frame, the
+        propagator and the osculating elements at the first state.
     use_velocity : bool, default False
         Write the velocities too, and interpolate with Hermite polynomials
         through position and velocity rather than Lagrange through
         position alone. Smoother between coarse samples, at twice the size.
     assume_frame : `~tellurion.FrameDescriptor`, optional
         The frame of states that have none.
+    step : `~astropy.units.Quantity`, optional
+        For an ephemeris or an element set, the time between samples.
+        Default: 1/120 of the period.
+    duration : `~astropy.units.Quantity`, optional
+        For an element set, how long to propagate. Default: one period.
 
     Returns
     -------
@@ -146,17 +184,7 @@ def czml(
     UserWarning
         When samples are more than 1/20 of the osculating period apart.
     """
-    if not isinstance(source, PositionVelocityT):
-        raise TypeError(
-            f"expected a PositionVelocityT series, not {type(source).__name__}; "
-            "for a propagation result, pass result.pvt()"
-        )
-    states = source
-    if states.isscalar:
-        raise ValueError(
-            "a single state has no trajectory to show; propagate to a "
-            "sequence of times with tell.propagate"
-        )
+    states, final, default_name, propagator = _trajectory(source, step, duration)
     if states.frame is None:
         if assume_frame is None:
             raise ValueError(
@@ -166,17 +194,22 @@ def czml(
         states.frame = assume_frame
     if len(states) < 2:
         raise ValueError("a trajectory needs at least two states")
-    start, end = states.time[0], states.time[-1]
+    start, end = states.time[0], (states.time[-1] if final is None else final.time)
     # SI seconds from the epoch as written, which moves out of a leap
     # second: counted in TAI, since a difference of TDB times is in TDB
     # seconds; to the nanosecond, so that whole seconds come out whole
     epoch = _iso(start)
-    elapsed = states.time.tai - Time(epoch[:-1], scale="utc").tai
-    seconds = np.round(elapsed.to_value(u.s), 9)
+    zero = Time(epoch[:-1], scale="utc").tai
+    seconds = np.round((states.time.tai - zero).to_value(u.s), 9)
+    if final is not None:
+        seconds = np.append(seconds, np.round((final.time.tai - zero).to_value(u.s), 9))
     if np.any(np.diff(seconds) <= 0):
         raise ValueError("the states must be in increasing time order")
 
-    period = _period(states)
+    # Elements about the Earth, in EME2000 where tellurion computes them,
+    # whatever the frame: a multibody result is barycentric
+    earth = states if states.frame == EME2000 else tell.transform_state(states, EME2000)
+    period = _period(earth)
     if period is not None and np.max(np.diff(seconds)) > COARSEST_STEP * period:
         warnings.warn(
             f"states are up to {np.max(np.diff(seconds)) / 60:.1f} min apart, more "
@@ -186,10 +219,17 @@ def czml(
             stacklevel=2,
         )
 
-    gcrf = states if states.frame == GCRF else tell.transform_state(states, GCRF)
+    gcrf = _gcrf(states)
     xyz = gcrf.position_vector.to_value(u.m)
+    vxyz = gcrf.velocity_vector.to_value(u.m / u.s)
+    if final is not None:
+        if final.frame is None:
+            final = final.copy()
+            final.frame = states.frame
+        last = _gcrf(final)
+        xyz = np.vstack([xyz, last.position_vector.to_value(u.m)])
+        vxyz = np.vstack([vxyz, last.velocity_vector.to_value(u.m / u.s)])
     if use_velocity:
-        vxyz = gcrf.velocity_vector.to_value(u.m / u.s)
         samples = np.column_stack([seconds, xyz, vxyz])
         coordinates = {"cartesianVelocity": samples.ravel().tolist()}
         algorithm = czml3.enums.InterpolationAlgorithms.HERMITE
@@ -199,7 +239,9 @@ def czml(
         algorithm = czml3.enums.InterpolationAlgorithms.LAGRANGE
 
     if name is None:
-        name = "orbit"
+        name = default_name
+    if description is None:
+        description = _description(name, states, earth, propagator)
     if id is None:
         id = _slug(name)
     rgba = _rgba(DEFAULT_COLOR if color is None else color)
@@ -244,10 +286,122 @@ def czml(
     return Packets([packet], start, end, period)
 
 
+def _gcrf(states):
+    return states if states.frame == GCRF else tell.transform_state(states, GCRF)
+
+
+def _trajectory(source, step=None, duration=None):
+    """The states to show, a final state to append, a name and a propagator.
+
+    The final state is a result's, when it stopped before its last sample.
+    """
+    if isinstance(source, PropagationResult):
+        if source.mode == "callback":
+            raise ValueError(
+                "a callback-mode result keeps no samples to show; propagate "
+                "with mode='direct' or 'ephemeris'"
+            )
+        states = source.pvt()
+        final = None
+        stopped = source.final_state.time
+        if len(source.unreached_times) and stopped > states.time[-1]:
+            final = source.final_state
+        return _series(states), final, source.propagator, source.propagator
+    if isinstance(source, PropagationEphemeris):
+        first = source.at(source.start_time).states
+        span = (source.end_time - source.start_time).to(u.s)
+        states = source.at(_sample_times(source.start_time, span, first, step)).states
+        return _series(states), None, "orbit", None
+    if isinstance(source, MeanElementSetT):
+        if not source.time.isscalar:
+            raise ValueError("a series of element sets: pass one, such as elsets[-1]")
+        period = (1 * u.rev / _mean_motion(source)).to(u.s)
+        span = period if duration is None else u.Quantity(duration).to(u.s)
+        offsets = _offsets(span, period, step)
+        result = tell.propagate(source, offsets, output="pvt")
+        name = source.scdata.get("name") or source.scdata.get("OBJECT_NAME")
+        if not name:
+            name = "NORAD " + source.tle[0][2:7].strip()
+        return _series(result.pvt()), None, name, "sgp4"
+    if isinstance(source, PositionVelocityT):
+        return _series(source), None, "orbit", None
+    if hasattr(source, "pvt") and hasattr(source, "time"):
+        return _series(source.pvt()), None, "orbit", None
+    raise TypeError(
+        "expected states, a propagation result, an ephemeris or an element "
+        f"set, not {type(source).__name__}"
+    )
+
+
+def _is_source(item):
+    """Whether ``czml`` makes packets of the item: states, a result, an
+    ephemeris, an element set, or a table with states.
+    """
+    return isinstance(
+        item,
+        (PositionVelocityT, PropagationResult, PropagationEphemeris, MeanElementSetT),
+    ) or (hasattr(item, "pvt") and hasattr(item, "time"))
+
+
+def _series(states):
+    if states.isscalar:
+        raise ValueError(
+            "a single state has no trajectory to show; propagate to a "
+            "sequence of times with tell.propagate"
+        )
+    return states
+
+
+def _mean_motion(elset):
+    """An element set's mean motion: from its elements, or its TLE."""
+    memo = elset.els.get("memo") if elset.els else None
+    if memo is not None and np.isfinite(u.Quantity(memo).value):
+        return u.Quantity(memo).to(u.rev / u.day)
+    return float(elset.tle[1][52:63]) * u.rev / u.day
+
+
+def _offsets(span, period, step):
+    """Times from 0 to ``span`` inclusive, about ``step`` apart."""
+    step = period / SAMPLES_PER_PERIOD if step is None else u.Quantity(step).to(u.s)
+    count = max(2, math.ceil((span / step).to_value(u.one) - 1e-9) + 1)
+    return np.linspace(0, span.to_value(u.s), count) * u.s
+
+
+def _sample_times(start, span, first, step):
+    period = _period(first)
+    period = (span if period is None else period * u.s).to(u.s)
+    return start + _offsets(span, period, step)
+
+
+def _description(name, states, earth, propagator):
+    """HTML for Cesium's info box: the frame, propagator and elements.
+
+    The elements are osculating, about the Earth, in EME2000.
+    """
+    rows = [("frame", f"{states.frame.origin} {states.frame.axes}")]
+    if propagator:
+        rows.append(("propagator", propagator))
+    rows.append(("first state", states.time[0].utc.isot[:19] + " UTC"))
+    rows.append(("elements", "osculating, Earth EME2000"))
+    try:
+        values = tell.elementval(earth[0], [key for key, *_ in DESCRIPTION_ELEMENTS])
+        for (_key, label, unit, form), value in zip(
+            DESCRIPTION_ELEMENTS, values, strict=True
+        ):
+            rows.append((label, form.format(u.Quantity(value).to_value(unit))))
+    except Exception:  # noqa: BLE001, S110 - elements are a courtesy
+        pass
+    cells = "".join(
+        f"<tr><th>{html.escape(k)}</th><td>{html.escape(v)}</td></tr>" for k, v in rows
+    )
+    return f"<p><b>{html.escape(name)}</b></p><table>{cells}</table>"
+
+
 def _period(states):
     """The osculating period at the first state, in seconds, or None."""
     try:
-        period = tell.elementval(states[0], "period").to_value(u.s)
+        first = states if states.isscalar else states[0]
+        period = tell.elementval(first, "period").to_value(u.s)
     except Exception:  # noqa: BLE001 - not every state has a period
         return None
     return float(period) if math.isfinite(period) and period > 0 else None

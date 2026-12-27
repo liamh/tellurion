@@ -14,16 +14,20 @@ class PlotAccessor:
 
     ``import tellurion`` doesn't import `tellurion.plot` or Matplotlib: the
     first plot does, so install the ``plot`` extra to use these.
+
+    ``cesium()`` shows the trajectory on a CesiumJS globe instead, with
+    `tellurion.viz.show`; it needs the ``viz`` extra.
     """
 
     def __init__(self, source):
         self._source = source
 
     def __repr__(self):
-        return f"<plots of {type(self._source).__name__}: {', '.join(_PLOTS)}>"
+        names = ", ".join((*_PLOTS, "cesium"))
+        return f"<plots of {type(self._source).__name__}: {names}>"
 
     def __dir__(self):
-        return [*super().__dir__(), *_PLOTS]
+        return [*super().__dir__(), *_PLOTS, "cesium"]
 
     def _call(self, function, *args, **kwargs):
         import tellurion.plot  # noqa: PLC0415 (Matplotlib only when plotting)
@@ -73,6 +77,16 @@ class PlotAccessor:
     def animate_orbit3d(self, *args, **kwargs):
         """The orbit animated in 3D: `tellurion.plot.animate_orbit3d`."""
         return self._call("animate_orbit3d", *args, **kwargs)
+
+    def cesium(self, *args, **kwargs):
+        """The trajectory on a CesiumJS globe: `tellurion.viz.show`.
+
+        Other items to show with it come first, then the keywords of
+        `~tellurion.viz.show`: ``result.plot.cesium(other, color="red")``.
+        """
+        import tellurion.viz  # noqa: PLC0415 (czml3 and anywidget only here)
+
+        return tellurion.viz.show(self._source, *args, **kwargs)
 
 
 # The plots, as the accessor's method names, in the order of the Plotting page
