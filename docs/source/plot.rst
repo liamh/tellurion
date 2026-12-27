@@ -416,7 +416,8 @@ Orbits in 3D
 :func:`~tellurion.plot.plot_orbit3d` draws an orbit around the Earth in 3D,
 with Plotly. Turn it with the mouse, zoom with the scroll wheel, and hover
 over the orbit for the time and position. By default it is drawn in the
-inertial GCRF, where the three revolutions nearly close on themselves:
+states' own inertial frame, the one their ``frame`` names, where the three
+revolutions nearly close on themselves:
 
 .. jupyter-execute::
     :hide-code:
@@ -426,11 +427,15 @@ inertial GCRF, where the three revolutions nearly close on themselves:
 
 .. jupyter-execute::
 
+    print(result.pvt().frame.axes)
     fig = tplot.plot_orbit3d(result, name="leo2")
     fig
 
-The Earth is a pale ellipsoid with lines of latitude and longitude every
-30°, and the coastlines when Cartopy is installed. In the inertial frame it
+The Earth is an ellipsoid with lines of latitude and longitude every 30°.
+With Cartopy installed, it has coastlines, and its land and water are
+filled in the colors of the filled ground-track maps, with the orbit in the
+same dark purple as their track; ``land=`` and ``water=`` change the fills,
+and ``land=None`` leaves the Earth all water blue. In the inertial frame it
 is drawn turned as it stands at the first state, with the same Earth
 orientation as the ground tracks, so the orbit starts over the right place.
 The Earth turns under the orbit about 15° an hour, so later in the orbit the
@@ -445,8 +450,13 @@ ground track does:
     fig = tplot.plot_orbit3d(result, frame="earth-fixed", name="leo2")
     fig
 
-Pass ``fig=`` to add another orbit to a figure; the Earth is drawn once,
-and each orbit gets its own color. Save a figure as a page that works
+The axes are labeled with the frame. States in an Earth-centered inertial
+frame, such as EME2000, GCRF or TEME, are drawn in it, with the Earth turned
+into it; states in another frame, such as one centered on the Moon, are
+drawn in the GCRF, so that the Earth is at the center.
+
+Pass ``fig=`` to add another orbit to a figure, in the figure's frame; the
+Earth is drawn once, and each orbit gets its own color. Save a figure as a page that works
 without Python with ``fig.write_html("orbit.html")``.
 
 API Reference
