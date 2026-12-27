@@ -20,6 +20,10 @@ Each function takes Tellurion objects directly: a
 (:class:`~tellurion.PositionVelocityT`), or an ephemeris table. Pass ``ax=``
 to draw on existing axes, and use the returned axes to customize the plot;
 `plot_orbit3d` takes ``fig=`` and returns a Plotly figure.
+
+A propagation result and a series of states also have these plots as
+methods of their ``plot`` attribute, named without ``plot_``: for example,
+``result.plot.groundtrack()``.
 """
 
 import importlib.util

@@ -13,6 +13,11 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Propagation results and series of states have their plots as methods of
+  a `plot` attribute, named without `plot_`: `result.plot.groundtrack()`
+  is `tellurion.plot.plot_groundtrack(result)`, with the same arguments
+  (#32). `import tellurion` still doesn't import Matplotlib; the first plot
+  does.
 - `tellurion.plot.animate_orbit3d` animates an orbit in 3D with Plotly: a
   marker flies along the faint orbit, drawing it as it goes, with a clock, a
   play button and a time slider (#32). In an inertial frame the Earth turns

@@ -1430,6 +1430,17 @@ class PositionVelocityT(PositionBase):
                 frame=self.frame,
             )
 
+    @property
+    def plot(self):
+        """Plots of this series: see `~tellurion.core.plotaccess.PlotAccessor`.
+
+        For example, ``states.plot.groundtrack()`` or
+        ``states.plot.orbit3d()``.
+        """
+        from tellurion.core.plotaccess import PlotAccessor  # noqa: PLC0415
+
+        return PlotAccessor(self)
+
     def pvt(self):
         """
         Return self (for API consistency).

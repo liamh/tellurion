@@ -1945,3 +1945,55 @@ def test_animate_orbit3d_turns_the_earth(leo_result):
     assert not [f for f in fixed.frames if f.name.startswith("earth")]
     with pytest.raises(ValueError, match="grid_refresh"):
         tplot.animate_orbit3d(leo_result, earth_refresh=0 * u.s)
+
+
+# --- The .plot accessor ----------------------------------------------------------
+
+
+def test_plot_accessor_covers_every_plot(leo_result, monkeypatch):
+    from tellurion.core.plotaccess import _PLOTS, PlotAccessor
+
+    # Every plot in tellurion.plot has a method, named without plot_
+    plots = {
+        name.removeprefix("plot_")
+        for name in tplot.__all__
+        if name.startswith(("plot_", "animate_"))
+    }
+    assert plots == set(_PLOTS)
+    assert all(callable(getattr(PlotAccessor, name)) for name in _PLOTS)
+
+    # Each method passes the states first, then every argument unchanged,
+    # and returns what the function returns
+    for name in _PLOTS:
+        function = name if name.startswith("animate_") else f"plot_{name}"
+        calls = []
+        monkeypatch.setattr(
+            tplot, function, lambda *a, **k: calls.append((a, k)) or "drawn"
+        )
+        for source in (leo_result, leo_result.pvt()):
+            assert getattr(source.plot, name)("x", key=1) == "drawn"
+            assert calls[-1] == ((source, "x"), {"key": 1})
+
+
+def test_plot_accessor_draws(leo_result):
+    ax = leo_result.plot.groundtrack(map=False)
+    assert len(ax.lines) > 0
+    axes = leo_result.pvt().plot.elements(["sma", "ecc"])
+    assert len(axes) == 2
+    assert "groundtrack" in dir(leo_result.plot)
+    assert repr(leo_result.plot).startswith("<plots of PropagationResult: elements,")
+
+
+def test_plot_accessor_imports_matplotlib_only_to_plot():
+    code = (
+        "import sys, numpy as np, astropy.units as u, tellurion as tell\n"
+        "states = tell.pvtcart(np.ones((3, 6)) * [7000, 0, 0, 0, 7.5, 0],\n"
+        "    tell.abstime('2026-01-01') + np.arange(3) * u.min,\n"
+        "    frame=tell.FrameDescriptor('Earth', 'GCRF'))\n"
+        "states.plot\n"
+        "print('matplotlib' in sys.modules)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip().splitlines()[-1] == "False"
