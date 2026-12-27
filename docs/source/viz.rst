@@ -114,6 +114,40 @@ Unnamed orbits keep those names, numbered where two would be the same, so
 that each has its own id. A multibody result, in the solar system
 barycentre's frame, is shown around the Earth like any other.
 
+Ground tracks and the Earth-fixed frame
+---------------------------------------
+
+``ground_track=True`` adds the satellite's ground track: the point below it
+on the WGS84 ellipsoid, which is CesiumJS's Earth, drawing its path over the
+ground:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    viz.show(result, name="leo2", color="#7b3294", ground_track=True)
+
+The ground track is computed in tellurion, in the Earth-fixed ITRF, at the
+same times as the orbit; its id is the orbit's with ``-ground-track``
+added, ``leo2-ground-track`` here.
+
+The orbit itself is written in the inertial GCRF unless ``frame="fixed"``,
+which writes it in the ITRF instead. Either way, the satellite is over the
+same place on the Earth, to within a few hundred meters: CesiumJS turns
+inertial positions to the rotating Earth with no Earth orientation
+parameters, taking UT1 to be UTC, which can be 0.9 s apart, during which
+the Earth turns by about 400 m at the equator. tellurion turns fixed
+positions with the IERS data, so they are exact. Choose ``frame="fixed"``
+when that matters, as for passes over a station, and to draw the path as it
+looks from the turning Earth: a curve that winds around it, best seen with
+``camera="fixed"``:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    viz.show(result, name="leo2", frame="fixed", camera="fixed")
+
 Driving the view from Python
 ----------------------------
 
@@ -257,7 +291,9 @@ What the CZML holds
 
 The trajectory is in Earth's GCRF, CZML's ``INERTIAL`` frame, transformed
 with Orekit from the states' own frame: here EME2000, about half a meter
-away in low Earth orbit. CesiumJS turns inertial positions to the rotating
+away in low Earth orbit. With ``frame="fixed"``, it's in Earth's ITRF,
+CZML's ``FIXED`` frame, and a ground track is always in the ITRF, as
+geodetic longitude, latitude and a height of zero (``cartographicDegrees``). CesiumJS turns inertial positions to the rotating
 Earth itself, with the IAU 2006 ICRF-to-fixed data;
 :class:`~tellurion.viz.CesiumViewer` loads it for the document's time span
 before showing it, and another viewer should call

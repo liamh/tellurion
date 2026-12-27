@@ -112,6 +112,10 @@ def resolve_orekit_frame(descriptor):
             return FramesFactory.getITRF(IERSConventions.IERS_2010, True)
         if _ITRF_VERSION.fullmatch(axes):
             return _itrf_version(axes)
+        raise ValueError(
+            f"Unsupported Earth-fixed frame {descriptor.axes!r}: use 'ITRF', or "
+            "a named realization such as 'ITRF2014'"
+        )
     if descriptor.kind is not FrameKind.INERTIAL:
         raise ValueError(
             f"Orekit resolution is not supported for {descriptor.kind.value!r} frames"

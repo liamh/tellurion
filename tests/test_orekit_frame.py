@@ -154,6 +154,82 @@ def test_gcrf_transforms_translate_origin_and_rotate_eme2000():
     )
 
 
+EARTH_ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+
+
+def test_itrf_round_trip():
+    times = tell.abstime("2026-01-01T09:30:00") + np.arange(0, 96, 5) * u.min
+    angle = np.linspace(0, 2 * np.pi, times.size)
+    radius, speed = 6918.0, 7.59
+    states = np.column_stack(
+        [
+            radius * np.cos(angle),
+            radius * np.sin(angle) * np.cos(0.5),
+            radius * np.sin(angle) * np.sin(0.5),
+            -speed * np.sin(angle),
+            speed * np.cos(angle) * np.cos(0.5),
+            speed * np.cos(angle) * np.sin(0.5),
+        ]
+    )
+    pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
+    fixed = tell.transform_pvt(pvt, EARTH_ITRF)
+    assert fixed.frame == EARTH_ITRF
+    restored = tell.transform_pvt(fixed, EARTH_EME2000)
+    np.testing.assert_allclose(
+        restored.position_vector.to_value(u.m),
+        pvt.position_vector.to_value(u.m),
+        rtol=0.0,
+        atol=1e-3,
+    )
+    np.testing.assert_allclose(
+        restored.velocity_vector.to_value(u.m / u.s),
+        pvt.velocity_vector.to_value(u.m / u.s),
+        rtol=0.0,
+        atol=1e-6,
+    )
+
+
+def test_itrf_matches_orekit():
+    from org.hipparchus.geometry.euclidean.threed import Vector3D
+    from org.orekit.frames import FramesFactory
+    from org.orekit.utils import IERSConventions, PVCoordinates
+
+    from tellurion.ork.convert import _abstime_to_okad
+
+    time = tell.abstime("2026-01-01T09:30:00")
+    xyz = np.array([7000.0e3, -1200.0e3, 500.0e3])
+    vxyz = np.array([1.0e3, 7.0e3, -0.5e3])
+    state = tell.pvtcart(np.r_[xyz, vxyz] / 1e3, time, frame=EARTH_EME2000)
+    fixed = tell.transform_pvt(state, EARTH_ITRF)
+
+    itrf = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+    transform = FramesFactory.getEME2000().getTransformTo(itrf, _abstime_to_okad(time))
+    expected = transform.transformPVCoordinates(
+        PVCoordinates(Vector3D(*map(float, xyz)), Vector3D(*map(float, vxyz)))
+    )
+    position = expected.getPosition()
+    velocity = expected.getVelocity()
+    np.testing.assert_allclose(
+        fixed.position_vector.to_value(u.m),
+        [position.getX(), position.getY(), position.getZ()],
+        rtol=0.0,
+        atol=1e-6,
+    )
+    np.testing.assert_allclose(
+        fixed.velocity_vector.to_value(u.m / u.s),
+        [velocity.getX(), velocity.getY(), velocity.getZ()],
+        rtol=0.0,
+        atol=1e-9,
+    )
+
+
+def test_reject_unsupported_earth_fixed_frame():
+    with pytest.raises(ValueError, match="Earth-fixed frame 'IAU_EARTH'.*ITRF"):
+        tell.resolve_orekit_frame(
+            tell.FrameDescriptor("Earth", "IAU_EARTH", tell.FrameKind.BODY_FIXED)
+        )
+
+
 def test_transform_pvt_round_trip_series():
     times = tell.abstime(["2025-01-01T00:00:00", "2025-01-01T00:10:00"])
     states = np.array(

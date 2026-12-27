@@ -317,25 +317,31 @@ def _millisecond(time):
 
 
 def _number_repeats(packets, items):
-    """Number default names that repeat, so each orbit has its own id."""
+    """Number default names that repeat, so each orbit has its own id.
+
+    An orbit's other packets, such as its ground track, are renamed with it.
+    """
     made = [p for p, item in zip(packets, items, strict=True) if _is_source(item)]
     names = [p[0].name for p in made]
     counts = {name: names.count(name) for name in names}
     seen = {}
     for packet_list in made:
-        name = packet_list[0].name
-        if counts[name] > 1:
-            seen[name] = seen.get(name, 0) + 1
-            numbered = f"{name} {seen[name]}"
-            packet = packet_list[0]
-            packet_list[0] = packet.model_copy(
-                update={
-                    "name": numbered,
-                    "id": _slug(numbered),
-                    "label": packet.label.model_copy(update={"text": numbered}),
-                    "description": _renamed(packet.description, name, numbered),
-                }
-            )
+        name, slug = packet_list[0].name, packet_list[0].id
+        if counts[name] < 2:
+            continue
+        seen[name] = seen.get(name, 0) + 1
+        numbered = f"{name} {seen[name]}"
+        for k, packet in enumerate(packet_list):
+            update = {
+                "name": numbered + packet.name[len(name) :],
+                "id": _slug(numbered) + packet.id[len(slug) :],
+                "description": _renamed(
+                    packet.description, packet.name, numbered + packet.name[len(name) :]
+                ),
+            }
+            if packet.label is not None:
+                update["label"] = packet.label.model_copy(update={"text": numbered})
+            packet_list[k] = packet.model_copy(update=update)
 
 
 def _renamed(description, old, new):
