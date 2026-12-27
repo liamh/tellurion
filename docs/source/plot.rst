@@ -5,10 +5,10 @@ Plotting
 ********
 
 :mod:`tellurion.plot` draws common plots of Tellurion results with
-Matplotlib, so that looking at an orbit doesn't take a page of plotting
-code. Install Matplotlib with the ``plot`` extra, or with the ``maps`` extra
-to also draw ground tracks on maps with coastlines (see
-:ref:`plot-cartopy`):
+Matplotlib, and orbits in 3D with Plotly, so that looking at an orbit
+doesn't take a page of plotting code. Install Matplotlib and Plotly with the
+``plot`` extra, or with the ``maps`` extra to also draw ground tracks on
+maps with coastlines (see :ref:`plot-cartopy`):
 
 .. code-block:: bash
 
@@ -21,6 +21,14 @@ import it when you need it. Each function takes a
 (:class:`~tellurion.PositionVelocityT`) or an ephemeris table. It draws on
 new axes, or on those given as ``ax=``, and returns the axes for further
 changes.
+
+A propagation result and a series of states also have the plots as
+methods of their ``plot`` attribute, named without ``plot_``:
+``result.plot.groundtrack()`` is ``tplot.plot_groundtrack(result)``, and
+``result.plot.skytrack(station)`` is ``tplot.plot_skytrack(result,
+station)``. They take the same arguments, and import :mod:`tellurion.plot`
+when first used. An ephemeris table, an Astropy ``TimeSeries``, has no
+``plot`` attribute of Tellurion's; pass it to the functions instead.
 
 The examples on this page propagate three revolutions of the
 :ref:`sample orbit <sample-orbits>` ``leo2``, with the :math:`J_2` to
@@ -511,3 +519,6 @@ API Reference
 .. autofunction:: tellurion.plot.split_at_antimeridian
 
 .. autofunction:: tellurion.plot.visibility_circle
+
+.. autoclass:: tellurion.core.plotaccess.PlotAccessor
+   :members:
