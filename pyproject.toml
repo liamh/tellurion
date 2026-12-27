@@ -58,6 +58,11 @@ plot = [
     "plotly>=6.0",
 ]
 
+# Orbits in 3D in CesiumJS, through CZML (tellurion.viz)
+viz = [
+    "czml3>=4.0",
+]
+
 # Plots, with ground tracks drawn on maps with coastlines
 maps = [
     "tellurion[plot]",
@@ -90,7 +95,7 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5,spacetrack,maps]",
+    "tellurion[hdf5,spacetrack,maps,viz]",
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells

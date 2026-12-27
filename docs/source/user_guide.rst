@@ -48,3 +48,4 @@ States from JPL Horizons and from CCSDS OEM files are covered in
    :caption: Plotting
 
    plot
+   viz

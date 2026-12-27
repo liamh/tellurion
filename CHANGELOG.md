@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
+  new `viz` extra (#25). `viz.czml` turns a series of states into packets in
+  Earth's GCRF (CZML's inertial frame), transformed with Orekit;
+  `viz.czml_document` adds a clock and `viz.write_czml` saves the file.
+  Sample times count SI seconds, so a trajectory across a leap second has
+  no jump, and coarse sampling gets a warning. `import tellurion` doesn't
+  import it.
 - Propagation results and series of states have their plots as methods of
   a `plot` attribute, named without `plot_`: `result.plot.groundtrack()`
   is `tellurion.plot.plot_groundtrack(result)`, with the same arguments
