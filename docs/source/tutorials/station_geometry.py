@@ -50,6 +50,7 @@ import astropy.units as u
 import czml3
 import ipywidgets as widgets
 import numpy as np
+from astropy.time import Time
 from IPython.display import display
 
 import tellurion as tell
@@ -72,12 +73,15 @@ result = tell.propagate(
     initial, 290 * u.min, events={"visibility": [kokee]}, mode="ephemeris"
 )
 passes = result.events["visibility"]["Kokee Park"]
-rise, set_ = passes.time[0], passes.time[1]
-print(rise.isot, "to", set_.isot)
+kinds = passes["Kokee Park visibility"]
+rises, sets = passes.time[kinds == "ny"], passes.time[kinds == "yn"]
+for up_, down in zip(rises, sets):
+    print(up_.isot, "to", down.isot)
+rise, set_ = rises[0], sets[0]
 
 # %% [markdown]
-# Take a moment two minutes after the satellite rises, low in the sky, and
-# observe it from the station, as the station would measure it:
+# Take a moment two minutes after the satellite first rises, low in the
+# sky, and observe it from the station, as the station would measure it:
 
 # %%
 when = rise + 2 * u.min
@@ -150,19 +154,28 @@ for label, position in (("observation_to_position", from_orekit),
     assert gap < 1e-5
 
 # %% [markdown]
-# ## Through the pass
+# ## Through the passes
 #
-# The station keeps measuring as the satellite crosses its sky. Observe it
-# every 10 seconds from rise to set:
+# The station keeps measuring as the satellite crosses its sky, on each of
+# its three passes. Observe it every 10 seconds from each rise to its set:
 
 # %%
-length = (set_ - rise).to_value(u.s)
-times = rise + np.append(np.arange(0, length, 10), length) * u.s
+def pass_times(up_, down):
+    length = (down - up_).to_value(u.s)
+    return up_ + np.append(np.arange(0, length, 10), length) * u.s
+
+
+times = Time(np.concatenate([pass_times(*p).utc.jd for p in zip(rises, sets)]),
+             format="jd", scale="utc")
 seen = tell.state_to_observation(result.trajectory.at(times).states, kokee).obs
 azimuths, elevations, ranges = (seen[name] for name in ("azim", "elev", "range"))
-print(f"elevation from {elevations.min():.1f} up to {elevations.max():.1f}; "
-      f"range from {ranges.max().to(u.km):.0f} down to {ranges.min().to(u.km):.0f}")
-assert elevations.min() >= kokee.minimum_elevation - 1e-6 * u.deg
+for up_, down in zip(rises, sets):
+    inside = (times >= up_) & (times <= down)
+    print(f"{up_.isot[11:16]}: elevation up to {elevations[inside].max():.1f}, "
+          f"range down to {ranges[inside].min().to(u.km):.0f}")
+# Never below the minimum elevation, but at the rises and sets, which
+# Orekit finds to within a small time tolerance: there, to 2e-6°
+assert elevations.min() >= kokee.minimum_elevation - 1e-5 * u.deg
 
 # %% [markdown]
 # Each surface, and their meeting line and point, changes as the satellite
@@ -171,12 +184,15 @@ assert elevations.min() >= kokee.minimum_elevation - 1e-6 * u.deg
 # closest approach and grows again. CZML describes a property that changes
 # with time as samples, which CesiumJS interpolates between, as it does for
 # the satellite's position. These functions make CZML packets for the
-# surfaces from the samples, translucent, shown only during the pass:
+# surfaces from the samples, translucent, shown only during the passes:
 
 # %%
 epoch = rise.utc.isot + "Z"
 seconds = (times - rise).to_value(u.s)
-during = czml3.TimeInterval(start=epoch, end=set_.utc.isot + "Z")
+during = czml3.types.TimeIntervalCollection(values=[
+    czml3.TimeInterval(start=up_.utc.isot + "Z", end=down.utc.isot + "Z")
+    for up_, down in zip(rises, sets)
+])
 
 
 def samples(values):
@@ -326,13 +342,13 @@ def fix(points):
 
 
 # %% [markdown]
-# The points are the satellite's positions through the pass, so the fix
+# The points are the satellite's positions through the passes, so the fix
 # rides on the satellite:
 
 # %%
 truth = result.trajectory.at(times).states.transform_to(itrf).position_vector.to_value(u.m)
 worst = np.max(np.linalg.norm(points - truth, axis=1))
-print(f"largest gap over the pass: {worst * 1000:.3f} mm")
+print(f"largest gap over the passes: {worst * 1000:.3f} mm")
 assert worst < 1e-5
 
 # %% [markdown]
@@ -400,13 +416,14 @@ controls = widgets.HBox(list(boxes.values()))
 display({**controls._repr_mimebundle_(), "text/plain": "", "text/html": ""}, raw=True)
 
 # %% [markdown]
-# The blue half-plane, the green cone and the orange sphere all pass
+# The blue half-plane, the green cone and the orange dome all pass
 # through the satellite, at the yellow point; the white line is the
 # direction where the plane and the cone meet. Press play: through the
 # pass, the plane swings around the station, the cone narrows as the
 # satellite climbs and widens as it sinks, and the sphere shrinks and
 # grows, all meeting at the satellite until it sets and they disappear.
-# Turn the globe to see the station inside them.
+# They come back for the next two passes, about 1 h 40 min apart: drag the
+# timeline to them. Turn the globe to see the station inside them.
 #
 # In a notebook, the tickboxes under the globe show and hide each surface,
 # and their intersections appear as you add the second and third.
