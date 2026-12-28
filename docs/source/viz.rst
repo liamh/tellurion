@@ -180,6 +180,23 @@ events' rise and set times. Here Kokee Park, in Hawaii, sees three passes,
 and College Park none, so it has no line. A station alone, such as
 ``viz.show(passes, kokee)``, is shown without lines.
 
+``elevation_mask=True`` shows each station's elevation mask: a translucent
+cone from the station around its zenith, opening down to its
+``minimum_elevation``, 10° above the horizon by default. The satellite is
+in view while it's inside the cone, which is when the line of sight
+shows:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    viz.show(passes, name="leo2", stations=[kokee], elevation_mask=True,
+             frame="fixed", camera="fixed")
+
+The cone reaches 1000 km above the station unless ``mask_height=`` says
+otherwise. It's straight, as elevation is measured, so a low mask makes a
+wide, flat cone: at 10°, 1000 km up, it's about 11,300 km across.
+
 Driving the view from Python
 ----------------------------
 

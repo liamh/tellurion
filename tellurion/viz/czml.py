@@ -23,8 +23,9 @@ ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
 # The satellite point's colors by sunlight, with eclipse events
 ECLIPSE_COLORS = {"sunlit": "#ffd400", "penumbra": "#ff8c00", "umbra": "#7f7f7f"}
 
-# Ground stations
+# Ground stations, and the height of their elevation masks
 STATION_COLOR = "#e41a1c"
+MASK_HEIGHT = 1000 * u.km
 
 # The frames to write a trajectory in, by name: CZML's two
 FRAMES = {"inertial": GCRF, "fixed": ITRF}
@@ -135,6 +136,8 @@ def czml(
     stations=(),
     eclipse=None,
     eclipse_colors=None,
+    elevation_mask=False,
+    mask_height=None,
 ):
     """CZML packets that show a satellite's trajectory in CesiumJS.
 
@@ -224,11 +227,21 @@ def czml(
         The colors for ``eclipse``, by ``"sunlit"``, ``"penumbra"`` and
         ``"umbra"``, replacing any of the defaults: yellow, orange and
         grey.
+    elevation_mask : bool, default False
+        Show each station's elevation mask: a translucent cone from the
+        station, around its zenith, opening down to its
+        ``minimum_elevation`` above the horizon. A satellite inside the
+        cone is in view. Its id is the station's with ``-elevation-mask``
+        added.
+    mask_height : `~astropy.units.Quantity`, optional
+        The height of the cone above the station. Default 1000 km. The
+        cone is straight, as elevation is measured: it doesn't follow the
+        Earth's curve.
 
     A `~tellurion.Station` alone, as ``source``, gives its own packet: a
     point and a label at the station, in Earth's ITRF, where Orekit puts it
-    for visibility; ``name=``, ``id=``, ``color=`` and ``description=``
-    apply.
+    for visibility; ``name=``, ``id=``, ``color=``, ``description=``,
+    ``elevation_mask=`` and ``mask_height=`` apply.
 
     Returns
     -------
@@ -242,11 +255,13 @@ def czml(
         When samples are more than 1/20 of the osculating period apart.
     """
     if isinstance(source, Station):
-        return Packets(
-            [_station(source, name=name, id=id, color=color, description=description)],
-            None,
-            None,
+        packet = _station(
+            source, name=name, id=id, color=color, description=description
         )
+        packets = [packet]
+        if elevation_mask:
+            packets.append(_elevation_mask(source, packet, mask_height))
+        return Packets(packets, None, None)
     if frame not in FRAMES:
         raise ValueError(f"frame must be one of {', '.join(FRAMES)}, not {frame!r}")
     states, final, default_name, propagator = _trajectory(source, step, duration)
@@ -361,6 +376,8 @@ def czml(
     for station in stations:
         station_packet = _station(station)
         packets.append(station_packet)
+        if elevation_mask:
+            packets.append(_elevation_mask(station, station_packet, mask_height))
         transitions = visibility.get(station.name)
         if _has_transitions(transitions):
             packets.append(
@@ -474,6 +491,60 @@ def _station(station, *, name=None, id=None, color=None, description=None):
             fillColor=czml3.Color(rgba=rgba),
             horizontalOrigin=czml3.enums.HorizontalOrigins.LEFT,
             pixelOffset={"cartesian2": [8, 0]},
+        ),
+    )
+
+
+def _elevation_mask(station, station_packet, height=None):
+    """A translucent cone from a station, opening down to its minimum
+    elevation, along its WGS84 vertical, as CesiumJS draws a cylinder.
+    """
+    height = (MASK_HEIGHT if height is None else u.Quantity(height)).to_value(u.m)
+    if not height > 0:
+        raise ValueError(f"mask_height must be positive, not {height} m")
+    minimum = station.minimum_elevation.to(u.rad)
+    if not minimum > 0:
+        raise ValueError(
+            f"{station.name}'s minimum elevation, {minimum.to(u.deg):g}, isn't "
+            "above the horizon, so its mask isn't a cone"
+        )
+    xyz = np.array(station_packet.position.cartesian.values)
+    # CesiumJS stands a cylinder on the ellipsoid's normal through its
+    # center, which is the station's: centered half the height up it
+    geodetic = tell.earth_fixed_to_geodetic(xyz * u.m, earth_model="wgs84")
+    latitude = geodetic["latitude"].to_value(u.rad)
+    longitude = geodetic["longitude"].to_value(u.rad)
+    up = np.array(
+        [
+            np.cos(latitude) * np.cos(longitude),
+            np.cos(latitude) * np.sin(longitude),
+            np.sin(latitude),
+        ]
+    )
+    rgba = station_packet.point.color.rgba.values
+    return czml3.Packet(
+        id=f"{station_packet.id}-elevation-mask",
+        name=f"{station_packet.name} elevation mask",
+        description=(
+            f"<p><b>{html.escape(station_packet.name)} elevation mask</b></p><p>"
+            f"Above {minimum.to_value(u.deg):g}° elevation, up to "
+            f"{height / 1e3:g} km.</p>"
+        ),
+        position=czml3.Position(
+            referenceFrame=czml3.enums.ReferenceFrames.FIXED,
+            cartesian=(xyz + up * height / 2).tolist(),
+        ),
+        cylinder=czml3.properties.Cylinder(
+            length=height,
+            bottomRadius=0.0,
+            topRadius=height / np.tan(minimum.value),
+            slices=128,
+            outline=False,
+            material=czml3.properties.Material(
+                solidColor=czml3.SolidColorMaterial(
+                    color=czml3.Color(rgba=[*rgba[:3], 60])
+                )
+            ),
         ),
     )
 

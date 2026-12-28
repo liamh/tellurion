@@ -28,14 +28,17 @@ KOKEE = tell.Station(tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m), "Koke
 
 @pytest.fixture(scope="module")
 def viewer():
-    """leo2 with eclipse colors, a station, its line of sight and the ground track."""
+    """leo2 with eclipse colors, a station with its elevation mask and line of
+    sight, and the ground track."""
     result = tell.propagate(
         tell.pvt(tell.sample_orbit("leo2")),
         np.arange(0, 200) * u.min,
         events={"eclipse": [True, True], "visibility": [KOKEE]},
         output="pvt",
     )
-    return viz.show(result, name="leo2", stations=[KOKEE], ground_track=True)
+    return viz.show(
+        result, name="leo2", stations=[KOKEE], ground_track=True, elevation_mask=True
+    )
 
 
 @pytest.fixture(scope="module")
