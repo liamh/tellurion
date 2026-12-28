@@ -408,21 +408,25 @@ NO_WORKER_IMPORTS = """
 FRAME_WORKERS = "document.querySelectorAll('iframe[title=\"CesiumJS worker\"]').length"
 
 
-@pytest.mark.parametrize("limit", ["none", "no workers", "no worker imports"])
+@pytest.mark.parametrize("limit", ["none", "no workers", "no worker imports", "colab"])
 def test_globe_without_workers(browser, viewer, tmp_path, limit):
     """Where CesiumJS's workers can't run, they run in frames of the page,
     and the globe is drawn; served over http, as Colab's frame is. Where
-    they can, they run as workers."""
+    they can, they run as workers, except in Colab, which Python reports."""
     import functools
     import http.server
     import threading
 
     path = tmp_path / "leo2.html"
     viewer.save_html(path)
+    text = path.read_text(encoding="utf-8")
     if limit == "no workers":
-        text = path.read_text(encoding="utf-8")
         text = text.replace("<head>", "<head>" + NO_WORKERS, 1)
-        path.write_text(text, encoding="utf-8")
+    if limit == "colab":
+        # As the widget's state is in Colab
+        assert text.count('{"czml": ') == 1
+        text = text.replace('{"czml": ', '{"_colab": true, "czml": ')
+    path.write_text(text, encoding="utf-8")
     handler = functools.partial(
         http.server.SimpleHTTPRequestHandler, directory=str(tmp_path)
     )

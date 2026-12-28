@@ -1048,3 +1048,13 @@ def test_elevation_masks_in_show(event_result):
     alone = viz.show(event_result, KOKEE, elevation_mask=True)
     assert _ids(alone)[-2:] == ["kokee-park", "kokee-park-elevation-mask"]
     assert "kokee-park-elevation-mask" not in _ids(viz.show(event_result, KOKEE))
+
+
+def test_viewer_knows_colab(monkeypatch):
+    # In Colab the browser runs CesiumJS's workers in frames
+    import sys
+    import types
+
+    assert not viz.CesiumViewer()._colab
+    monkeypatch.setitem(sys.modules, "google.colab", types.ModuleType("google.colab"))
+    assert viz.CesiumViewer()._colab

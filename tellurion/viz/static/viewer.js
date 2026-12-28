@@ -136,7 +136,7 @@ function useFrameWorkers(base) {
   };
 }
 
-function loadCesium(version) {
+function loadCesium(version, colab = false) {
   if (window.Cesium) return Promise.resolve(window.Cesium);
   if (loading[version]) return loading[version];
   const base = `https://cdn.jsdelivr.net/npm/cesium@${version}/Build/Cesium/`;
@@ -188,8 +188,14 @@ function loadCesium(version) {
     document.head.appendChild(script);
   });
   // Tested while CesiumJS loads, and settled before it starts a worker; other
-  // pages, VS Code's and saved ones, have their workers fixed above
-  const tested = /^https?:$/.test(location.protocol) ? workersStart(base) : true;
+  // pages, VS Code's and saved ones, have their workers fixed above. In
+  // Colab, which Python reports, CesiumJS's workers draw no globe even where
+  // a test worker runs, so there they always run in frames.
+  const tested = colab
+    ? false
+    : /^https?:$/.test(location.protocol)
+      ? workersStart(base)
+      : true;
   loading[version] = Promise.all([cesium, tested]).then(([Cesium, start]) => {
     if (!start) useFrameWorkers(base);
     return Cesium;
@@ -337,7 +343,8 @@ async function render({ model, el }) {
 
   let Cesium;
   try {
-    Cesium = await loadCesium(model.get("cesium_version"));
+    const colab = Boolean(model.get("_colab"));
+    Cesium = await loadCesium(model.get("cesium_version"), colab);
   } catch (error) {
     container.textContent = String(error);
     status("error", String(error));
