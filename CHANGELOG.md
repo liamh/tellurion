@@ -34,6 +34,12 @@ that heading to the version and date and start a new empty
   rather than by CesiumJS without them, and `ground_track=True`, to add the
   point below the satellite on the WGS84 ellipsoid as a second packet (#25).
 - An unsupported Earth-fixed frame descriptor now says which are supported.
+- `viz.czml` and `viz.show` show a result's events (#25): the satellite's
+  point is colored by sunlight (sunlit, penumbra, umbra) at the eclipse
+  events' times, with `eclipse_colors=` or `eclipse=False`; `stations=`
+  shows ground stations, with a line of sight to the satellite shown
+  between each visibility event's rise and set; and a `Station` alone is
+  shown as a point and label, where Orekit puts it.
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
   new `viz` extra (#25). `viz.czml` turns what `propagate` returns into
   packets in Earth's GCRF (CZML's inertial frame), transformed with Orekit:

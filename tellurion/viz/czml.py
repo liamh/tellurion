@@ -11,6 +11,7 @@ import numpy as np
 from astropy.time import Time
 
 import tellurion as tell
+from tellurion.core.geog import Station
 from tellurion.core.posvel import PositionVelocityT
 from tellurion.core.propagation import PropagationEphemeris, PropagationResult
 from tellurion.core.spacetrack import MeanElementSetT
@@ -18,6 +19,12 @@ from tellurion.core.spacetrack import MeanElementSetT
 EME2000 = tell.FrameDescriptor("Earth", "EME2000")
 GCRF = tell.FrameDescriptor("Earth", "GCRF")
 ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+
+# The satellite point's colors by sunlight, with eclipse events
+ECLIPSE_COLORS = {"sunlit": "#ffd400", "penumbra": "#ff8c00", "umbra": "#7f7f7f"}
+
+# Ground stations
+STATION_COLOR = "#e41a1c"
 
 # The frames to write a trajectory in, by name: CZML's two
 FRAMES = {"inertial": GCRF, "fixed": ITRF}
@@ -125,6 +132,9 @@ def czml(
     duration=None,
     frame="inertial",
     ground_track=False,
+    stations=(),
+    eclipse=None,
+    eclipse_colors=None,
 ):
     """CZML packets that show a satellite's trajectory in CesiumJS.
 
@@ -198,6 +208,26 @@ def czml(
         longitude computed in ITRF at the same times, whatever ``frame``,
         drawing its path on the ground. Its id is the satellite's with
         ``-ground-track`` added.
+    stations : sequence of `~tellurion.Station`, optional
+        Ground stations to show with the trajectory. For each one the
+        result has visibility events for, a line of sight joins the
+        station and the satellite while the station can see it, from the
+        events' rise and set times; its id is the satellite's, then the
+        station's, then ``-line-of-sight``.
+    eclipse : bool, optional
+        Color the satellite's point by its sunlight, from the result's
+        eclipse events: sunlit, penumbra or umbra, changing at the event
+        times. Default: when the result has eclipse events. ``True``
+        without them raises an error.
+    eclipse_colors : dict, optional
+        The colors for ``eclipse``, by ``"sunlit"``, ``"penumbra"`` and
+        ``"umbra"``, replacing any of the defaults: yellow, orange and
+        grey.
+
+    A `~tellurion.Station` alone, as ``source``, gives its own packet: a
+    point and a label at the station, in Earth's ITRF, where Orekit puts it
+    for visibility; ``name=``, ``id=``, ``color=`` and ``description=``
+    apply.
 
     Returns
     -------
@@ -210,6 +240,12 @@ def czml(
     UserWarning
         When samples are more than 1/20 of the osculating period apart.
     """
+    if isinstance(source, Station):
+        return Packets(
+            [_station(source, name=name, id=id, color=color, description=description)],
+            None,
+            None,
+        )
     if frame not in FRAMES:
         raise ValueError(f"frame must be one of {', '.join(FRAMES)}, not {frame!r}")
     states, final, default_name, propagator = _trajectory(source, step, duration)
@@ -306,6 +342,13 @@ def czml(
             ),
         ),
     )
+    events = source.events if isinstance(source, PropagationResult) else None
+    if eclipse is None:
+        eclipse = bool(events and _has_transitions(events.get("sun transition")))
+    if eclipse:
+        packet.point.color = _eclipse_colors(
+            events, eclipse_colors, start, end, epoch, _iso(end, "end")
+        )
     packets = [packet]
     if ground_track:
         if frame == "fixed":
@@ -313,7 +356,155 @@ def czml(
         else:
             fixed, _ = _positions(states, final, ITRF)
         packets.append(_ground_track(packet, fixed, seconds, epoch, rgba))
+    visibility = (events or {}).get("visibility") or {}
+    for station in stations:
+        station_packet = _station(station)
+        packets.append(station_packet)
+        transitions = visibility.get(station.name)
+        if _has_transitions(transitions):
+            packets.append(
+                _line_of_sight(packet, station_packet, station, transitions, start, end)
+            )
     return Packets(packets, start, end, period)
+
+
+def _has_transitions(transitions):
+    return transitions is not None and len(transitions) > 0
+
+
+def _transitions(transitions, column):
+    """The times and kinds of event transitions, from states or a table."""
+    if hasattr(transitions, "colnames"):  # an ephemeris table
+        kinds = np.asarray(transitions[column])
+    else:  # states, with the transitions in their aux data
+        kinds = np.asarray(transitions.aux[column])
+    return transitions.time, [str(k) for k in kinds]
+
+
+def _intervals(start, end, times, values, first):
+    """Consecutive (start, end, value) spans from ``start`` to ``end``,
+    changing to each of ``values`` at each of ``times``, starting with
+    ``first``; as CZML times, the end rounded up as for availability.
+    """
+    edges = [_iso(start)]
+    current = [first]
+    for when, value in zip(times, values, strict=True):
+        if when <= start or when >= end:
+            if when <= start:
+                current[-1] = value
+            continue
+        edges.append(_iso(when))
+        current.append(value)
+    edges.append(_iso(end, "end"))
+    return [
+        (edges[k], edges[k + 1], current[k])
+        for k in range(len(current))
+        if edges[k] != edges[k + 1]
+    ]
+
+
+def _eclipse_colors(events, colors, start, end, epoch, stop):
+    """The satellite point's color over time, from eclipse transitions."""
+    if not events or not _has_transitions(events.get("sun transition")):
+        raise ValueError(
+            "eclipse=True needs a result with eclipse events: propagate with "
+            "events={'eclipse': [True, True]}"
+        )
+    unknown = set(colors or {}) - set(ECLIPSE_COLORS)
+    if unknown:
+        raise ValueError(
+            f"eclipse_colors takes {', '.join(ECLIPSE_COLORS)}, not "
+            f"{', '.join(sorted(unknown))}"
+        )
+    palette = {**ECLIPSE_COLORS, **(colors or {})}
+    times, kinds = _transitions(events["sun transition"], "eclipse")
+    # Each kind is two letters, from and to: s sunlit, p penumbra, u umbra
+    names = {"s": "sunlit", "p": "penumbra", "u": "umbra"}
+    spans = _intervals(
+        start, end, times, [names[k[1]] for k in kinds], names[kinds[0][0]]
+    )
+    return czml3.types.TimeIntervalCollection(
+        values=[
+            czml3.types.IntervalValue(
+                start=a, end=b, value=czml3.Color(rgba=_rgba(palette[light]))
+            )
+            for a, b, light in spans
+        ]
+    )
+
+
+def _station_xyz(station):
+    """A station's ITRF position in meters, where Orekit puts it."""
+    from tellurion.ork import force  # noqa: PLC0415 (starts the JVM)
+    from tellurion.ork.geog import _geodetic_point  # noqa: PLC0415
+
+    earth = force._view_environment(force.deffe).earth
+    point = earth.transform(_geodetic_point(station, earth))
+    return [point.getX(), point.getY(), point.getZ()]
+
+
+def _station(station, *, name=None, id=None, color=None, description=None):
+    """The packet of a ground station: a point and a label."""
+    name = station.name if name is None else name
+    rgba = _rgba(STATION_COLOR if color is None else color)
+    minimum = station.minimum_elevation.to_value(u.deg)
+    if description is None:
+        description = (
+            f"<p><b>{html.escape(name)}</b></p><p>Ground station; minimum "
+            f"elevation {minimum:g}°.</p>"
+        )
+    return czml3.Packet(
+        id=_slug(name) if id is None else id,
+        name=name,
+        description=description,
+        position=czml3.Position(
+            referenceFrame=czml3.enums.ReferenceFrames.FIXED,
+            cartesian=_station_xyz(station),
+        ),
+        point=czml3.Point(
+            color=czml3.Color(rgba=rgba),
+            pixelSize=7,
+            outlineColor=czml3.Color(rgba=[0, 0, 0, 255]),
+            outlineWidth=1,
+        ),
+        label=czml3.Label(
+            text=name,
+            font="11pt sans-serif",
+            fillColor=czml3.Color(rgba=rgba),
+            horizontalOrigin=czml3.enums.HorizontalOrigins.LEFT,
+            pixelOffset={"cartesian2": [8, 0]},
+        ),
+    )
+
+
+def _line_of_sight(satellite, station_packet, station, transitions, start, end):
+    """A line from a station to a satellite, shown while it's in view."""
+    times, kinds = _transitions(transitions, f"{station.name} visibility")
+    # ny: rises into view; yn: sets
+    spans = _intervals(start, end, times, [k == "ny" for k in kinds], kinds[0] == "yn")
+    return czml3.Packet(
+        id=f"{satellite.id}-{station_packet.id}-line-of-sight",
+        name=f"{station_packet.name} to {satellite.name}",
+        availability=satellite.availability,
+        polyline=czml3.Polyline(
+            positions=czml3.PositionList(
+                references=[f"{station_packet.id}#position", f"{satellite.id}#position"]
+            ),
+            arcType=czml3.enums.ArcTypes.NONE,
+            width=1.5,
+            show=czml3.types.TimeIntervalCollection(
+                values=[
+                    czml3.types.IntervalValue(start=a, end=b, value=bool(seen))
+                    for a, b, seen in spans
+                ]
+            ),
+            material=czml3.PolylineMaterial(
+                solidColor=czml3.SolidColorMaterial(
+                    color=czml3.Color(rgba=[255, 255, 255, 200])
+                )
+            ),
+        ),
+    )
 
 
 def _positions(states, final, target):
@@ -422,7 +613,13 @@ def _is_source(item):
     """
     return isinstance(
         item,
-        (PositionVelocityT, PropagationResult, PropagationEphemeris, MeanElementSetT),
+        (
+            PositionVelocityT,
+            PropagationResult,
+            PropagationEphemeris,
+            MeanElementSetT,
+            Station,
+        ),
     ) or (hasattr(item, "pvt") and hasattr(item, "time"))
 
 
@@ -508,7 +705,14 @@ def czml_document(*packet_lists, clock=None, name=None):
     -------
     `czml3.Document`
     """
-    packets = [packet for packets in packet_lists for packet in packets]
+    packets = []
+    for packet in (packet for packets in packet_lists for packet in packets):
+        # The same timeless packet twice, such as a station shown with two
+        # orbits, once; the same orbit twice is an error, below
+        if packet.availability is not None or not any(
+            packet == other for other in packets
+        ):
+            packets.append(packet)
     ids = [packet.id for packet in packets]
     repeated = sorted({i for i in ids if ids.count(i) > 1})
     if repeated:
@@ -517,7 +721,9 @@ def czml_document(*packet_lists, clock=None, name=None):
             f"{', '.join(repeated)}; pass name= or id= to czml"
         )
     if clock is None:
-        clock = _default_clock([p for p in packet_lists if isinstance(p, Packets)])
+        clock = _default_clock(
+            [p for p in packet_lists if isinstance(p, Packets) and p.start is not None]
+        )
     elif isinstance(clock, dict):
         clock = czml3.Clock(**clock)
     preamble = czml3.Packet(
