@@ -103,6 +103,11 @@ nb_custom_formats = {
 
 nb_kernel_args = ["--transport=ipc"]
 nb_execution_mode = 'auto'
+# Widgets need a kernel, which the built pages don't have: show their HTML
+# instead, such as a Cesium viewer's page in a frame
+nb_mime_priority_overrides = [
+    ('html', 'application/vnd.jupyter.widget-view+json', None),
+]
 nb_execution_timeout = 180
 # Fail the build when a tutorial raises (#87)
 nb_execution_raise_on_error = True

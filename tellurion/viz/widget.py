@@ -19,6 +19,10 @@ from .czml import Packets, _is_source, _slug, czml, czml_document
 # The CesiumJS release the viewer loads from jsDelivr
 CESIUM_VERSION = "1.148.1"
 
+# The height of the static view, in pixels, of a viewer that fills the
+# window (height 0)
+STATIC_HEIGHT = 500
+
 IMAGERY = ("offline", "osm", "ion")
 
 CAMERAS = ("inertial", "fixed")
@@ -190,15 +194,18 @@ class CesiumViewer(anywidget.AnyWidget):
         """
         if not self.czml:
             raise ValueError("nothing is shown to save")
-        imagery = self.imagery
-        if imagery == "ion":
+        if self.imagery == "ion":
             warnings.warn(
                 "the page uses the offline imagery: the Cesium ion token isn't "
                 "written to the file",
                 UserWarning,
                 stacklevel=2,
             )
-            imagery = "offline"
+        pathlib.Path(path).write_text(self._page(title), encoding="utf-8")
+
+    def _page(self, title=None):
+        """The view as one web page: what `save_html` writes."""
+        imagery = "offline" if self.imagery == "ion" else self.imagery
         state = {
             "czml": self.czml,
             "height": 0,
@@ -210,14 +217,34 @@ class CesiumViewer(anywidget.AnyWidget):
         }
         if title is None:
             title = self._title or self.czml[0].get("name") or "Orbits"
-        page = _PAGE.format(
+        return _PAGE.format(
             title=html.escape(title),
             css=_STATIC.joinpath("viewer.css").read_text(encoding="utf-8"),
             script=_front_end(),
             # In a <script>, "</" could end it early; "<\/" reads the same
             state=json.dumps(state).replace("</", "<\\/"),
         )
-        pathlib.Path(path).write_text(page, encoding="utf-8")
+
+    def _repr_mimebundle_(self, **kwargs):
+        """The widget, and the view as a page in a frame, for where no
+        kernel runs the widget: the docs, nbviewer, or a notebook opened
+        without Jupyter. Jupyter shows the widget.
+        """
+        bundle = super()._repr_mimebundle_(**kwargs)
+        if not self.czml or bundle is None:
+            return bundle
+        data, metadata = bundle
+        height = self.height or STATIC_HEIGHT
+        title = self._title or self.czml[0].get("name") or "Orbits"
+        data["text/html"] = (
+            f'<iframe srcdoc="{html.escape(self._page(), quote=True)}" '
+            f'title="{html.escape(title, quote=True)}" '
+            f'style="width: 100%; height: {height}px; border: 0;" '
+            # Started only when scrolled to: a page of several globes runs
+            # one WebGL context for each one started
+            'loading="lazy" allowfullscreen></iframe>'
+        )
+        return data, metadata
 
     @property
     def current_time(self):
