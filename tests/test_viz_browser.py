@@ -365,3 +365,40 @@ def test_view_speed_and_playing(browser, viewer, tmp_path):
         page.close()
     finally:
         viewer.view, viewer.speed, viewer.playing = saved
+
+
+# No worker may start, as in Colab's output frames
+NO_WORKERS = '<meta http-equiv="Content-Security-Policy" content="worker-src \'none\'">'
+FRAME_WORKERS = "document.querySelectorAll('iframe[title=\"CesiumJS worker\"]').length"
+
+
+def test_globe_without_workers(browser, viewer, tmp_path):
+    """Where no worker can start, CesiumJS's workers run in frames of the
+    page, and the globe is drawn; served over http, as Colab's frame is."""
+    import functools
+    import http.server
+    import threading
+
+    path = tmp_path / "leo2.html"
+    viewer.save_html(path)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("<head>", "<head>" + NO_WORKERS, 1), encoding="utf-8")
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler, directory=str(tmp_path)
+    )
+    handler.log_message = lambda *args: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        page = browser.new_page()
+        problems = []
+        page.on("pageerror", lambda error: problems.append(f"page error: {error}"))
+        page.goto(f"http://127.0.0.1:{server.server_port}/leo2.html")
+        element = _wait(page)
+        assert int(element.get_attribute("data-entities")) == len(viewer.czml) - 1
+        assert page.evaluate("window.__tellurionFrameWorkers === true")
+        assert page.evaluate(FRAME_WORKERS) > 0
+        assert problems == []
+        page.close()
+    finally:
+        server.shutdown()
