@@ -132,3 +132,153 @@ def test_static_view_in_a_frame(browser, viewer, tmp_path):
     assert int(element.get_attribute("data-entities")) == len(viewer.czml) - 1
     assert problems == []
     page.close()
+
+
+CAMERA = """seconds => {
+  const viewer = document.querySelector(".tellurion-cesium").cesiumViewer;
+  const camera = viewer.camera;
+  const inIcrf = () => {
+    const toIcrf = Cesium.Matrix3.transpose(
+      Cesium.Transforms.computeIcrfToFixedMatrix(viewer.clock.currentTime),
+      new Cesium.Matrix3());
+    const at = new Cesium.Cartesian3();
+    return Cesium.Matrix3.multiplyByVector(toIcrf, camera.positionWC, at);
+  };
+  const free = Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY);
+  const icrf = inIcrf(), fixed = camera.positionWC.clone();
+  viewer.clock.currentTime = Cesium.JulianDate.addSeconds(
+    viewer.clock.currentTime, seconds, new Cesium.JulianDate());
+  viewer.scene.render(viewer.clock.currentTime);
+  return {
+    free: free && Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY),
+    icrf: Cesium.Cartesian3.distance(icrf, inIcrf()),
+    fixed: Cesium.Cartesian3.distance(fixed, camera.positionWC),
+  };
+}"""
+
+
+def test_camera_modes(browser, viewer, tmp_path):
+    # Inertial: still among the stars as the clock runs, and free, not
+    # anchored to the Earth's center, so the controls can tilt and pan
+    path = tmp_path / "leo2.html"
+    viewer.save_html(path)
+    page, problems = _open(browser, path)
+    _wait(page)
+    inertial = page.evaluate(CAMERA, 600)
+    assert inertial["free"]
+    assert inertial["icrf"] < 1.0
+    assert inertial["fixed"] > 1e5  # the Earth turned under it
+    # Earth-fixed: turns with the Earth
+    page.click(".tellurion-cesium-camera")
+    page.wait_for_selector(".tellurion-cesium[data-camera=fixed]")
+    fixed = page.evaluate(CAMERA, 600)
+    assert fixed["free"]
+    assert fixed["fixed"] < 1.0
+    assert problems == []
+    page.close()
+
+
+def test_keeps_time(browser, viewer, tmp_path):
+    # The page opens at the view's time, not the CZML's start, and keeps it
+    # when the CZML changes, as viewer.clear() and viewer.add() change it;
+    # the clock passes through the CZML's start while it loads, and that
+    # mustn't be reported back over the time
+    start = viewer.time
+    viewer.goto(tell.abstime(start) + 50 * u.min)
+    try:
+        time = viewer.time
+        path = tmp_path / "later.html"
+        viewer.save_html(path)
+    finally:
+        viewer.time = start
+    # Reach the page's stand-in model, to change the CZML as Python would
+    call = "render({ model, el: document"
+    page_text = path.read_text(encoding="utf-8")
+    assert page_text.count(call) == 1
+    path.write_text(
+        page_text.replace(call, "window.model = model; " + call), encoding="utf-8"
+    )
+    page, problems = _open(browser, path)
+    element = _wait(page)
+    clock = (
+        "() => Cesium.JulianDate.toIso8601("
+        "document.querySelector('.tellurion-cesium').cesiumViewer.clock.currentTime, 3)"
+    )
+    assert page.evaluate(clock) == time
+    assert element.get_attribute("data-time") == time
+    # Slowed down, as from the dial, it stays slow
+    page.evaluate(
+        "() => { document.querySelector('.tellurion-cesium')"
+        ".cesiumViewer.clock.multiplier = 7; }"
+    )
+    page.evaluate(
+        "czml => { const c = window.model.get('czml');"
+        " window.model.set('czml', []); window.model.set('czml', c.slice(0, -1)); }"
+    )
+    page.wait_for_function(
+        "n => document.querySelector('.tellurion-cesium').dataset.entities == n",
+        arg=str(len(viewer.czml) - 2),
+        timeout=30_000,
+    )
+    page.wait_for_timeout(1000)
+    assert page.evaluate(clock) == time
+    assert page.evaluate("window.model.get('time')") == time
+    speed = "document.querySelector('.tellurion-cesium').cesiumViewer.clock.multiplier"
+    assert page.evaluate(speed) == 7
+    # A time Python sets while the CZML loads, as viewer.goto() after
+    # viewer.add() does, wins over the time the view had before
+    later = viz.widget._millisecond(tell.abstime(time) + 10 * u.min)
+    page.evaluate(
+        "later => { const c = window.model.get('czml');"
+        " window.model.set('czml', []); window.model.set('czml', c.slice());"
+        " window.model.set('time', later); }",
+        later,
+    )
+    page.wait_for_timeout(3000)
+    assert page.evaluate(clock) == later
+    assert problems == []
+    page.close()
+
+
+DIAL = """() => {
+  const viewers = [...document.querySelectorAll('.tellurion-cesium')];
+  const shown = viewers.find((v) => v.offsetParent !== null);
+  return [...shown.querySelectorAll(
+    '.cesium-animation-shuttleRingPausePointer, .cesium-animation-shuttleRingSwoosh,'
+    + ' .cesium-animation-knobOuter, .cesium-animation-knobInner')].map((part) => {
+    const id = getComputedStyle(part).fill.match(/#([^"')]+)/)[1];
+    const gradient = document.getElementById(id);
+    const own = Boolean(gradient && shown.contains(gradient));
+    return [part.getAttribute('class'), id, own];
+  });
+}"""
+
+
+def test_dials_with_a_hidden_viewer(browser, viewer, tmp_path):
+    # Two viewers on a page, the first hidden, as in a notebook with another
+    # tab in the background: the shown one's dial still has its ring and
+    # pointer, drawn with gradients of its own
+    path = tmp_path / "two.html"
+    viewer.save_html(path)
+    call = 'render({ model, el: document.getElementById("tellurion-viewer") });'
+    page_text = path.read_text(encoding="utf-8")
+    assert page_text.count(call) == 1
+    hidden = (
+        "const hidden = document.createElement('div');"
+        " hidden.style.display = 'none'; document.body.prepend(hidden);"
+        " await render({ model, el: hidden });"
+    )
+    path.write_text(page_text.replace(call, hidden + " " + call), encoding="utf-8")
+    page, problems = _open(browser, path)
+    page.wait_for_function(
+        "document.querySelectorAll('.tellurion-cesium[data-globe=loaded]').length >= 1",
+        timeout=LOAD_TIMEOUT_MS,
+    )
+    page.wait_for_function(
+        "document.querySelectorAll('.tellurion-cesium').length == 2", timeout=30_000
+    )
+    parts = page.evaluate(DIAL)
+    assert len(parts) == 4
+    assert all(own for _, _, own in parts), parts
+    assert problems == []
+    page.close()

@@ -36,6 +36,13 @@ that heading to the version and date and start a new empty
 - An unsupported Earth-fixed frame descriptor now says which are supported.
 - Browser tests for the Cesium viewer, `pytest -m browser`, open saved
   pages in headless Firefox with Playwright, now in the `dev` extra (#25).
+- The Cesium viewer's inertial camera keeps still among the stars without
+  being anchored to the Earth's center, so zooming and tilting keep what's
+  looked at in view. Changing what's shown, as `clear()` and `add()` do,
+  keeps the view's time, a time set meanwhile with `goto()`, and the play
+  speed. Each viewer's animation dial draws with gradients of its own, so
+  a viewer hidden elsewhere on the page, as in a notebook tab in the
+  background, no longer blanks the others' rings and pointers (#25).
 - A tutorial, "Orbits on a 3D globe", shows eclipses, two-body and J2
   orbits drifting apart, and a pass over a ground station on the CesiumJS
   globe (#25). Where no kernel runs the widget, as in the docs, nbviewer or
