@@ -11,6 +11,277 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-28
+
+Tests: 1591 in all, of which 1546 are quick, 36 slow and 9 browser tests.
+
+### Added
+
+- `tellurion.viz.show` shows orbits on a CesiumJS globe in Jupyter, in a
+  `CesiumViewer` widget built with anywidget, now in the `viz` extra (#25).
+  It loads CesiumJS 1.148.1 from jsDelivr and needs no Cesium account: the
+  imagery is Natural Earth II, shipped with CesiumJS, or OpenStreetMap, or
+  Cesium ion's with a token that isn't saved with the notebook. `add()` and
+  `clear()` change what's shown, keeping the view's time and camera, and
+  the ICRF-to-fixed data is loaded before inertial CZML is shown. The view
+  is driven from Python and read back: `camera` is `"inertial"` (still
+  among the stars) or `"fixed"` (turning with the Earth), with a button on
+  the view; `track(id)` follows an object, as a double click does; and
+  `goto(time)` moves the clock, which `current_time` reads back as an
+  Astropy `Time`. `save_html(path)` writes the view as one web page that
+  works without Python, opened from disk or a web server; CesiumJS's web
+  workers start from `data:` URLs in a page opened from a file, where
+  `blob:` URLs can't start them and no globe was drawn.
+  `result.plot.cesium()` shows a result with `viz.show`.
+- `viz.czml` and `viz.show` take `frame="fixed"`, to write a trajectory in
+  Earth's ITRF (CZML's `FIXED` frame), turned with the IERS data in Orekit
+  rather than by CesiumJS without them, and `ground_track=True`, to add the
+  point below the satellite on the WGS84 ellipsoid as a second packet (#25).
+- An unsupported Earth-fixed frame descriptor now says which are supported.
+- An application, "Locating a satellite from one station", draws a
+  station's azimuth, elevation and range as a half-plane, a cone and a
+  hemisphere on the Cesium globe, following the satellite through its passes,
+  with tickboxes, and checks where they meet against the satellite (#25).
+- The Cesium viewer shares its camera's view, its clock's speed and
+  whether the clock runs with Python, as `view`, `speed` and `playing`,
+  each way: read them from a view set up by hand and pass them to
+  `viz.show(view=, speed=, playing=)` to start there again; `save_html`
+  keeps them (#25).
+- Browser tests for the Cesium viewer, `pytest -m browser`, open saved
+  pages in headless Firefox with Playwright, now in the `dev` extra (#25).
+- The Cesium viewer's inertial camera keeps still among the stars without
+  being anchored to the Earth's center, so zooming and tilting keep what's
+  looked at in view. Changing what's shown, as `clear()` and `add()` do,
+  keeps the view's time, a time set meanwhile with `goto()`, and the play
+  speed. Each viewer's animation dial draws with gradients of its own, so
+  a viewer hidden elsewhere on the page, as in a notebook tab in the
+  background, no longer blanks the others' rings and pointers (#25).
+- A tutorial, "Orbits on a 3D globe", shows eclipses, two-body and J2
+  orbits drifting apart, and a pass over a ground station on the CesiumJS
+  globe (#25). Where no kernel runs the widget, as in the docs, nbviewer or
+  a notebook opened without Jupyter, a `CesiumViewer` shows its saved page
+  in a frame, from a `text/html` output beside the widget's; and
+  `viz.czml` samples the trajectory of a result propagated for a duration
+  in ephemeris mode.
+- `viz.czml` and `viz.show` show a result's events (#25): the satellite's
+  point is colored by sunlight (sunlit, penumbra, umbra) at the eclipse
+  events' times, with `eclipse_colors=` or `eclipse=False`; `stations=`
+  shows ground stations, with a line of sight to the satellite shown
+  between each visibility event's rise and set; and a `Station` alone is
+  shown as a point and label, where Orekit puts it. `elevation_mask=True`
+  adds each station's elevation mask, a translucent cone opening down to
+  its minimum elevation, `mask_height=` tall (1000 km by default).
+- `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
+  new `viz` extra (#25). `viz.czml` turns what `propagate` returns into
+  packets in Earth's GCRF (CZML's inertial frame), transformed with Orekit:
+  a result (ending at its stop when an event stopped it early), an
+  ephemeris (sampled 120 times a period), an SGP4 element set (propagated
+  for a period), or a series of states. Each is named after its propagator
+  or object and described by its osculating elements, in Cesium's info box;
+  `viz.czml_document` adds a clock and `viz.write_czml` saves the file.
+  Sample times count SI seconds, so a trajectory across a leap second has
+  no jump, and coarse sampling gets a warning. `import tellurion` doesn't
+  import it.
+- Propagation results and series of states have their plots as methods of
+  a `plot` attribute, named without `plot_`: `result.plot.groundtrack()`
+  is `tellurion.plot.plot_groundtrack(result)`, with the same arguments
+  (#32). `import tellurion` still doesn't import Matplotlib; the first plot
+  does.
+- `tellurion.plot.animate_orbit3d` animates an orbit in 3D with Plotly: a
+  marker flies along the faint orbit, drawing it as it goes, with a clock, a
+  play button and a time slider (#32). In an inertial frame the Earth turns
+  under the orbit, redrawn when it is more than `earth_refresh` (10 minutes)
+  out of date; key frames hold each turned Earth, so the figure stays a few
+  megabytes. It takes `plot_orbit3d`'s options and the 2D animations'
+  `frames=`, `duration=`, `time_labels=` and `skip_gaps=`.
+- `tellurion.plot.plot_orbit3d` draws an orbit around the Earth in 3D with
+  Plotly, interactive in Jupyter and in exported HTML (#32). The orbit is in
+  the states' own Earth-centered inertial frame by default, such as EME2000,
+  or the GCRF for states in another frame, with the Earth turned as it
+  stands at the first state; or in the Earth-fixed ITRF with
+  `frame="earth-fixed"`. The Earth is an ellipsoid with a latitude and
+  longitude grid; with Cartopy installed, it has coastlines and its land and
+  water are filled in the filled ground-track maps' colors (`land=`,
+  `water=`), with the orbit in their track's dark purple. `fig=` adds orbits
+  to a figure. The figure stores its numbers as four-byte floats, keeping
+  it about a megabyte. The `plot` extra now includes Plotly 6.0 or later,
+  which writes arrays in binary (Plotly 5 makes pages about three times as
+  large); `import tellurion.plot` doesn't import it.
+- `plot_skytrack`, `animate_skytrack` and `animate_tracks` mark the Sun and
+  the Moon with `sun=True` and `moon=True`, where they are when the RA/Dec
+  grid is drawn, if above the horizon. In the animations they move by the
+  grid's `grid_refresh` rule (#181).
+- The sky view draws the stars with `stars=True`, or to a given magnitude,
+  such as `stars=4`: the stars of the Yale Bright Star Catalogue brighter
+  than magnitude 4, bundled with Tellurion, sized by brightness, with names
+  from the IAU Catalog of Star Names for those brighter than magnitude 1.
+  They turn with the sky in the animations by the `grid_refresh` rule
+  (#181).
+- The sky view draws the constellation figures with `constellations=True`:
+  d3-celestial's (BSD 3-Clause), after the IAU's constellation charts,
+  bundled with their licence, each line a great-circle arc between its
+  stars. They turn with the sky in the animations as the stars do (#181).
+- `FrameDescriptor("Sun", "ICRF")`, the Sun-centered frame with ICRF axes,
+  alongside the Moon-centered one.
+- `tellurion.plot.plot_parametric` plots one orbital element against
+  another, such as the eccentricity vector's `cex` and `cey`, as the orbit
+  evolves (#32). With `time_ticks`, ticks cross the curve at that interval,
+  like the ties of a railroad track, labeled with elapsed or UTC time. The
+  Plotting page shows a frozen orbit's eccentricity vector.
+- The Mean and osculating elements tutorial plots `leo2`'s eccentricity
+  vector over two months with `plot_parametric`: a circle at the J2 rate of
+  the perigee, centered off the origin by J3, which explains the uneven
+  perigee motion of a nearly circular orbit and shows a frozen orbit (#32).
+- `tellurion.plot.animate_groundtrack` plays a ground track as a movie: the
+  satellite moves along the track over the map, leaving the track flown,
+  with a clock, and `duration` sets how long the orbit takes to play.
+  `tellurion.plot.player` turns an animation into a player for notebooks and
+  web pages, with a slider and buttons to play, pause and step. It stores
+  PNG frames with a 64-color palette, a quarter of their full-color size.
+  The Plotting page shows one.
+- `tellurion.plot.plot_skytrack` draws a satellite's passes over a ground
+  station on its sky: an azimuth-elevation disk seen looking up, as on a
+  star chart, with north up, east to the left and the zenith at the center
+  (#33). Passes are split where the elevation crosses the station's
+  `minimum_elevation`, interpolated between states so they agree with the
+  visibility events, and shaded from first to last, with start and end
+  markers and time ticks. `radec_grid=True` adds dashed ochre right ascension and
+  declination lines, computed with Tellurion's Earth orientation data, not
+  Astropy's, so they line up with the track and need no network.
+- `tellurion.plot.plot_access` draws a timeline of when each ground station
+  can see a satellite, a bar per pass, labeled with the number of passes and
+  the time in view; `tellurion.plot.plot_observations` plots azimuth,
+  elevation, range and range rate against time, with the passes shaded and
+  `pass_index=` to zoom to one (#32). Both take pass times from the
+  visibility events when the result has them.
+- `tellurion.plot.animate_skytrack` animates a station's sky, with the
+  satellite's elevation and azimuth while it is in view and the time to its
+  next rise otherwise; `tellurion.plot.animate_tracks` plays a ground track
+  and the sky tracks of one or more stations together, on one clock. All
+  three animations take `pass_slowdown=`, which runs time slower during
+  passes so they get more frames, and the clock says so, and `skip_gaps=`,
+  which gives no frames to long gaps between states, such as the one after
+  a result's initial state.
+  With `radec_grid=True`, the animated skies' RA/Dec grid turns with the
+  sky: it is redrawn when more than `grid_refresh` (default 10 minutes) out
+  of date.
+- A `slow` test marker, for tests over about 5 s: the long DSST
+  propagations, the tutorial runs, and the user guide's Plotting and
+  Propagation pages. `pytest -m "not slow"` is a quick check, about 90 s
+  instead of over 9 minutes.
+
+### Changed
+
+- `plot_groundtrack`'s `cartopy=` keyword is renamed `map=`, which says what
+  it chooses, a map rather than plain longitude and latitude axes, rather
+  than the library that draws it. `cartopy=` still works, with a
+  `DeprecationWarning`. The new `animate_groundtrack` and `animate_tracks`
+  take `map=` too.
+- The Quickstart tutorial draws its ground track on a map when Cartopy is
+  installed, as in the docs and in Colab, where its setup cell now installs
+  `tellurion[maps]`; the altitude is plotted in its own figure.
+- In the documentation, the section navigation nests the current page's
+  headings under it, so a page's sections are in the sidebar where the page
+  is listed, instead of in a separate "On this page" list below the
+  navigation.
+- A new Cartopy map from `plot_groundtrack` fills land in a subtle tan and
+  water in pale blue, with the new `land=` and `water=` keywords to change
+  or leave out either (#32). The track on it is dark purple unless a
+  `color` is given, and the revolution shading starts closer to the full
+  color. A test checks that every shade keeps 3:1 contrast against both
+  fills, for normal vision and each common color-vision deficiency. Cartopy
+  downloads the land outlines once, as it does the coastlines.
+- The Plotting page's ground tracks are drawn on these maps, as the
+  tutorials' are; they were on plain axes. The user-guide test hides
+  Cartopy, so it still draws them on plain axes and needs no network.
+- The examples on the "Position, Velocity, and Time" page run when the docs
+  are built and in the test suite, and show their output (#123). The OEM
+  example reads the Artemis II Orion trajectory that the Multibody tutorial
+  uses. The Horizons example stays unrun, because it needs network access.
+- The examples on the Elements, Ground Stations and Observations, Lambert
+  solver, AstroPy Extensions and API Reference pages run when the docs are
+  built and in the test suite, and show their output (#123). The visibility
+  example propagates a sample orbit for a day, and the Lambert frames
+  example shows the error for an Earth-fixed position before transforming
+  it.
+- The HDF5 Serialization page's examples run when the docs are built and in
+  the test suite (#123). They write into a temporary folder that's removed
+  afterwards. The recursive-save example uses nested dicts rather than
+  Munch, which isn't a Tellurion dependency, and says a Munch saves the same
+  way.
+- The Structured Quantities page's `>>>` examples are executed blocks, run
+  when the docs are built and in the test suite, so the page shows real
+  output (#123). The error examples are checked to raise. The random
+  examples use a seeded generator, so their output is repeatable.
+- The Propagation and Installation pages' examples are executed blocks too,
+  except those that need the network or a Space-Track account, so every
+  user-guide page that can run its examples does (#123).
+- A test fails on any Python example in the user guide that isn't executed,
+  unless a `.. not run: <reason>` comment before it says why (#123). The
+  examples that need the network, a Space-Track account or Cartopy's
+  downloads carry one. CONTRIBUTING describes the marker.
+
+### Fixed
+
+- The Cesium viewer draws the globe in Google Colab. There, a web worker
+  can't import CesiumJS's modules from the CDN, and CesiumJS, whose
+  workers build the globe's surface and shapes, showed the timeline and
+  dial but no globe. Where that's so, the workers now run in hidden frames
+  of the page instead; elsewhere they stay workers.
+- The station geometry tutorial's tickboxes show in Colab, whose
+  ipywidgets 7 has no `_repr_mimebundle_` for them.
+- On a computer with no Java installed, such as a typical Windows laptop,
+  Orekit starts on the Java runtime that comes with Tellurion, through
+  `jdk4py`: it failed with "Orekit support is not available or failed to
+  initialize", since JPype doesn't look for that runtime. A Java installed
+  on the system or named by `JAVA_HOME` is still used first.
+- On Python 3.13 and later, the top-level functions that wrap
+  `tellurion.ork`'s, such as `tell.lambert`, have exactly their
+  implementations' docstrings: the compiler now strips docstrings'
+  indentation, and the wrappers' docstrings, read from source, are cleaned
+  the same way.
+- With `oem` 1.0, an OEM file in GPS time is read on GPS time again, not
+  Astropy's "local" scale, and an unsupported time system, such as MET,
+  raises again: `oem` 1.0 gives epochs it has no scale for as "local"
+  Times, where 0.4 gave datetimes.
+- A state in the Moon-centered ICRF frame can be observed from a ground
+  station: `state_to_observation` failed with a Java `NoSuchMethodError`,
+  because Orekit asks the frame for a static transform, a default method
+  that the frame's JPype proxy didn't provide.
+- Examples on the "Position, Velocity, and Time" page that were wrong or
+  couldn't run (#123):
+  - the position-only example gave meter values in km;
+  - the 3-D plot read meters as km, under a "(km, km/s, MJD)" comment;
+  - the time-series example rendered as a quote, not as code;
+  - the concatenation, time-series and event-label examples used names they
+    didn't define, and the event labels shown weren't what propagation gives.
+- Examples on the Elements, Ground Stations and Observations, and Lambert
+  solver pages that couldn't run (#123): the predicates used `kep.els`, now
+  `kep.elements`, and a state they didn't define, and the visibility and
+  Lambert examples used names they didn't define. A broken paragraph on the
+  Elements page rendered as a quote.
+- The HDF5 Serialization page's examples couldn't run: they used `obj`,
+  `state_array`, `time` and `propagated_pvt` without defining them, and the
+  file tree shown wasn't what `print_tree` prints (#123).
+- The Structured Quantities page's outputs were stale: Astropy now prints a
+  unit for each field, `(deg, deg)` rather than `deg`, and an error message
+  had changed. The "traditional" construction it compares with
+  `make_quantity` built a one-row array, not the scalar `make_quantity`
+  gives (#123).
+- The Propagation page's parameter Jacobian example read a Jacobian from a
+  prepared propagation without drag-parameter partials, so it raised
+  `KeyError`; it now prepares one with the drag area selected. The
+  Installation page's HDF5 example used undefined names (#123).
+- A ground track's `time_labels="absolute"` labels, with ticks a day or more
+  apart, all gave the same time of day after the first; they give the date
+  (#32).
+- The full test suite failed when `tests/test_plot.py` ran before the
+  Plotting page's user-guide test: an Orekit cache made the page's DSST
+  example fail after earlier propagations (#169). Until that is fixed, the
+  user-guide test runs that page in a fresh process. Unplayed test
+  animations are also cleaned up within the plot tests, so their warning no
+  longer appears in later ones.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added
@@ -701,7 +972,8 @@ that heading to the version and date and start a new empty
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/liamh/tellurion/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/liamh/tellurion/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/liamh/tellurion/compare/v0.1.1...v0.1.2

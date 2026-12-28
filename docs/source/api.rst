@@ -4,7 +4,9 @@
 API Reference
 #############
 
-Tellurion is intended to be used from a single top-level import::
+Tellurion is intended to be used from a single top-level import:
+
+.. jupyter-execute::
 
    import tellurion as tell
 
@@ -76,5 +78,26 @@ Optional; import :mod:`tellurion.plot` separately (see :doc:`plot`).
 
 * :func:`tellurion.plot.plot_elements`
 * :func:`tellurion.plot.plot_groundtrack`
+* :func:`tellurion.plot.plot_parametric`
+* :func:`tellurion.plot.plot_skytrack`
+* :func:`tellurion.plot.plot_observations`
+* :func:`tellurion.plot.plot_access`
+* :func:`tellurion.plot.animate_groundtrack`
+* :func:`tellurion.plot.animate_skytrack`
+* :func:`tellurion.plot.animate_tracks`
+* :func:`tellurion.plot.plot_orbit3d`
+* :func:`tellurion.plot.animate_orbit3d`
+* :func:`tellurion.plot.player`
 * :func:`tellurion.plot.split_at_antimeridian`
 * :func:`tellurion.plot.visibility_circle`
+
+Cesium
+======
+
+Optional; import :mod:`tellurion.viz` separately (see :doc:`viz`).
+
+* :func:`tellurion.viz.show`
+* :class:`tellurion.viz.CesiumViewer`
+* :func:`tellurion.viz.czml`
+* :func:`tellurion.viz.czml_document`
+* :func:`tellurion.viz.write_czml`

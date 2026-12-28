@@ -31,7 +31,7 @@ import subprocess
 
 if "google.colab" in sys.modules or "COLAB_RELEASE_TAG" in os.environ:
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", "tellurion"],
+        [sys.executable, "-m", "pip", "install", "-q", "tellurion[maps]"],
         check=True,
     )
 
@@ -126,21 +126,28 @@ result.ephemeris()[:5]
 # %% [markdown]
 # ## Plot it
 #
-# Where on the Earth is the spacecraft? Convert each state to latitude,
-# longitude and altitude. {py:mod}`tellurion.plot` plots the *ground track*,
-# the path beneath it, from the result; the altitude is plotted from the
-# converted states:
+# Where on the Earth is the spacecraft? {py:mod}`tellurion.plot` plots the
+# *ground track*, the path beneath it, from the result. With Cartopy installed,
+# as `tellurion[maps]` installs it, the track is drawn on a map of the Earth;
+# without it, on plain longitude and latitude axes:
+
+# %%
+ax = tplot.plot_groundtrack(result)
+ax.set_title("Ground track, three orbits")
+plt.show()
+
+# %% [markdown]
+# For the altitude, convert each state to latitude, longitude and altitude,
+# and plot it against time:
 
 # %%
 track = tell.earth_fixed_to_geodetic(states)
 latitude = track["latitude"].to_value(u.deg)
 altitude = track["altitude"].to(u.km)
 
-fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7))
-tplot.plot_groundtrack(result, ax=top)
-top.set_title("Ground track, three orbits")
-bottom.plot(times.to_value(u.hour), altitude)
-bottom.set(xlabel="Hours", ylabel="Altitude (km)")
+fig, ax = plt.subplots(figsize=(8, 3.2))
+ax.plot(times.to_value(u.hour), altitude)
+ax.set(xlabel="Hours", ylabel="Altitude (km)")
 fig.tight_layout()
 plt.show()
 

@@ -570,6 +570,23 @@ def _signature_from_source(function, constants):
     return inspect.Signature(parameters)
 
 
+def _compiled_docstring(doc):
+    """A docstring read from source as the compiler stores it.
+
+    From Python 3.13 the compiler strips docstrings' indentation: the first
+    line's leading whitespace, the other lines' common indent, and lines of
+    only whitespace. A wrapper's docstring, read from source, matches its
+    implementation's only if cleaned the same way.
+    """
+    if doc is None or sys.version_info < (3, 13):
+        return doc
+    lines = doc.expandtabs().split("\n")
+    indents = [len(line) - len(line.lstrip(" ")) for line in lines[1:] if line.strip()]
+    margin = min(indents, default=0)
+    rest = [line[margin:] if line.strip() else "" for line in lines[1:]]
+    return "\n".join([lines[0].lstrip(" "), *rest])
+
+
 def _sync_wrappers_from_ork():
     """Give the top-level wrappers the docstrings and signatures of their
     `tellurion.ork` implementations, for help() and Sphinx.
@@ -610,7 +627,8 @@ def _sync_wrappers_from_ork():
             )
             if function is not None:
                 wrapper.__doc__ = (
-                    ast.get_docstring(function, clean=False) or wrapper.__doc__
+                    _compiled_docstring(ast.get_docstring(function, clean=False))
+                    or wrapper.__doc__
                 )
                 wrapper.__signature__ = _signature_from_source(function, constants)
                 break

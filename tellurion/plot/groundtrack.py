@@ -1,6 +1,7 @@
 """Ground tracks: the sub-satellite point on a map."""
 
 import importlib.util
+import warnings
 
 import astropy.units as u
 import matplotlib.colors as mcolors
@@ -10,7 +11,7 @@ import numpy as np
 import tellurion as tell
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 
-from ._states import state_series
+from ._states import check_time_ticks, state_series, tick_label, tick_times
 
 
 def split_at_antimeridian(longitude, latitude):
@@ -192,46 +193,60 @@ def _revolution_pieces(seconds, lon, lat, period):
     return pieces
 
 
-def _shades(color, count):
-    """``count`` shades of ``color``, from light to the full color."""
+# The fills of a new map, and the track's color on it: a subtle tan and pale
+# blue, and a dark purple with good contrast against both, also for viewers
+# with any common color-vision deficiency
+LAND_COLOR = "#efe6d2"
+WATER_COLOR = "#e3eef7"
+MAP_TRACK_COLOR = "#7b3294"
+
+
+def _shades(color, count, lightest=0.6):
+    """``count`` shades of ``color``, from light to the full color.
+
+    The first is ``lightest`` of the way to white.
+    """
     rgb = np.array(mcolors.to_rgb(color))
     if count == 1:
         return [tuple(rgb)]
-    lightness = np.linspace(0.6, 0, count)
+    lightness = np.linspace(lightest, 0, count)
     return [tuple(rgb + (1 - rgb) * f) for f in lightness]
-
-
-def _tick_label(states, seconds, interval, time_labels, first):
-    if time_labels == "elapsed":
-        value = (seconds * u.s).to_value(interval.unit)
-        return f"{value:g} {interval.unit.to_string()}"
-    when = (states.time[0] + seconds * u.s).utc
-    whole_minutes = interval.to_value(u.s) % 60 == 0
-    clock = when.strftime("%H:%M" if whole_minutes else "%H:%M:%S")
-    return f"{when.strftime('%Y-%m-%d')} {clock} UTC" if first else clock
 
 
 def _is_cartopy_axes(ax):
     return hasattr(ax, "projection") and hasattr(ax, "coastlines")
 
 
-def _new_axes(use_cartopy):
+def _new_axes(use_cartopy, land=None, water=None, fig=None, spec=None):
+    """New map axes, in a new figure or, given ``fig``, in its slot ``spec``."""
     if use_cartopy:
         try:
             import cartopy.crs as ccrs  # noqa: PLC0415 (optional dependency)
         except ModuleNotFoundError as error:
             raise ImportError(
-                'cartopy=True needs Cartopy: pip install "tellurion[maps]"'
+                'map=True needs Cartopy: pip install "tellurion[maps]"'
             ) from error
 
-        fig = plt.figure(figsize=(9, 4.8), layout="constrained")
-        ax = fig.add_subplot(projection=ccrs.PlateCarree())
+        if fig is None:
+            fig = plt.figure(figsize=(9, 4.8), layout="constrained")
+            ax = fig.add_subplot(projection=ccrs.PlateCarree())
+        else:
+            ax = fig.add_subplot(spec, projection=ccrs.PlateCarree())
         ax.set_global()
+        if water is not None:
+            ax.set_facecolor(water)
+        if land is not None:
+            import cartopy.feature as cfeature  # noqa: PLC0415 (optional dependency)
+
+            ax.add_feature(cfeature.LAND, facecolor=land, edgecolor="none", zorder=0)
         ax.coastlines(linewidth=0.6, color="0.4")
         gridlines = ax.gridlines(draw_labels=True, linewidth=0.4, alpha=0.5)
         gridlines.top_labels = gridlines.right_labels = False
         return ax
-    _, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+    if fig is None:
+        _, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+    else:
+        ax = fig.add_subplot(spec)
     _format_map(ax)
     return ax
 
@@ -260,6 +275,9 @@ def plot_groundtrack(
     time_labels="elapsed",
     revolutions=False,
     visibility=False,
+    map=None,
+    land=LAND_COLOR,
+    water=WATER_COLOR,
     cartopy=None,
     **style,
 ):
@@ -295,7 +313,8 @@ def plot_groundtrack(
     time_labels : {"elapsed", "absolute", None}
         How to label the time ticks: ``"elapsed"`` (the default), time since
         the first state, in the interval's unit; ``"absolute"``, the UTC
-        time, with the date on the first label; or None for no labels.
+        time, with the date on the first label (and only the date on the
+        others, from an interval of a day); or None for no labels.
     revolutions : bool
         Draw each revolution in a shade of the track's color, from light for
         the first to the full color for the last. A revolution is one
@@ -306,12 +325,20 @@ def plot_groundtrack(
         above the station's ``minimum_elevation`` while the track is inside
         it. The circle is for the track's mean altitude; see
         `visibility_circle`. Default False.
+    map : bool, optional
+        Whether to draw new axes as a map, with Cartopy: a Plate Carrée map
+        with coastlines. False draws plain longitude and latitude axes. By
+        default a map is drawn if Cartopy is installed; the ``maps`` extra
+        installs it. Cartopy downloads its coastline data the first time it
+        draws them. Ignored when ``ax`` is given.
+    land, water : color or None
+        Fill colors for land and water on a new Cartopy map: by default a
+        subtle tan and pale blue. None leaves that part unfilled. Cartopy
+        downloads the land outlines the first time it fills them, as it does
+        the coastlines. Ignored when ``ax`` is given or the axes are plain.
     cartopy : bool, optional
-        Whether to make new axes with Cartopy: a Plate Carrée map with
-        coastlines. By default Cartopy is used if it is installed; the
-        ``maps`` extra installs it. Cartopy downloads its coastline data the
-        first time it draws them. Ignored
-        when ``ax`` is given.
+        Deprecated since 0.2.2: the former name of ``map``, which works as
+        before with a `DeprecationWarning`.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the track, for example
         ``label`` or ``color``.
@@ -321,8 +348,19 @@ def plot_groundtrack(
     `~matplotlib.axes.Axes`
         The axes.
 
+    Raises
+    ------
+    TypeError
+        If ``map`` and ``cartopy`` are both given, with different values.
+
     Notes
     -----
+    On a new filled map, the track is dark purple unless ``style`` gives a
+    ``color``, and the shades of ``revolutions`` are lighter by less, so
+    that they show against the fills. The colors keep a contrast of at least
+    3:1 against both fills for viewers with normal vision and with each
+    common color-vision deficiency.
+
     The track is split where it crosses the ±180° meridian (see
     `split_at_antimeridian`), so sample often enough that it moves less than
     180° of longitude between states.
@@ -336,14 +374,16 @@ def plot_groundtrack(
     With ``revolutions``, a ``label`` in ``style`` labels the last
     revolution only, so the legend has one entry for the track.
     """
-    if time_labels not in ("elapsed", "absolute", None):
-        raise ValueError(
-            f"time_labels must be 'elapsed', 'absolute' or None, not {time_labels!r}"
+    if cartopy is not None:
+        warnings.warn(
+            "plot_groundtrack's cartopy= is deprecated; use map= instead",
+            DeprecationWarning,
+            stacklevel=2,
         )
-    if time_ticks is not None:
-        time_ticks = u.Quantity(time_ticks)
-        if time_ticks.unit.physical_type != "time" or time_ticks <= 0:
-            raise ValueError(f"time_ticks must be a positive time, not {time_ticks}")
+        if map is not None and map != cartopy:
+            raise TypeError("give map= only, not cartopy= as well")
+        map = cartopy
+    time_ticks = check_time_ticks(time_ticks, time_labels)
     states = state_series(source)
     kwargs = {} if earth_model is None else {"earth_model": earth_model}
     track = tell.earth_fixed_to_geodetic(states, **kwargs)
@@ -351,10 +391,15 @@ def plot_groundtrack(
     raw_lat = track["latitude"].to_value(u.deg)
     seconds = (states.time - states.time[0]).to_value(u.s)
 
+    filled = False
     if ax is None:
-        if cartopy is None:
-            cartopy = importlib.util.find_spec("cartopy") is not None
-        ax = _new_axes(cartopy)
+        use_map = (
+            importlib.util.find_spec("cartopy") is not None if map is None else map
+        )
+        ax = _new_axes(use_map, land, water)
+        filled = use_map and (land is not None or water is not None)
+        if filled:
+            style.setdefault("color", MAP_TRACK_COLOR)
     elif not _is_cartopy_axes(ax) and not ax.has_data():
         _format_map(ax)
     extra = {}
@@ -381,7 +426,7 @@ def plot_groundtrack(
             # The first piece takes the track's color, from style or the
             # color cycle; the revolutions are shades of it
             color = drawn[0].get_color()
-            shades = _shades(color, len(pieces))
+            shades = _shades(color, len(pieces), 0.25 if filled else 0.6)
             for line in drawn:
                 line.set_color(shades[0])
 
@@ -390,15 +435,14 @@ def plot_groundtrack(
     if end_marker:
         ax.plot(raw_lon[-1], raw_lat[-1], "s", color=color, **extra)
     if time_ticks is not None:
-        step = time_ticks.to_value(u.s)
-        at = np.arange(step, seconds[-1] + step * 1e-9, step)
+        at = tick_times(seconds, time_ticks)
         tlon, tlat = _interpolate_track(seconds, raw_lon, raw_lat, at)
         ax.plot(tlon, tlat, "o", color=color, markersize=3, linestyle="none", **extra)
         if time_labels is not None:
             coords = extra["transform"]._as_mpl_transform(ax) if extra else "data"
             for i, (t, x, y) in enumerate(zip(at, tlon, tlat, strict=True)):
                 ax.annotate(
-                    _tick_label(states, t, time_ticks, time_labels, i == 0),
+                    tick_label(states, t, time_ticks, time_labels, i == 0),
                     (x, y),
                     xycoords=coords,
                     xytext=(3, 3),

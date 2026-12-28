@@ -30,7 +30,9 @@ Creating a Keplerian Element Set
 The :func:`~tellurion.kepler` factory function accepts a
 dictionary of element values.  Any element whose value is not already an
 :class:`~astropy.units.Quantity` is given the default unit for its physical
-type (see :ref:`units`)::
+type (see :ref:`units`):
+
+.. jupyter-execute::
 
     import astropy.units as u
     import tellurion as tell
@@ -41,16 +43,19 @@ type (see :ref:`units`)::
          "raan": 217.4*u.deg, "ma": 7.25*u.deg},
         tell.abstime('2023-09-14T08:30:00'))
 
-    print(kep)               # ElementSetT(elements=..., time=...)
+    print(kep)               # an ElementSetT
     print(kep.elements)      # structured Quantity
     print(kep.time)          # astropy Time
 
 The epoch argument is optional.  Without it, :func:`~tellurion.kepler`
-returns the structured :class:`~astropy.units.Quantity` alone::
+returns the structured :class:`~astropy.units.Quantity` alone:
+
+.. jupyter-execute::
 
     els_only = tell.kepler({"sma": 8000.0*u.km, "ecc": 0.1,
                             "inc": 42.0*u.deg, "argper": 66.0*u.deg,
                             "raan": 217.4*u.deg, "ma": 7.25*u.deg})
+    els_only
 
 Defining Orbits by Altitude
 ----------------------------
@@ -79,7 +84,9 @@ Two names for the same row, such as ``sma`` and ``memo``, are not
 independent. More than two quantities may be given, for example a complete
 set copied from another element set, as long as they agree to a relative
 tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
-:class:`ValueError` naming the quantity that disagrees::
+:class:`ValueError` naming the quantity that disagrees:
+
+.. jupyter-execute::
 
     # GEO transfer orbit defined by perigee and apogee altitudes
     gto = tell.kepler(
@@ -87,7 +94,7 @@ tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
          "inc": 0.0*u.deg, "argper": 120.0*u.deg,
          "raan": 0.0*u.deg, "ma": 90.0*u.deg},
         tell.abstime('2026-01-01T05:55:00'))
-    gto.elements["ecc"]      # <Quantity 0.72477...>
+    print(gto.elements["ecc"])
 
     # Geosynchronous orbit defined by mean motion
     geo = tell.kepler(
@@ -95,11 +102,13 @@ tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
          "inc": 0.0*u.deg, "argper": 120.0*u.deg,
          "raan": 0.0*u.deg, "ma": 0.0*u.deg},
         tell.abstime('2026-01-01T20:30:00'))
-    geo.elements["sma"]      # <Quantity 42164.16962 km>
+    print(geo.elements["sma"])
 
-    # Low orbit by perigee altitude and eccentricity
+    # Low orbit by perigee altitude and eccentricity; with no epoch, the
+    # result is the structured Quantity alone
     leo = tell.kepler({"altper": 400*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
                        "argper": 0*u.deg, "raan": 0*u.deg, "ma": 0*u.deg})
+    print(leo["sma"])
 
 A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
 ``altapo`` and ``period``. See also :func:`~tellurion.sma`, which converts
@@ -140,21 +149,26 @@ Attributes
 Accessing Individual Elements
 ------------------------------
 
-Fields of the structured Quantity are accessed by name::
+Fields of the structured Quantity are accessed by name:
 
-    print(kep.elements['sma'])    # <Quantity 8000. km>
-    print(kep.elements['ecc'])    # <Quantity 0.1>
-    print(kep.elements['inc'])    # <Quantity 42. deg>
+.. jupyter-execute::
+
+    print(kep.elements['sma'])
+    print(kep.elements['ecc'])
+    print(kep.elements['inc'])
 
 Unpacking
 ---------
 
 For compatibility with code that expects a two-tuple, :class:`ElementSetT`
-supports iteration and indexing::
+supports iteration and indexing:
+
+.. jupyter-execute::
 
     els, t = kep          # unpack
     els = kep[0]          # first element → els
     t   = kep[1]          # second element → t
+    print(t)
 
 Element Types
 =============
@@ -373,7 +387,9 @@ OMM messages.
 **Series.** Element values may be one-dimensional arrays, and scalars are
 broadcast against them. With a time series, there must be one value (or a
 scalar) per time. Without a time, the result has the same layout: a
-structured Quantity with one row per set::
+structured Quantity with one row per set:
+
+.. jupyter-execute::
 
     times = tell.abstime(["2026-01-01T00:00:00", "2026-01-01T01:00:00"])
     kep = tell.kepler({"sma": 7000*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
@@ -381,6 +397,7 @@ structured Quantity with one row per set::
                        "ma": [350, 10]*u.deg}, times)
     states = kep.pvt()        # a two-state series
     kep2 = states.kepler()    # a two-set series again
+    print(kep2.elements["ma"])
 
 Predicates
 ==========
@@ -389,17 +406,20 @@ Three predicate functions identify the type of an element set object.  Each
 takes an optional ``est`` keyword that controls whether the argument is
 expected to be a full :class:`ElementSetT` (``est=True``, the default) or
 just the structured :class:`~astropy.units.Quantity` without an epoch
-(``est=False``)::
+(``est=False``):
 
-    tell.iskepels(kep)            # True  — ElementSetT with Keplerian els
-    tell.iskepels(kep.els, est=False)  # True  — structured Quantity only
+.. jupyter-execute::
 
+    print(tell.iskepels(kep))                      # ElementSetT, Keplerian
+    print(tell.iskepels(kep.elements, est=False))  # structured Quantity only
+
+    pvt = kep.pvt()
     eq  = pvt.equinoctial()
-    tell.isequels(eq)             # True
-    tell.iskepels(eq)             # False  — predicates are mutually exclusive
+    print(tell.isequels(eq))
+    print(tell.iskepels(eq))      # predicates are mutually exclusive
 
     circ = pvt.circular()
-    tell.iscircels(circ)          # True
+    print(tell.iscircels(circ))
 
 The three predicates are mutually exclusive: for any :class:`ElementSetT`,
 exactly one will return ``True``.
@@ -410,13 +430,13 @@ Conversions
 Between Element Sets and Cartesian State
 -----------------------------------------
 
-To convert between :class:`ElementSetT <tellurion.ElementSetT>` and :class:`PositionVelocityT <tellurion.PositionVelocityT>`.
-
-
- Use the top-level functions
-:func:`~tellurion.kepler`, :func:`~tellurion.equinoctial`,
+To convert between :class:`ElementSetT <tellurion.ElementSetT>` and
+:class:`PositionVelocityT <tellurion.PositionVelocityT>`, use the top-level
+functions :func:`~tellurion.kepler`, :func:`~tellurion.equinoctial`,
 :func:`~tellurion.circular`, and :func:`~tellurion.pvt` as constructors or
-generic adapters::
+generic adapters:
+
+.. jupyter-execute::
 
     # Keplerian → Cartesian → Keplerian
     pvt   = kep.pvt()
@@ -433,6 +453,7 @@ generic adapters::
 
     # Circular → Cartesian
     pvt3  = circ.pvt()
+    print(pvt3.position_vector - pvt.position_vector)
 
 .. note::
    The instance conversion methods
@@ -612,9 +633,12 @@ describes each one:
     leo2.elements.to_dict()
 
 Each call returns a new element set, which converts to a state and propagates
-like any other::
+like any other:
+
+.. jupyter-execute::
 
     pvt = tell.pvt(tell.sample_orbit("ell2"))
+    pvt
 
 API Reference
 =============

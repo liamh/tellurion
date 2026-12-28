@@ -2,7 +2,9 @@
 AstroPy Extensions
 *********************
 
-Tellurion extends selected AstroPy classes with convenience methods after::
+Tellurion extends selected AstroPy classes with convenience methods after:
+
+.. jupyter-execute::
 
    import tellurion as tell
 

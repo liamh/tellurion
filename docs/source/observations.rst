@@ -17,9 +17,12 @@ Defining a Station
 ------------------
 
 Create a :class:`~tellurion.Station` from a location, a name, and optionally
-a minimum elevation (default 10°) used for visibility::
+a minimum elevation (default 10°) used for visibility:
+
+.. jupyter-execute::
 
     import astropy.units as u
+    import numpy as np
     import tellurion as tell
 
     # Latitude, longitude, and height above sea level (orthometric).
@@ -31,6 +34,7 @@ a minimum elevation (default 10°) used for visibility::
     antenna = tell.Station(tell.lla(38.9*u.deg, -77.0*u.deg, -20*u.m),
                            "Antenna", minimum_elevation=30*u.deg,
                            height="ellipsoidal")
+    print(mcdonald)
 
 The location is one of:
 
@@ -76,11 +80,14 @@ Greenwich and -22 m at McDonald Observatory.
 is what most published coordinates give. Pass ``height="ellipsoidal"`` when
 the height is above the ellipsoid. An orthometric height is converted when
 the station is used, on the force environment's ``earth_model``, using
-:func:`~tellurion.geoid_height`. You can also compute *N* directly::
+:func:`~tellurion.geoid_height`. You can also compute *N* directly:
+
+.. jupyter-execute::
 
     point = tell.lla(51.4769*u.deg, -0.0005*u.deg, 46*u.m)
-    n = tell.geoid_height(point)              # about 46.6 m, on IERS 2010
+    n = tell.geoid_height(point)              # on IERS 2010
     h = point["altitude"] + n                 # ellipsoidal height
+    print(n, h)
 
 ``geoid_height`` uses only latitude and longitude, accepts any array shape,
 and takes the same ``earth_model`` keyword as the geodetic conversion
@@ -110,7 +117,9 @@ Each entry's source is in ``location.info.meta["source"]``, but the registry
 does not record which kind of height it is, so Tellurion cannot correct it.
 
 For accurate work, take coordinates from an authoritative source and state
-the kind of height::
+the kind of height:
+
+.. jupyter-execute::
 
     # The registry gives McDonald at 2075 m (IRAF, above sea level) but
     # places it 2075 m above the ellipsoid, about 22 m too high.
@@ -126,21 +135,27 @@ Station position and sidereal time
 :func:`~tellurion.site_state` gives the station's position and velocity in
 the environment's celestial (inertial) frame at the requested times. The
 station is fixed on the Earth, so its inertial position changes as the Earth
-rotates and its velocity is the rotation velocity::
+rotates and its velocity is the rotation velocity:
+
+.. jupyter-execute::
 
     times = tell.abstime("2025-01-01T00:00:00") + [0, 10, 20]*u.min
     site = tell.site_state(mcdonald, times, unitlookup=tell.siunits)
-    print(site.name)             # "McDonald"
-    print(site.position_vector)  # m
-    print(site.velocity_vector)  # m/s
+    print(site.name)
+    print(site.position_vector)
+    print(site.velocity_vector)
 
 :func:`~tellurion.siderealtime` gives Greenwich mean sidereal time, or local
 mean sidereal time when a station is given. Local sidereal time is Greenwich
 sidereal time plus the station's east longitude (negative to the west), as in
-Astropy's ``Time.sidereal_time("mean", longitude=...)``::
+Astropy's ``Time.sidereal_time("mean", longitude=...)``:
+
+.. jupyter-execute::
 
     gst = tell.siderealtime(times)
     lst = tell.siderealtime(times, antenna)
+    print(gst)
+    print(lst)
 
 Observations
 ------------
@@ -166,7 +181,9 @@ velocity vector.
 whose ``station``, ``obs`` and ``time`` fields hold the station, the
 measurements as a structured quantity, and their epoch or epochs. Pass
 ``None`` for measurements that are not present; scalar values can be
-broadcast over a sequence of epochs::
+broadcast over a sequence of epochs:
+
+.. jupyter-execute::
 
     epoch = tell.abstime("2025-01-01T00:00:00")
     measured = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, antenna, epoch)
@@ -174,6 +191,8 @@ broadcast over a sequence of epochs::
     # A range-rate-only Doppler measurement.
     doppler = tell.azelrange(None, None, None, antenna, epoch,
                              rangerate=-320*u.m/u.s)
+    print(measured.obs)
+    print(doppler.obs)
 
 Observation to position
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -182,10 +201,13 @@ Observation to position
 range. It returns a :class:`~tellurion.PositionT` tagged with the
 environment's celestial frame, in preferred position units by default
 (``unitlookup=tell.siunits`` requests meters). Any range rate is ignored,
-because a line-of-sight rate does not determine the full velocity::
+because a line-of-sight rate does not determine the full velocity:
+
+.. jupyter-execute::
 
     position = tell.observation_to_position(measured)
     print(position.frame)
+    print(position.position_vector)
 
 Scalar measurements may be broadcast across an observation time series;
 otherwise their shapes must match the time series.
@@ -197,7 +219,9 @@ State to observation
 scalar or series :class:`~tellurion.PositionT` or
 :class:`~tellurion.PositionVelocityT`. Azimuth, elevation and range are
 computed for either; if velocity is present, range rate is also computed,
-accounting for the station's motion with the rotating Earth::
+accounting for the station's motion with the rotating Earth:
+
+.. jupyter-execute::
 
     pvt = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], epoch,
                        frame=tell.FrameDescriptor("Earth", "EME2000"))
@@ -221,14 +245,19 @@ Visibility events
 
 Pass a sequence of stations in ``events["visibility"]`` to detect when a
 propagated satellite rises above or sets below each station's
-``minimum_elevation``. Station names must be unique::
+``minimum_elevation``. Station names must be unique. Here a low orbit is
+propagated for a day:
 
+.. jupyter-execute::
+
+    initial_state = tell.pvt(tell.sample_orbit("leo1"))
+    day = np.arange(0, 1440, 10) * u.min
     events = {
         "altitude": 125*u.km,
         "eclipse": [],
         "visibility": [mcdonald, antenna],
     }
-    result = tell.propagate(initial_state, times, events=events,
+    result = tell.propagate(initial_state, day, events=events,
                             propagator="numerical", output="pvt")
     print(result.events["visibility"]["McDonald"])
 

@@ -136,6 +136,80 @@ np.testing.assert_allclose(fitted.value, predicted.value, rtol=1e-3)
 # long-term effect of the force model.
 
 # %% [markdown]
+# ## The eccentricity vector
+#
+# When the perigee is barely defined, follow the eccentricity vector
+# instead: its components $e\cos\omega$ and $e\sin\omega$, the circular
+# elements `cex` and `cey`, stay well defined however small $e$ is.
+# {func}`~tellurion.plot.plot_parametric` plots one element against the
+# other, with a tick across the curve every 10 days.
+#
+# Two months is long for a two-minute step, but DSST integrates the slowly
+# changing mean elements, so it can take steps of hours rather than
+# minutes. The step limits of `IntegratorOptions` are chosen for numerical
+# propagation, a maximum of 1000 s, so give DSST longer ones:
+
+# %%
+long_steps = tell.IntegratorOptions(max_step=1 * u.day, initial_step=1 * u.hour, min_step=1 * u.min)
+two_months = np.linspace(0, 60, 241) * u.day
+vector = tell.propagate(
+    leo, two_months, propagator="dsst", forceenv=zonal, state_type="mean", output="pvt",
+    integrator_options=long_steps,
+)
+ax = tplot.plot_parametric(vector, "cex", "cey", time_ticks=10 * u.day)
+ax.set_aspect("equal")
+plt.show()
+
+# %% [markdown]
+# The vector goes round a circle at a steady rate, the $J_2$ rate of the
+# argument of perigee, $\dot\omega = \tfrac34 n J_2 (R/p)^2 (5\cos^2 i - 1)$.
+# But the circle isn't centered on the origin: $J_3$ moves its center to
+# $\omega = 90°$, at an eccentricity of about
+# $-\tfrac{J_3}{2 J_2} \tfrac{R}{a} \sin i$. The perigee is measured from the
+# origin, so it turns unevenly, fast on the near side of the circle and
+# slowly on the far side. That is the uneven perigee motion above. Fit a
+# circle to the vector and compare:
+
+# %%
+rows = [tell.elementval(state, ["cex", "cey"]) for state in vector.pvt()]
+cex, cey = (u.Quantity(column).value for column in zip(*rows))
+# A circle x² + y² + Dx + Ey + F = 0, fitted by least squares
+D, E, F = np.linalg.lstsq(np.column_stack([cex, cey, np.ones_like(cex)]),
+                          -(cex**2 + cey**2), rcond=None)[0]
+center = np.array([-D / 2, -E / 2])
+radius = np.sqrt(center @ center - F)
+turning = np.unwrap(np.arctan2(cey - center[1], cex - center[0])) * u.rad
+rate = np.polyfit(two_months.to_value(u.day), turning.to_value(u.deg), 1)[0] * u.deg / u.day
+
+J3 = -2.5327e-6
+a, e, i = mean["sma"][0], mean["ecc"][0], mean["inc"][0]
+predicted_rate = (0.75 * n * J2 * (R / (a * (1 - e**2))) ** 2
+                  * (5 * np.cos(i) ** 2 - 1)).to(u.deg / u.day)
+frozen = (-J3 / (2 * J2) * R / a * np.sin(i)).decompose()
+print(f"rate: fitted {rate:.2f}, J2 formula {predicted_rate:.2f}")
+print(f"center: ({center[0]:.1e}, {center[1]:.1e}), J3 formula (0, {frozen:.1e});"
+      f" radius {radius:.1e}")
+print(f"eccentricity: {np.hypot(cex, cey).min():.5f} to {np.hypot(cex, cey).max():.5f}")
+np.testing.assert_allclose(rate.value, predicted_rate.value, rtol=0.01)
+assert abs(center[0]) < 1e-5
+np.testing.assert_allclose(center[1], frozen, rtol=0.15)
+
+# %% [markdown]
+# The rate agrees with the formula. The center is a little closer to the
+# origin than the formula says, which is only the first-order effect of
+# $J_3$; $J_5$ and higher-order terms move it a little.
+#
+# An orbit started at the center would keep its eccentricity and perigee:
+# a *frozen orbit*, used for missions that want the same altitude over the
+# same latitude on every pass. This orbit started well away from it, so its
+# eccentricity, the vector's length, changes by a factor of three over each
+# turn.
+#
+# Plotted from osculating elements, the vector would sweep a loop wider
+# than this whole circle once every revolution, which is why the plot uses
+# mean ones.
+
+# %% [markdown]
 # ## Mean elements depend on the theory
 #
 # Brouwer-Lyddane is an analytic theory with its own mean elements. For the
@@ -172,16 +246,12 @@ assert 10 * u.m < difference < 1 * u.km
 # $J_8$ and drag, `leo2`'s osculating semimajor axis is dominated by its
 # twice-an-orbit swing; the mean semimajor axis shows the decay.
 #
-# DSST integrates the slowly changing mean elements, so it can take steps
-# of hours rather than minutes. The step limits of `IntegratorOptions` are
-# chosen for numerical propagation, a maximum of 1000 s, so give DSST
-# longer ones. Use ephemeris mode, which integrates once and then
-# interpolates, for many output times:
+# Propagate DSST with the long steps of the last section, and in ephemeris
+# mode, which integrates once and then interpolates, for many output times:
 
 # %%
 month = np.arange(0, 30 * 24 + 1, 1) * u.hour
 drag = tell.dragforce(tell.setgravity(8, 0), "hp")
-long_steps = tell.IntegratorOptions(max_step=1 * u.day, initial_step=1 * u.hour, min_step=1 * u.min)
 
 numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag, output="pvt")
 semianalytic = tell.propagate(

@@ -103,6 +103,11 @@ nb_custom_formats = {
 
 nb_kernel_args = ["--transport=ipc"]
 nb_execution_mode = 'auto'
+# Widgets need a kernel, which the built pages don't have: show their HTML
+# instead, such as a Cesium viewer's page in a frame
+nb_mime_priority_overrides = [
+    ('html', 'application/vnd.jupyter.widget-view+json', None),
+]
 nb_execution_timeout = 180
 # Fail the build when a tutorial raises (#87)
 nb_execution_raise_on_error = True
@@ -125,11 +130,24 @@ exclude_patterns = []
 # -- Options for HTML output -------------------------------------------------
 html_theme = 'pydata_sphinx_theme'
 html_static_path = ['_static']
+# Pages that the examples write while the docs build, such as the Cesium
+# page's live viewer, saved with CesiumViewer.save_html into _pages beside
+# this file; copied to the root of the built site. The examples' kernels
+# run from wherever Sphinx was started, so they find the folder through the
+# environment, which they inherit; run anywhere else, they write to a
+# temporary folder. myst-nb also runs this file as a notebook, without
+# __file__, from this folder.
+_here = os.path.dirname(os.path.abspath(globals().get('__file__', 'conf.py')))
+os.makedirs(os.path.join(_here, '_pages'), exist_ok=True)
+os.environ['TELLURION_DOCS_PAGES'] = os.path.join(_here, '_pages')
+html_extra_path = ['_pages']
 html_theme_options = dict(globals().get('html_theme_options', {}))
 html_theme_options['secondary_sidebar_items'] = []
 html_theme_options['show_toc_level'] = 4
+# The section navigation nests the current page's headings under it
+# (_templates/sidebar-nav-bs.html), so there is no separate page TOC
 html_sidebars = {
-    '**': ['sidebar-nav-bs', 'page-toc'],
+    '**': ['sidebar-nav-bs'],
 }
 
 autodoc_default_options = {
@@ -147,3 +165,56 @@ automodapi_writereprocessed = False
 autosummary_generate = False
 
 nitpicky = False
+
+
+def _nest_page_toc(app, pagename, templatename, context, doctree):
+    """Nest the current page's headings under it in the section navigation.
+
+    pydata-sphinx-theme's sidebar lists page titles only: it removes links to
+    headings on a page. This wraps its generate_toctree_html, which the
+    sidebar template calls, to put the page's own table of contents (Sphinx's
+    ``toc``) under the page's entry, which the theme links as ``href="#"``.
+    """
+    generate = context.get("generate_toctree_html")
+    local = context.get("toc")
+    if generate is None or not local:
+        return
+
+    def generate_with_page_toc(kind, *args, **kwargs):
+        html = generate(kind, *args, **kwargs)
+        if kind != "sidebar":
+            return html
+        from bs4 import BeautifulSoup  # a pydata-sphinx-theme dependency
+
+        soup = BeautifulSoup(str(html), "html.parser")
+        current = soup.find("a", href="#")
+        top = BeautifulSoup(local, "html.parser").find("li")
+        sections = top.find("ul") if top is not None else None
+        if current is None or sections is None:
+            return html
+        entry = current.find_parent("li")
+        level = next(
+            (int(c[len("toctree-l"):]) for c in entry.get("class", [])
+             if c.startswith("toctree-l") and c[len("toctree-l"):].isdigit()),
+            1,
+        )
+
+        # Give the headings the theme's classes for their depth, so they are
+        # indented and styled like the entries above them
+        def classify(ul, depth):
+            for li in ul.find_all("li", recursive=False):
+                li["class"] = [f"toctree-l{depth}"]
+                for child in li.find_all("ul", recursive=False):
+                    classify(child, depth + 1)
+
+        classify(sections, level + 1)
+        entry.append(sections)
+        return str(soup)
+
+    context["generate_toctree_html"] = generate_with_page_toc
+
+
+def setup(app):
+    # After the theme's own html-page-context handler, which adds
+    # generate_toctree_html to the context
+    app.connect("html-page-context", _nest_page_toc, priority=900)

@@ -9,6 +9,9 @@ import pytest
 
 def test_sphinx_version_uses_distribution_metadata(monkeypatch):
     pytest.importorskip("sphinx_astropy.conf.v2")
+    # conf.py names its folder of generated pages in the environment, for
+    # the docs' kernels; undo that afterwards, so later tests don't write there
+    monkeypatch.setenv("TELLURION_DOCS_PAGES", "")
     original = importlib.metadata.version
     monkeypatch.setattr(
         importlib.metadata,

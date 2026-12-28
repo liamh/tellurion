@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tellurion"
-version = "0.2.1"
+version = "0.2.2"
 description = "Astrodynamics and satellite navigation using Orekit and AstroPy"
 authors = [{name = "Liam Healy"}]
 readme = "README.md"
@@ -55,6 +55,13 @@ horizons = [
 # Plots (tellurion.plot)
 plot = [
     "matplotlib>=3.7",
+    "plotly>=6.0",
+]
+
+# Orbits in 3D in CesiumJS, through CZML (tellurion.viz)
+viz = [
+    "czml3>=4.0",
+    "anywidget>=0.10",
 ]
 
 # Plots, with ground tracks drawn on maps with coastlines
@@ -89,11 +96,12 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5,spacetrack,maps]",
+    "tellurion[hdf5,spacetrack,maps,viz]",
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells
     "munch",  # demos/obsdemo.py
+    "playwright>=1.40",  # tests/test_viz_browser.py, with -m browser
     "ruff==0.16.0",
     "pre-commit",
 ]
@@ -114,6 +122,8 @@ include = ["tellurion*"]
 
 [tool.setuptools.package-data]
 "tellurion.ork" = ["_orekit_data/**/*"]
+"tellurion.plot" = ["data/*.csv", "data/*.LICENSE"]
+"tellurion.viz" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -122,8 +132,10 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-p no:faulthandler -v --tb=short"
 markers = [
+    "browser: open saved viewer pages in headless Firefox with Playwright; skipped unless run with -m browser",
     "hdf5: tests requiring astropy-hdf5io (deselect with '-m not hdf5')",
     "propagation_fast: short propagation refactor and regression tests",
+    "slow: tests over about 5 s, the tutorial runs included; a quick check is -m 'not slow'",
     "tutorials: run each published tutorial as a script (slow)",
     "user_guide: run the user guide's executed examples",
 ]

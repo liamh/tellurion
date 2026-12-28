@@ -151,6 +151,17 @@ class PropagationResult:
         default=None, repr=False, compare=False
     )
 
+    @property
+    def plot(self):
+        """Plots of the reached samples: see `~tellurion.core.plotaccess.PlotAccessor`.
+
+        For example, ``result.plot.groundtrack()`` or
+        ``result.plot.skytrack(station)``.
+        """
+        from tellurion.core.plotaccess import PlotAccessor  # noqa: PLC0415
+
+        return PlotAccessor(self)
+
     def pvt(self):
         """Return reached samples as a PVT, or raise if none were retained."""
         if self._sample_pvt is None:
