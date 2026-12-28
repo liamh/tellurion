@@ -224,6 +224,10 @@ that heading to the version and date and start a new empty
   implementations' docstrings: the compiler now strips docstrings'
   indentation, and the wrappers' docstrings, read from source, are cleaned
   the same way.
+- With `oem` 1.0, an OEM file in GPS time is read on GPS time again, not
+  Astropy's "local" scale, and an unsupported time system, such as MET,
+  raises again: `oem` 1.0 gives epochs it has no scale for as "local"
+  Times, where 0.4 gave datetimes.
 - A state in the Moon-centered ICRF frame can be observed from a ground
   station: `state_to_observation` failed with a Java `NoSuchMethodError`,
   because Orekit asks the frame for a static transform, a default method

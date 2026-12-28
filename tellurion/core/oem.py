@@ -141,13 +141,24 @@ def _segment_times(segment, states):
     """The segment's epochs as an Astropy Time in the file's time system.
 
     The oem package gives Astropy Times for the scales Astropy has. For
-    others it gives naive datetimes, which would be read as UTC; GPS is
+    others it gives the clock readings with no scale: naive datetimes
+    before oem 1.0, and Times on Astropy's "local" scale from 1.0. Read
+    as they are, they'd be taken as UTC or as times with no offset; GPS is
     converted through TAI, and any other system raises ValueError.
     """
     epochs = [state.epoch for state in states]
-    if all(isinstance(epoch, Time) for epoch in epochs):
+    scaled = all(isinstance(epoch, Time) and epoch.scale != "local" for epoch in epochs)
+    if scaled:
         return atime.abstime(epochs)
     system = segment.metadata["TIME_SYSTEM"].upper()
     if system == "GPS":
-        return Time(epochs, scale="tai") - _GPS_MINUS_TAI
+        return _clock_readings(epochs, "tai") - _GPS_MINUS_TAI
     raise ValueError(f"OEM TIME_SYSTEM {system} is not supported")
+
+
+def _clock_readings(epochs, scale):
+    """Epochs with no scale, datetimes or "local" Times, read on ``scale``."""
+    if all(isinstance(epoch, Time) for epoch in epochs):
+        local = Time(epochs)
+        return Time(local.jd1, local.jd2, format="jd", scale=scale)
+    return Time(epochs, scale=scale)
