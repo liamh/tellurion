@@ -12,6 +12,8 @@ const TIME_REPORT_MS = 250;
 // page stalled by their work; the clock then advances by one frame
 const STALL_MS = 250;
 const FRAME_MS = 1000 / 60;
+// How long after CZML reloads a pause that nobody asked for is undone
+const KEEP_PLAYING_MS = 2000;
 
 const loading = {};
 
@@ -577,6 +579,7 @@ async function render({ model, el }) {
   function setPlaying() {
     const playing = Boolean(model.get("playing"));
     if (playing === reportedPlaying) return;
+    asked = Date.now();
     reportedPlaying = playing;
     viewer.clock.shouldAnimate = playing;
     status("playing", playing);
@@ -586,12 +589,42 @@ async function render({ model, el }) {
   // Whether the view has been framed on what's shown: once, on the first
   // CZML, whether given at the start or added later
   let framed = false;
+  // Whether the clock played when reloads began, and until when a pause
+  // nobody asked for is undone. In Colab a reload sometimes paused a clock
+  // playing backward; the dial, or Python, still pauses it at any time
+  let playedBefore = false;
+  let keepPlayingUntil = 0;
+  let reloadsBegan = 0;
+  // When the dial, or Python, last set whether the clock plays
+  let asked = 0;
+  if (viewer.animation) {
+    viewer.animation.container.addEventListener("pointerdown", () => {
+      asked = Date.now();
+    });
+  }
+  viewer.clock.onTick.addEventListener((clock) => {
+    if (clock.shouldAnimate || !playedBefore) return;
+    const now = Date.now();
+    if (!loads && now > keepPlayingUntil) return;
+    if (asked > reloadsBegan) return;
+    const inside =
+      Cesium.JulianDate.lessThan(clock.startTime, clock.currentTime) &&
+      Cesium.JulianDate.lessThan(clock.currentTime, clock.stopTime);
+    if (!inside) return;
+    clock.shouldAnimate = true;
+    viewer.clockViewModel.shouldAnimate = true;
+  });
   async function load(keepView) {
+    if (!loads) {
+      playedBefore = keepView && viewer.clock.shouldAnimate;
+      reloadsBegan = Date.now();
+    }
     loads++;
     try {
       await loadCzml(keepView);
     } finally {
       loads--;
+      if (!loads) keepPlayingUntil = Date.now() + KEEP_PLAYING_MS;
     }
   }
   async function loadCzml(keepView) {

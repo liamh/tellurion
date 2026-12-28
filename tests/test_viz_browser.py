@@ -511,3 +511,40 @@ def test_a_stall_in_colab_doesnt_jump_the_clock(browser, viewer, tmp_path):
         page.close()
     finally:
         server.shutdown()
+
+
+UNASKED_PAUSE = """dial => {
+  const viewer = document.querySelector(".tellurion-cesium").cesiumViewer;
+  const clock = viewer.clock;
+  clock.currentTime = Cesium.JulianDate.addSeconds(
+    clock.startTime, 3600, new Cesium.JulianDate());
+  window.model.set("speed", -20);
+  window.model.set("playing", true);
+  // A reload, as a tickbox makes, and a pause while it loads
+  const czml = window.model.get("czml");
+  window.model.set("czml", []);
+  window.model.set("czml", czml);
+  if (dial) {
+    viewer.animation.container.dispatchEvent(new PointerEvent("pointerdown"));
+  }
+  clock.shouldAnimate = false;
+  viewer.clockViewModel.shouldAnimate = false;
+}"""
+
+
+@pytest.mark.parametrize("dial", [False, True])
+def test_a_reload_doesnt_pause_the_clock(browser, viewer, tmp_path, dial):
+    """In Colab, a reload sometimes paused a clock playing backward. A pause
+    nobody asked for during a reload is undone; one from the dial stays."""
+    path = tmp_path / "leo2.html"
+    _page_with_model(viewer, path)
+    page, problems = _open(browser, path)
+    _wait(page)
+    page.evaluate(UNASKED_PAUSE, dial)
+    page.wait_for_timeout(1500)
+    playing = page.evaluate(
+        "document.querySelector('.tellurion-cesium').cesiumViewer.clock.shouldAnimate"
+    )
+    assert playing is (not dial)
+    assert problems == []
+    page.close()
