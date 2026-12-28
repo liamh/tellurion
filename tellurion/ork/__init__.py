@@ -72,6 +72,8 @@ def init_orekit():
             import orekit_jpype as orekit
 
             starting = not jpype.isJVMStarted()
+            if starting:
+                _use_bundled_java_if_none()
             orekit.initVM()
             if starting and threading.current_thread() is not threading.main_thread():
                 _release_starting_thread()
@@ -98,6 +100,29 @@ def init_orekit():
                 "Install/configure Java + orekit-jpype, then call "
                 "`tellurion.ork.init_orekit()`."
             ) from exc
+
+
+def _use_bundled_java_if_none():
+    """Point JAVA_HOME at the bundled Java runtime if JPype finds no Java.
+
+    JPype finds a Java installed on the system or named by ``JAVA_HOME``,
+    and that one is used. Without either, as on a Windows laptop with no
+    Java installed, ``JAVA_HOME`` is set to the Java runtime the jdk4py
+    package bundles, which Tellurion requires: JPype doesn't look for it,
+    and orekit_jpype asks JPype for the JVM again after starting it, so
+    naming the library alone isn't enough.
+    """
+    import os
+
+    import jpype
+
+    try:
+        jpype.getDefaultJVMPath()
+    except jpype.JVMNotFoundException:
+        import jdk4py
+
+        os.environ["JAVA_HOME"] = str(jdk4py.JAVA_HOME)
+        jpype.getDefaultJVMPath()  # raises, saying why, if it has no JVM
 
 
 def _release_starting_thread():

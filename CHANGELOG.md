@@ -219,6 +219,11 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- On a computer with no Java installed, such as a typical Windows laptop,
+  Orekit starts on the Java runtime that comes with Tellurion, through
+  `jdk4py`: it failed with "Orekit support is not available or failed to
+  initialize", since JPype doesn't look for that runtime. A Java installed
+  on the system or named by `JAVA_HOME` is still used first.
 - On Python 3.13 and later, the top-level functions that wrap
   `tellurion.ork`'s, such as `tell.lambert`, have exactly their
   implementations' docstrings: the compiler now strips docstrings'
