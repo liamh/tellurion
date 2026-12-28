@@ -282,3 +282,86 @@ def test_dials_with_a_hidden_viewer(browser, viewer, tmp_path):
     assert all(own for _, _, own in parts), parts
     assert problems == []
     page.close()
+
+
+CAMERA_NOW = """() => {
+  const viewer = document.querySelector('.tellurion-cesium').cesiumViewer;
+  const c = viewer.camera, v = (p) => [p.x, p.y, p.z];
+  return {position: v(c.positionWC), direction: v(c.directionWC), up: v(c.upWC),
+          speed: viewer.clock.multiplier, playing: viewer.clock.shouldAnimate};
+}"""
+SIDE_VIEW = {
+    # Over Hawaii, 8000 km out, looking back at it
+    "position": [-6.0e6, -2.2e6, 3.3e6],
+    "direction": [0.84, 0.31, -0.45],
+    "up": [0.42, 0.15, 0.89],
+}
+
+
+def _page_with_model(viewer, path):
+    """The viewer saved at ``path``, with its stand-in model as window.model."""
+    viewer.save_html(path)
+    call = "render({ model, el: document"
+    page_text = path.read_text(encoding="utf-8")
+    assert page_text.count(call) == 1
+    path.write_text(
+        page_text.replace(call, "window.model = model; " + call), encoding="utf-8"
+    )
+
+
+def _unit(vector):
+    vector = np.asarray(vector, dtype=float)
+    return vector / np.linalg.norm(vector)
+
+
+def test_view_speed_and_playing(browser, viewer, tmp_path):
+    saved = viewer.view, viewer.speed, viewer.playing
+    try:
+        # A page opens with the view, speed and play state it's given
+        viewer.view, viewer.speed, viewer.playing = SIDE_VIEW, 12.5, False
+        _page_with_model(viewer, tmp_path / "given.html")
+        page, problems = _open(browser, tmp_path / "given.html")
+        element = _wait(page)
+        now = page.evaluate(CAMERA_NOW)
+        np.testing.assert_allclose(now["position"], SIDE_VIEW["position"], atol=1.0)
+        np.testing.assert_allclose(
+            now["direction"], _unit(SIDE_VIEW["direction"]), atol=1e-6
+        )
+        assert now["speed"] == 12.5
+        assert now["playing"] is False
+        assert element.get_attribute("data-speed") == "12.5"
+
+        # Moved in the browser, as with the mouse and the dial, it's reported
+        page.evaluate(
+            "() => { const v = document.querySelector('.tellurion-cesium')"
+            ".cesiumViewer; v.camera.rotateRight(0.3); v.camera.zoomIn(1.0e6);"
+            " v.clock.multiplier = 3; }"
+        )
+        page.wait_for_function("window.model.get('speed') === 3", timeout=10_000)
+        page.wait_for_timeout(1000)
+        moved = page.evaluate(CAMERA_NOW)
+        reported = page.evaluate("window.model.get('view')")
+        np.testing.assert_allclose(reported["position"], moved["position"], atol=0.01)
+        np.testing.assert_allclose(reported["up"], moved["up"], atol=1e-8)
+        assert np.linalg.norm(np.subtract(moved["position"], now["position"])) > 1e5
+        page.evaluate(
+            "() => { document.querySelector('.tellurion-cesium')"
+            ".cesiumViewer.clock.shouldAnimate = true; }"
+        )
+        page.wait_for_function("window.model.get('playing') === true", timeout=10_000)
+        assert problems == []
+        page.close()
+
+        # The reported view, read into Python, opens a page there again
+        viewer.view, viewer.speed, viewer.playing = reported, 3, False
+        _page_with_model(viewer, tmp_path / "again.html")
+        page, problems = _open(browser, tmp_path / "again.html")
+        _wait(page)
+        again = page.evaluate(CAMERA_NOW)
+        np.testing.assert_allclose(again["position"], moved["position"], atol=1.0)
+        np.testing.assert_allclose(again["direction"], moved["direction"], atol=1e-6)
+        assert again["speed"] == 3
+        assert problems == []
+        page.close()
+    finally:
+        viewer.view, viewer.speed, viewer.playing = saved

@@ -235,6 +235,56 @@ with a result propagated with ``mode="ephemeris"``, which keeps a
 trajectory to query between the samples. ``viewer.goto`` takes any time
 :func:`~tellurion.abstime` takes, within the span shown.
 
+Setting up a view to show again
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The browser also reports where the camera is, ``viewer.view``, the clock's
+speed, ``viewer.speed``, and whether it's running, ``viewer.playing``. To
+show a view again, as for a class or a talk, set it up by hand: turn and
+zoom the globe, move the clock to the moment, and set the speed on the
+dial. Then print the settings, in a cell of their own:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    print(repr(viewer.current_time.isot))
+    print(viewer.view)
+    print(viewer.speed)
+
+``view`` is a dictionary of three-number lists, the camera's
+``"position"`` in meters and the ``"direction"`` it looks along and its
+``"up"``, in the Earth-fixed frame. Printed, the settings outlive the
+kernel: paste them into the notebook, and pass them to
+:func:`~tellurion.viz.show` to start there:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    time = "2026-03-16T14:28:58.796"
+    view = {
+        "position": [-501879.079, -9926602.901, 2689097.229],
+        "direction": [0.295202762, 0.92562524, 0.236797898],
+        "up": [0.373244096, -0.339872967, 0.863235316],
+    }
+    demo = viz.show(result, camera="fixed", view=view, speed=20)
+    demo.goto(time)
+    demo
+
+Within one session, ``viz.show(result, view=viewer.view,
+speed=viewer.speed)`` works without printing. Give the new viewer a name
+of its own, such as ``demo``: code that uses ``viewer``, such as a
+tickbox's handler, goes on driving the first. The
+:doc:`tutorials/visualizing_orbits` tutorial has a view recorded this way.
+``playing=True`` starts the clock running. The settings can also be set on
+a viewer already shown: ``viewer.view = view``,
+``viewer.speed = 10``, ``viewer.playing = True``. In the inertial view,
+the camera keeps still among the stars, so it moves in the Earth-fixed
+frame as time passes: go to the same time as well as the same view.
+:meth:`~tellurion.viz.CesiumViewer.save_html` keeps all of them, so a page
+saved from the viewer opens as it was.
+
 The viewer loads CesiumJS from a CDN, so the browser needs network access,
 but no Cesium account: the globe's imagery is Natural Earth II, which
 ships with CesiumJS. Pass ``imagery="osm"`` for OpenStreetMap, or

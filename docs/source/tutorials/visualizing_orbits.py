@@ -223,6 +223,58 @@ assert seen["elev"] > college_park.minimum_elevation
 # Five minutes after rising, the satellite is well above the station's
 # minimum elevation.
 #
+# ## A view to show again
+#
+# For a class or a talk, set a view up once and start from it every time.
+# Turn and zoom the globe by hand, drag the clock to the moment, and set
+# the speed on the dial. The viewer reports where its camera is,
+# `viewer.view`, and the clock's speed, `viewer.speed`, as it reports the
+# time. Print them, in a cell of their own:
+#
+# ```python
+# print(repr(viewer.current_time.isot))
+# print(viewer.view)
+# print(viewer.speed)
+# ```
+#
+# Printed, they outlive the kernel: paste them into the notebook. Here is
+# a view recorded that way, from the south-west of College Park, with the
+# satellite and its line of sight, at 20 times real time. Pass it to
+# `viz.show`, as `view=` and `speed=`, and go to the same time:
+
+# %%
+time = "2026-03-16T14:28:58.796"
+view = {
+    "position": [-501879.079, -9926602.901, 2689097.229],
+    "direction": [0.295202762, 0.92562524, 0.236797898],
+    "up": [0.373244096, -0.339872967, 0.863235316],
+}
+speed = 20
+
+demo = viz.show(
+    passes,
+    name="Sentinel-3A",
+    stations=[college_park],
+    frame="fixed",
+    ground_track=True,
+    trail_time=15 * u.min,
+    lead_time=15 * u.min,
+    camera="fixed",
+    view=view,
+    speed=speed,
+)
+demo.goto(time)
+demo
+
+# %% [markdown]
+# The view is the camera's position, in meters, and the direction it looks
+# along and its up, in the Earth-fixed frame. In the inertial view the
+# camera keeps still among the stars, so it moves in that frame as time
+# passes: go to the same time as well. `playing=True` would start the clock
+# running. A new name, `demo`, keeps the first globe as it was;
+# `viewer.view = view` and `viewer.speed = speed` would move the first
+# globe instead. A page saved with `demo.save_html` opens just like this.
+#
 # ## Saving the globe
 #
 # `viewer.save_html` writes the view as one web page that works without
@@ -267,7 +319,9 @@ assert [packet.id for packet in saved.packets] == [
 # - Use `frame="fixed"` and `camera="fixed"` for anything tied to the
 #   ground: ground tracks, stations and passes.
 # - `viewer.goto`, `viewer.track` and `viewer.current_time` drive the view
-#   from Python and read it back.
+#   from Python and read it back; `viewer.view` and `viewer.speed` read the
+#   camera and the clock's speed, to pass to `viz.show` as `view=` and
+#   `speed=` and start there again.
 # - The globe needs network access to load CesiumJS, but no Cesium
 #   account.
 #
