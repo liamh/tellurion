@@ -35,8 +35,18 @@ pytest                       # everything, including the tutorials
 pytest -m "not slow"         # a quick check, under 2 minutes: no tests over about 5 s
 pytest -m "not tutorials"    # without the slow tutorial runs
 pytest tests/test_user_guide.py   # only the user guide's examples
+pytest -m browser            # the Cesium viewer in headless Firefox (see below)
 cd docs && python -m sphinx -M html source build -E   # the documentation
 ```
+
+The browser tests (`tests/test_viz_browser.py`) open pages saved from
+the Cesium viewer in headless Firefox and check that the globe loads with
+no errors, shows every object, and moves the satellite as the clock runs.
+They're skipped unless run with `-m browser`, need network access to
+download CesiumJS, and need Playwright's Firefox once:
+`python -m playwright install firefox` (about 330 MB). Run them after
+changing `tellurion/viz/static/`, which no other test exercises in a
+browser.
 
 Ruff checks only `tellurion/` and `tests/`, as the `lint` workflow does.
 Don't run `ruff format` on the tutorials: it rewrites their Colab

@@ -126,6 +126,14 @@ def pytest_configure(config):
 
 
 def pytest_collection_modifyitems(config, items):
+    # Browser tests download CesiumJS and run a browser: only when asked for,
+    # with -m browser
+    if "browser" not in (config.option.markexpr or ""):
+        skip_browser = pytest.mark.skip(reason="a browser test: run with -m browser")
+        for item in items:
+            if "browser" in item.keywords:
+                item.add_marker(skip_browser)
+
     repo_root = Path(__file__).resolve().parents[1]
     data_path = _find_orekit_data(repo_root)
     if data_path is not None:
