@@ -11,6 +11,10 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-28
+
+Tests: 1591 in all, of which 1546 are quick, 36 slow and 9 browser tests.
+
 ### Added
 
 - `tellurion.viz.show` shows orbits on a CesiumJS globe in Jupyter, in a
@@ -968,7 +972,8 @@ that heading to the version and date and start a new empty
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/liamh/tellurion/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/liamh/tellurion/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/liamh/tellurion/compare/v0.1.1...v0.1.2
