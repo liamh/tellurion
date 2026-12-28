@@ -101,6 +101,7 @@ dev = [
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells
     "munch",  # demos/obsdemo.py
+    "playwright>=1.40",  # tests/test_viz_browser.py, with -m browser
     "ruff==0.16.0",
     "pre-commit",
 ]
@@ -131,6 +132,7 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-p no:faulthandler -v --tb=short"
 markers = [
+    "browser: open saved viewer pages in headless Firefox with Playwright; skipped unless run with -m browser",
     "hdf5: tests requiring astropy-hdf5io (deselect with '-m not hdf5')",
     "propagation_fast: short propagation refactor and regression tests",
     "slow: tests over about 5 s, the tutorial runs included; a quick check is -m 'not slow'",
