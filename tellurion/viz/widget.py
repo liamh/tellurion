@@ -19,6 +19,9 @@ from .czml import Packets, _is_source, _slug, czml, czml_document
 # The CesiumJS release the viewer loads from jsDelivr
 CESIUM_VERSION = "1.148.1"
 
+# The style keywords of show() that also apply to stations shown alone
+STATION_STYLE = ("elevation_mask", "mask_height")
+
 # The height of the static view, in pixels, of a viewer that fills the
 # window (height 0)
 STATIC_HEIGHT = 500
@@ -439,7 +442,7 @@ def show(
         The viewer, to display, add to, or clear.
     """
     packets = [
-        czml(item)
+        czml(item, **{k: v for k, v in style.items() if k in STATION_STYLE})
         if isinstance(item, Station)
         else czml(item, **style)
         if _is_source(item)

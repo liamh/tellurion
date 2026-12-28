@@ -941,3 +941,58 @@ def test_czml_of_an_ephemeris_mode_result():
     assert len(samples) > 3 * u.hour / period * 120
     assert samples[-1, 0] == pytest.approx(3 * 3600, abs=1e-6)
     assert any(seen for _, _, seen in _spans(line.polyline.show))
+
+
+# --- Elevation masks -----------------------------------------------------------
+
+
+def test_elevation_mask():
+    station, mask = viz.czml(KOKEE, elevation_mask=True)
+    assert mask.id == "kokee-park-elevation-mask"
+    assert mask.position.referenceFrame == czml3.enums.ReferenceFrames.FIXED
+    cylinder = mask.cylinder
+    height = cylinder.length
+    assert height == pytest.approx(1000e3)
+    assert cylinder.bottomRadius == 0
+    assert cylinder.topRadius == pytest.approx(height / np.tan(np.radians(10)))
+    assert cylinder.material.solidColor.color.rgba.values[3] < 255
+
+    # CesiumJS stands the cylinder on the ellipsoid's normal through its
+    # center: the apex is at the station, and a point on the rim is at the
+    # station's minimum elevation, as Orekit observes it
+    xyz = np.array(station.position.cartesian.values)
+    center = np.array(mask.position.cartesian.values)
+    up = (center - xyz) / np.linalg.norm(center - xyz)
+    assert np.linalg.norm(center - xyz) == pytest.approx(height / 2, abs=1e-6)
+    geodetic = tell.earth_fixed_to_geodetic(center * u.m, earth_model="wgs84")
+    latitude = geodetic["latitude"].to_value(u.rad)
+    longitude = geodetic["longitude"].to_value(u.rad)
+    normal = [
+        np.cos(latitude) * np.cos(longitude),
+        np.cos(latitude) * np.sin(longitude),
+        np.sin(latitude),
+    ]
+    np.testing.assert_allclose(up, normal, rtol=0, atol=1e-12)
+    east = np.cross([0, 0, 1], up)
+    rim = center + up * height / 2 + east / np.linalg.norm(east) * cylinder.topRadius
+    time = tell.abstime("2026-01-01")
+    seen = tell.state_to_observation(
+        tell.PositionT(time=time, cartesian=rim * u.m, frame=ITRF), KOKEE
+    ).obs
+    assert seen["elev"].to_value(u.deg) == pytest.approx(10, abs=1e-6)
+
+    (_, tall) = viz.czml(KOKEE, elevation_mask=True, mask_height=2000 * u.km)
+    assert tall.cylinder.length == pytest.approx(2000e3)
+    with pytest.raises(ValueError, match="positive"):
+        viz.czml(KOKEE, elevation_mask=True, mask_height=0 * u.km)
+    flat = tell.Station(KOKEE.location, "Flat", minimum_elevation=0 * u.deg)
+    with pytest.raises(ValueError, match="above the horizon"):
+        viz.czml(flat, elevation_mask=True)
+
+
+def test_elevation_masks_in_show(event_result):
+    viewer = viz.show(event_result, stations=[KOKEE], elevation_mask=True)
+    assert "kokee-park-elevation-mask" in _ids(viewer)
+    alone = viz.show(event_result, KOKEE, elevation_mask=True)
+    assert _ids(alone)[-2:] == ["kokee-park", "kokee-park-elevation-mask"]
+    assert "kokee-park-elevation-mask" not in _ids(viz.show(event_result, KOKEE))

@@ -48,7 +48,9 @@ that heading to the version and date and start a new empty
   events' times, with `eclipse_colors=` or `eclipse=False`; `stations=`
   shows ground stations, with a line of sight to the satellite shown
   between each visibility event's rise and set; and a `Station` alone is
-  shown as a point and label, where Orekit puts it.
+  shown as a point and label, where Orekit puts it. `elevation_mask=True`
+  adds each station's elevation mask, a translucent cone opening down to
+  its minimum elevation, `mask_height=` tall (1000 km by default).
 - `tellurion.viz` writes trajectories as CZML for CesiumJS, with czml3, in a
   new `viz` extra (#25). `viz.czml` turns what `propagate` returns into
   packets in Earth's GCRF (CZML's inertial frame), transformed with Orekit:
