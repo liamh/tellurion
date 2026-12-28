@@ -159,6 +159,14 @@ Applications
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/pair_separation.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/pair_separation.ipynb>`__
 
+:doc:`tutorials/station_geometry`
+   How a station's azimuth, elevation and range locate a satellite: each a
+   surface drawn on the globe, a half-plane, a cone and a sphere, meeting
+   in a line and a point checked against the satellite, and how an angle's
+   error grows with range.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/station_geometry.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/station_geometry.ipynb>`__
+
 .. toctree::
    :maxdepth: 1
    :hidden:
@@ -224,3 +232,4 @@ Applications
    :caption: Applications
 
    tutorials/pair_separation
+   tutorials/station_geometry

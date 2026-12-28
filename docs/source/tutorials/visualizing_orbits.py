@@ -275,6 +275,8 @@ assert [packet.id for packet in saved.packets] == [
 #
 # - {doc}`Earth-fixed output and ground tracks <ground_tracks>`: ground
 #   tracks plotted on a map.
+# - {doc}`Locating a satellite from one station <station_geometry>`: a
+#   station's azimuth, elevation and range drawn as surfaces on the globe.
 #
 # The [Orbits in Cesium](https://tellurion.readthedocs.io/en/production/viz.html)
 # user guide covers the viewer and CZML in more detail, and the

@@ -17,7 +17,8 @@ extra:
    python -m pip install "tellurion[viz]"
 
 The :doc:`tutorials/visualizing_orbits` tutorial works through eclipses,
-orbits drifting apart and a pass over a ground station on the globe.
+orbits drifting apart and a pass over a ground station on the globe, and
+:doc:`tutorials/station_geometry` draws shapes of its own on it.
 ``import tellurion`` doesn't import :mod:`tellurion.viz`, czml3 or anywidget.
 For a 3D look that needs neither a kernel nor network access once drawn,
 :func:`~tellurion.plot.plot_orbit3d` draws with Plotly instead (see
