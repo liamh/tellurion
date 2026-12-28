@@ -6,6 +6,7 @@
 - [ ] Update `version` in `pyproject.toml` (e.g., `0.1.0` → `0.2.0`)
 - [ ] Refresh the bundled Orekit data: run `scripts/update_orekit_data.sh` and commit `tellurion/ork/_orekit_data` (see its `README.md`). The Earth orientation predictions in the snapshot last about a year.
 - [ ] Update `CHANGELOG.md` or release notes with new features, fixes, and breaking changes
+- [ ] Add the total number of tests to the release's `CHANGELOG.md` section, counted on the release commit: `python -m pytest --collect-only -q` gives the total, and `-m "not slow"`, `-m "slow and not browser"` and `-m browser` the quick, slow and browser tests
 - [ ] Commit these changes to `develop` with message: `"Bump version to X.Y.Z"`
 - [ ] Create a pull request from `develop` to `production` for review
 
