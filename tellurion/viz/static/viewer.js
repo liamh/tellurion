@@ -315,20 +315,56 @@ async function render({ model, el }) {
   // Not while CZML loads: the clock passes through the CZML's start
   // before the time to keep, or Python's, is set, and reporting that
   // would overwrite Python's time with it
+  // The camera's view, the clock's speed and whether it runs are reported
+  // with it, when they change, and set from Python the same way
   let reported = "";
+  let reportedView = "";
+  let reportedSpeed;
+  let reportedPlaying;
   let lastReport = 0;
   let pending;
   let loads = 0;
+  // The camera's view in the Earth-fixed frame, to the millimeter and to
+  // a nanoradian or so, so that a camera at rest isn't reported again
+  const round = (vector, digits) => [vector.x, vector.y, vector.z].map((x) => +x.toFixed(digits));
+  const viewNow = () => ({
+    position: round(camera.positionWC, 3),
+    direction: round(camera.directionWC, 9),
+    up: round(camera.upWC, 9),
+  });
   function report() {
     pending = undefined;
     if (loads) return;
-    const iso = Cesium.JulianDate.toIso8601(viewer.clock.currentTime, 3);
     lastReport = Date.now();
-    if (iso === reported) return;
-    reported = iso;
-    status("time", iso);
-    model.set("time", iso);
-    model.save_changes();
+    const clock = viewer.clock;
+    let changed = false;
+    const iso = Cesium.JulianDate.toIso8601(clock.currentTime, 3);
+    if (iso !== reported) {
+      reported = iso;
+      status("time", iso);
+      model.set("time", iso);
+      changed = true;
+    }
+    const view = viewNow();
+    const key = JSON.stringify(view);
+    if (key !== reportedView) {
+      reportedView = key;
+      model.set("view", view);
+      changed = true;
+    }
+    if (clock.multiplier !== reportedSpeed) {
+      reportedSpeed = clock.multiplier;
+      status("speed", reportedSpeed);
+      model.set("speed", reportedSpeed);
+      changed = true;
+    }
+    if (clock.shouldAnimate !== reportedPlaying) {
+      reportedPlaying = clock.shouldAnimate;
+      status("playing", reportedPlaying);
+      model.set("playing", reportedPlaying);
+      changed = true;
+    }
+    if (changed) model.save_changes();
   }
   viewer.clock.onTick.addEventListener(() => {
     if (pending) return;
@@ -342,6 +378,50 @@ async function render({ model, el }) {
     reported = Cesium.JulianDate.toIso8601(time, 3);
     viewer.clock.currentTime = time;
     status("time", reported);
+  }
+  // Python's view, if it has one; whether it set it
+  function setView() {
+    const view = model.get("view");
+    if (!view || !view.position) return false;
+    const key = JSON.stringify(view);
+    if (key === reportedView) return true;
+    reportedView = key;
+    const direction = Cesium.Cartesian3.normalize(
+      Cesium.Cartesian3.fromArray(view.direction),
+      new Cesium.Cartesian3(),
+    );
+    // Up square to the direction, as CesiumJS's camera needs
+    const right = Cesium.Cartesian3.cross(
+      direction,
+      Cesium.Cartesian3.fromArray(view.up),
+      new Cesium.Cartesian3(),
+    );
+    const up = Cesium.Cartesian3.normalize(
+      Cesium.Cartesian3.cross(right, direction, right),
+      new Cesium.Cartesian3(),
+    );
+    // Set as they are: setView goes by heading, pitch and roll, and comes
+    // back a tenth of a degree off
+    camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    camera.position = Cesium.Cartesian3.fromArray(view.position);
+    camera.direction = direction;
+    camera.up = up;
+    camera.right = Cesium.Cartesian3.cross(direction, up, new Cesium.Cartesian3());
+    return true;
+  }
+  function setSpeed() {
+    const speed = model.get("speed");
+    if (speed === null || speed === undefined || speed === reportedSpeed) return;
+    reportedSpeed = speed;
+    viewer.clock.multiplier = speed;
+    status("speed", speed);
+  }
+  function setPlaying() {
+    const playing = Boolean(model.get("playing"));
+    if (playing === reportedPlaying) return;
+    reportedPlaying = playing;
+    viewer.clock.shouldAnimate = playing;
+    status("playing", playing);
   }
 
   let generation = 0;
@@ -400,9 +480,17 @@ async function render({ model, el }) {
         camera.setView(view);
       } else {
         setTime();
+        // Python's speed, or the CZML's, and its play state
+        reportedSpeed = undefined;
+        reportedPlaying = undefined;
+        setSpeed();
+        setPlaying();
         if (source) {
-          camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-          overview(Cesium, viewer, czml, source);
+          reportedView = "";
+          if (!setView()) {
+            camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+            overview(Cesium, viewer, czml, source);
+          }
           framed = true;
         }
       }
@@ -427,6 +515,9 @@ async function render({ model, el }) {
     "change:camera": setCamera,
     "change:tracked": setTracked,
     "change:time": setTime,
+    "change:view": setView,
+    "change:speed": setSpeed,
+    "change:playing": setPlaying,
   };
   for (const [event, listener] of Object.entries(listeners)) model.on(event, listener);
   return () => {

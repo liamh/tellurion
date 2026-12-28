@@ -38,6 +38,11 @@ that heading to the version and date and start a new empty
   station's azimuth, elevation and range as a half-plane, a cone and a
   hemisphere on the Cesium globe, following the satellite through its passes,
   with tickboxes, and checks where they meet against the satellite (#25).
+- The Cesium viewer shares its camera's view, its clock's speed and
+  whether the clock runs with Python, as `view`, `speed` and `playing`,
+  each way: read them from a view set up by hand and pass them to
+  `viz.show(view=, speed=, playing=)` to start there again; `save_html`
+  keeps them (#25).
 - Browser tests for the Cesium viewer, `pytest -m browser`, open saved
   pages in headless Firefox with Playwright, now in the `dev` extra (#25).
 - The Cesium viewer's inertial camera keeps still among the stars without

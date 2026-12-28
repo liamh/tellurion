@@ -525,6 +525,42 @@ def test_viewer_camera(leo_states):
         viewer.camera = "orbit"
 
 
+VIEW = {
+    "position": [-9.5e6, -4.2e6, 3.6e6],
+    "direction": [0.88, 0.39, -0.27],
+    "up": [0.25, 0.11, 0.96],
+}
+
+
+def test_viewer_view_speed_playing(leo_states):
+    viewer = viz.CesiumViewer(leo_states)
+    # Until the browser reports: the overview, the document's speed, paused
+    assert viewer.view == {}
+    assert viewer.speed is None
+    assert viewer.playing is False
+    started = viz.show(leo_states, view=VIEW, speed=12.5, playing=True)
+    assert started.view == VIEW
+    assert started.speed == 12.5
+    assert started.playing is True
+    # Arrays do, and are kept as lists of floats, as they're sent
+    viewer.view = {key: np.array(value) for key, value in VIEW.items()}
+    assert viewer.view == VIEW
+    assert all(type(x) is float for x in viewer.view["up"])
+    viewer.view = {}
+    assert viewer.view == {}
+    viewer.speed = -60
+    assert viewer.speed == -60
+    with pytest.raises(Exception, match="view must have position, direction, up"):
+        viewer.view = {"position": VIEW["position"]}
+    with pytest.raises(Exception, match="'up' must be three finite numbers"):
+        viewer.view = {**VIEW, "up": [0, 1]}
+    with pytest.raises(Exception, match="'direction' can't be zero"):
+        viewer.view = {**VIEW, "direction": [0, 0, 0]}
+    for speed in (0, float("nan")):
+        with pytest.raises(Exception, match="speed must be a finite number"):
+            viewer.speed = speed
+
+
 def test_viewer_track(leo_states):
     viewer = viz.show(leo_states, leo_states[::2])
     viewer.track("orbit-2")
@@ -584,6 +620,9 @@ def test_save_html(leo_states, tmp_path):
     viewer.goto(leo_states.time[30])
     viewer.camera = "fixed"
     viewer.track("leo1")
+    viewer.view = VIEW
+    viewer.speed = 30.0
+    viewer.playing = True
     path = tmp_path / "leo1.html"
     viewer.save_html(path)
     page = path.read_text()
@@ -599,6 +638,9 @@ def test_save_html(leo_states, tmp_path):
     assert state["time"] == viewer.time
     assert state["camera"] == "fixed"
     assert state["tracked"] == "leo1"
+    assert state["view"] == VIEW
+    assert state["speed"] == 30.0
+    assert state["playing"] is True
     assert state["height"] == 0
     assert state["imagery"] == "offline"
     viewer.save_html(tmp_path / "titled.html", title="A <b>title</b>")

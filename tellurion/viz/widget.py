@@ -8,6 +8,7 @@ import warnings
 
 import anywidget
 import czml3
+import numpy as np
 import traitlets
 from astropy.time import Time
 
@@ -29,6 +30,8 @@ STATIC_HEIGHT = 500
 IMAGERY = ("offline", "osm", "ion")
 
 CAMERAS = ("inertial", "fixed")
+# A camera view's parts, each three numbers in the Earth-fixed frame
+VIEW_KEYS = ("position", "direction", "up")
 
 _STATIC = pathlib.Path(__file__).parent / "static"
 
@@ -62,6 +65,14 @@ class CesiumViewer(anywidget.AnyWidget):
         A Cesium ion access token, for ``imagery="ion"``.
     title : str, optional
         The document's name.
+    view : dict, optional
+        Where the camera starts, as `view` reads it; by default it starts
+        on the whole Earth and every orbit.
+    speed : float, optional
+        How many times faster than real time the clock runs, as `speed`
+        reads it; by default, the document's own speed.
+    playing : bool, default False
+        Whether the clock starts running.
 
     Attributes
     ----------
@@ -72,6 +83,22 @@ class CesiumViewer(anywidget.AnyWidget):
         or by double-clicking an object in the view.
     current_time : `~astropy.time.Time`
         The view's time; see `goto`.
+    view : dict
+        Where the camera is: ``"position"``, in meters, and the unit
+        vectors ``"direction"`` it looks along and ``"up"``, each three
+        numbers in the Earth-fixed frame, or ``{}`` before the browser
+        reports. Read it once the view is as wanted, and set it, or pass it
+        as ``view=``, to go back there; in the inertial view, the camera
+        moves in the Earth-fixed frame as time passes, so set the time,
+        with `goto`, as it was too.
+    speed : float or None
+        How many times faster than real time the clock runs, negative to
+        run backward; None until the browser reports. Set it to change it.
+    playing : bool
+        Whether the clock is running; set it to start or stop it.
+
+    The browser reports the camera, speed and play state as they change,
+    and `save_html` keeps them, so a saved page opens as the view is.
 
     Notes
     -----
@@ -93,6 +120,10 @@ class CesiumViewer(anywidget.AnyWidget):
     # goto, and reported by the browser, about four times a second as the
     # clock runs
     time = traitlets.Unicode("").tag(sync=True)
+    # Set from Python and reported by the browser, as the time is
+    view = traitlets.Dict().tag(sync=True)
+    speed = traitlets.Float(None, allow_none=True).tag(sync=True)
+    playing = traitlets.Bool(False).tag(sync=True)
 
     def __init__(
         self,
@@ -102,6 +133,9 @@ class CesiumViewer(anywidget.AnyWidget):
         camera="inertial",
         ion_token=None,
         title=None,
+        view=None,
+        speed=None,
+        playing=False,
     ):
         if imagery not in IMAGERY:
             raise ValueError(
@@ -118,7 +152,14 @@ class CesiumViewer(anywidget.AnyWidget):
         self._ion_token = token
         self._title = title
         self._items = []
-        super().__init__(imagery=imagery, height=height, camera=camera)
+        super().__init__(
+            imagery=imagery,
+            height=height,
+            camera=camera,
+            view=view or {},
+            speed=speed,
+            playing=playing,
+        )
         self.on_msg(self._on_message)
         self.add(*items)
 
@@ -129,6 +170,35 @@ class CesiumViewer(anywidget.AnyWidget):
                 f"camera must be one of {', '.join(CAMERAS)}, not {proposal['value']!r}"
             )
         return proposal["value"]
+
+    @traitlets.validate("view")
+    def _check_view(self, proposal):
+        view = proposal["value"]
+        if not view:
+            return {}
+        if set(view) != set(VIEW_KEYS):
+            given = ", ".join(map(str, view))
+            raise traitlets.TraitError(
+                f"view must have {', '.join(VIEW_KEYS)}, not {given}"
+            )
+        checked = {}
+        for key in VIEW_KEYS:
+            value = np.asarray(view[key], dtype=float)
+            if value.shape != (3,) or not np.all(np.isfinite(value)):
+                raise traitlets.TraitError(f"view {key!r} must be three finite numbers")
+            if key != "position" and not np.any(value):
+                raise traitlets.TraitError(f"view {key!r} can't be zero")
+            checked[key] = value.tolist()
+        return checked
+
+    @traitlets.validate("speed")
+    def _check_speed(self, proposal):
+        speed = proposal["value"]
+        if speed is not None and (not np.isfinite(speed) or speed == 0):
+            raise traitlets.TraitError(
+                f"speed must be a finite number other than 0, not {speed!r}"
+            )
+        return speed
 
     @traitlets.observe("czml")
     def _czml_changed(self, change):
@@ -217,6 +287,9 @@ class CesiumViewer(anywidget.AnyWidget):
             "camera": self.camera,
             "tracked": self.tracked,
             "time": self.time,
+            "view": self.view,
+            "speed": self.speed,
+            "playing": self.playing,
         }
         if title is None:
             title = self._title or self.czml[0].get("name") or "Orbits"
@@ -422,6 +495,9 @@ def show(
     camera="inertial",
     ion_token=None,
     title=None,
+    view=None,
+    speed=None,
+    playing=False,
     **style,
 ):
     """Show trajectories on a CesiumJS globe in Jupyter.
@@ -432,9 +508,9 @@ def show(
     `czml3.Document`, are shown as they are. When several such items have
     no ``name=``, each keeps its own default (the propagator, the object's
     name, or ``orbit``), numbered where two would be the same: ``numerical
-    1``, ``numerical 2``. ``imagery=``, ``height=``, ``camera=`` and
-    ``ion_token=`` go to the `CesiumViewer`, and ``title=`` names the
-    document.
+    1``, ``numerical 2``. ``imagery=``, ``height=``, ``camera=``,
+    ``ion_token=``, ``view=``, ``speed=`` and ``playing=`` go to the
+    `CesiumViewer`, and ``title=`` names the document.
 
     Returns
     -------
@@ -458,4 +534,7 @@ def show(
         camera=camera,
         ion_token=ion_token,
         title=title,
+        view=view,
+        speed=speed,
+        playing=playing,
     )
