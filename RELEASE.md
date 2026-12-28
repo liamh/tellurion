@@ -24,6 +24,8 @@
 
 - [ ] Fast-forward `develop` to the release tag, so the tag is in its history: `git checkout develop && git merge --ff-only vX.Y.Z && git push origin develop`. This adds no commit, since the merge commit has the same files as `develop`. If `develop` has moved on, merge `production` into `develop` instead
 - [ ] Verify PyPI installation works: `pip install --upgrade tellurion`
+- [ ] Check the `ipynb-sync` workflow ("Convert and Sync Colab Notebooks"), which the merge to `production` starts: it builds and executes the tutorials and publishes them to `colab-notebooks`. It reads its link targets from the `production` docs, and usually runs before Read the Docs has rebuilt them, so links to anything new in the release come out as plain text: its log lists them under "Not found in objects.inv". Once the `production` docs show the new pages, re-run it: `gh workflow run ipynb-sync.yaml --ref production`. The names that stay plain text after that are expected ones, such as Astropy's
+- [ ] Open a published tutorial in Colab, one changed in the release, from `https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/<name>.ipynb`; its setup cell installs the new version from PyPI. Run all, after Runtime → Disconnect and delete runtime, and check its output and links
 - [ ] Create a GitHub Release from the tag on GitHub (optional but recommended for visibility)
 - [ ] Announce the release if applicable
 
