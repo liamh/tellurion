@@ -746,3 +746,148 @@ def test_show_numbers_ground_tracks_with_their_orbits(leo_states):
         "orbit-2-ground-track",
     ]
     assert viewer.czml[2]["name"] == "orbit 1 ground track"
+
+
+# --- Eclipses, stations and lines of sight (I6) -----------------------------------
+
+KOKEE = tell.Station(tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m), "Kokee Park")
+COLLEGE_PARK = tell.Station(
+    tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "College Park"
+)
+
+
+@pytest.fixture(scope="module")
+def event_result():
+    """Three revolutions of leo2, with eclipse and visibility events."""
+    initial = tell.pvt(tell.sample_orbit("leo2"))
+    return tell.propagate(
+        initial,
+        np.arange(0, 290) * u.min,
+        events={"eclipse": [True, True], "visibility": [KOKEE, COLLEGE_PARK]},
+        output="pvt",
+    )
+
+
+def _spans(collection):
+    """(start, end, value) of an interval collection, from its CZML."""
+    spans = []
+    for interval in json.loads(json.dumps(collection.to_dict())):
+        start, end = interval.pop("interval").split("/")
+        spans.append((start, end, next(iter(interval.values()))))
+    return spans
+
+
+def test_eclipse_colors(event_result):
+    from tellurion.viz.czml import ECLIPSE_COLORS, _iso, _rgba
+
+    (packet,) = viz.czml(event_result, name="leo2")
+    spans = _spans(packet.point.color)
+    transitions = event_result.events["sun transition"]
+    kinds = transitions.aux["eclipse"]
+    # The boundaries are the event times, exactly, between the availability's
+    start, end = str(packet.availability.start), str(packet.availability.end)
+    assert [a for a, _, _ in spans] == [start, *[_iso(t) for t in transitions.time]]
+    assert [b for _, b, _ in spans] == [*[_iso(t) for t in transitions.time], end]
+    names = {"s": "sunlit", "p": "penumbra", "u": "umbra"}
+    expected = [names[kinds[0][0]], *[names[k[1]] for k in kinds]]
+    assert [c for _, _, c in spans] == [_rgba(ECLIPSE_COLORS[n]) for n in expected]
+    # The label and path keep the orbit's color
+    assert packet.label.fillColor.rgba.values == _rgba(
+        viz.czml.__globals__["DEFAULT_COLOR"]
+    )
+
+    (mine,) = viz.czml(event_result, eclipse_colors={"umbra": "#000000"})
+    assert [0, 0, 0, 255] in [c for _, _, c in _spans(mine.point.color)]
+    (plain,) = viz.czml(event_result, eclipse=False)
+    assert plain.point.color.rgba.values == _rgba(viz.czml.__globals__["DEFAULT_COLOR"])
+    with pytest.raises(ValueError, match="eclipse_colors takes"):
+        viz.czml(event_result, eclipse_colors={"night": "#000000"})
+
+
+def test_no_events_one_color_and_no_lines(leo_states):
+    result = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo1")),
+        np.arange(0, 30) * u.min,
+        propagator="keplerian",
+        output="pvt",
+    )
+    packets = viz.czml(result, stations=[KOKEE])
+    assert [p.id for p in packets] == ["keplerian", "kokee-park"]
+    assert packets[0].point.color.rgba is not None
+    with pytest.raises(ValueError, match="eclipse events"):
+        viz.czml(result, eclipse=True)
+    with pytest.raises(ValueError, match="eclipse events"):
+        viz.czml(leo_states, eclipse=True)
+
+
+def test_station_position():
+    (packet,) = viz.czml(KOKEE)
+    assert packet.id == "kokee-park"
+    assert packet.label.text == "Kokee Park"
+    assert packet.position.referenceFrame == czml3.enums.ReferenceFrames.FIXED
+    xyz = np.array(packet.position.cartesian.values)
+    # Where Orekit puts the station for visibility, to 1 mm
+    time = tell.abstime("2026-01-01T09:30:00")
+    site = tell.transform_pvt(tell.site_state(KOKEE, time), ITRF)
+    np.testing.assert_allclose(
+        xyz, site.position_vector.to_value(u.m), rtol=0, atol=1e-3
+    )
+    # and back to the station's latitude and longitude
+    geodetic = tell.earth_fixed_to_geodetic(xyz * u.m)
+    assert geodetic["latitude"].to_value(u.deg) == pytest.approx(22.13, abs=1e-9)
+    assert geodetic["longitude"].to_value(u.deg) == pytest.approx(-159.67, abs=1e-9)
+    (styled,) = viz.czml(KOKEE, name="Kokee", color="#00ff00")
+    assert styled.id == "kokee"
+    assert styled.point.color.rgba.values == [0, 255, 0, 255]
+
+
+def test_lines_of_sight(event_result):
+    from tellurion.viz.czml import _iso
+
+    packets = viz.czml(event_result, name="leo2", stations=[KOKEE, COLLEGE_PARK])
+    assert [p.id for p in packets] == [
+        "leo2",
+        "kokee-park",
+        "leo2-kokee-park-line-of-sight",
+        "college-park",
+    ]
+    line = packets[2]
+    assert line.polyline.positions.references.values == [
+        "kokee-park#position",
+        "leo2#position",
+    ]
+    spans = _spans(line.polyline.show)
+    transitions = event_result.events["visibility"]["Kokee Park"]
+    kinds = transitions.aux["Kokee Park visibility"]
+    # Shown exactly between each rise and set
+    shown = [(a, b) for a, b, seen in spans if seen]
+    rises = [_iso(t) for t, k in zip(transitions.time, kinds, strict=True) if k == "ny"]
+    sets = [_iso(t) for t, k in zip(transitions.time, kinds, strict=True) if k == "yn"]
+    assert shown == list(zip(rises, sets, strict=True))
+    assert spans[0][0] == str(packets[0].availability.start)
+    assert spans[-1][1] == str(packets[0].availability.end)
+    document = viz.czml_document(packets)
+    czml3.Document.model_validate_json(document.dumps())
+
+
+def test_show_with_stations(event_result):
+    viewer = viz.show(
+        event_result, event_result, KOKEE, stations=[KOKEE], color="#00ff00"
+    )
+    # One station packet, in its own color; each orbit's line refers to it
+    assert _ids(viewer) == [
+        "document",
+        "numerical-1",
+        "kokee-park",
+        "numerical-1-kokee-park-line-of-sight",
+        "numerical-2",
+        "numerical-2-kokee-park-line-of-sight",
+    ]
+    station = viewer.czml[2]
+    assert station["point"]["color"]["rgba"] == [228, 26, 28, 255]
+    line = viewer.czml[5]
+    assert line["polyline"]["positions"]["references"] == [
+        "kokee-park#position",
+        "numerical-2#position",
+    ]
+    assert line["name"] == "Kokee Park to numerical 2"

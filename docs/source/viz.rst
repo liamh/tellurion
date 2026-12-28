@@ -109,6 +109,7 @@ What you can show
   named after the object.
 - a series of states, :class:`~tellurion.PositionVelocityT`, or an
   ephemeris table.
+- a :class:`~tellurion.Station`: a point and a label at the station.
 
 Unnamed orbits keep those names, numbered where two would be the same, so
 that each has its own id. A multibody result, in the solar system
@@ -147,6 +148,35 @@ looks from the turning Earth: a curve that winds around it, best seen with
 .. code-block:: python
 
     viz.show(result, name="leo2", frame="fixed", camera="fixed")
+
+Eclipses, stations and lines of sight
+-------------------------------------
+
+A result propagated with eclipse and visibility events (see
+:ref:`ground-station-visibility`) shows them:
+
+.. not run: the viewer needs a live Jupyter kernel and a browser
+
+.. code-block:: python
+
+    kokee = tell.Station(tell.lla(22.13*u.deg, -159.67*u.deg, 1170*u.m),
+                         "Kokee Park")
+    college_park = tell.Station(tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m),
+                                "College Park")
+    events = {"eclipse": [True, True], "visibility": [kokee, college_park]}
+    passes = tell.propagate(initial, np.arange(0, 290)*u.min, events=events,
+                            output="pvt")
+    viz.show(passes, name="leo2", stations=[kokee, college_park])
+
+The satellite's point is yellow in sunlight, orange in the Earth's
+penumbra and grey in its umbra, changing at the eclipse events' times;
+``eclipse_colors=`` changes the colors, and ``eclipse=False`` keeps the
+orbit's own. ``stations=`` shows the stations, each where Orekit puts it
+for visibility, and, for each station with visibility events, a line from
+the station to the satellite while the station can see it, from the
+events' rise and set times. Here Kokee Park, in Hawaii, sees three passes,
+and College Park none, so it has no line. A station alone, such as
+``viz.show(passes, kokee)``, is shown without lines.
 
 Driving the view from Python
 ----------------------------

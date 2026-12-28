@@ -12,6 +12,7 @@ import traitlets
 from astropy.time import Time
 
 import tellurion as tell
+from tellurion.core.geog import Station
 
 from .czml import Packets, _is_source, _slug, czml, czml_document
 
@@ -319,9 +320,14 @@ def _millisecond(time):
 def _number_repeats(packets, items):
     """Number default names that repeat, so each orbit has its own id.
 
-    An orbit's other packets, such as its ground track, are renamed with it.
+    An orbit's own packets, such as its ground track and lines of sight,
+    are renamed with it; its stations are not.
     """
-    made = [p for p, item in zip(packets, items, strict=True) if _is_source(item)]
+    made = [
+        p
+        for p, item in zip(packets, items, strict=True)
+        if _is_source(item) and not isinstance(item, Station)
+    ]
     names = [p[0].name for p in made]
     counts = {name: names.count(name) for name in names}
     seen = {}
@@ -330,17 +336,29 @@ def _number_repeats(packets, items):
         if counts[name] < 2:
             continue
         seen[name] = seen.get(name, 0) + 1
-        numbered = f"{name} {seen[name]}"
+        numbered, new_slug = f"{name} {seen[name]}", _slug(f"{name} {seen[name]}")
         for k, packet in enumerate(packet_list):
-            update = {
-                "name": numbered + packet.name[len(name) :],
-                "id": _slug(numbered) + packet.id[len(slug) :],
-                "description": _renamed(
-                    packet.description, packet.name, numbered + packet.name[len(name) :]
-                ),
-            }
+            if not packet.id.startswith(slug):
+                continue  # a station
+            update = {"id": new_slug + packet.id[len(slug) :]}
+            if packet.name.startswith(name):
+                update["name"] = numbered + packet.name[len(name) :]
+                update["description"] = _renamed(
+                    packet.description, packet.name, update["name"]
+                )
+            elif packet.name.endswith(f" to {name}"):  # a line of sight
+                update["name"] = packet.name[: -len(name)] + numbered
             if packet.label is not None:
                 update["label"] = packet.label.model_copy(update={"text": numbered})
+            if packet.polyline is not None:
+                references = [
+                    new_slug + r[len(slug) :] if r == f"{slug}#position" else r
+                    for r in packet.polyline.positions.references.values
+                ]
+                positions = czml3.PositionList(references=references)
+                update["polyline"] = packet.polyline.model_copy(
+                    update={"positions": positions}
+                )
             packet_list[k] = packet.model_copy(update=update)
 
 
@@ -393,7 +411,14 @@ def show(
     CesiumViewer
         The viewer, to display, add to, or clear.
     """
-    packets = [czml(item, **style) if _is_source(item) else item for item in items]
+    packets = [
+        czml(item)
+        if isinstance(item, Station)
+        else czml(item, **style)
+        if _is_source(item)
+        else item
+        for item in items
+    ]
     if "name" not in style and "id" not in style:
         _number_repeats(packets, items)
     return CesiumViewer(
