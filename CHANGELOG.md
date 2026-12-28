@@ -219,6 +219,13 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- The Cesium viewer draws the globe in Google Colab. There, a web worker
+  can't import CesiumJS's modules from the CDN, and CesiumJS, whose
+  workers build the globe's surface and shapes, showed the timeline and
+  dial but no globe. Where that's so, the workers now run in hidden frames
+  of the page instead; elsewhere they stay workers.
+- The station geometry tutorial's tickboxes show in Colab, whose
+  ipywidgets 7 has no `_repr_mimebundle_` for them.
 - On a computer with no Java installed, such as a typical Windows laptop,
   Orekit starts on the Java runtime that comes with Tellurion, through
   `jdk4py`: it failed with "Orekit support is not available or failed to
