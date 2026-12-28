@@ -21,9 +21,9 @@ function loadCesium(version) {
   // - in VS Code's webviews or an about:srcdoc frame, CesiumJS takes its
   //   CDN modules for same-origin ones and imports a bare `"name"`, which
   //   can't load; import the worker's full URL instead, as czml3 does;
-  // - in a page opened from file://, the page's origin is opaque, and a
-  //   blob: URL it makes can't start a module worker; a data: URL with the
-  //   same import can.
+  // - in a page opened from file://, or an about:srcdoc frame in one, the
+  //   page's origin is opaque, and a blob: URL it makes can't start a
+  //   module worker; a data: URL with the same import can.
   if (!/^https?:$/.test(location.protocol) && !window.__tellurionWorkers) {
     window.__tellurionWorkers = true;
     const NativeBlob = window.Blob;
@@ -40,7 +40,7 @@ function loadCesium(version) {
         if (line) sources.set(this, parts[0]);
       }
     };
-    if (location.protocol === "file:") {
+    if (location.protocol === "file:" || window.origin === "null") {
       const createObjectURL = URL.createObjectURL.bind(URL);
       URL.createObjectURL = (object) =>
         sources.has(object)

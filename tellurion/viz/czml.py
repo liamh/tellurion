@@ -163,7 +163,8 @@ def czml(
           order, or an ephemeris table;
         - a `~tellurion.PropagationResult`: its samples, and, when it
           stopped early, its final state, so the trajectory ends where it
-          stopped;
+          stopped; one propagated for a duration in ephemeris mode, its
+          trajectory, sampled as an ephemeris is;
         - a `~tellurion.PropagationEphemeris` (``result.trajectory``),
           sampled evenly from its start to its end;
         - a single `~tellurion.MeanElementSetT`, propagated with SGP4 from
@@ -576,6 +577,11 @@ def _trajectory(source, step=None, duration=None):
                 "with mode='direct' or 'ephemeris'"
             )
         states = source.pvt()
+        if states.isscalar and source.trajectory is not None:
+            # Propagated for a duration in ephemeris mode: sample the
+            # trajectory, as for an ephemeris
+            states, _, _, _ = _trajectory(source.trajectory, step, duration)
+            return states, None, source.propagator, source.propagator
         final = None
         stopped = source.final_state.time
         if len(source.unreached_times) and stopped > states.time[-1]:

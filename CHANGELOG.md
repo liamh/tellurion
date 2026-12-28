@@ -34,6 +34,13 @@ that heading to the version and date and start a new empty
   rather than by CesiumJS without them, and `ground_track=True`, to add the
   point below the satellite on the WGS84 ellipsoid as a second packet (#25).
 - An unsupported Earth-fixed frame descriptor now says which are supported.
+- A tutorial, "Orbits on a 3D globe", shows eclipses, two-body and J2
+  orbits drifting apart, and a pass over a ground station on the CesiumJS
+  globe (#25). Where no kernel runs the widget, as in the docs, nbviewer or
+  a notebook opened without Jupyter, a `CesiumViewer` shows its saved page
+  in a frame, from a `text/html` output beside the widget's; and
+  `viz.czml` samples the trajectory of a result propagated for a duration
+  in ephemeris mode.
 - `viz.czml` and `viz.show` show a result's events (#25): the satellite's
   point is colored by sunlight (sunlit, penumbra, umbra) at the eclipse
   events' times, with `eclipse_colors=` or `eclipse=False`; `stations=`

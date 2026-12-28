@@ -891,3 +891,53 @@ def test_show_with_stations(event_result):
         "numerical-2#position",
     ]
     assert line["name"] == "Kokee Park to numerical 2"
+
+
+def test_static_view_for_where_no_kernel_runs(leo_states):
+    import html
+
+    data, _ = viz.show(
+        leo_states,
+        name="leo1",
+        ion_token="secret-token",  # noqa: S106 - a stand-in
+    )._repr_mimebundle_()
+    assert "application/vnd.jupyter.widget-view+json" in data
+    frame = data["text/html"]
+    assert frame.startswith('<iframe srcdoc="')
+    assert "height: 500px" in frame
+    assert 'loading="lazy"' in frame
+    page = html.unescape(frame.split('srcdoc="', 1)[1].split('" title=', 1)[0])
+    assert _saved_state(page)["czml"][1]["id"] == "leo1"
+    assert "secret-token" not in frame
+    # ion imagery: the page uses the offline imagery, without a warning
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ion = viz.show(
+            leo_states,
+            imagery="ion",
+            ion_token="secret-token",  # noqa: S106 - a stand-in
+            height=0,
+        )
+        data, _ = ion._repr_mimebundle_()
+    assert "secret-token" not in data["text/html"]
+    assert "height: 500px" in data["text/html"]
+    # Nothing shown, no page
+    data, _ = viz.CesiumViewer()._repr_mimebundle_()
+    assert "text/html" not in data
+
+
+def test_czml_of_an_ephemeris_mode_result():
+    station = KOKEE
+    result = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        3 * u.hour,
+        events={"visibility": [station]},
+        mode="ephemeris",
+    )
+    satellite, _, line = viz.czml(result, stations=[station])
+    assert satellite.name == result.propagator
+    samples = _samples(satellite)
+    period = tell.elementval(tell.pvt(tell.sample_orbit("leo2")), "period")
+    assert len(samples) > 3 * u.hour / period * 120
+    assert samples[-1, 0] == pytest.approx(3 * 3600, abs=1e-6)
+    assert any(seen for _, _, seen in _spans(line.polyline.show))
