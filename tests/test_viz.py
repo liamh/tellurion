@@ -500,6 +500,16 @@ def test_plot_cesium(leo_states):
     assert _ids(viewer) == ["document", "leo-1"]
     assert viewer.height == 200
     assert "cesium" in dir(leo_states.plot)
+    # The same CZML as viz.show, for states and for a result
+    assert viewer.czml == viz.show(leo_states, name="leo 1").czml
+
+
+def test_plot_cesium_of_a_result(event_result):
+    style = {"name": "leo2", "stations": [KOKEE], "frame": "fixed"}
+    assert "cesium" in dir(event_result.plot)
+    assert (
+        event_result.plot.cesium(**style).czml == viz.show(event_result, **style).czml
+    )
 
 
 def test_viewer_front_end_is_packaged():
