@@ -11,10 +11,11 @@ const TIME_REPORT_MS = 250;
 
 const loading = {};
 
-// Whether a module worker starts here: in Colab's output frames none does,
-// whether from a blob:, data: or https: URL, and CesiumJS, whose workers
-// build the globe's surface, then draws no globe and reports no error.
-function workersStart() {
+// Whether a module worker here can import CesiumJS's worker modules, as
+// CesiumJS's workers do: in Colab's output frames a worker starts, but its
+// imports from the CDN fail, and CesiumJS, whose workers build the globe's
+// surface, then draws no globe and reports no error.
+function workersStart(base) {
   return new Promise((resolve) => {
     let worker;
     const done = (ok) => {
@@ -24,8 +25,9 @@ function workersStart() {
     };
     const timer = setTimeout(() => done(false), 3000);
     try {
+      const module = JSON.stringify(`${base}Workers/transferTypedArrayTest.js`);
       const url = URL.createObjectURL(
-        new Blob(["postMessage(1);"], { type: "text/javascript" }),
+        new Blob([`import ${module};\npostMessage(1);`], { type: "text/javascript" }),
       );
       worker = new Worker(url, { type: "module" });
       worker.onmessage = () => done(true);
@@ -187,7 +189,7 @@ function loadCesium(version) {
   });
   // Tested while CesiumJS loads, and settled before it starts a worker; other
   // pages, VS Code's and saved ones, have their workers fixed above
-  const tested = /^https?:$/.test(location.protocol) ? workersStart() : true;
+  const tested = /^https?:$/.test(location.protocol) ? workersStart(base) : true;
   loading[version] = Promise.all([cesium, tested]).then(([Cesium, start]) => {
     if (!start) useFrameWorkers(base);
     return Cesium;

@@ -367,22 +367,62 @@ def test_view_speed_and_playing(browser, viewer, tmp_path):
         viewer.view, viewer.speed, viewer.playing = saved
 
 
-# No worker may start, as in Colab's output frames
+# No worker may start
 NO_WORKERS = '<meta http-equiv="Content-Security-Policy" content="worker-src \'none\'">'
+# Workers start, but their imports fail, as in Colab's output frames: a
+# worker made from a blob that imports a module fails as it starts
+NO_WORKER_IMPORTS = """
+(() => {
+  const NativeBlob = window.Blob, NativeWorker = window.Worker;
+  const texts = new WeakMap(), urls = new Map();
+  window.Blob = class extends NativeBlob {
+    constructor(parts, options) {
+      super(parts, options);
+      if (parts && parts.every((part) => typeof part === "string")) {
+        texts.set(this, parts.join(""));
+      }
+    }
+  };
+  const createObjectURL = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (object) => {
+    const url = createObjectURL(object);
+    if (texts.has(object)) urls.set(url, texts.get(object));
+    return url;
+  };
+  window.Worker = function (url, options) {
+    if (!/\\bimport\\b/.test(urls.get(String(url)) || "")) {
+      return new NativeWorker(url, options);
+    }
+    const failed = new EventTarget();
+    failed.postMessage = () => {};
+    failed.terminate = () => {};
+    setTimeout(() => {
+      const event = new ErrorEvent("error", { message: "import failed" });
+      if (failed.onerror) failed.onerror(event);
+      failed.dispatchEvent(event);
+    });
+    return failed;
+  };
+})();
+"""
 FRAME_WORKERS = "document.querySelectorAll('iframe[title=\"CesiumJS worker\"]').length"
 
 
-def test_globe_without_workers(browser, viewer, tmp_path):
-    """Where no worker can start, CesiumJS's workers run in frames of the
-    page, and the globe is drawn; served over http, as Colab's frame is."""
+@pytest.mark.parametrize("limit", ["none", "no workers", "no worker imports"])
+def test_globe_without_workers(browser, viewer, tmp_path, limit):
+    """Where CesiumJS's workers can't run, they run in frames of the page,
+    and the globe is drawn; served over http, as Colab's frame is. Where
+    they can, they run as workers."""
     import functools
     import http.server
     import threading
 
     path = tmp_path / "leo2.html"
     viewer.save_html(path)
-    text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("<head>", "<head>" + NO_WORKERS, 1), encoding="utf-8")
+    if limit == "no workers":
+        text = path.read_text(encoding="utf-8")
+        text = text.replace("<head>", "<head>" + NO_WORKERS, 1)
+        path.write_text(text, encoding="utf-8")
     handler = functools.partial(
         http.server.SimpleHTTPRequestHandler, directory=str(tmp_path)
     )
@@ -391,13 +431,16 @@ def test_globe_without_workers(browser, viewer, tmp_path):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         page = browser.new_page()
+        if limit == "no worker imports":
+            page.add_init_script(NO_WORKER_IMPORTS)
         problems = []
         page.on("pageerror", lambda error: problems.append(f"page error: {error}"))
         page.goto(f"http://127.0.0.1:{server.server_port}/leo2.html")
         element = _wait(page)
         assert int(element.get_attribute("data-entities")) == len(viewer.czml) - 1
-        assert page.evaluate("window.__tellurionFrameWorkers === true")
-        assert page.evaluate(FRAME_WORKERS) > 0
+        framed = limit != "none"
+        assert page.evaluate("window.__tellurionFrameWorkers === true") == framed
+        assert (page.evaluate(FRAME_WORKERS) > 0) == framed
         assert problems == []
         page.close()
     finally:
