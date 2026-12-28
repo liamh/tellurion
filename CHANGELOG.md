@@ -36,7 +36,7 @@ that heading to the version and date and start a new empty
 - An unsupported Earth-fixed frame descriptor now says which are supported.
 - An application, "Locating a satellite from one station", draws a
   station's azimuth, elevation and range as a half-plane, a cone and a
-  hemisphere on the Cesium globe, following the satellite through a pass,
+  hemisphere on the Cesium globe, following the satellite through its passes,
   with tickboxes, and checks where they meet against the satellite (#25).
 - Browser tests for the Cesium viewer, `pytest -m browser`, open saved
   pages in headless Firefox with Playwright, now in the `dev` extra (#25).
