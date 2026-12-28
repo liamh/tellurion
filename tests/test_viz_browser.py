@@ -449,3 +449,65 @@ def test_globe_without_workers(browser, viewer, tmp_path, limit):
         page.close()
     finally:
         server.shutdown()
+
+
+STALL = """seconds => {
+  const clock = document.querySelector(".tellurion-cesium").cesiumViewer.clock;
+  const end = performance.now() + seconds * 1000;
+  while (performance.now() < end) {}
+}"""
+
+
+def test_a_stall_in_colab_doesnt_jump_the_clock(browser, viewer, tmp_path):
+    """In Colab the page stalls while CesiumJS's workers, in frames, redraw
+    shapes. Playing backward at 190x 10 minutes after the start, a 4 s
+    stall would jump the clock 12.7 minutes back, to the start, where
+    CesiumJS stops it; instead it keeps playing, about where it was."""
+    import functools
+    import http.server
+    import threading
+
+    path = tmp_path / "leo2.html"
+    _page_with_model(viewer, path)
+    text = path.read_text(encoding="utf-8")
+    text = text.replace('{"czml": ', '{"_colab": true, "czml": ', 1)
+    path.write_text(text, encoding="utf-8")
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler, directory=str(tmp_path)
+    )
+    handler.log_message = lambda *args: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        page = browser.new_page()
+        page.goto(f"http://127.0.0.1:{server.server_port}/leo2.html")
+        _wait(page)
+        assert page.evaluate("window.__tellurionFrameWorkers === true")
+        start_offset = page.evaluate(
+            """() => {
+              const clock = document.querySelector(".tellurion-cesium")
+                .cesiumViewer.clock;
+              clock.currentTime = Cesium.JulianDate.addSeconds(
+                clock.startTime, 600, new Cesium.JulianDate());
+              window.model.set("speed", -190);
+              window.model.set("playing", true);
+              return 600;
+            }"""
+        )
+        page.evaluate(STALL, 4)
+        page.wait_for_timeout(500)
+        playing, offset = page.evaluate(
+            """() => {
+              const clock = document.querySelector(".tellurion-cesium")
+                .cesiumViewer.clock;
+              return [clock.shouldAnimate,
+                Cesium.JulianDate.secondsDifference(
+                  clock.currentTime, clock.startTime)];
+            }"""
+        )
+        assert playing
+        # Half a second's play, and the stall's one frame, at 190x
+        assert start_offset - 200 < offset < start_offset
+        page.close()
+    finally:
+        server.shutdown()

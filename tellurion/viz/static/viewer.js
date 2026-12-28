@@ -8,6 +8,10 @@
 
 // Report the clock's time to Python at most this often while it runs
 const TIME_REPORT_MS = 250;
+// With CesiumJS's workers in frames, a gap this long between frames is the
+// page stalled by their work; the clock then advances by one frame
+const STALL_MS = 250;
+const FRAME_MS = 1000 / 60;
 
 const loading = {};
 
@@ -367,6 +371,20 @@ async function render({ model, el }) {
   ownDialGradients(viewer, container);
   // For debugging in the browser's console, and for tests
   container.cesiumViewer = viewer;
+  // CesiumJS's clock advances by the time since its last tick, times its
+  // speed. Where its workers run in frames, as in Colab, the page stalls
+  // while they redraw shapes, and the clock would then jump: when playing
+  // backward, to the start, where CesiumJS stops it. A stall advances it by
+  // one frame instead, as if the work had run beside the page.
+  if (window.__tellurionFrameWorkers) {
+    const clock = viewer.clock;
+    const tick = clock.tick.bind(clock);
+    clock.tick = () => {
+      const now = Cesium.getTimestamp();
+      if (now - clock._lastSystemTime > STALL_MS) clock._lastSystemTime = now - FRAME_MS;
+      return tick();
+    };
+  }
   viewer.scene.globe.tileLoadProgressEvent.addEventListener((queued) => {
     if (queued === 0) status("globe", "loaded");
   });
