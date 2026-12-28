@@ -411,9 +411,12 @@ viewer = viz.show(orbit, shapes(surfaces), camera="fixed")
 viewer.goto(when)
 display(viewer)
 # The tickboxes, under the globe; they work only in a notebook, so a static
-# page, which can't show a widget, shows nothing in their place
+# page, which can't show a widget, shows nothing in their place. The view is
+# named by its model id, which works with ipywidgets 7, as on Colab, and 8.
 controls = widgets.HBox(list(boxes.values()))
-display({**controls._repr_mimebundle_(), "text/plain": "", "text/html": ""}, raw=True)
+view = {"version_major": 2, "version_minor": 0, "model_id": controls.model_id}
+widget_view = "application/vnd.jupyter.widget-view+json"
+display({widget_view: view, "text/plain": "", "text/html": ""}, raw=True)
 
 # %% [markdown]
 # The blue half-plane, the green cone and the orange dome all pass

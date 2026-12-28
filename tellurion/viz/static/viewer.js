@@ -11,6 +11,131 @@ const TIME_REPORT_MS = 250;
 
 const loading = {};
 
+// Whether a module worker here can import CesiumJS's worker modules, as
+// CesiumJS's workers do: in Colab's output frames a worker starts, but its
+// imports from the CDN fail, and CesiumJS, whose workers build the globe's
+// surface, then draws no globe and reports no error.
+function workersStart(base) {
+  return new Promise((resolve) => {
+    let worker;
+    const done = (ok) => {
+      clearTimeout(timer);
+      if (worker) worker.terminate();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), 3000);
+    try {
+      const module = JSON.stringify(`${base}Workers/transferTypedArrayTest.js`);
+      const url = URL.createObjectURL(
+        new Blob([`import ${module};\npostMessage(1);`], { type: "text/javascript" }),
+      );
+      worker = new Worker(url, { type: "module" });
+      worker.onmessage = () => done(true);
+      worker.onerror = () => done(false);
+    } catch {
+      done(false);
+    }
+  });
+}
+
+// A stand-in for a CesiumJS worker where none can start: the worker's
+// module runs in a hidden frame of this page, where its global onmessage
+// and postMessage take the place of a worker's. Messages are copied both
+// ways, as a worker's are; the work runs on the page, so it is slower.
+class FrameWorker extends EventTarget {
+  constructor(module) {
+    super();
+    this.onmessage = null;
+    this.onerror = null;
+    this.pending = [];
+    this.frame = document.createElement("iframe");
+    this.frame.style.display = "none";
+    this.frame.title = "CesiumJS worker";
+    document.body.appendChild(this.frame);
+    const scope = this.frame.contentWindow;
+    // The module's replies: postMessage(message, transfer)
+    scope.postMessage = (data) => this.reply(structuredClone(data));
+    const script = scope.document.createElement("script");
+    script.type = "module";
+    script.src = URL.createObjectURL(
+      new Blob([`import ${JSON.stringify(module)};`], { type: "text/javascript" }),
+    );
+    script.onload = () => {
+      this.scope = scope;
+      for (const data of this.pending.splice(0)) this.deliver(data);
+    };
+    script.onerror = () => this.fail(new Error(`could not load ${module}`));
+    scope.document.head.appendChild(script);
+  }
+
+  postMessage(data) {
+    const copy = structuredClone(data);
+    if (this.scope) this.deliver(copy);
+    else this.pending.push(copy);
+  }
+
+  deliver(data) {
+    setTimeout(() => {
+      if (this.scope && this.scope.onmessage) this.scope.onmessage({ data });
+    });
+  }
+
+  reply(data) {
+    setTimeout(() => {
+      const event = new MessageEvent("message", { data });
+      if (this.onmessage) this.onmessage(event);
+      this.dispatchEvent(event);
+    });
+  }
+
+  fail(error) {
+    const event = new ErrorEvent("error", { error, message: error.message });
+    if (this.onerror) this.onerror(event);
+    this.dispatchEvent(event);
+  }
+
+  terminate() {
+    this.scope = null;
+    this.frame.remove();
+  }
+}
+
+// Has CesiumJS's workers run as FrameWorkers. CesiumJS starts each worker
+// from a blob: URL holding `import "<worker module>";`, so the module is
+// read from the blob as it is made.
+function useFrameWorkers(base) {
+  if (window.__tellurionFrameWorkers) return;
+  window.__tellurionFrameWorkers = true;
+  const NativeBlob = window.Blob;
+  const NativeWorker = window.Worker;
+  const modules = new WeakMap();
+  const urls = new Map();
+  window.Blob = class extends NativeBlob {
+    constructor(parts, options) {
+      super(parts, options);
+      const line =
+        parts && parts.length === 1 && typeof parts[0] === "string" &&
+        /^import "([^"]+)";$/.exec(parts[0]);
+      if (line) modules.set(this, line[1]);
+    }
+  };
+  const createObjectURL = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (object) => {
+    const url = createObjectURL(object);
+    if (modules.has(object)) urls.set(url, modules.get(object));
+    return url;
+  };
+  window.Worker = function (url, options) {
+    const module = urls.get(String(url));
+    // A bare name, as rewritten for VS Code and saved pages, is a worker's
+    if (module) {
+      const bare = /^[\w-]+$/.test(module);
+      return new FrameWorker(bare ? `${base}Workers/${module}.js` : module);
+    }
+    return new NativeWorker(url, options);
+  };
+}
+
 function loadCesium(version) {
   if (window.Cesium) return Promise.resolve(window.Cesium);
   if (loading[version]) return loading[version];
@@ -48,7 +173,7 @@ function loadCesium(version) {
           : createObjectURL(object);
     }
   }
-  loading[version] = new Promise((resolve, reject) => {
+  const cesium = new Promise((resolve, reject) => {
     const css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = `${base}Widgets/widgets.css`;
@@ -62,6 +187,14 @@ function loadCesium(version) {
     };
     document.head.appendChild(script);
   });
+  // Tested while CesiumJS loads, and settled before it starts a worker; other
+  // pages, VS Code's and saved ones, have their workers fixed above
+  const tested = /^https?:$/.test(location.protocol) ? workersStart(base) : true;
+  loading[version] = Promise.all([cesium, tested]).then(([Cesium, start]) => {
+    if (!start) useFrameWorkers(base);
+    return Cesium;
+  });
+  loading[version].catch(() => delete loading[version]);
   return loading[version];
 }
 
