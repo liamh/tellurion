@@ -219,6 +219,11 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- On Python 3.13 and later, the top-level functions that wrap
+  `tellurion.ork`'s, such as `tell.lambert`, have exactly their
+  implementations' docstrings: the compiler now strips docstrings'
+  indentation, and the wrappers' docstrings, read from source, are cleaned
+  the same way.
 - A state in the Moon-centered ICRF frame can be observed from a ground
   station: `state_to_observation` failed with a Java `NoSuchMethodError`,
   because Orekit asks the frame for a static transform, a default method
