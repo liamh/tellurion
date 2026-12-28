@@ -120,6 +120,49 @@ function extent(czml) {
   return largest;
 }
 
+// The animation dial's gradients, and the style rules that use them, by
+// CesiumJS's own ids; prefixed below with the viewer's own scope, which
+// keeps the rules' order and relative specificity
+const DIAL_FILLS = [
+  [".cesium-animation-rectButton .cesium-animation-buttonGlow", "filter", "animation_blurred"],
+  [".cesium-animation-rectButton .cesium-animation-buttonMain", "fill", "animation_buttonNormal"],
+  [".cesium-animation-buttonToggled .cesium-animation-buttonMain", "fill", "animation_buttonToggled"],
+  [".cesium-animation-rectButton:hover .cesium-animation-buttonMain", "fill", "animation_buttonHovered"],
+  [".cesium-animation-buttonDisabled .cesium-animation-buttonMain", "fill", "animation_buttonDisabled"],
+  [".cesium-animation-shuttleRingG .cesium-animation-shuttleRingSwoosh", "fill", "animation_shuttleRingSwooshGradient"],
+  [".cesium-animation-shuttleRingG:hover .cesium-animation-shuttleRingSwoosh", "fill", "animation_shuttleRingSwooshHovered"],
+  [".cesium-animation-shuttleRingPointer", "fill", "animation_shuttleRingPointerGradient"],
+  [".cesium-animation-shuttleRingPausePointer", "fill", "animation_shuttleRingPointerPaused"],
+  [".cesium-animation-knobOuter", "fill", "animation_knobOuter"],
+  [".cesium-animation-knobInner", "fill", "animation_knobInner"],
+];
+let dials = 0;
+
+// Give the dial gradients of its own. CesiumJS defines them in each dial
+// with the same ids, and its page-wide style rules use them by id, so
+// every dial on the page takes the first dial's; with that one hidden, as
+// in a notebook tab in the background, the others lose their ring and
+// pointer. CesiumJS defines them again when the dial is first shown.
+function ownDialGradients(viewer, container) {
+  const svg = viewer.animation && viewer.animation.container.querySelector("svg");
+  if (!svg) return;
+  const suffix = `tellurion${++dials}${Math.random().toString(36).slice(2, 8)}`;
+  container.classList.add(suffix);
+  const style = document.createElement("style");
+  style.textContent = DIAL_FILLS.map(
+    ([selector, property, id]) =>
+      `.tellurion-cesium.${suffix} ${selector} { ${property}: url(#${id}-${suffix}); }`,
+  ).join("\n");
+  container.appendChild(style);
+  const rename = () => {
+    for (const element of svg.querySelectorAll('defs [id^="animation_"]')) {
+      if (!element.id.endsWith(suffix)) element.id = `${element.id}-${suffix}`;
+    }
+  };
+  rename();
+  new MutationObserver(rename).observe(svg, { childList: true });
+}
+
 // A first view of the whole Earth and every orbit, looking at the first
 // object where it is at the view's time
 function overview(Cesium, viewer, czml, source) {
@@ -181,6 +224,7 @@ async function render({ model, el }) {
     timeline: true,
     animation: true,
   });
+  ownDialGradients(viewer, container);
   // For debugging in the browser's console, and for tests
   container.cesiumViewer = viewer;
   viewer.scene.globe.tileLoadProgressEvent.addEventListener((queued) => {
@@ -188,27 +232,34 @@ async function render({ model, el }) {
   });
 
   // The camera: in the inertial view it keeps still among the stars and
-  // the Earth turns under it, by following the ICRF-to-fixed rotation
-  // after each update; in the Earth-fixed view it turns with the Earth.
-  // Following an object overrides both.
+  // the Earth turns under it; in the Earth-fixed view it turns with the
+  // Earth. Following an object overrides both. To keep still, the camera
+  // is turned each frame by the Earth's turn since the last, the change
+  // in the ICRF-to-fixed rotation, in Earth-fixed axes. It stays free:
+  // anchoring it to the ICRF axes with lookAtTransform, as CesiumJS's
+  // example does, would leave the controls only orbiting the Earth's
+  // center and zooming toward it.
   const camera = viewer.camera;
-  const inertial = (scene, time) => {
-    if (scene.mode !== Cesium.SceneMode.SCENE3D || viewer.trackedEntity) return;
+  let lastTurn = null;
+  const turnSince = (time) => {
     const icrfToFixed = Cesium.Transforms.computeIcrfToFixedMatrix(time);
-    if (!icrfToFixed) return;
-    const offset = Cesium.Cartesian3.clone(camera.position);
-    camera.lookAtTransform(Cesium.Matrix4.fromRotationTranslation(icrfToFixed), offset);
+    if (!icrfToFixed) return null;
+    const turn =
+      lastTurn &&
+      Cesium.Matrix3.multiply(
+        icrfToFixed,
+        Cesium.Matrix3.transpose(lastTurn, new Cesium.Matrix3()),
+        new Cesium.Matrix3(),
+      );
+    lastTurn = icrfToFixed;
+    return turn;
   };
-  // Hand the camera to the inertial view without a jump: its position,
-  // in Earth-fixed axes, becomes the same position in ICRF axes
-  const anchor = () => {
-    const icrfToFixed = Cesium.Transforms.computeIcrfToFixedMatrix(viewer.clock.currentTime);
-    if (!icrfToFixed) return;
-    const fixedToIcrf = Cesium.Matrix3.transpose(icrfToFixed, new Cesium.Matrix3());
-    const offset = Cesium.Matrix3.multiplyByVector(
-      fixedToIcrf, camera.positionWC, new Cesium.Cartesian3(),
-    );
-    camera.lookAtTransform(Cesium.Matrix4.fromRotationTranslation(icrfToFixed), offset);
+  const inertial = (scene, time) => {
+    const turn = turnSince(time);
+    if (!turn || scene.mode !== Cesium.SceneMode.SCENE3D || viewer.trackedEntity) return;
+    for (const vector of [camera.position, camera.direction, camera.up, camera.right]) {
+      Cesium.Matrix3.multiplyByVector(turn, vector, vector);
+    }
   };
   const toggle = document.createElement("button");
   toggle.className = "tellurion-cesium-camera cesium-button";
@@ -225,15 +276,10 @@ async function render({ model, el }) {
     const mode = model.get("camera");
     viewer.scene.postUpdate.removeEventListener(inertial);
     if (mode === "inertial") {
-      if (!viewer.trackedEntity) anchor();
+      // Start from now, so that switching doesn't move the view
+      lastTurn = null;
+      turnSince(viewer.clock.currentTime);
       viewer.scene.postUpdate.addEventListener(inertial);
-    } else if (!viewer.trackedEntity) {
-      // Back to Earth-fixed: keep the view where it is, in fixed axes
-      const position = camera.positionWC.clone();
-      const direction = camera.directionWC.clone();
-      const up = camera.upWC.clone();
-      camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-      camera.setView({ destination: position, orientation: { direction, up } });
     }
     toggle.textContent = mode === "inertial" ? "Inertial view" : "Earth-fixed view";
     toggle.title =
@@ -265,12 +311,17 @@ async function render({ model, el }) {
     if (!entity) setCamera();
   });
 
-  // The clock's time: reported to Python, throttled, and set from it
+  // The clock's time: reported to Python, throttled, and set from it.
+  // Not while CZML loads: the clock passes through the CZML's start
+  // before the time to keep, or Python's, is set, and reporting that
+  // would overwrite Python's time with it
   let reported = "";
   let lastReport = 0;
   let pending;
+  let loads = 0;
   function report() {
     pending = undefined;
+    if (loads) return;
     const iso = Cesium.JulianDate.toIso8601(viewer.clock.currentTime, 3);
     lastReport = Date.now();
     if (iso === reported) return;
@@ -298,15 +349,17 @@ async function render({ model, el }) {
   // CZML, whether given at the start or added later
   let framed = false;
   async function load(keepView) {
+    loads++;
+    try {
+      await loadCzml(keepView);
+    } finally {
+      loads--;
+    }
+  }
+  async function loadCzml(keepView) {
     const mine = ++generation;
     const czml = model.get("czml");
     const clock = viewer.clock;
-    const time = clock.currentTime.clone();
-    const view = {
-      destination: camera.positionWC.clone(),
-      orientation: { direction: camera.directionWC.clone(), up: camera.upWC.clone() },
-    };
-    const animating = clock.shouldAnimate;
     try {
       let loaded;
       if (czml.length) {
@@ -318,6 +371,16 @@ async function render({ model, el }) {
         loaded = await Cesium.CzmlDataSource.load(czml);
       }
       if (mine !== generation) return;
+      // The view to keep, as it is now the CZML has loaded, not as it was
+      // when loading began: Python may have moved the time meanwhile, as
+      // viewer.clear(), viewer.add() and viewer.goto() in turn do
+      const time = clock.currentTime.clone();
+      const view = {
+        destination: camera.positionWC.clone(),
+        orientation: { direction: camera.directionWC.clone(), up: camera.upWC.clone() },
+      };
+      const animating = clock.shouldAnimate;
+      const speed = clock.multiplier;
       viewer.trackedEntity = undefined;
       viewer.dataSources.removeAll();
       source = loaded;
@@ -332,6 +395,7 @@ async function render({ model, el }) {
             Cesium.JulianDate.lessThanOrEquals(time, clock.stopTime));
         if (inside) clock.currentTime = time;
         clock.shouldAnimate = animating;
+        clock.multiplier = speed;
         camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
         camera.setView(view);
       } else {
