@@ -167,6 +167,19 @@ Applications
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/station_geometry.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/station_geometry.ipynb>`__
 
+Teaching
+--------
+
+Tutorials built on :mod:`tellurion.teach`, Tellurion's teaching tools,
+which show how something works rather than doing the work.
+
+:doc:`tutorials/gravity_coefficients`
+   Unnormalized and fully normalized gravity coefficients: J2 and the
+   factor between the two forms checked, and why only the normalized form
+   can hold a detailed gravity model in floating point.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/gravity_coefficients.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/gravity_coefficients.ipynb>`__
+
 .. toctree::
    :maxdepth: 1
    :hidden:
@@ -233,3 +246,10 @@ Applications
 
    tutorials/pair_separation
    tutorials/station_geometry
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Teaching
+
+   tutorials/gravity_coefficients

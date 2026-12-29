@@ -113,3 +113,11 @@ Optional; import :mod:`tellurion.viz` separately (see :doc:`viz`).
 * :func:`tellurion.viz.czml`
 * :func:`tellurion.viz.czml_document`
 * :func:`tellurion.viz.write_czml`
+
+Teaching Tools
+==============
+
+Optional; import :mod:`tellurion.teach` separately (see :doc:`teach`).
+Functions that show how something works, rather than ones to build on.
+
+* :func:`tellurion.teach.gravity_coefficients`
