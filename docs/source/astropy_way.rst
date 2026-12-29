@@ -131,14 +131,45 @@ transform them to the GCRF to compare:
     print(f"Astropy's own: {meters(plain):.3f} m")
     print(f"bridged:       {meters(bridged):.3f} m")
 
-The plain difference is almost all the station's position, which differs
-by the geoid's height at Kokee Park and the two ellipsoids' difference:
+The plain difference is almost all where the station is. A station given
+by latitude, longitude and altitude has a position only once it is placed
+on an ellipsoid, with its altitude read as some kind of height, and here
+the two libraries differ in both. Taking one difference at a time, with
+:func:`~tellurion.geodetic_to_earth_fixed`:
 
 .. jupyter-execute::
 
-    a = astropy_way.station_location(kokee)
-    b = astropy_way.station_location(kokee, bridged=True)
-    print(np.linalg.norm([(x - y).to_value(u.m) for x, y in zip(a.geocentric, b.geocentric)]))
+    point = kokee.location
+    n = tell.geoid_height(point)
+    above_ellipsoid = tell.lla(point["latitude"], point["longitude"],
+                               point["altitude"] + n)
+
+    def xyz(coordinates, earth_model):
+        return tell.geodetic_to_earth_fixed(coordinates, earth_model=earth_model)
+
+    def apart(a, b):
+        return np.linalg.norm((a - b).to_value(u.m))
+
+    tellurion_position = xyz(above_ellipsoid, "iers2010")
+    astropy_position = u.Quantity(astropy_way.station_location(kokee).geocentric)
+    print(f"geoid height N:            {n:.2f}")
+    print(f"height read the other way: "
+          f"{apart(xyz(point, 'iers2010'), tellurion_position):.2f} m")
+    print(f"WGS84 for IERS 2010:       "
+          f"{apart(xyz(point, 'wgs84'), xyz(point, 'iers2010')):.2f} m")
+    print(f"both together:             "
+          f"{apart(astropy_position, tellurion_position):.2f} m")
+    print(f"same ellipsoid and height: "
+          f"{apart(astropy_position, xyz(point, 'wgs84')):.1e} m")
+
+The geoid at Kokee Park is about 14 m above the IERS 2010 ellipsoid, and
+the WGS84 ellipsoid, 0.4 m larger at the equator, moves the station back
+the other way, so the two together come to 13.8 m. On the same ellipsoid,
+with the same height, the libraries agree to a nanometer: both use ERFA's
+conversion. :func:`~tellurion.teach.astropy_way.station_location` also
+takes Astropy's other ellipsoids, ``ellipsoid="GRS80"`` (within 0.1 mm of
+WGS84) and ``"WGS72"`` (about 2 m from it here). See :ref:`earth-model`
+and :ref:`station-height` for how Tellurion places a station.
 
 Bridged, what's left comes from the libraries' different interpolation of
 the daily polar motion: a few millimeters here, and up to several
@@ -153,7 +184,6 @@ The other overlaps, to be added here (`#224
 
 - topocentric observations: ``AltAz``, apparent and geometric, against
   :func:`~tellurion.state_to_observation`;
-- geodetic conversions with Astropy's ellipsoids;
 - Sun, Moon and planet positions: ``get_body`` against Orekit's DE440;
 - the TEME frame, for SGP4 output;
 - the two leap-second tables.

@@ -145,21 +145,29 @@ def _bridge(bridged):
     return orekit_iers() if bridged else contextlib.nullcontext()
 
 
-def station_location(station, *, bridged=False):
+def station_location(station, *, bridged=False, ellipsoid="WGS84"):
     """A station's position as an Astropy `~astropy.coordinates.EarthLocation`.
 
-    Without bridging, Astropy's way: its geodetic latitude, longitude and
-    altitude on the WGS84 ellipsoid, with the altitude taken as height above
-    the ellipsoid. Tellurion places an `~tellurion.lla` station on its own
-    Earth model's ellipsoid, and by default takes the altitude as height
-    above the geoid, "above sea level", so the two can be tens of meters
-    apart; see `~tellurion.geoid_height`.
+    A station given by geodetic latitude, longitude and altitude has a
+    position only once it is placed on an ellipsoid, with its altitude read
+    as some kind of height. Without bridging, Astropy's way: on one of
+    Astropy's ellipsoids, WGS84 by default, with the altitude taken as height
+    above the ellipsoid. Tellurion places an `~tellurion.lla` station on its
+    force environment's Earth model, IERS 2010 by default, and by default
+    takes the altitude as height above the geoid, "above sea level"; see
+    `~tellurion.geoid_height` and the user guide's sections on the Earth
+    model and station height. The two can be tens of meters apart.
+
+    Both use ERFA's conversion from geodetic to Earth-fixed coordinates, so
+    on the same ellipsoid with the same height they agree to a nanometer.
 
     Parameters
     ----------
     station : `~tellurion.Station`
     bridged : bool
         If true, the position Tellurion uses, in the Earth-fixed frame.
+    ellipsoid : {"WGS84", "GRS80", "WGS72"}
+        Astropy's ellipsoid, without bridging.
 
     Returns
     -------
@@ -170,7 +178,7 @@ def station_location(station, *, bridged=False):
         return location
     if not bridged:
         return EarthLocation.from_geodetic(
-            location["longitude"], location["latitude"], location["altitude"], "WGS84"
+            location["longitude"], location["latitude"], location["altitude"], ellipsoid
         )
     import tellurion.teach as teach  # noqa: PLC0415
 

@@ -99,6 +99,16 @@ A ground station measures a satellite's azimuth, elevation and range in its
 local frame: east and north along the horizon, and up perpendicular to the
 Earth's ellipsoid. Each measurement alone puts the satellite on a surface,
 two give a line, and all three a point.
+
+The ellipsoid comes in twice. A station given by latitude, longitude and
+altitude has a position only once it is placed on an ellipsoid, the
+:ref:`Earth model <earth-model>`, IERS 2010 by default, with its altitude
+read as height above the geoid or above the ellipsoid
+(:ref:`station-height`). And up is perpendicular to that ellipsoid, so the
+station's latitude is geodetic, not the angle at the Earth's center (see
+:ref:`geodetic-coordinates`). Placed on another ellipsoid, or with its
+height read the other way, the same latitude, longitude and altitude give
+a different point: :doc:`astropy_way` shows how much.
 :func:`~tellurion.teach.station_axes` gives a station's position and axes
 in the Earth-fixed frame, and :func:`~tellurion.teach.look_direction` the
 unit vector toward an azimuth and elevation:

@@ -148,6 +148,11 @@ def test_station_location():
         ]
     )
     assert 10 < apart < 20
+    # On the same ellipsoid with the same height, the libraries agree
+    same = tell.geodetic_to_earth_fixed(KOKEE.location, earth_model="wgs84")
+    assert np.linalg.norm((u.Quantity(plain.geocentric) - same).to_value(u.m)) < 1e-6
+    wgs72 = astropy_way.station_location(KOKEE, ellipsoid="WGS72")
+    assert 1 < np.linalg.norm((u.Quantity(wgs72.geocentric) - same).to_value(u.m)) < 3
     located = tell.Station(EarthLocation.from_geodetic(-159.67, 22.13, 1170), "GPS")
     assert astropy_way.station_location(located) is located.location
 

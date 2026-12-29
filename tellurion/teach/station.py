@@ -53,6 +53,13 @@ def station_axes(station):
         \hat n = (-\sin\phi\cos\lambda, -\sin\phi\sin\lambda, \cos\phi), \quad
         \hat u = (\cos\phi\cos\lambda, \cos\phi\sin\lambda, \sin\phi).
 
+    The ellipsoid matters twice: it places a station given by latitude,
+    longitude and altitude, and it defines up. Here the station is placed
+    on the default Earth model, IERS 2010, with an altitude read as height
+    above the geoid unless the station was made with
+    ``height="ellipsoidal"``; see the user guide's sections on the Earth
+    model and station height.
+
     Parameters
     ----------
     station : `~tellurion.Station`

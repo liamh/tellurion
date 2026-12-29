@@ -18,7 +18,7 @@ that heading to the version and date and start a new empty
   a Tellurion function, by default with Astropy's data and conventions, and
   with `bridged=True` with Orekit's Earth orientation data and Tellurion's
   station positions: `siderealtime` and `site_state` so far, with
-  `station_location`. `orekit_earth_orientation` makes Orekit's Earth
+  `station_location`, which also takes Astropy's ellipsoids. `orekit_earth_orientation` makes Orekit's Earth
   orientation data an Astropy IERS table, and `orekit_iers` sets it as
   Astropy's within a `with` block. Bridged, sidereal time agrees with
   Tellurion's to 1e-9 arcsecond on the data's days and 5e-4 between them,
