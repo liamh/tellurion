@@ -231,6 +231,16 @@ def siderealtime(*args, **kwargs):
     return _ork_attr("siderealtime")(*args, **kwargs)
 
 
+def ut1_utc(*args, **kwargs):
+    """UT1 - UTC from the Earth orientation data Tellurion uses."""
+    return _ork_attr("ut1_utc")(*args, **kwargs)
+
+
+def with_ut1(*args, **kwargs):
+    """A copy of ``time`` whose UT1 agrees with Tellurion's."""
+    return _ork_attr("with_ut1")(*args, **kwargs)
+
+
 def resolve_orekit_frame(*args, **kwargs):
     """Resolve a supported frame descriptor to an Orekit Frame."""
     return _ork_attr("resolve_orekit_frame")(*args, **kwargs)
@@ -472,7 +482,9 @@ __all__ = [
     "transform_pvt",
     "transform_state",
     "tselements",
+    "ut1_utc",
     "vstack",
+    "with_ut1",
 ]
 
 __all__ += [

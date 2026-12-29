@@ -13,6 +13,14 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tell.ut1_utc(time)` gives UT1 - UTC from the Earth orientation data
+  Tellurion uses, the files bundled for Orekit, and `tell.with_ut1(time)` a
+  copy of a time with it set as `delta_ut1_utc`, so Astropy's `Time.ut1` and
+  `Time.sidereal_time` agree with Tellurion, with no download: measured,
+  Astropy's mean sidereal time then matches `tell.siderealtime` to 1e-8
+  arcsec (#99). Both warn for times outside Orekit's tables, where UT1 - UTC
+  is taken as 0. The observations page and the Frames and time tutorial
+  show them. A first step of #224.
 - One way to supply credentials for every online data provider:
   Space-Track, GeoNames and Cesium ion (#79). In order: an explicit
   argument, `with tell.credentials(...)` for the current context,
