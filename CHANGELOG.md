@@ -13,6 +13,11 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- A `ForceEnvironment` pickles after it has been used with the geodetic
+  functions, `iod`, DSST or the Cesium viewer, or a legacy key such as
+  `env["gravity-degree-order"]` has been read (#28). Those cached Orekit
+  objects on it, which can't be pickled; they're now left out and rebuilt
+  when next used, so the copy propagates the same.
 - The Cesium viewer draws the globe in Google Colab again: 0.2.2's fix
   depended on a test worker failing there, and once CesiumJS was cached
   it didn't, so the viewer kept CesiumJS's own workers, which draw
