@@ -422,12 +422,18 @@ def body_position(body, times, *, apparent=True, ephemeris="builtin"):
     position, the body's barycentric position less the Earth's, as Orekit
     gives it (see `orekit_body_position`).
 
-    Astropy's built-in ephemeris, the default, is an analytic approximation
-    good to about 10 km for the Sun and the Moon, a few arcseconds for the
-    inner planets and up to about 20 for the outer ones. Orekit uses JPL's
-    DE440. For a JPL ephemeris in Astropy, pass its name, such as
-    ``"de440"``; that needs the ``jplephem`` package, and downloads the
-    ephemeris the first time.
+    Light time moves a body along the line of sight as well as across it,
+    so compare directions and distances separately. For the Moon, which
+    moves around the Sun with the Earth, light time and aberration nearly
+    cancel in direction, to 0.7 arcseconds, but its distance changes by
+    about 40 km.
+
+    Astropy's built-in ephemeris, the default, is an analytic
+    approximation: over 1995 to 2026, within 9 km of DE440 for the Sun,
+    18 km (10 arcseconds) for the Moon, and from 1.4 arcseconds for Mercury
+    to 88 for Saturn. Orekit uses JPL's DE440. For a JPL ephemeris in
+    Astropy, pass its name, such as ``"de440"``; that needs the
+    ``jplephem`` package, and downloads the ephemeris the first time.
 
     Parameters
     ----------

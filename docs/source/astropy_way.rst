@@ -265,7 +265,9 @@ differ:
   the body as seen from the Earth's center: where it was when the light
   left it, shifted by aberration, from the Earth's motion. Orekit gives the
   geometric position, where the body is. ``apparent=False`` gives Astropy's
-  geometric position.
+  geometric position. The light's travel time changes the body's distance
+  as well as its direction, so the comparison below gives the two
+  separately.
 - **The ephemeris.** Without extra packages or downloads, Astropy uses its
   built-in ephemeris, an analytic approximation.
 
@@ -273,27 +275,46 @@ differ:
 
     month = Time("2020-06-01T00:00:00", scale="utc") + np.arange(0, 30, 3) * u.day
 
+    def apart(a, b):
+        """The largest angle between two sets of positions, and the largest
+        difference in their distances."""
+        a, b = a.to_value(u.km), b.to_value(u.km)
+        ra, rb = np.linalg.norm(a, axis=-1), np.linalg.norm(b, axis=-1)
+        cos = np.clip(np.sum(a * b, axis=-1) / (ra * rb), -1, 1)
+        return (np.arccos(cos) * u.rad).to(u.arcsec).max(), np.abs(ra - rb).max() * u.km
+
+    columns = ("apparent vs DE440", "geometric vs DE440", "apparent vs geometric")
+    print(" " * 7 + "".join(f"{column:>23}" for column in columns))
     for body in ("sun", "moon", "mars", "uranus"):
         reference = astropy_way.orekit_body_position(body, month).position_vector
-        distance = np.linalg.norm(reference.to_value(u.km), axis=-1)
+        apparent = astropy_way.body_position(body, month).position_vector
+        geometric = astropy_way.body_position(body, month, apparent=False).position_vector
         line = f"{body:7}"
-        for apparent in (True, False):
-            position = astropy_way.body_position(body, month, apparent=apparent)
-            gap = np.linalg.norm((position.position_vector - reference).to_value(u.km), axis=-1)
-            angle = (gap / distance * u.rad).to(u.arcsec).max()
-            line += f"  {'apparent' if apparent else 'geometric'} {gap.max():9.1f} km {angle:6.2f}"
+        for a, b in ((apparent, reference), (geometric, reference), (apparent, geometric)):
+            angle, distance = apart(a, b)
+            line += f"{angle.value:9.2f}\" {distance.value:9.1f} km"
         print(line)
 
-Here the apparent difference is right, not a convention: the Sun is
+The last two columns show what apparent means for each body. The Sun is
 seen about 20″ from where it is, the aberration that the Earth's motion
-around the Sun causes, about 15,000 km at the Sun's distance. Unlike a
-satellite, the Sun doesn't move with the Earth. Tellurion's geometric
-positions are what force models and eclipse geometry need; light time and
-aberration matter when pointing a telescope at the Sun or a planet.
+around the Sun causes, about 15,000 km at the Sun's distance; that is
+right, not a convention, because the Sun doesn't move with the Earth. The
+Moon does, and for it the two corrections nearly cancel: in the light's
+1.3 s of travel, the Moon moves with the Earth about 17 km across the line
+of sight, and aberration turns its direction back by about 16 km, leaving
+0.7″. Its distance still changes by about 40 km, as the light's travel
+time moves it along the line of sight. A satellite in Earth orbit is the same case, which is why
+Astropy's apparent ``AltAz``, which applies aberration without the light
+time, is hundreds of meters off (see `Topocentric Observations`_). For the
+planets, light time and aberration together turn the direction by tens of
+arcseconds, and change the distance by hundreds or thousands of
+kilometers. Tellurion's geometric
+positions are what force models and eclipse geometry need; apparent
+positions are what a telescope points at.
 
-Geometrically, the built-in ephemeris is within about 10 km of DE440 for the
-Sun and the Moon, 5″ for the Moon's direction, and 1″ to 20″ for the
-planets. With the ``jplephem`` package, Astropy can use a JPL ephemeris too,
+The middle columns show the built-in ephemeris itself. Over 1995 to 2026,
+it is within 9 km of DE440 for the Sun, 18 km (10″) for the Moon, and from
+1.4″ for Mercury to 88″ for Saturn for the planets. With the ``jplephem`` package, Astropy can use a JPL ephemeris too,
 which it downloads the first time:
 
 .. not run: needs the jplephem package and downloads DE440
