@@ -49,9 +49,13 @@ def spherical_angle_names(frame):
     """The names of the two spherical angles for states in ``frame``.
 
     Right ascension and declination (``rtasc``, ``decl``) apply to inertial
-    frames, and to untagged states (``frame`` is None). Every other frame
-    uses spherical longitude and latitude (``lon``, ``lat``). The distance
-    is always ``distance``, and time derivatives add the suffix ``_r``.
+    frames, and to untagged states (``frame`` is None). A station's
+    topocentric frame (``station.frame``) uses azimuth and elevation
+    (``azim``, ``elev``), the azimuth clockwise from north, 90° minus the
+    spherical longitude. Every other frame uses spherical longitude and
+    latitude (``lon``, ``lat``). The distance is ``range`` in a topocentric
+    frame and ``distance`` in every other; time derivatives add the suffix
+    ``_r``.
     """
     if frame is None or frame.kind is FrameKind.INERTIAL:
         return INERTIAL_ANGLE_NAMES
