@@ -116,6 +116,20 @@ frame = np.array([axes.east, axes.north, axes.up])
 np.testing.assert_allclose(frame @ frame.T, np.eye(3), atol=1e-15)
 
 # %% [markdown]
+# The station's frame is also a frame states can be transformed to,
+# `kokee.frame`. There, the satellite's Cartesian coordinates are east,
+# north and up from the station, and its spherical coordinates are the
+# observation: azimuth, elevation and range, with the azimuth clockwise
+# from north, 90° minus the spherical longitude:
+
+# %%
+local = state.transform_to(kokee.frame)
+print(local.position_vector.to(u.km))
+print(local.spherical)
+for name in ("azim", "elev", "range"):
+    assert abs(local.spherical[name] - observation.obs[name]) < 1e-9 * observation.obs[name].unit
+
+# %% [markdown]
 # Because the Earth is flattened, up isn't quite away from the Earth's
 # center: the geodetic latitude, measured from the perpendicular to the
 # ellipsoid, differs from the angle at the center:
@@ -256,7 +270,9 @@ np.testing.assert_allclose(shift.to_value(u.km), expected.value, rtol=1e-4)
 # ## In practice
 #
 # - A station's azimuth and elevation are measured in its local frame of
-#   east, north and up, with up perpendicular to the Earth's ellipsoid.
+#   east, north and up, with up perpendicular to the Earth's ellipsoid;
+#   `station.frame` is that frame, whose spherical coordinates are azimuth,
+#   elevation and range.
 # - {py:func}`~tellurion.state_to_observation` and
 #   {py:func}`~tellurion.observation_to_position` convert between states
 #   and observations; the geometry here is what they compute.

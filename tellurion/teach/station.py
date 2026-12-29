@@ -33,6 +33,8 @@ class StationAxes(NamedTuple):
     latitude: coord.Angle
     #: The station's longitude
     longitude: coord.Angle
+    #: The station, whose frame, ``station.frame``, has these axes
+    station: object
 
 
 def station_axes(station):
@@ -40,7 +42,9 @@ def station_axes(station):
 
     A station measures azimuth and elevation in its local frame: east and
     north along the horizon, and up perpendicular to the Earth's ellipsoid,
-    which isn't quite toward the Earth's center. At geodetic latitude
+    which isn't quite away from the Earth's center. This is the frame
+    ``station.frame`` describes, which Tellurion's observations use; here
+    are its axes in the Earth-fixed frame. At geodetic latitude
     :math:`\phi` and longitude :math:`\lambda`, in the Earth-fixed frame,
 
     .. math::
@@ -68,25 +72,26 @@ def station_axes(station):
     >>> kokee = tell.Station(tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m))
     >>> axes = teach.station_axes(kokee)
     """
-    from tellurion.ork import force  # noqa: PLC0415 - starts the JVM
-    from tellurion.ork.geog import _geodetic_point  # noqa: PLC0415
+    # Starts the JVM
+    from tellurion.ork.frame import resolve_orekit_frame  # noqa: PLC0415
 
-    earth = force._view_environment(force.deffe).earth
-    point = _geodetic_point(station, earth)
-    xyz = earth.transform(point)
-    lat, lon = point.getLatitude(), point.getLongitude()
-    east = np.array([-np.sin(lon), np.cos(lon), 0.0])
-    north = np.array(
-        [-np.sin(lat) * np.cos(lon), -np.sin(lat) * np.sin(lon), np.cos(lat)]
-    )
-    up = np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+    # The station's frame, as Tellurion's observations resolve it: Orekit's
+    # topocentric frame, whose axes the formulas above give
+    topocentric = resolve_orekit_frame(station.frame)
+    point = topocentric.getPoint()
+    xyz = topocentric.getParentShape().transform(point)
+
+    def array(vector):
+        return np.array([vector.getX(), vector.getY(), vector.getZ()])
+
     return StationAxes(
-        position=np.array([xyz.getX(), xyz.getY(), xyz.getZ()]) * u.m,
-        east=east,
-        north=north,
-        up=up,
-        latitude=coord.Angle(lat * u.rad).to(u.deg),
-        longitude=coord.Angle(lon * u.rad).to(u.deg),
+        position=array(xyz) * u.m,
+        east=array(topocentric.getEast()),
+        north=array(topocentric.getNorth()),
+        up=array(topocentric.getZenith()),
+        latitude=coord.Angle(point.getLatitude() * u.rad).to(u.deg),
+        longitude=coord.Angle(point.getLongitude() * u.rad).to(u.deg),
+        station=station,
     )
 
 
@@ -99,6 +104,10 @@ def look_direction(azimuth, elevation, axes):
     .. math::
 
         \hat d = \cos E \,(\sin A \,\hat e + \cos A \,\hat n) + \sin E \,\hat u.
+
+    These are the spherical coordinates of the station's frame: a position
+    in ``station.frame`` has ``azim``, ``elev`` and ``range`` as its
+    spherical coordinates, and this direction is that of range 1.
 
     Parameters
     ----------
@@ -113,10 +122,29 @@ def look_direction(azimuth, elevation, axes):
         Unit vectors in the Earth-fixed frame, with shape ``(3,)``, or the
         angles' shape followed by 3.
     """
-    az = np.asarray(azimuth.to_value(u.rad))[..., None]
-    el = np.asarray(elevation.to_value(u.rad))[..., None]
-    horizontal = np.sin(az) * axes.east + np.cos(az) * axes.north
-    return np.cos(el) * horizontal + np.sin(el) * axes.up
+    from tellurion.astro import quantity_utils as quant  # noqa: PLC0415
+    from tellurion.core.posvel import PositionT  # noqa: PLC0415
+
+    azimuth, elevation = np.broadcast_arrays(azimuth, elevation, subok=True)
+    shape = azimuth.shape
+    # East, north and up components: the station frame's Cartesian
+    # coordinates at range 1, from its spherical ones
+    local = PositionT(
+        time=None,
+        spherical=quant.make_quantity(
+            {
+                "azim": azimuth.ravel(),
+                "elev": elevation.ravel(),
+                "range": np.ones(azimuth.size) * u.m,
+            },
+            {"azim": "angle", "elev": "angle", "range": "length"},
+            False,
+        ),
+        frame=axes.station.frame,
+    )
+    enu = local.position_vector.to_value(u.m).reshape(len(local), 3)
+    directions = enu @ np.array([axes.east, axes.north, axes.up])
+    return directions.reshape((*shape, 3))
 
 
 def station_geometry(result, station, step=10 * u.s):

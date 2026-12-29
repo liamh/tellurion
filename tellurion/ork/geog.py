@@ -33,7 +33,7 @@ from org.orekit.forces.gravity.potential import GravityFieldFactory
 from org.orekit.frames import FramesFactory, TopocentricFrame
 from org.orekit.models.earth import Geoid, ReferenceEllipsoid
 from org.orekit.time import AbsoluteDate, TimeScalesFactory
-from org.orekit.utils import IERSConventions, PVCoordinates
+from org.orekit.utils import IERSConventions
 
 _GEOID_MAX_DEGREE = 360
 
@@ -338,34 +338,30 @@ def observation_to_position(
     except ValueError as exc:
         raise ValueError("observation values must match the observation times") from exc
 
-    def position(az, el, rng, time):
-        horizontal = rng * np.cos(el)
-        local = Vector3D(
-            float(horizontal * np.sin(az)),
-            float(horizontal * np.cos(az)),
-            float(rng * np.sin(el)),
-        )
-        transform = tf.getTransformTo(
-            forceenv.celestial_frame, convert._abstime_to_okad(time)
-        )
-        return np.array(transform.transformPosition(local).toArray())
-
-    if observation.time.isscalar:
-        xyz = position(azimuth, elevation, distance, observation.time)
-    else:
-        xyz = np.array(
-            [
-                position(az, el, rng, time)
-                for az, el, rng, time in zip(
-                    azimuth, elevation, distance, observation.time, strict=True
-                )
-            ]
-        )
-    return PositionT(
+    # In the station's frame, from azimuth, elevation and range, the
+    # spherical coordinates of that frame; then to the celestial frame
+    station = observation.station
+    local = PositionT(
         time=observation.time,
-        cartesian=quant.change_units(xyz * u.m, unitlookup),
-        frame=frame.describe_orekit_frame(forceenv.celestial_frame),
+        spherical=quant.make_quantity(
+            {
+                "azim": azimuth * u.rad,
+                "elev": elevation * u.rad,
+                "range": distance * u.m,
+            },
+            {"azim": "angle", "elev": "angle", "range": "length"},
+            not shape,
+        ),
+        frame=station.frame,
     )
+    result = frame._transform_between(
+        local,
+        tf,
+        forceenv.celestial_frame,
+        frame.describe_orekit_frame(forceenv.celestial_frame),
+    )
+    result.cartesian = quant.change_units(result.cartesian, unitlookup)
+    return result
 
 
 def state_to_observation(state, station, forceenv=force.deffe):
@@ -386,34 +382,14 @@ def state_to_observation(state, station, forceenv=force.deffe):
         else forceenv.celestial_frame
     )
 
-    def aer(postime):
-        if postime.isscalar:
-            pt = Vector3D(postime.position_vector.to_value(u.m).tolist())
-            oktime = convert._abstime_to_okad(postime.time)
-            azm = tf.getAzimuth(pt, cf, oktime)
-            elv = tf.getElevation(pt, cf, oktime)
-            rng = tf.getRange(pt, cf, oktime)
-            if not postime.has_velocity:
-                return [azm, elv, rng]
-            if rng == 0:
-                raise ValueError("range rate is undefined at zero range")
-            vel = Vector3D(*postime.velocity_vector.to_value(u.m / u.s))
-            local = cf.getTransformTo(tf, oktime).transformPVCoordinates(
-                PVCoordinates(pt, vel)
-            )
-            rate = Vector3D.dotProduct(local.getPosition(), local.getVelocity()) / rng
-            return [azm, elv, rng, rate]
-        else:
-            return [aer(pt) for pt in postime]
-
-    data = np.array(aer(state))
-    if data.ndim == 1:
-        azm = coord.Angle(data[0], u.radian)
-        elv = coord.Angle(data[1], u.radian)
-        rng = data[2] * u.m
-    else:
-        azm = coord.Angle(data[:, 0], u.radian)
-        elv = coord.Angle(data[:, 1], u.radian)
-        rng = data[:, 2] * u.m
-    rangerate = (data[..., 3] * u.m / u.s) if state.has_velocity else None
+    # The state in the station's frame, whose spherical coordinates are
+    # azimuth, elevation and range, and with velocity their rates
+    local = frame._transform_between(state, cf, tf, station.frame).spherical
+    rng = local["range"]
+    rangerate = None
+    if state.has_velocity:
+        if np.any(rng == 0):
+            raise ValueError("range rate is undefined at zero range")
+        rangerate = local["range_r"]
+    azm, elv = coord.Angle(local["azim"]), coord.Angle(local["elev"])
     return obs.azelrange(azm, elv, rng, station, state.time, rangerate=rangerate)

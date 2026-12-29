@@ -262,9 +262,34 @@ the same observation. An untagged state is assumed to be in the
 environment's celestial frame; tag states explicitly if they use another
 frame. Unsupported frame descriptors raise an error.
 
-This is geometric range rate, not a modeled Doppler frequency. Azimuth and
-elevation rates are not currently returned, so telescope slew-rate
-comparisons require a separate calculation.
+This is geometric range rate, not a modeled Doppler frequency.
+
+.. _station-frame:
+
+The station's frame
+~~~~~~~~~~~~~~~~~~~
+
+A station measures in its own frame: east and north along the horizon, and
+the zenith, perpendicular to the Earth's ellipsoid. ``station.frame`` is that
+frame's :class:`~tellurion.FrameDescriptor`, of kind
+``FrameKind.TOPOCENTRIC``, and a state can be transformed to it like any
+other frame. Its Cartesian coordinates are then east, north and up from the
+station, and its spherical coordinates are ``azim``, ``elev`` and ``range``:
+the azimuth is clockwise from north, so it is 90° minus the spherical
+longitude, which is measured from east toward north. These are the
+definitions :func:`~tellurion.state_to_observation` and
+:func:`~tellurion.observation_to_position` use:
+
+.. jupyter-execute::
+
+    local = pvt.transform_to(antenna.frame)
+    print(local.position_vector)  # east, north, up
+    print(local.spherical)
+
+With velocity, the spherical coordinates include the azimuth and elevation
+rates, ``azim_r`` and ``elev_r``, as well as the range rate, ``range_r``;
+the rates of a telescope's slew. A state saved to HDF5 in a station's frame
+keeps the station, so it can be transformed again once loaded.
 
 .. _station-visibility:
 

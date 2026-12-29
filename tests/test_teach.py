@@ -159,12 +159,14 @@ def geometry(kokee_result):
     return teach.station_geometry(kokee_result, KOKEE)
 
 
-def test_station_axes_are_orekits():
-    from tellurion.ork import force
-    from tellurion.ork.geog import _topoframe
+def test_station_axes_are_the_station_frames():
+    from tellurion.ork.frame import (
+        resolve_orekit_frame,
+    )
 
     axes = teach.station_axes(KOKEE)
-    frame = _topoframe(KOKEE, force._view_environment(force.deffe))
+    assert axes.station is KOKEE
+    frame = resolve_orekit_frame(KOKEE.frame)
     for mine, theirs in (
         (axes.east, frame.getEast()),
         (axes.north, frame.getNorth()),
@@ -177,6 +179,36 @@ def test_station_axes_are_orekits():
     assert axes.longitude.to_value(u.deg) == pytest.approx(-159.67)
     # Near the Earth's equatorial radius, a little above it at 1170 m
     assert 6370 * u.km < np.linalg.norm(axes.position) < 6380 * u.km
+
+
+def test_station_axes_follow_the_formulas():
+    # The formulas station_axes's docstring gives, from latitude and longitude
+    axes = teach.station_axes(KOKEE)
+    lat, lon = axes.latitude.to_value(u.rad), axes.longitude.to_value(u.rad)
+    np.testing.assert_allclose(axes.east, [-np.sin(lon), np.cos(lon), 0], atol=1e-15)
+    np.testing.assert_allclose(
+        axes.north,
+        [-np.sin(lat) * np.cos(lon), -np.sin(lat) * np.sin(lon), np.cos(lat)],
+        atol=1e-15,
+    )
+    np.testing.assert_allclose(
+        axes.up,
+        [np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)],
+        atol=1e-15,
+    )
+
+
+def test_look_direction_follows_the_formula():
+    axes = teach.station_axes(KOKEE)
+    azimuth, elevation = [10, 200, 300] * u.deg, [5, 45, 80] * u.deg
+    a, e = azimuth.to_value(u.rad)[:, None], elevation.to_value(u.rad)[:, None]
+    formula = (
+        np.cos(e) * (np.sin(a) * axes.east + np.cos(a) * axes.north)
+        + np.sin(e) * axes.up
+    )
+    np.testing.assert_allclose(
+        teach.look_direction(azimuth, elevation, axes), formula, atol=1e-14
+    )
 
 
 def test_look_direction():

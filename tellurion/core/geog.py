@@ -7,6 +7,7 @@ import astropy.units as u
 import numpy as np
 
 from tellurion.astro import units
+from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.geodetic import lla
 
 HEIGHTS = ("orthometric", "ellipsoidal")
@@ -77,6 +78,23 @@ class Station:
                 "minimum_elevation must be a finite angle between -90 and 90 degrees"
             )
         object.__setattr__(self, "minimum_elevation", elevation)
+
+    @property
+    def frame(self):
+        """The station's topocentric frame: east, north and zenith axes.
+
+        A state transformed to it, with ``state.transform_to(station.frame)``,
+        is the satellite's position relative to the station, and its
+        spherical coordinates are ``azim``, ``elev`` and ``range``: azimuth
+        clockwise from north, elevation above the horizon and range, as the
+        station measures them. Zenith is perpendicular to the Earth's
+        ellipsoid at the station.
+
+        Returns
+        -------
+        `~tellurion.FrameDescriptor`
+        """
+        return FrameDescriptor(self.name, "ENZ", FrameKind.TOPOCENTRIC, station=self)
 
 
 def _normalize_location(location):

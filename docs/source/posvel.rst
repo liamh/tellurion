@@ -400,10 +400,16 @@ right ascension and declination only make sense in an inertial frame:
    * - Earth-fixed (ITRF), local orbital (LVLH, NTW), custom
      - ``lon``, ``lat``
      - Spherical longitude and latitude, measured from the frame's origin
+   * - A station's topocentric frame, ``station.frame``
+     - ``azim``, ``elev``
+     - Azimuth, clockwise from north, and elevation above the horizon, as
+       the station measures them (see :ref:`station-frame`)
 
-The distance is always ``distance`` (:math:`r`). With velocity, the time
-derivatives add the suffix ``_r``: ``rtasc_r``, ``decl_r`` and ``distance_r``
-in an inertial frame, or ``lon_r``, ``lat_r`` and ``distance_r`` otherwise.
+The distance is ``distance`` (:math:`r`), except in a station's frame, where
+it is the range, ``range``. With velocity, the time derivatives add the
+suffix ``_r``: ``rtasc_r``, ``decl_r`` and ``distance_r`` in an inertial
+frame, ``azim_r``, ``elev_r`` and ``range_r`` in a station's frame, or
+``lon_r``, ``lat_r`` and ``distance_r`` otherwise.
 The angular rates are rates of change of the angles, not velocity components;
 ``distance_r`` is the radial speed. :func:`tellurion.spherical_angle_names`
 returns the angle names for a frame.
@@ -418,8 +424,8 @@ returns the angle names for a frame.
    short names are always spherical and the long names always geodetic. See
    :ref:`geodetic-coordinates`.
 
-Angles are returned in degrees, with ``rtasc``/``lon`` in [0°, 360°) and
-``decl``/``lat`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
+Angles are returned in degrees, with ``rtasc``/``lon``/``azim`` in [0°, 360°) and
+``decl``/``lat``/``elev`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
 radial speed in km/s (see :ref:`units`). A state can also be created from
 spherical coordinates in any units, and its ``.cartesian`` is computed when
 first used:
