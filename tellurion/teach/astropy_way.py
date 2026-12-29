@@ -1,0 +1,262 @@
+"""The Astropy way: Astropy's own versions of calculations Tellurion does
+with Orekit.
+
+Tellurion computes everything that depends on the Earth's orientation,
+ephemerides and frames with Orekit, and uses Astropy for times, quantities
+and tables. But Astropy can do some of the same calculations itself, such as
+``Time.sidereal_time`` and ``EarthLocation.get_gcrs_posvel``, with its own
+data and models, and gets slightly different answers. Each function here
+mirrors a Tellurion function, computed the Astropy way:
+
+- with ``bridged=False``, the default, as Astropy does it by itself, with its
+  own Earth orientation tables (which it downloads when they're out of date)
+  and its own conventions;
+- with ``bridged=True``, with Astropy given what Orekit uses: Orekit's Earth
+  orientation data, through `orekit_iers`, and Tellurion's station positions.
+  The results then agree with Tellurion's closely, showing which differences
+  are only data and conventions.
+
+Importing this module doesn't start Java; the bridged functions do.
+"""
+
+import contextlib
+import functools
+
+import astropy.units as u
+import numpy as np
+from astropy.coordinates import EarthLocation, Longitude
+from astropy.table import QTable
+from astropy.time import Time
+from astropy.utils import iers
+
+__all__ = [
+    "orekit_earth_orientation",
+    "orekit_iers",
+    "siderealtime",
+    "site_state",
+    "station_location",
+]
+
+#: Beyond Orekit's Earth orientation data, Orekit takes every value as 0;
+#: the table ends in rows of zeros, so that Astropy does too
+_PAD_MJD = 1e-5
+
+
+@functools.cache
+def orekit_earth_orientation():
+    """Orekit's Earth orientation data, as an Astropy IERS table.
+
+    The table has Orekit's daily UT1 - UTC, polar motion and celestial pole
+    offsets, from the data bundled with Tellurion. Set it as Astropy's with
+    `orekit_iers`. Before and after Orekit's data, its values are 0, as
+    Orekit takes them.
+
+    Returns
+    -------
+    `astropy.utils.iers.IERS`
+        With columns ``MJD``, ``UT1_UTC``, ``PM_x``, ``PM_y``, ``dX_2000A``
+        and ``dY_2000A``.
+    """
+    from tellurion.ork import ensure_orekit_initialized  # noqa: PLC0415
+
+    ensure_orekit_initialized()
+    from tellurion.ork.geog import _eop_history  # noqa: PLC0415
+
+    history, _, _ = _eop_history()
+    arcsec = (1 * u.rad).to_value(u.arcsec)
+    rows = np.array(
+        [
+            [
+                entry.getMjd(),
+                entry.getUT1MinusUTC(),
+                entry.getX() * arcsec,
+                entry.getY() * arcsec,
+                entry.getDx() * arcsec,
+                entry.getDy() * arcsec,
+            ]
+            for entry in history.getEntries()
+        ]
+    )
+    first, last = rows[0, 0], rows[-1, 0]
+    zeros = np.zeros((2, rows.shape[1]))
+    before, after = zeros.copy(), zeros.copy()
+    before[:, 0] = [0, first - _PAD_MJD]
+    after[:, 0] = [last + _PAD_MJD, 200000]
+    rows = np.vstack([before, rows, after])
+    return iers.IERS(
+        QTable(
+            {
+                "MJD": rows[:, 0] * u.d,
+                "UT1_UTC": rows[:, 1] * u.s,
+                "PM_x": rows[:, 2] * u.arcsec,
+                "PM_y": rows[:, 3] * u.arcsec,
+                "dX_2000A": rows[:, 4] * u.arcsec,
+                "dY_2000A": rows[:, 5] * u.arcsec,
+            }
+        )
+    )
+
+
+@contextlib.contextmanager
+def orekit_iers():
+    """Make Astropy use Orekit's Earth orientation data, within a ``with``.
+
+    Inside, Astropy's UT1, sidereal time and Earth-fixed frames use the same
+    UT1 - UTC, polar motion and celestial pole offsets as Tellurion. Astropy
+    interpolates the daily values linearly, and Orekit with a cubic, so
+    between days they differ slightly.
+
+    A `~astropy.time.Time` keeps the UT1 - UTC it first used, so use times
+    made inside, or copies, for calculations inside.
+
+    Examples
+    --------
+    >>> import tellurion.teach.astropy_way as astropy_way
+    >>> with astropy_way.orekit_iers():  # doctest: +SKIP
+    ...     t = Time("2026-12-23T00:00:00", scale="utc")
+    ...     gmst = t.sidereal_time("mean", "greenwich")
+    """
+    with iers.earth_orientation_table.set(orekit_earth_orientation()):
+        yield
+
+
+def _fresh(time):
+    """A copy of ``time`` without a cached UT1 - UTC, so that the tables in
+    use now give it.
+    """
+    time = time if isinstance(time, Time) else Time(time, scale="utc")
+    return Time(time.jd1, time.jd2, format="jd", scale=time.scale)
+
+
+def _warn_outside(time, bridged):
+    """Warn, as Tellurion does, for bridged times outside Orekit's data.
+
+    Called by each function itself, not inside a context manager, so that
+    the warning names the caller's line.
+    """
+    if bridged:
+        from tellurion.ork.geog import _ut1_utc  # noqa: PLC0415 - starts the JVM
+
+        _ut1_utc(time)
+
+
+def _bridge(bridged):
+    """Orekit's Earth orientation data, when bridged; else nothing."""
+    return orekit_iers() if bridged else contextlib.nullcontext()
+
+
+def station_location(station, *, bridged=False):
+    """A station's position as an Astropy `~astropy.coordinates.EarthLocation`.
+
+    Without bridging, Astropy's way: its geodetic latitude, longitude and
+    altitude on the WGS84 ellipsoid, with the altitude taken as height above
+    the ellipsoid. Tellurion places an `~tellurion.lla` station on its own
+    Earth model's ellipsoid, and by default takes the altitude as height
+    above the geoid, "above sea level", so the two can be tens of meters
+    apart; see `~tellurion.geoid_height`.
+
+    Parameters
+    ----------
+    station : `~tellurion.Station`
+    bridged : bool
+        If true, the position Tellurion uses, in the Earth-fixed frame.
+
+    Returns
+    -------
+    `~astropy.coordinates.EarthLocation`
+    """
+    location = station.location
+    if isinstance(location, EarthLocation):
+        return location
+    if not bridged:
+        return EarthLocation.from_geodetic(
+            location["longitude"], location["latitude"], location["altitude"], "WGS84"
+        )
+    import tellurion.teach as teach  # noqa: PLC0415
+
+    return EarthLocation.from_geocentric(*teach.station_axes(station).position)
+
+
+def siderealtime(time, station=None, *, bridged=False):
+    """Greenwich or local mean sidereal time, the Astropy way.
+
+    Mirrors `tellurion.siderealtime`, with Astropy's
+    ``Time.sidereal_time("mean")``. Sidereal time depends on UT1. Without
+    bridging, Astropy takes UT1 from its own Earth orientation tables, which
+    it downloads when they're out of date, and which differ from Orekit's in
+    their predictions for recent and future dates. Bridged, it takes Orekit's,
+    and the two agree to better than a milliarcsecond.
+
+    For local sidereal time, Tellurion adds the station's longitude to
+    Greenwich sidereal time. Astropy also includes the TIO locator s′, a
+    slow drift of the Earth's terrestrial origin, and polar motion, which
+    together add about 1e-5 arcsecond today.
+
+    Parameters
+    ----------
+    time : `~astropy.time.Time`
+    station : `~tellurion.Station`, optional
+        For local sidereal time at the station's longitude.
+    bridged : bool
+        If true, with Orekit's Earth orientation data.
+
+    Returns
+    -------
+    `~astropy.coordinates.Longitude`
+    """
+    time = _fresh(time)
+    longitude = "greenwich"
+    if station is not None:
+        longitude = station_location(station, bridged=bridged).lon
+    _warn_outside(time, bridged)
+    with _bridge(bridged):
+        return Longitude(time.sidereal_time("mean", longitude)).to(u.deg)
+
+
+def site_state(station, times, *, bridged=False):
+    """A station's position and velocity in the GCRF, the Astropy way.
+
+    Mirrors `tellurion.site_state`, with Astropy's
+    ``EarthLocation.get_gcrs_posvel``, which rotates the station's
+    Earth-fixed position to the celestial frame with Astropy's Earth
+    orientation data. Tellurion's is in its force environment's celestial
+    frame, EME2000 by default; transform it to the GCRF to compare.
+
+    Without bridging, the station is placed the Astropy way, on the WGS84
+    ellipsoid at its altitude (see `station_location`), and rotated with
+    Astropy's tables. Bridged, it is placed where Tellurion places it, and
+    rotated with Orekit's Earth orientation data; the two then agree to a few
+    centimeters, the rest from the libraries' different interpolation of the
+    daily data.
+
+    Parameters
+    ----------
+    station : `~tellurion.Station`
+    times : `~astropy.time.Time`
+    bridged : bool
+        If true, Tellurion's station position and Orekit's Earth orientation
+        data.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        Tagged with the GCRF, and named after the station.
+    """
+    from tellurion.core import pvhelper  # noqa: PLC0415
+    from tellurion.core.frame import FrameDescriptor  # noqa: PLC0415
+    from tellurion.core.posvel import PositionVelocityT  # noqa: PLC0415
+
+    fresh = _fresh(times)
+    location = station_location(station, bridged=bridged)
+    _warn_outside(fresh, bridged)
+    with _bridge(bridged):
+        position, velocity = location.get_gcrs_posvel(fresh)
+    state = PositionVelocityT(
+        time=times,
+        cartesian=pvhelper._cartesianpv(
+            (np.moveaxis(position.xyz, 0, -1), np.moveaxis(velocity.xyz, 0, -1)), None
+        ),
+        frame=FrameDescriptor("Earth", "GCRF"),
+    )
+    state.name = station.name
+    return state

@@ -19,6 +19,7 @@ the changelog, but without the deprecation period the main namespace
 gives.
 """
 
+from . import astropy_way
 from .gravity import gravity_coefficients
 from .station import (
     StationAxes,
@@ -33,6 +34,7 @@ __all__ = [
     "StationAxes",
     "StationGeometry",
     "StationGlobe",
+    "astropy_way",
     "gravity_coefficients",
     "look_direction",
     "station_axes",

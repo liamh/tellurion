@@ -57,3 +57,4 @@ States from JPL Horizons and from CCSDS OEM files are covered in
    :caption: Teaching
 
    teach
+   astropy_way

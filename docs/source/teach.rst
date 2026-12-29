@@ -130,6 +130,15 @@ globe, with tickboxes to show and hide each; it needs the ``viz`` extra (see
 :doc:`viz`). The :doc:`tutorials/station_geometry` tutorial works through
 it.
 
+The Astropy Way
+---------------
+
+:mod:`tellurion.teach.astropy_way` gives Astropy's own versions of
+calculations Tellurion does with Orekit, such as sidereal time and station
+positions, and the same calculations with Astropy given Orekit's Earth
+orientation data, to show how and why the two differ: see
+:doc:`astropy_way`.
+
 Reference
 ---------
 
