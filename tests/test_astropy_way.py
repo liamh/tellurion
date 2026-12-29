@@ -294,13 +294,24 @@ MONTH = Time("2020-06-01T00:00:00", scale="utc") + np.arange(0, 30, 3) * u.day
 
 
 def _apart(a, b):
-    """Largest distance between two positions, and the angle it makes from
-    the Earth's center."""
+    """The largest distance between two sets of positions."""
     gaps = np.linalg.norm(
         (a.position_vector - b.position_vector).to_value(u.km), axis=-1
     )
-    distance = np.linalg.norm(b.position_vector.to_value(u.km), axis=-1)
-    return gaps.max() * u.km, (gaps / distance).max() * u.rad
+    return gaps.max() * u.km
+
+
+def _direction_and_distance(a, b):
+    """The largest angle between two sets of positions, seen from the
+    Earth's center, and the largest difference in their distances.
+
+    Light time moves a body along the line of sight as well as across it,
+    so the two are measured separately.
+    """
+    a, b = a.position_vector.to_value(u.km), b.position_vector.to_value(u.km)
+    ra, rb = np.linalg.norm(a, axis=-1), np.linalg.norm(b, axis=-1)
+    cos = np.clip(np.sum(a * b, axis=-1) / (ra * rb), -1, 1)
+    return (np.arccos(cos) * u.rad).to(u.arcsec).max(), np.abs(ra - rb).max() * u.km
 
 
 def test_orekit_body_position_is_tellurions_sun():
@@ -311,7 +322,7 @@ def test_orekit_body_position_is_tellurions_sun():
     )
     sun = astropy_way.orekit_body_position("sun", MONTH)
     assert sun.frame == GCRF
-    assert _apart(origin.transform_to(GCRF), sun)[0] < 1 * u.mm
+    assert _apart(origin.transform_to(GCRF), sun) < 1 * u.mm
     assert astropy_way.orekit_body_position("Moon", MONTH[0]).position_vector.shape == (
         3,
     )
@@ -323,17 +334,18 @@ def test_orekit_body_position_is_tellurions_sun():
         ("sun", 20 * u.km),
         ("moon", 20 * u.km),
         ("mars", 15 * u.arcsec),
-        ("uranus", 60 * u.arcsec),
+        ("uranus", 15 * u.arcsec),
     ],
 )
 def test_builtin_geometric_body_positions(body, bound):
-    # Astropy's built-in analytic ephemeris against DE440: measured 9 km for
-    # the Sun and Moon, 10 arcsec for Mars, 21 for Uranus
-    distance, angle = _apart(
-        astropy_way.body_position(body, MONTH, apparent=False),
-        astropy_way.orekit_body_position(body, MONTH),
-    )
-    assert (distance if bound.unit is u.km else angle) < bound
+    # Astropy's built-in analytic ephemeris against DE440, in June 2020:
+    # measured 9 km for the Sun and Moon, 5.7 arcsec for Mars, 7.2 for Uranus
+    ours = astropy_way.body_position(body, MONTH, apparent=False)
+    reference = astropy_way.orekit_body_position(body, MONTH)
+    if bound.unit is u.km:
+        assert _apart(ours, reference) < bound
+    else:
+        assert _direction_and_distance(ours, reference)[0] < bound
 
 
 def test_apparent_sun_has_aberration():
@@ -341,9 +353,22 @@ def test_apparent_sun_has_aberration():
     geometric = astropy_way.body_position("sun", MONTH, apparent=False)
     assert apparent.frame == GCRF
     # Aberration, up to 20.5 arcsec: about 15,000 km at the Sun
-    distance, angle = _apart(apparent, geometric)
+    angle, distance = _direction_and_distance(apparent, geometric)
     assert 15 * u.arcsec < angle < 25 * u.arcsec
-    assert 10000 * u.km < distance < 20000 * u.km
+    assert 10000 * u.km < _apart(apparent, geometric) < 20000 * u.km
+    assert distance < 20 * u.km
+
+
+def test_apparent_moon_light_time_and_aberration_cancel():
+    # The Moon moves around the Sun with the Earth: in direction, light time
+    # (about 17 km across the line of sight) and aberration (about 16 km
+    # back) nearly cancel, to 0.74 arcsec; its distance changes by about
+    # 40 km, as the light time moves it along the line of sight
+    apparent = astropy_way.body_position("moon", MONTH)
+    geometric = astropy_way.body_position("moon", MONTH, apparent=False)
+    angle, distance = _direction_and_distance(apparent, geometric)
+    assert angle < 2 * u.arcsec
+    assert 20 * u.km < distance < 60 * u.km
 
 
 TEME_FRAME = tell.FrameDescriptor("Earth", "TEME")

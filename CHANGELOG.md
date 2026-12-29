@@ -30,9 +30,10 @@ that heading to the version and date and start a new empty
   the positions of the Sun, the Moon and the planets from the Earth's
   center, from Astropy (`get_body`, apparent by default, or geometric) and
   from Orekit's DE440. Astropy's apparent Sun is 20 arcseconds, about
-  15,000 km, from the geometric one, from aberration; its built-in
-  ephemeris is within about 10 km of DE440 for the Sun and Moon, and 1 to
-  20 arcseconds for the planets (#224).
+  15,000 km, from the geometric one, from aberration; for the Moon, light
+  time and aberration nearly cancel in direction (0.7 arcseconds). Over
+  1995 to 2026, its built-in ephemeris is within 9 km of DE440 for the Sun,
+  18 km for the Moon, and 1.4 to 88 arcseconds for the planets (#224).
 - `tellurion.teach.astropy_way.state_to_observation` and
   `topocentric_radec`: azimuth, elevation and range, and topocentric right
   ascension and declination, with Astropy's `AltAz` and GCRS frames,
