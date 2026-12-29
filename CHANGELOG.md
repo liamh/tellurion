@@ -52,6 +52,13 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- Orekit starts on the bundled Java runtime (`jdk4py`'s Java 25) without
+  printing Java's four-line warning that "a restricted method in
+  java.lang.System has been called" and will be blocked in a future
+  release: Tellurion now starts that runtime with
+  `--enable-native-access=ALL-UNNAMED` (#146). A Java found on the system
+  or through `JAVA_HOME` is started as before, since an older one won't
+  accept the option. The installation guide now says where Java comes from.
 - `tell.vstack` checks field names as well as units (#163). Quantities
   with different fields but the same units, such as `x, y` and `x, z` in
   meters, got past its check and failed inside Astropy with "lengths of

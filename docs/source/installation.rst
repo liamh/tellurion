@@ -6,7 +6,7 @@ Requirements
 
 **Required:**
 
-* Orekit (orekit-jpype)
+* Orekit (orekit-jpype), which runs on Java (see `Java`_)
 * Python 3.10 or later
 * AstroPy 8.0 or later
 * NumPy 1.20 or later
@@ -29,6 +29,32 @@ The easiest way to install is using pip:
 
    pip install tellurion
 
+Java
+----
+
+Orekit is written in Java, so Tellurion needs a Java runtime, but you don't
+have to install one: pip installs the ``jdk4py`` package with Tellurion,
+which brings its own (Java 25). Tellurion uses, in order:
+
+1. the Java named by the ``JAVA_HOME`` environment variable;
+2. a Java installed on the system, where JPype finds it;
+3. otherwise ``jdk4py``'s, as on a laptop or a cloud host with no Java.
+
+Java 24 and later print a warning when Orekit starts, beginning "A
+restricted method in java.lang.System has been called". Tellurion starts
+``jdk4py``'s Java with ``--enable-native-access=ALL-UNNAMED``, which
+prevents it. With your own Java 24 or later, start it yourself with that
+option before using Tellurion:
+
+.. not run: starts the JVM with an option, which only the first start can do
+
+.. code-block:: python
+
+    import orekit_jpype
+    orekit_jpype.initVM(vmargs="--enable-native-access=ALL-UNNAMED")
+
+    import tellurion as tell
+
 Installing dependencies manually (optional)
 -------------------------------------------
 
@@ -37,7 +63,7 @@ only needed if you want to install dependencies individually:
 
 .. code-block:: bash
 
-   pip install jdk4py
+   pip install jdk4py # a Java runtime, used when none is installed
    pip install orekit-jpype
    pip install astropy
    pip install funcy
