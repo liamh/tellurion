@@ -1,0 +1,204 @@
+"""The Astropy way, plain and bridged with Orekit's data (#224)."""
+
+import subprocess
+import sys
+import warnings
+
+import astropy.units as u
+import numpy as np
+import pytest
+from astropy.coordinates import EarthLocation
+from astropy.time import Time
+from astropy.utils import iers
+
+import tellurion as tell
+import tellurion.teach.astropy_way as astropy_way
+
+pytestmark = pytest.mark.requires_orekit_data
+
+KOKEE = tell.Station(tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m), "Kokee Park")
+GCRF = tell.FrameDescriptor("Earth", "GCRF")
+# Days covered by the Earth orientation tables bundled with Astropy, so the
+# plain functions run offline; on the daily nodes, and between them
+NODES = Time("2020-06-01T00:00:00", scale="utc") + np.arange(3) * u.day
+BETWEEN = Time("2020-06-01T03:00:00", scale="utc") + np.arange(0, 3, 0.25) * u.day
+# Bridged only: Orekit's data covers these, whatever Astropy has
+YEARS = Time(
+    [
+        "1980-03-01T06:00:00",
+        "1995-06-01T00:00:00",
+        "2010-01-01T12:34:56",
+        "2026-12-23T07:00:00",
+    ],
+    scale="utc",
+)
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.setattr(iers.conf, "auto_download", False)
+
+
+def _arcsec(a, b):
+    return np.abs((a - b).wrap_at(180 * u.deg)).to(u.arcsec)
+
+
+def test_importing_doesnt_start_java():
+    script = "import jpype, tellurion.teach.astropy_way; print(jpype.isJVMStarted())"
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    assert run.stdout.strip() == "False"
+
+
+def test_orekit_earth_orientation_is_orekits():
+    from tellurion.ork.geog import _eop_history
+
+    table = astropy_way.orekit_earth_orientation()
+    history, start, end = _eop_history()
+    entries = list(history.getEntries())
+    middle = entries[len(entries) // 2]
+    row = table[np.flatnonzero(table["MJD"].to_value(u.d) == middle.getMjd())[0]]
+    assert row["UT1_UTC"].to_value(u.s) == middle.getUT1MinusUTC()
+    assert row["PM_x"].to(u.rad).value == pytest.approx(middle.getX(), rel=1e-12)
+    assert row["dY_2000A"].to(u.rad).value == pytest.approx(
+        middle.getDy(), rel=1e-12, abs=1e-20
+    )
+    # Zero before and after Orekit's data, as Orekit takes it
+    assert (
+        table["MJD"][1].to_value(u.d) < start.mjd < table["MJD"][2].to_value(u.d) + 1e-9
+    )
+    for name in ("UT1_UTC", "PM_x", "PM_y"):
+        assert table[name][0] == table[name][-1] == 0
+
+
+def test_orekit_iers_gives_orekits_ut1():
+    with astropy_way.orekit_iers():
+        inside = Time(NODES.isot, scale="utc")
+        bridged = (
+            inside.ut1.jd1 - inside.utc.jd1 + inside.ut1.jd2 - inside.utc.jd2
+        ) * 86400
+    np.testing.assert_allclose(bridged, tell.ut1_utc(NODES).to_value(u.s), atol=1e-9)
+    # Astropy's own tables again afterwards
+    assert (
+        iers.earth_orientation_table.get() is not astropy_way.orekit_earth_orientation()
+    )
+
+
+@pytest.mark.parametrize("station", [None, KOKEE])
+def test_siderealtime(station):
+    # Bridged, equal on the daily nodes, and within the libraries' different
+    # interpolation between them (measured 4e-4 arcsec)
+    # Locally, Astropy adds the TIO locator s' and polar motion: 1e-5 arcsec
+    exact = 1e-6 if station is None else 1e-4
+    assert (
+        _arcsec(
+            astropy_way.siderealtime(NODES, station, bridged=True),
+            tell.siderealtime(NODES, station),
+        ).max()
+        < exact * u.arcsec
+    )
+    assert (
+        _arcsec(
+            astropy_way.siderealtime(BETWEEN, station, bridged=True),
+            tell.siderealtime(BETWEEN, station),
+        ).max()
+        < 1e-3 * u.arcsec
+    )
+    # Astropy's own, from its bundled tables, which for 2020 hold final values
+    assert (
+        _arcsec(
+            astropy_way.siderealtime(BETWEEN, station),
+            tell.siderealtime(BETWEEN, station),
+        ).max()
+        < 1e-2 * u.arcsec
+    )
+
+
+def test_bridged_siderealtime_over_the_years():
+    assert (
+        _arcsec(
+            astropy_way.siderealtime(YEARS, bridged=True), tell.siderealtime(YEARS)
+        ).max()
+        < 1e-3 * u.arcsec
+    )
+
+
+def test_the_time_is_left_alone():
+    time = Time("2020-06-01T00:00:00", scale="utc")
+    astropy_way.siderealtime(time, bridged=True)
+    astropy_way.site_state(KOKEE, time)
+    assert getattr(time, "_delta_ut1_utc", None) is None
+
+
+def test_station_location():
+    plain = astropy_way.station_location(KOKEE)
+    bridged = astropy_way.station_location(KOKEE, bridged=True)
+    assert plain.lat.to_value(u.deg) == pytest.approx(22.13)
+    assert plain.height.to_value(u.m) == pytest.approx(1170)
+    # The geoid's height at Kokee Park, and the ellipsoids' difference
+    apart = np.linalg.norm(
+        [
+            (a - b).to_value(u.m)
+            for a, b in zip(plain.geocentric, bridged.geocentric, strict=True)
+        ]
+    )
+    assert 10 < apart < 20
+    # On the same ellipsoid with the same height, the libraries agree
+    same = tell.geodetic_to_earth_fixed(KOKEE.location, earth_model="wgs84")
+    assert np.linalg.norm((u.Quantity(plain.geocentric) - same).to_value(u.m)) < 1e-6
+    wgs72 = astropy_way.station_location(KOKEE, ellipsoid="WGS72")
+    assert 1 < np.linalg.norm((u.Quantity(wgs72.geocentric) - same).to_value(u.m)) < 3
+    located = tell.Station(EarthLocation.from_geodetic(-159.67, 22.13, 1170), "GPS")
+    assert astropy_way.station_location(located) is located.location
+
+
+@pytest.mark.parametrize("times", [BETWEEN, YEARS], ids=["2020", "years"])
+def test_bridged_site_state(times):
+    # Within the libraries' different interpolation of the daily polar
+    # motion (measured up to 66 mm, in 1980)
+    state = astropy_way.site_state(KOKEE, times, bridged=True)
+    assert state.frame == GCRF
+    assert state.name == "Kokee Park"
+    reference = tell.site_state(KOKEE, times).transform_to(GCRF)
+    position = np.linalg.norm(
+        (state.position_vector - reference.position_vector).to_value(u.m), axis=-1
+    )
+    velocity = np.linalg.norm(
+        (state.velocity_vector - reference.velocity_vector).to_value(u.m / u.s), axis=-1
+    )
+    assert position.max() < 0.1
+    assert velocity.max() < 1e-4
+
+
+def test_plain_site_state_differs_by_the_station_position():
+    plain = astropy_way.site_state(KOKEE, BETWEEN)
+    reference = tell.site_state(KOKEE, BETWEEN).transform_to(GCRF)
+    gaps = np.linalg.norm(
+        (plain.position_vector - reference.position_vector).to_value(u.m), axis=-1
+    )
+    a, b = (
+        astropy_way.station_location(KOKEE),
+        astropy_way.station_location(KOKEE, bridged=True),
+    )
+    apart = np.linalg.norm(
+        [(x - y).to_value(u.m) for x, y in zip(a.geocentric, b.geocentric, strict=True)]
+    )
+    np.testing.assert_allclose(gaps, apart, atol=0.05)
+
+
+@pytest.mark.filterwarnings("ignore:.*dubious year")
+def test_bridged_warns_outside_orekits_data():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=Warning)
+        later = Time("2040-01-01T00:00:00", scale="utc")
+    with pytest.warns(
+        UserWarning, match="outside Orekit's Earth orientation data"
+    ) as caught:
+        astropy_way.siderealtime(later, bridged=True)
+    (ours,) = [w for w in caught if "Earth orientation" in str(w.message)]
+    assert ours.filename == __file__

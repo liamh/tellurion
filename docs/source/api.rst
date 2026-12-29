@@ -127,3 +127,11 @@ Functions that show how something works, rather than ones to build on.
 * :func:`tellurion.teach.station_geometry`
 * :class:`tellurion.teach.StationGeometry`
 * :class:`tellurion.teach.StationGlobe`
+
+The Astropy way, :mod:`tellurion.teach.astropy_way` (see :doc:`astropy_way`):
+
+* :func:`tellurion.teach.astropy_way.orekit_earth_orientation`
+* :func:`tellurion.teach.astropy_way.orekit_iers`
+* :func:`tellurion.teach.astropy_way.siderealtime`
+* :func:`tellurion.teach.astropy_way.station_location`
+* :func:`tellurion.teach.astropy_way.site_state`

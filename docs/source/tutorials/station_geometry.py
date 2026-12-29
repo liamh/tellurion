@@ -93,6 +93,13 @@ print(f"azimuth {azimuth:.2f}, elevation {elevation:.2f}, "
 # %% [markdown]
 # ## The station's frame
 #
+# A station given by latitude, longitude and altitude has a position only
+# once it is placed on an ellipsoid, the Earth model, IERS 2010 by default,
+# with its altitude read as height above the geoid ("above sea level", the
+# default) or above the ellipsoid; see {ref}`earth-model` and
+# {ref}`station-height`. The same ellipsoid then defines the station's
+# frame.
+#
 # Azimuth is measured clockwise from north, and elevation up from the
 # horizon, in the station's local frame: east $\hat e$ and north $\hat n$
 # along the horizon, and up $\hat u$, perpendicular to the Earth's

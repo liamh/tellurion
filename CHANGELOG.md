@@ -13,6 +13,17 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach.astropy_way`: Astropy's own versions of calculations
+  Tellurion does with Orekit, to show how and why they differ. Each mirrors
+  a Tellurion function, by default with Astropy's data and conventions, and
+  with `bridged=True` with Orekit's Earth orientation data and Tellurion's
+  station positions: `siderealtime` and `site_state` so far, with
+  `station_location`, which also takes Astropy's ellipsoids. `orekit_earth_orientation` makes Orekit's Earth
+  orientation data an Astropy IERS table, and `orekit_iers` sets it as
+  Astropy's within a `with` block. Bridged, sidereal time agrees with
+  Tellurion's to 1e-9 arcsecond on the data's days and 5e-4 between them,
+  and station positions to a few centimeters. The new "Astropy and Orekit
+  in Tellurion" page describes each (#224).
 - A station's topocentric frame, `station.frame`: a `FrameDescriptor` of the
   new kind `FrameKind.TOPOCENTRIC`, carrying the station, with east, north
   and zenith axes. A state transformed to it has `azim`, `elev` and `range`
