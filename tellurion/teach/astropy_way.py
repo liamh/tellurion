@@ -27,7 +27,9 @@ import numpy as np
 from astropy.coordinates import (
     GCRS,
     ITRS,
+    TEME,
     AltAz,
+    CartesianDifferential,
     CartesianRepresentation,
     EarthLocation,
     Longitude,
@@ -46,6 +48,7 @@ __all__ = [
     "state_to_observation",
     "station_location",
     "topocentric_radec",
+    "transform_teme",
 ]
 
 #: Beyond Orekit's Earth orientation data, Orekit takes every value as 0;
@@ -495,3 +498,77 @@ def orekit_body_position(body, times):
         [list(orekit_body.getPosition(date, gcrf).toArray()) for date in dates]
     )
     return _gcrf_positions(times, xyz.reshape(times.shape + (3,)) * u.m)
+
+
+def transform_teme(state, target="GCRF", *, bridged=False):
+    """Transform a TEME state, from SGP4, the Astropy way.
+
+    Mirrors ``state.transform_to(target)`` for a state in the TEME frame,
+    with Astropy's `~astropy.coordinates.TEME`. TEME, "true equator, mean
+    equinox", is the frame of SGP4's output, and has two definitions in use:
+
+    - Astropy follows Vallado et al. (2006): TEME is the frame that
+      Greenwich mean sidereal time (the 1982 formula) turns into the
+      Earth's pseudo-fixed frame. From there, Astropy takes it to the ITRS
+      with polar motion, and to the GCRS with the IAU 2006/2000A
+      precession and nutation models.
+    - Orekit builds it from the GCRF with the IAU 1976 precession and 1980
+      nutation models, without corrections, and the equation of the
+      equinoxes.
+
+    The two differ by the error of the older models, 16 to 33
+    milliarcseconds at dates from 1995 to 2026: about a meter in low Earth
+    orbit, against SGP4's own error of about a kilometer. To the GCRF,
+    Earth orientation data hardly matters, because Astropy turns the Earth
+    forward with it and then back; to the ITRF it does, and
+    ``bridged=True`` uses Orekit's.
+
+    Parameters
+    ----------
+    state : `~tellurion.PositionT` or `~tellurion.PositionVelocityT`
+        Tagged with ``FrameDescriptor("Earth", "TEME")``.
+    target : {"GCRF", "ITRF"}
+        The celestial GCRF or the Earth-fixed ITRF.
+    bridged : bool
+        If true, with Orekit's Earth orientation data.
+
+    Returns
+    -------
+    `~tellurion.PositionT` or `~tellurion.PositionVelocityT`
+        In ``target``, with ``state``'s name, if it has one.
+    """
+    from tellurion.core import pvhelper  # noqa: PLC0415
+    from tellurion.core.frame import FrameDescriptor, FrameKind  # noqa: PLC0415
+
+    if state.frame != FrameDescriptor("Earth", "TEME"):
+        raise ValueError(f"state must be in the TEME frame, not {state.frame}")
+    targets = {
+        "GCRF": (GCRS, FrameDescriptor("Earth", "GCRF")),
+        "ITRF": (ITRS, FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)),
+    }
+    key = target.strip().upper() if isinstance(target, str) else target
+    if key not in targets:
+        raise ValueError(f"target must be 'GCRF' or 'ITRF', not {target!r}")
+    astropy_frame, descriptor = targets[key]
+
+    time = _fresh(state.time)
+    position = np.moveaxis(state.position_vector, -1, 0)
+    if state.has_velocity:
+        velocity = CartesianDifferential(np.moveaxis(state.velocity_vector, -1, 0))
+        representation = CartesianRepresentation(position, differentials=velocity)
+    else:
+        representation = CartesianRepresentation(position)
+    _warn_outside(time, bridged)
+    with _bridge(bridged):
+        result = TEME(representation, obstime=time).transform_to(
+            astropy_frame(obstime=time)
+        )
+    parts = (np.moveaxis(result.cartesian.xyz, 0, -1),)
+    if state.has_velocity:
+        parts += (np.moveaxis(result.velocity.d_xyz, 0, -1),)
+    transformed = type(state)(
+        time=state.time, cartesian=pvhelper._cartesianpv(parts, None), frame=descriptor
+    )
+    if hasattr(state, "name"):
+        transformed.name = state.name
+    return transformed

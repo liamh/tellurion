@@ -13,6 +13,11 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach.astropy_way.transform_teme`: TEME states, as from SGP4,
+  to the GCRF or ITRF with Astropy's `TEME` frame. Astropy defines TEME as
+  Vallado et al. (2006) do, from Greenwich mean sidereal time and the
+  IAU 2006/2000A models, and Orekit from the IAU 1976/1980 models; the two
+  differ by 0.5 to 1.1 m in low Earth orbit, the older models' error (#224).
 - `tellurion.teach.astropy_way.body_position` and `orekit_body_position`:
   the positions of the Sun, the Moon and the planets from the Earth's
   center, from Astropy (`get_body`, apparent by default, or geometric) and

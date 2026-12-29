@@ -139,3 +139,4 @@ The Astropy way, :mod:`tellurion.teach.astropy_way` (see :doc:`astropy_way`):
 * :func:`tellurion.teach.astropy_way.topocentric_radec`
 * :func:`tellurion.teach.astropy_way.body_position`
 * :func:`tellurion.teach.astropy_way.orekit_body_position`
+* :func:`tellurion.teach.astropy_way.transform_teme`
