@@ -92,6 +92,44 @@ The :doc:`tutorials/gravity_coefficients` tutorial works this through,
 up to the degrees where even the factor is too small for a float, and why
 gravity models are published, and propagators work, in normalized form.
 
+Station Geometry
+----------------
+
+A ground station measures a satellite's azimuth, elevation and range in its
+local frame: east and north along the horizon, and up perpendicular to the
+Earth's ellipsoid. Each measurement alone puts the satellite on a surface,
+two give a line, and all three a point.
+:func:`~tellurion.teach.station_axes` gives a station's position and axes
+in the Earth-fixed frame, and :func:`~tellurion.teach.look_direction` the
+unit vector toward an azimuth and elevation:
+
+.. jupyter-execute::
+
+    import astropy.units as u
+    import tellurion as tell
+
+    kokee = tell.Station(tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m),
+                         "Kokee Park")
+    axes = teach.station_axes(kokee)
+    print(axes.latitude, axes.longitude, axes.position.to(u.km))
+    print(teach.look_direction(90 * u.deg, 0 * u.deg, axes))  # east
+
+:func:`~tellurion.teach.station_geometry` takes a propagation in ephemeris
+mode that recorded the station's visibility, measures the satellite every
+10 seconds through each pass, and finds the points the measurements give:
+
+.. jupyter-execute::
+
+    result = tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 290 * u.min,
+                            events={"visibility": [kokee]}, mode="ephemeris")
+    geometry = teach.station_geometry(result, kokee)
+    print(len(geometry.passes), "passes,", len(geometry.times), "measurements")
+
+Its ``show`` draws the three surfaces and their intersections on a CesiumJS
+globe, with tickboxes to show and hide each; it needs the ``viz`` extra (see
+:doc:`viz`). The :doc:`tutorials/station_geometry` tutorial works through
+it.
+
 Reference
 ---------
 
@@ -99,3 +137,16 @@ Reference
    :no-members:
 
 .. autofunction:: tellurion.teach.gravity_coefficients
+
+.. autofunction:: tellurion.teach.station_axes
+
+.. autoclass:: tellurion.teach.StationAxes
+
+.. autofunction:: tellurion.teach.look_direction
+
+.. autofunction:: tellurion.teach.station_geometry
+
+.. autoclass:: tellurion.teach.StationGeometry
+   :members: packets, show
+
+.. autoclass:: tellurion.teach.StationGlobe

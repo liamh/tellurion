@@ -159,14 +159,6 @@ Applications
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/pair_separation.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/pair_separation.ipynb>`__
 
-:doc:`tutorials/station_geometry`
-   How a station's azimuth, elevation and range locate a satellite: each a
-   surface drawn on the globe, a half-plane, a cone and a sphere, meeting
-   in a line and a point checked against the satellite, and how an angle's
-   error grows with range.
-   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/station_geometry.ipynb>`__ |
-   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/station_geometry.ipynb>`__
-
 Teaching
 --------
 
@@ -179,6 +171,14 @@ which show how something works rather than doing the work.
    can hold a detailed gravity model in floating point.
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/gravity_coefficients.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/gravity_coefficients.ipynb>`__
+
+:doc:`tutorials/station_geometry`
+   How a station's azimuth, elevation and range locate a satellite: the
+   station's local frame, each measurement a surface drawn on the globe, a
+   half-plane, a cone and a sphere, meeting in a line and a point checked
+   against the satellite, and how an angle's error grows with range.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/station_geometry.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/station_geometry.ipynb>`__
 
 .. toctree::
    :maxdepth: 1
@@ -245,7 +245,6 @@ which show how something works rather than doing the work.
    :caption: Applications
 
    tutorials/pair_separation
-   tutorials/station_geometry
 
 .. toctree::
    :maxdepth: 1
@@ -253,3 +252,4 @@ which show how something works rather than doing the work.
    :caption: Teaching
 
    tutorials/gravity_coefficients
+   tutorials/station_geometry
