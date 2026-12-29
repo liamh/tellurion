@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass, fields, replace
 
 import astropy.units as u
-import numpy as np
 
 from tellurion.core.force import DragOptions, ForceEnvironment
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
@@ -208,51 +207,6 @@ def _view_environment(environment):
 deffe = setgravity(0, 0)
 
 _swdata = CssiSpaceWeatherData("SpaceWeather-All-v1.2.txt")
-
-
-# This will find the unnormalized coefficients independent of any simulation.
-# Returns three arrays: zonals (J2,...), Cnm, Snm
-def unnormcoef(degree, order, when=0.0 * u.s):
-    provider = GravityFieldFactory.getUnnormalizedProvider(degree, order)
-    deg = provider.maxDegree
-    ord = provider.maxOrder
-    if deg > 0:
-        if ord > 0:
-            cnm = np.zeros((deg - 1, ord))
-            with np.nditer(cnm, flags=["multi_index"], op_flags=["writeonly"]) as it:
-                for x in it:
-                    n = it.multi_index[0] + 2
-                    m = it.multi_index[1]
-                    if n >= m:
-                        x[...] = provider.onDate(when).getUnnormalizedCnm(n, m)
-            snm = np.zeros((deg - 1, ord))
-            with np.nditer(snm, flags=["multi_index"], op_flags=["writeonly"]) as it:
-                for x in it:
-                    n = it.multi_index[0] + 2
-                    m = it.multi_index[1]
-                    if n >= m:
-                        x[...] = provider.onDate(when).getUnnormalizedSnm(n, m)
-        else:
-            cnm = np.zeros(deg - 1)
-            with np.nditer(cnm, flags=["multi_index"], op_flags=["writeonly"]) as it:
-                for x in it:
-                    provider_on_date = provider.onDate(when)
-                    x[...] = provider_on_date.getUnnormalizedCnm(
-                        it.multi_index[0] + 2, 0
-                    )
-            snm = np.zeros(deg - 1)
-            with np.nditer(snm, flags=["multi_index"], op_flags=["writeonly"]) as it:
-                for x in it:
-                    provider_on_date = provider.onDate(when)
-                    x[...] = provider_on_date.getUnnormalizedSnm(
-                        it.multi_index[0] + 2, 0
-                    )
-        znl = -cnm[:, 0]
-    else:
-        znl = None
-        cnm = None
-        snm = None
-    return (znl, cnm, snm)
 
 
 default_atmdens = "hp"  # Harris-Priester

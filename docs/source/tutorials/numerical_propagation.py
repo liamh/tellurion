@@ -371,6 +371,8 @@ assert errors[-1] < 1 * u.cm
 #   orbit down.
 # - {doc}`Mean and osculating elements <mean_osculating>`: DSST, mean elements
 #   and the slow changes they reveal.
+# - {doc}`Normalized gravity coefficients <gravity_coefficients>`: the
+#   coefficients behind the gravity field's degree and order.
 #
 # The [Force Environments](https://tellurion.readthedocs.io/en/production/prop.html#force-environments)
 # and [Numerical Controls](https://tellurion.readthedocs.io/en/production/prop.html#prop-numerical-controls)

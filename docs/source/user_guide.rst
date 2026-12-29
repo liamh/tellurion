@@ -51,3 +51,9 @@ States from JPL Horizons and from CCSDS OEM files are covered in
 
    plot
    viz
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Teaching
+
+   teach

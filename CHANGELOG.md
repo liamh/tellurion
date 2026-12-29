@@ -13,6 +13,19 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach`, a module of teaching tools: functions that show how
+  something works, or how two representations relate, kept out of the main
+  namespace. Like `tellurion.plot` and `tellurion.viz`, it's imported
+  separately; its functions may change without a deprecation period. The
+  new Teaching Tools page explains what belongs there (#227).
+- `tellurion.teach.gravity_coefficients(degree, order, time)`: a table of
+  the Earth's gravity coefficients, unnormalized and fully normalized, with
+  the factor between them, from the gravity model Tellurion propagates
+  with, through degree 86 (#73).
+- A Teaching group of tutorials, starting with "Normalized gravity
+  coefficients": J2 and the factor between the two forms checked, and why
+  only the normalized form can hold a detailed gravity model in floating
+  point (#73, #227).
 - `tell.ut1_utc(time)` gives UT1 - UTC from the Earth orientation data
   Tellurion uses, the files bundled for Orekit, and `tell.with_ut1(time)` a
   copy of a time with it set as `delta_ut1_utc`, so Astropy's `Time.ut1` and
@@ -49,6 +62,12 @@ that heading to the version and date and start a new empty
   `tellurion.core.geonames.userid`: use the environment variables or
   `tell.set_credentials` (#79). `tell.userid` is deprecated too, and is no
   longer in `__all__`; setting it never changed the userid used.
+
+### Removed
+
+- `tellurion.ork.force.unnormcoef`, which was never public, failed on
+  every call and had no documentation; `tellurion.teach.gravity_coefficients`
+  replaces it (#73).
 
 ### Fixed
 
