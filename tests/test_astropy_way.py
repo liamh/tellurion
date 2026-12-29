@@ -202,3 +202,89 @@ def test_bridged_warns_outside_orekits_data():
         astropy_way.siderealtime(later, bridged=True)
     (ours,) = [w for w in caught if "Earth orientation" in str(w.message)]
     assert ours.filename == __file__
+
+
+@pytest.fixture(scope="module")
+def pass_states():
+    """leo2 through its first pass over Kokee Park, every 20 s, in EME2000.
+
+    January 2026, inside Astropy's bundled Earth orientation tables.
+    """
+    result = tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        110 * u.min,
+        events={"visibility": [KOKEE]},
+        mode="ephemeris",
+    )
+    rise = result.events["visibility"]["Kokee Park"].time[0]
+    return result.trajectory.at(rise + np.arange(0, 400, 20) * u.s).states
+
+
+def _meters(observation, reference):
+    """The largest gaps in azimuth, elevation and range, in meters at the
+    satellite."""
+    a, b = observation.obs, reference.obs
+    rng = b["range"].to_value(u.m)
+    azim = (a["azim"] - b["azim"] + 180 * u.deg) % (360 * u.deg) - 180 * u.deg
+    return (
+        (np.abs(azim * np.cos(b["elev"])).to_value(u.rad) * rng).max(),
+        (np.abs(a["elev"] - b["elev"]).to_value(u.rad) * rng).max(),
+        np.abs(a["range"] - b["range"]).to_value(u.m).max(),
+    )
+
+
+def test_bridged_observation_is_tellurions(pass_states):
+    reference = tell.state_to_observation(pass_states, KOKEE)
+    bridged = astropy_way.state_to_observation(pass_states, KOKEE, bridged=True)
+    assert bridged.station is KOKEE
+    assert np.all(bridged.time == pass_states.time)
+    assert "rangerate" not in bridged.obs.dtype.names
+    # Measured 13 mm, from the interpolation of the daily polar motion
+    assert max(_meters(bridged, reference)) < 0.05
+
+
+def test_plain_observation_differs_by_the_station_position(pass_states):
+    reference = tell.state_to_observation(pass_states, KOKEE)
+    azim, elev, rng = _meters(
+        astropy_way.state_to_observation(pass_states, KOKEE), reference
+    )
+    # The station is 13.8 m away, mostly vertically
+    assert azim < 1
+    assert 10 < max(elev, rng) < 15
+
+
+def test_apparent_observation_applies_annual_aberration(pass_states):
+    reference = tell.state_to_observation(pass_states, KOKEE)
+    apparent = astropy_way.state_to_observation(
+        pass_states, KOKEE, bridged=True, apparent=True
+    )
+    # Up to 20.5 arcsec at the Earth's center, hundreds of meters at the
+    # satellite (measured up to 622 m)
+    assert 300 < max(_meters(apparent, reference)) < 1000
+
+
+def test_topocentric_radec(pass_states):
+    gcrf = pass_states.transform_to(GCRF)
+    site = tell.site_state(KOKEE, pass_states.time).transform_to(GCRF)
+    relative = gcrf.position_vector - site.position_vector
+
+    def gap(sky):
+        xyz = np.moveaxis(sky.cartesian.xyz, 0, -1)
+        return np.linalg.norm((xyz - relative).to_value(u.m), axis=-1).max()
+
+    bridged = astropy_way.topocentric_radec(pass_states, KOKEE, bridged=True)
+    assert gap(bridged) < 0.05
+    assert bridged.ra.unit.is_equivalent(u.deg)
+    assert 10 < gap(astropy_way.topocentric_radec(pass_states, KOKEE)) < 15
+    apparent = astropy_way.topocentric_radec(
+        pass_states, KOKEE, bridged=True, apparent=True
+    )
+    assert 300 < gap(apparent) < 1000
+
+
+def test_observation_needs_a_frame(pass_states):
+    untagged = tell.PositionT(
+        time=pass_states.time, cartesian=pass_states.position_vector.value
+    )
+    with pytest.raises(ValueError, match="no frame descriptor"):
+        astropy_way.state_to_observation(untagged, KOKEE)

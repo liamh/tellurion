@@ -24,7 +24,14 @@ import functools
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import EarthLocation, Longitude
+from astropy.coordinates import (
+    GCRS,
+    ITRS,
+    AltAz,
+    CartesianRepresentation,
+    EarthLocation,
+    Longitude,
+)
 from astropy.table import QTable
 from astropy.time import Time
 from astropy.utils import iers
@@ -34,7 +41,9 @@ __all__ = [
     "orekit_iers",
     "siderealtime",
     "site_state",
+    "state_to_observation",
     "station_location",
+    "topocentric_radec",
 ]
 
 #: Beyond Orekit's Earth orientation data, Orekit takes every value as 0;
@@ -268,3 +277,117 @@ def site_state(station, times, *, bridged=False):
     )
     state.name = station.name
     return state
+
+
+def _gcrs(state, time):
+    """A state's positions as an Astropy GCRS frame: Tellurion's GCRF."""
+    from tellurion.core.frame import FrameDescriptor  # noqa: PLC0415
+
+    gcrf = FrameDescriptor("Earth", "GCRF")
+    if state.frame is None:
+        raise ValueError("state has no frame descriptor; tag it with its frame")
+    if state.frame != gcrf:
+        state = state.transform_to(gcrf)
+    position = np.moveaxis(state.position_vector, -1, 0)
+    return GCRS(CartesianRepresentation(position), obstime=time)
+
+
+def state_to_observation(state, station, *, bridged=False, apparent=False):
+    """Azimuth, elevation and range, the Astropy way.
+
+    Mirrors `tellurion.state_to_observation`, with Astropy's
+    `~astropy.coordinates.AltAz` frame. The state is first transformed to the
+    GCRF, which is Astropy's `~astropy.coordinates.GCRS`; velocity is
+    ignored, so there is no range rate.
+
+    Tellurion's observations are geometric: where the satellite is at the
+    time, seen from the station. With ``apparent=False``, the default,
+    Astropy's are too: the satellite is taken to the Earth-fixed ITRS, the
+    station's position subtracted, and the difference turned to azimuth and
+    elevation, as Astropy recommends for nearby objects. With
+    ``apparent=True``, the GCRS position is transformed to ``AltAz``
+    directly, which applies the corrections for a star: annual aberration,
+    from the Earth's motion around the Sun, up to 20.5 arcseconds, and
+    gravitational light deflection. A satellite moves around the Sun with
+    the Earth, so for it the aberration is spurious; Astropy applies it to
+    the direction from the Earth's center, which moves the satellite
+    hundreds of meters. Refraction is not applied, since the ``AltAz``
+    frame's pressure is 0.
+
+    Parameters
+    ----------
+    state : `~tellurion.PositionT` or `~tellurion.PositionVelocityT`
+        Tagged with its frame.
+    station : `~tellurion.Station`
+    bridged : bool
+        If true, Tellurion's station position and Orekit's Earth orientation
+        data.
+    apparent : bool
+        If true, Astropy's corrections for a star.
+
+    Returns
+    -------
+    `~tellurion.EarthObservationT`
+    """
+    from tellurion.core import obs  # noqa: PLC0415
+
+    time = _fresh(state.time)
+    location = station_location(station, bridged=bridged)
+    _warn_outside(time, bridged)
+    with _bridge(bridged):
+        sky = _gcrs(state, time)
+        frame = AltAz(obstime=time, location=location)
+        if apparent:
+            seen = sky.transform_to(frame)
+        else:
+            itrs = sky.transform_to(ITRS(obstime=time))
+            relative = itrs.cartesian - location.get_itrs(time).cartesian
+            seen = ITRS(relative, obstime=time, location=location).transform_to(frame)
+    return obs.azelrange(seen.az, seen.alt, seen.distance, station, state.time)
+
+
+def topocentric_radec(state, station, *, bridged=False, apparent=False):
+    """Topocentric right ascension, declination and range, the Astropy way.
+
+    The direction of the satellite from the station, in the GCRS's axes.
+    Geometric, with ``apparent=False``: the station's GCRS position, from
+    `site_state`, subtracted from the satellite's. In Tellurion, the same is
+    ``(state - station state)`` in the GCRF, in spherical coordinates.
+    With ``apparent=True``, the satellite's geocentric GCRS position is
+    transformed to a GCRS frame at the station, which applies, as for a
+    star, the change in aberration and light deflection between the Earth's
+    center and the station; as in `state_to_observation`, that moves a
+    satellite hundreds of meters.
+
+    Parameters
+    ----------
+    state : `~tellurion.PositionT` or `~tellurion.PositionVelocityT`
+        Tagged with its frame.
+    station : `~tellurion.Station`
+    bridged : bool
+        If true, Tellurion's station position and Orekit's Earth orientation
+        data.
+    apparent : bool
+        If true, Astropy's corrections for a star.
+
+    Returns
+    -------
+    `~astropy.coordinates.SkyCoord`
+        In a GCRS frame at the station, with ``ra``, ``dec`` and
+        ``distance``.
+    """
+    from astropy.coordinates import SkyCoord  # noqa: PLC0415
+
+    time = _fresh(state.time)
+    location = station_location(station, bridged=bridged)
+    _warn_outside(time, bridged)
+    with _bridge(bridged):
+        sky = _gcrs(state, time)
+        position, velocity = location.get_gcrs_posvel(time)
+        at_station = GCRS(obstime=time, obsgeoloc=position, obsgeovel=velocity)
+        if apparent:
+            return SkyCoord(sky).transform_to(at_station)
+        return SkyCoord(
+            at_station.realize_frame(sky.cartesian - position),
+            representation_type="spherical",
+        )
