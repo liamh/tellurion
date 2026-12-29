@@ -289,7 +289,26 @@ definitions :func:`~tellurion.state_to_observation` and
 With velocity, the spherical coordinates include the azimuth and elevation
 rates, ``azim_r`` and ``elev_r``, as well as the range rate, ``range_r``;
 the rates of a telescope's slew. A state saved to HDF5 in a station's frame
-keeps the station, so it can be transformed again once loaded.
+keeps the station and its Earth model, so it can be transformed again once
+loaded.
+
+A station given by latitude, longitude and altitude is placed on an Earth
+model (see :ref:`earth-model`). ``station.frame`` places it on the default,
+IERS 2010; ``station.frame_on(model)`` places it on another, given by name
+or by a force environment, as :func:`~tellurion.state_to_observation` does
+with the same force environment. The descriptor records the model:
+
+.. jupyter-execute::
+
+    wgs84 = tell.ForceEnvironment(earth_model="wgs84")
+    on_wgs84 = pvt.transform_to(antenna.frame_on(wgs84))
+    print(on_wgs84.frame.earth_model)
+    observed = tell.state_to_observation(pvt, antenna, forceenv=wgs84)
+    print(on_wgs84.spherical["range"] - observed.obs["range"])
+    print(np.linalg.norm(on_wgs84.position_vector - local.position_vector).to(u.m))
+
+On WGS84 the station's origin moves by a few tenths of a meter; its axes
+don't, since its geodetic latitude and longitude are the same.
 
 .. _station-visibility:
 

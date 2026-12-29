@@ -214,3 +214,80 @@ def test_hdf5_keeps_the_station(tmp_path, station, pass_states):
         pass_states.position_vector.to_value(u.m),
         atol=1e-5,
     )
+
+
+# The station frame on another Earth model (#233)
+
+WGS84_ENV = tell.ForceEnvironment(earth_model="wgs84")
+
+
+def test_frame_on():
+    assert KOKEE.frame.earth_model == "iers2010"
+    on_wgs84 = KOKEE.frame_on("WGS84")
+    assert on_wgs84.earth_model == "wgs84"
+    assert on_wgs84 == KOKEE.frame_on(WGS84_ENV)
+    assert KOKEE.frame == KOKEE.frame_on("iers2010")
+    assert on_wgs84 != KOKEE.frame
+    assert hash(on_wgs84) != hash(KOKEE.frame)
+    assert pickle.loads(pickle.dumps(on_wgs84)) == on_wgs84
+    with pytest.raises(ValueError, match="earth_model must be"):
+        KOKEE.frame_on("grs80")
+    with pytest.raises(ValueError, match="only a topocentric frame"):
+        tell.FrameDescriptor("Earth", "GCRF", earth_model="wgs84")
+
+
+def test_frames_on_the_two_models(pass_states):
+    on_iers = pass_states.transform_to(KOKEE.frame)
+    on_wgs84 = pass_states.transform_to(KOKEE.frame_on("wgs84"))
+    assert on_wgs84.frame.earth_model == "wgs84"
+    # The origin moves, measured 0.42 m at Kokee Park; the axes don't
+    gaps = (on_iers.position_vector - on_wgs84.position_vector).to_value(u.m)
+    np.testing.assert_allclose(gaps, np.broadcast_to(gaps[0], gaps.shape), atol=1e-6)
+    assert 0.3 < np.linalg.norm(gaps[0]) < 0.5
+    # A station at Earth-fixed coordinates is at the same point on either;
+    # up, perpendicular to each ellipsoid, differs by about 1e-9 rad, a few
+    # millimeters at the satellite
+    gps = tell.Station(
+        EarthLocation.from_geodetic(-159.67 * u.deg, 22.13 * u.deg, 1170 * u.m), "GPS"
+    )
+    np.testing.assert_allclose(
+        pass_states.transform_to(gps.frame).position_vector.to_value(u.m),
+        pass_states.transform_to(gps.frame_on("wgs84")).position_vector.to_value(u.m),
+        atol=0.01,
+    )
+
+
+def test_observations_use_the_force_environments_model(pass_states):
+    observation = tell.state_to_observation(pass_states, KOKEE, forceenv=WGS84_ENV)
+    local = pass_states.transform_to(KOKEE.frame_on(WGS84_ENV)).spherical
+    for name in ("azim", "elev", "range"):
+        unit = observation.obs[name].unit
+        np.testing.assert_allclose(
+            local[name].to_value(unit), observation.obs[name].value, rtol=0, atol=1e-9
+        )
+    back = tell.observation_to_position(observation, forceenv=WGS84_ENV)
+    np.testing.assert_allclose(
+        back.transform_to(GCRF).position_vector.to_value(u.m),
+        pass_states.position_vector.to_value(u.m),
+        atol=1e-5,
+    )
+
+
+def test_hdf5_keeps_the_earth_model(tmp_path, pass_states):
+    if save is None:
+        pytest.skip("needs the hdf5 extra")
+    import h5py
+
+    local = pass_states.transform_to(KOKEE.frame_on("wgs84"))
+    path = tmp_path / "local.h5"
+    save(local, str(path))
+    assert load(str(path)).frame == KOKEE.frame_on("wgs84")
+    # A file written before frames had an Earth model reads as the default
+    with h5py.File(path, "r+") as handle:
+        for group in [
+            handle,
+            *(item for item in handle.values() if isinstance(item, h5py.Group)),
+        ]:
+            if "frame_earth_model" in group.attrs:
+                del group.attrs["frame_earth_model"]
+    assert load(str(path)).frame == KOKEE.frame

@@ -90,15 +90,16 @@ def resolve_orekit_frame(descriptor):
     * barycentric ICRF, Sun- and Moon-centered ICRF-aligned axes, Orekit's
       lunar equator/node frame, and its Moon body-oriented frame;
     * a station's topocentric frame, from `Station.frame
-      <tellurion.Station.frame>`: Orekit's ``TopocentricFrame``, with east,
-      north and zenith axes, on the default force environment's Earth.
+      <tellurion.Station.frame>` or `Station.frame_on
+      <tellurion.Station.frame_on>`: Orekit's ``TopocentricFrame``, with
+      east, north and zenith axes, on the descriptor's Earth model.
     """
     if not isinstance(descriptor, FrameDescriptor):
         raise TypeError("descriptor must be a FrameDescriptor")
     if descriptor.kind is FrameKind.TOPOCENTRIC:
-        from tellurion.ork.geog import _topoframe  # noqa: PLC0415 - imports this
+        from tellurion.ork.geog import _topoframe_on  # noqa: PLC0415 - imports this
 
-        return _topoframe(descriptor.station)
+        return _topoframe_on(descriptor.station, descriptor.earth_model)
 
     origin = _key(descriptor.origin)
     axes = _key(descriptor.axes)

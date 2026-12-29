@@ -13,6 +13,15 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `Station.frame_on(earth_model)`: a station's topocentric frame on a given
+  Earth model, by name or a force environment's. `FrameDescriptor` gains an
+  `earth_model` field, for topocentric frames only, which HDF5 files keep;
+  `station.frame` is the frame on the default, IERS 2010.
+  `state_to_observation` and `observation_to_position` now use the frame on
+  their force environment's model, so they agree with
+  `state.transform_to(station.frame_on(forceenv))`; before, a station frame
+  was always on IERS 2010, 0.4 m from where a WGS84 force environment put
+  the station (#233).
 - When Orekit starts, Tellurion checks that Astropy's and Orekit's
   leap-second tables agree, and warns if they don't. Times cross between the
   libraries as UTC, so after a leap second only one table has, the same UTC

@@ -40,6 +40,12 @@ class FrameDescriptor:
         The station whose east, north and zenith axes a topocentric frame
         has, and only for that kind; `Station.frame
         <tellurion.Station.frame>` gives the descriptor.
+    earth_model : str, optional
+        For a topocentric frame only, the Earth model, ``"iers2010"`` or
+        ``"wgs84"``, that a station given by latitude, longitude and
+        altitude is placed on; the default model if not given.
+        `Station.frame_on <tellurion.Station.frame_on>` gives the descriptor
+        on another model.
     """
 
     origin: str
@@ -48,6 +54,7 @@ class FrameDescriptor:
     reference: str | None = None
     # Not hashed: a Station holds a quantity, which can't be
     station: object = dataclasses.field(default=None, hash=False)
+    earth_model: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.origin, str) or not self.origin.strip():
@@ -67,4 +74,20 @@ class FrameDescriptor:
             raise ValueError(
                 "a topocentric frame needs its station, and only a topocentric "
                 "frame has one: use Station.frame"
+            )
+        if self.kind is FrameKind.TOPOCENTRIC:
+            # Imported here: the geodetic module imports the state classes,
+            # which import this one
+            from tellurion.core.geodetic import (  # noqa: PLC0415
+                DEFAULT_EARTH_MODEL,
+                normalize_earth_model,
+            )
+
+            model = (
+                DEFAULT_EARTH_MODEL if self.earth_model is None else self.earth_model
+            )
+            object.__setattr__(self, "earth_model", normalize_earth_model(model))
+        elif self.earth_model is not None:
+            raise ValueError(
+                "only a topocentric frame has an Earth model: use Station.frame_on"
             )

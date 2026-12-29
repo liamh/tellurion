@@ -400,7 +400,7 @@ right ascension and declination only make sense in an inertial frame:
    * - Earth-fixed (ITRF), local orbital (LVLH, NTW), custom
      - ``lon``, ``lat``
      - Spherical longitude and latitude, measured from the frame's origin
-   * - A station's topocentric frame, ``station.frame``
+   * - A station's topocentric frame, ``station.frame`` or ``station.frame_on(...)``
      - ``azim``, ``elev``
      - Azimuth, clockwise from north, and elevation above the horizon, as
        the station measures them (see :ref:`station-frame`)

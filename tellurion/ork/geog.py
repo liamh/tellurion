@@ -27,7 +27,7 @@ from tellurion.ork import convert, ensure_orekit_initialized, force, frame
 ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
-from org.orekit.bodies import GeodeticPoint
+from org.orekit.bodies import GeodeticPoint, OneAxisEllipsoid
 from org.orekit.errors import OrekitException
 from org.orekit.forces.gravity.potential import GravityFieldFactory
 from org.orekit.frames import FramesFactory, TopocentricFrame
@@ -286,6 +286,32 @@ def _topoframe(station, forceenv=force.deffe):
     )
 
 
+@cache
+def _earth_ellipsoid(earth_model):
+    """The Earth's ellipsoid on a named model, in the ITRF, as a force
+    environment with that model builds it.
+    """
+    radius, flattening = EARTH_MODELS[normalize_earth_model(earth_model)]
+    return OneAxisEllipsoid(
+        radius, flattening, FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+    )
+
+
+def _topoframe_on(station, earth_model):
+    """The station's Orekit topocentric frame on a named Earth model: the
+    frame `Station.frame_on` describes.
+    """
+    earth = _earth_ellipsoid(earth_model)
+    return TopocentricFrame(earth, _geodetic_point(station, earth), station.name)
+
+
+def _station_frame(station, forceenv):
+    """The descriptor of the station's frame on a resolved force
+    environment's Earth model.
+    """
+    return station.frame_on(_earth_model_of(forceenv.earth))
+
+
 def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe):
     """Return the station's position and velocity at the specified times.
 
@@ -352,7 +378,7 @@ def observation_to_position(
             {"azim": "angle", "elev": "angle", "range": "length"},
             not shape,
         ),
-        frame=station.frame,
+        frame=_station_frame(station, forceenv),
     )
     result = frame._transform_between(
         local,
@@ -384,7 +410,9 @@ def state_to_observation(state, station, forceenv=force.deffe):
 
     # The state in the station's frame, whose spherical coordinates are
     # azimuth, elevation and range, and with velocity their rates
-    local = frame._transform_between(state, cf, tf, station.frame).spherical
+    local = frame._transform_between(
+        state, cf, tf, _station_frame(station, forceenv)
+    ).spherical
     rng = local["range"]
     rangerate = None
     if state.has_velocity:
