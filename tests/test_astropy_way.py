@@ -464,3 +464,52 @@ def test_transform_teme_needs_teme(pass_states):
         astropy_way.transform_teme(pass_states)
     with pytest.raises(ValueError, match="'GCRF' or 'ITRF'"):
         astropy_way.transform_teme(pass_states.transform_to(TEME_FRAME), "EME2000")
+
+
+def test_leap_second_tables_agree_from_1961():
+    table = astropy_way.leap_seconds()
+    assert set(table.colnames) == {"date", "astropy", "orekit", "agree"}
+    modern = table["date"] >= Time("1961-01-01", scale="utc")
+    assert np.all(table["agree"][modern])
+    # Orekit's table starts in 1961, and takes TAI - UTC as 0 before it;
+    # ERFA's starts in 1960, at about 1 s
+    early = table[~modern]
+    assert len(early) == 1
+    assert early["orekit"][0] == 0 * u.s
+    assert 0.9 * u.s < early["astropy"][0] < 1.5 * u.s
+    last = table[np.argmax(table["date"].jd)]
+    assert last["date"].iso.startswith("2017-01-01")
+    assert last["astropy"] == last["orekit"] == 37 * u.s
+    assert table.meta["expires"] > Time("2017-01-01", scale="utc")
+
+
+@pytest.mark.parametrize(
+    "isot",
+    [
+        "1965-03-01T06:00:00",
+        "1999-01-01T00:00:00",
+        "2016-12-31T23:59:60.5",
+        "2026-01-01T09:30:00",
+    ],
+)
+def test_a_utc_time_is_the_same_tai_instant_in_both(isot):
+    from org.orekit.time import TimeScalesFactory
+
+    from tellurion.ork.convert import _abstime_to_okad
+
+    time = Time(isot, scale="utc")
+    tai = _abstime_to_okad(time).getComponents(TimeScalesFactory.getTAI())
+    day, clock = tai.getDate(), tai.getTime()
+    orekit_tai = Time(
+        {
+            "year": day.getYear(),
+            "month": day.getMonth(),
+            "day": day.getDay(),
+            "hour": clock.getHour(),
+            "minute": clock.getMinute(),
+            "second": clock.getSecond(),
+        },
+        format="ymdhms",
+        scale="tai",
+    )
+    assert abs((orekit_tai - time.tai).to_value(u.s)) < 1e-6

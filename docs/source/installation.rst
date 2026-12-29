@@ -130,6 +130,12 @@ The directory can also be a clone of the Orekit data repository, updated
 with ``git pull``. Tellurion checks that it contains Orekit's leap-second
 file and raises an error if it doesn't.
 
+Leap seconds are in the data too. Times cross between Astropy and Orekit as
+UTC, so the two libraries' leap-second tables must agree. When Orekit
+starts, Tellurion compares them and warns if they differ, which can happen
+after a new leap second is announced: Astropy downloads its new table when
+the old one expires, but Orekit has it only in newer Orekit data.
+
 .. _spacetrack-install:
 
 space-track.org element sets

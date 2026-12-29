@@ -7,6 +7,7 @@ and thus begins with `_`.
 
 import collections.abc
 import datetime
+import warnings
 
 import astropy.time
 import astropy.units as u
@@ -180,6 +181,73 @@ def _tspvc(pvt):
 # at microseconds. Whole and decimal seconds come out exactly as written, so
 # a time read back from Orekit equals the Time parsed from the same string.
 _NS_DIGITS = 9
+
+
+# Since leap seconds began, at the start of 1972
+_FIRST_LEAP_SECOND_MJD = 41317
+
+
+def _leap_second_tables():
+    """TAI - UTC, in seconds, from each table's leap seconds since 1972.
+
+    Returns two dicts, Astropy's and Orekit's, from the (year, month) of
+    each change to TAI - UTC after it.
+    """
+    # Any conversion from UTC makes Astropy renew an expired table, once a
+    # session, as it would at Tellurion's first time conversion anyway
+    astropy.time.Time("2000-01-01T00:00:00", scale="utc").tai  # noqa: B018
+    by_astropy = {
+        (int(row["year"]), int(row["month"])): float(row["tai_utc"])
+        for row in erfa.leap_seconds.get()
+        if row["year"] >= 1972
+    }
+    utc = TimeScalesFactory.getUTC()
+    by_orekit = {}
+    for offset in utc.getUTCTAIOffsets():
+        if offset.getMJD() < _FIRST_LEAP_SECOND_MJD:
+            continue
+        day = DateComponents(DateComponents.MODIFIED_JULIAN_EPOCH, offset.getMJD())
+        noon = AbsoluteDate(day, TimeComponents.H12, utc)
+        by_orekit[(day.getYear(), day.getMonth())] = -utc.offsetFromTAI(noon).toDouble()
+    return by_astropy, by_orekit
+
+
+def _check_leap_seconds():
+    """Warn if Astropy's and Orekit's leap seconds differ.
+
+    Times cross between the libraries as UTC calendar fields, so after a
+    leap second only one table has, the same UTC time is different instants
+    in the two. That can happen when a new leap second is announced: Astropy
+    downloads its table when it expires, but Orekit's comes with the Orekit
+    data. Returns the first (year, month) where they differ, or None.
+    """
+    by_astropy, by_orekit = _leap_second_tables()
+    differing = sorted(
+        month
+        for month in by_astropy.keys() | by_orekit.keys()
+        if by_astropy.get(month) != by_orekit.get(month)
+    )
+    if not differing:
+        return None
+    year, month = differing[0]
+    if by_orekit.get((year, month)) is None:
+        has = "Astropy's"
+        remedy = (
+            "Use newer Orekit data (see the Orekit data section of the "
+            "installation guide)."
+        )
+    elif by_astropy.get((year, month)) is None:
+        has, remedy = "Orekit's", "Update Astropy, or its leap-second table."
+    else:
+        has, remedy = None, "Check both libraries' data."
+    which = f"only {has} has a change there" if has else "they give different values"
+    warnings.warn(
+        f"Astropy's and Orekit's leap-second tables differ from {year}-{month:02}-01: "
+        f"{which}. Times cross between the libraries as UTC, so UTC times after "
+        f"it are different instants in the two. {remedy}",
+        stacklevel=2,
+    )
+    return year, month
 
 
 def _abstime_from_okad(dates):
