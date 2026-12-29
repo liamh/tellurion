@@ -302,13 +302,52 @@ which it downloads the first time:
     mars = astropy_way.body_position("mars", month, apparent=False,
                                      ephemeris="de440")
 
+TEME
+----
+
+SGP4, the propagator for Space-Track's element sets, gives states in TEME,
+"true equator, mean equinox", and Tellurion transforms them to its
+celestial frame with Orekit. Astropy has a ``TEME`` frame too, and
+:func:`~tellurion.teach.astropy_way.transform_teme` uses it. The two
+libraries define TEME differently:
+
+- **Astropy** follows Vallado et al. (2006): TEME is the frame that
+  Greenwich mean sidereal time, by its 1982 formula, turns into the Earth's
+  pseudo-fixed frame. From there it reaches the GCRS through the Earth-fixed
+  ITRS, with the IAU 2006/2000A precession and nutation models.
+- **Orekit** builds it from the GCRF with the IAU 1976 precession and 1980
+  nutation models, uncorrected, and the equation of the equinoxes.
+
+Here the pass from above, put in TEME by Tellurion, goes back to the GCRF
+and to the ITRF both ways:
+
+.. jupyter-execute::
+
+    teme = states.transform_to(tell.FrameDescriptor("Earth", "TEME"))
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    for target in (gcrf, itrf):
+        for bridged in (False, True):
+            ours = astropy_way.transform_teme(teme, target.axes, bridged=bridged)
+            gap = ours.position_vector - teme.transform_to(target).position_vector
+            print(f"{target.axes} bridged={bridged!s:5}: "
+                  f"{np.linalg.norm(gap.to_value(u.m), axis=-1).max():.3f} m")
+
+The difference of about a meter is the older models' error: 16 to 33
+milliarcseconds at dates from 1995 to 2026, and rebuilding both definitions
+from ERFA's models gives the same difference. Neither definition is wrong:
+SGP4's own error is about a kilometer at the element set's epoch, and grows
+from there. To the GCRF, the
+Earth orientation data hardly matters, because Astropy turns the Earth
+forward with it from TEME and back again; to the ITRF it does matter, but
+for January 2026 Astropy's bundled values and Orekit's agree to a
+millimeter here.
+
 Still to Compare
 ----------------
 
 The other overlaps, to be added here (`#224
 <https://github.com/liamh/tellurion/issues/224>`__):
 
-- the TEME frame, for SGP4 output;
 - the two leap-second tables.
 
 Reference
@@ -334,3 +373,5 @@ Reference
 .. autofunction:: tellurion.teach.astropy_way.body_position
 
 .. autofunction:: tellurion.teach.astropy_way.orekit_body_position
+
+.. autofunction:: tellurion.teach.astropy_way.transform_teme

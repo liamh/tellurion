@@ -344,3 +344,98 @@ def test_apparent_sun_has_aberration():
     distance, angle = _apart(apparent, geometric)
     assert 15 * u.arcsec < angle < 25 * u.arcsec
     assert 10000 * u.km < distance < 20000 * u.km
+
+
+TEME_FRAME = tell.FrameDescriptor("Earth", "TEME")
+ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+
+
+@pytest.fixture(scope="module")
+def teme_states():
+    """leo2 over a day, in TEME: 1995, 2010 and 2020."""
+    initial = tell.pvt(tell.sample_orbit("leo2"))
+    states = []
+    for date in ("1995-06-01T00:00:00", "2010-01-01T12:00:00", "2020-06-01T00:00:00"):
+        moved = tell.PositionVelocityT(
+            time=Time(date, scale="utc"),
+            cartesian=initial.cartesian,
+            frame=initial.frame,
+        )
+        result = tell.propagate(moved, 1 * u.day, mode="ephemeris")
+        times = moved.time + np.arange(0, 1, 1 / 16) * u.day
+        states.append(result.trajectory.at(times).states.transform_to(TEME_FRAME))
+    return states
+
+
+def _gaps(a, b):
+    position = np.linalg.norm(
+        (a.position_vector - b.position_vector).to_value(u.m), axis=-1
+    )
+    velocity = np.linalg.norm(
+        (a.velocity_vector - b.velocity_vector).to_value(u.m / u.s), axis=-1
+    )
+    return position.max(), velocity.max()
+
+
+@pytest.mark.parametrize("target", [GCRF, ITRF], ids=["GCRF", "ITRF"])
+@pytest.mark.parametrize("bridged", [False, True], ids=["plain", "bridged"])
+def test_transform_teme(teme_states, target, bridged):
+    # The older precession-nutation models' error: measured 0.5-1.1 m
+    for states in teme_states:
+        states.name = "leo2"
+        ours = astropy_way.transform_teme(states, target.axes, bridged=bridged)
+        assert ours.frame == target
+        assert ours.name == "leo2"
+        position, velocity = _gaps(ours, states.transform_to(target))
+        assert 0.1 < position < 2
+        assert velocity < 2e-3
+
+
+def test_the_teme_definitions_differ_by_the_older_models():
+    # Rebuild both from ERFA's models: Orekit's, IAU 1976/1980 and the
+    # equation of the equinoxes; Astropy's, GMST82 from the pseudo-fixed
+    # frame, and IAU 2006/2000A
+    import erfa
+
+    def r3(angle):
+        c, s = np.cos(angle), np.sin(angle)
+        return np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+
+    time = Time("2020-06-01T00:00:00", scale="utc")
+    tt, ut1 = time.tt, time.ut1
+    astropy_teme = (
+        r3(-erfa.gmst82(ut1.jd1, ut1.jd2))
+        @ r3(erfa.era00(ut1.jd1, ut1.jd2))
+        @ erfa.c2i06a(tt.jd1, tt.jd2)
+    )
+    orekit_teme = (
+        r3(erfa.eqeq94(tt.jd1, tt.jd2))
+        @ erfa.nutm80(tt.jd1, tt.jd2)
+        @ erfa.pmat76(tt.jd1, tt.jd2)
+        @ erfa.bp00(tt.jd1, tt.jd2)[0]
+    )
+    position = [7000.0, 1000.0, 500.0] * u.km
+    from tellurion.core import pvhelper
+
+    state = tell.PositionT(
+        time=time, cartesian=pvhelper._cartesianpv((position,), None), frame=TEME_FRAME
+    )
+    # GCRF positions of the same TEME vector, by each definition
+    by_astropy = astropy_teme.T @ position.to_value(u.m)
+    by_orekit = orekit_teme.T @ position.to_value(u.m)
+    assert np.linalg.norm(by_astropy - by_orekit) > 0.5
+    np.testing.assert_allclose(
+        astropy_way.transform_teme(state).position_vector.to_value(u.m),
+        by_astropy,
+        atol=0.01,
+    )
+    np.testing.assert_allclose(
+        state.transform_to(GCRF).position_vector.to_value(u.m), by_orekit, atol=0.01
+    )
+
+
+def test_transform_teme_needs_teme(pass_states):
+    with pytest.raises(ValueError, match="TEME frame"):
+        astropy_way.transform_teme(pass_states)
+    with pytest.raises(ValueError, match="'GCRF' or 'ITRF'"):
+        astropy_way.transform_teme(pass_states.transform_to(TEME_FRAME), "EME2000")
