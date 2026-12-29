@@ -57,6 +57,28 @@ returns the structured :class:`~astropy.units.Quantity` alone:
                             "raan": 217.4*u.deg, "ma": 7.25*u.deg})
     els_only
 
+Field Order
+-----------
+
+An element set's fields are always in the same order, whatever order the
+dictionary gives them in, and the same as the conversions from a state give.
+Two element sets for the same orbit then compare equal, and stack:
+
+.. jupyter-execute::
+
+    shuffled = tell.kepler({"ma": 7.25*u.deg, "raan": 217.4*u.deg,
+                            "argper": 66.0*u.deg, "inc": 42.0*u.deg,
+                            "ecc": 0.1, "sma": 8000.0*u.km})
+    print(shuffled.dtype.names)
+    print(shuffled == els_only)
+
+The orders are:
+
+- **Keplerian:** ``sma, ecc, inc, argper, raan``, then ``ma`` or ``ta``,
+  then ``radper, radapo, altper, altapo, memo, period``;
+- **equinoctial:** ``sma, ex, ey, hx, hy``, then ``ml`` or ``tl``;
+- **circular:** ``sma, cex, cey, inc, raan``, then ``mla`` or ``tla``.
+
 Defining Orbits by Altitude
 ----------------------------
 

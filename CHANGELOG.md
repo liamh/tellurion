@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `tell.kepler`, `tell.equinoctial` and `tell.circular` put an element
+  set's fields in one standard order, the one the conversions from a state
+  use, whatever order the dictionary gives them in (#97). The same orbit
+  given in two orders made element sets that compared unequal, with no
+  error, and whose arrays NumPy wouldn't compare or concatenate. The
+  Elements page lists the orders.
 - The Cesium viewer draws the globe in Google Colab again: 0.2.2's fix
   depended on a test worker failing there, and once CesiumJS was cached
   it didn't, so the viewer kept CesiumJS's own workers, which draw
