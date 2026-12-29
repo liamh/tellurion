@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `tell.kepler`, `tell.equinoctial` and `tell.circular` put an element
+  set's fields in one standard order, the one the conversions from a state
+  use, whatever order the dictionary gives them in (#97). The same orbit
+  given in two orders made element sets that compared unequal, with no
+  error, and whose arrays NumPy wouldn't compare or concatenate. The
+  Elements page lists the orders.
 - A `ForceEnvironment` pickles after it has been used with the geodetic
   functions, `iod`, DSST or the Cesium viewer, or a legacy key such as
   `env["gravity-degree-order"]` has been read (#28). Those cached Orekit

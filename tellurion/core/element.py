@@ -190,6 +190,19 @@ _keppt = {
 plane_names = ["sma", "ecc", "radper", "radapo", "altper", "altapo", "memo", "period"]
 """Element names describing an orbit's size and shape; `kepler` computes them all."""
 
+# The fields' order in an element set, whatever order they're given in: the
+# order the conversions from a state use, so that element sets for the same
+# orbit compare equal and stack (#97)
+_KEPLER_ORDER = ["sma", "ecc", "inc", "argper", "raan", "ma", "ta", *plane_names[2:]]
+_EQUINOCTIAL_ORDER = ["sma", "ex", "ey", "hx", "hy", "ml", "tl"]
+_CIRCULAR_ORDER = ["sma", "cex", "cey", "inc", "raan", "mla", "tla"]
+
+
+def _in_order(values, order):
+    """``values``, a dict, with its keys in ``order``."""
+    return {name: values[name] for name in order if name in values}
+
+
 _PLANE_SI = {
     "sma": u.m,
     "ecc": u.dimensionless_unscaled,
@@ -441,6 +454,7 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
         )
         for name in plane_names[2:]
     }
+    values = _in_order(values, _KEPLER_ORDER)
     kepsq = quant.make_quantity(
         values, {name: _keppt[name] for name in values}, isscalar, unitlookup
     )
@@ -522,6 +536,7 @@ def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
         "equinoctial",
         unitlookup,
     )
+    oes = _in_order(oes, _EQUINOCTIAL_ORDER)
     eqsq = quant.make_quantity(
         oes, {name: _equpt[name] for name in oes}, isscalar, unitlookup
     )
@@ -566,6 +581,7 @@ def circular(oes, time=None, unitlookup=tunits.prefunits):
         "circular",
         unitlookup,
     )
+    oes = _in_order(oes, _CIRCULAR_ORDER)
     csq = quant.make_quantity(
         oes, {name: _circpt[name] for name in oes}, isscalar, unitlookup
     )
