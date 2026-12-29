@@ -37,6 +37,8 @@ from astropy.time import Time
 from astropy.utils import iers
 
 __all__ = [
+    "body_position",
+    "orekit_body_position",
     "orekit_earth_orientation",
     "orekit_iers",
     "siderealtime",
@@ -391,3 +393,105 @@ def topocentric_radec(state, station, *, bridged=False, apparent=False):
             at_station.realize_frame(sky.cartesian - position),
             representation_type="spherical",
         )
+
+
+def _gcrf_positions(time, xyz):
+    """A GCRF `~tellurion.PositionT` from positions with shape (..., 3)."""
+    from tellurion.core import pvhelper  # noqa: PLC0415
+    from tellurion.core.frame import FrameDescriptor  # noqa: PLC0415
+    from tellurion.core.posvel import PositionT  # noqa: PLC0415
+
+    return PositionT(
+        time=time,
+        cartesian=pvhelper._cartesianpv((xyz,), None),
+        frame=FrameDescriptor("Earth", "GCRF"),
+    )
+
+
+def body_position(body, times, *, apparent=True, ephemeris="builtin"):
+    """A solar system body's position from the Earth's center, the Astropy way.
+
+    With ``apparent=True``, the default, Astropy's
+    `~astropy.coordinates.get_body`: where the body is seen from the Earth's
+    center, corrected for the light's travel time and for aberration, the
+    shift in direction from the Earth's motion, up to 20.5 arcseconds. For
+    the Sun, that is about 15,000 km. With ``apparent=False``, the geometric
+    position, the body's barycentric position less the Earth's, as Orekit
+    gives it (see `orekit_body_position`).
+
+    Astropy's built-in ephemeris, the default, is an analytic approximation
+    good to about 10 km for the Sun and the Moon, a few arcseconds for the
+    inner planets and up to about 20 for the outer ones. Orekit uses JPL's
+    DE440. For a JPL ephemeris in Astropy, pass its name, such as
+    ``"de440"``; that needs the ``jplephem`` package, and downloads the
+    ephemeris the first time.
+
+    Parameters
+    ----------
+    body : str
+        ``"sun"``, ``"moon"``, or a planet's name, such as ``"mars"``.
+    times : `~astropy.time.Time`
+    apparent : bool
+        If true, as seen, with light time and aberration; if false, where it
+        is.
+    ephemeris : str
+        Astropy's solar system ephemeris.
+
+    Returns
+    -------
+    `~tellurion.PositionT`
+        In the GCRF.
+    """
+    from astropy.coordinates import (  # noqa: PLC0415
+        get_body,
+        get_body_barycentric,
+        solar_system_ephemeris,
+    )
+
+    times = times if isinstance(times, Time) else Time(times, scale="utc")
+    with solar_system_ephemeris.set(ephemeris):
+        if apparent:
+            xyz = get_body(body, times).cartesian.xyz
+        else:
+            relative = get_body_barycentric(body, times) - get_body_barycentric(
+                "earth", times
+            )
+            xyz = relative.xyz
+    return _gcrf_positions(times, np.moveaxis(xyz, 0, -1))
+
+
+def orekit_body_position(body, times):
+    """A solar system body's position from the Earth's center, Orekit's way.
+
+    Orekit's geometric position, from JPL's DE440, as Tellurion uses it for
+    eclipses, third-body gravity and multibody propagation. For the Sun and
+    the Moon, it is also the origin of Tellurion's Sun- and Moon-centered
+    frames transformed to the GCRF.
+
+    Parameters
+    ----------
+    body : str
+        ``"sun"``, ``"moon"``, or a planet's name, such as ``"mars"``.
+    times : `~astropy.time.Time`
+
+    Returns
+    -------
+    `~tellurion.PositionT`
+        In the GCRF.
+    """
+    from tellurion.ork import ensure_orekit_initialized  # noqa: PLC0415
+
+    ensure_orekit_initialized()
+    from org.orekit.bodies import CelestialBodyFactory  # noqa: PLC0415
+    from org.orekit.frames import FramesFactory  # noqa: PLC0415
+
+    from tellurion.ork.convert import _abstime_to_okad  # noqa: PLC0415
+
+    times = times if isinstance(times, Time) else Time(times, scale="utc")
+    orekit_body = CelestialBodyFactory.getBody(body.strip().capitalize())
+    gcrf = FramesFactory.getGCRF()
+    dates = _abstime_to_okad(times.ravel())
+    xyz = np.array(
+        [list(orekit_body.getPosition(date, gcrf).toArray()) for date in dates]
+    )
+    return _gcrf_positions(times, xyz.reshape(times.shape + (3,)) * u.m)
