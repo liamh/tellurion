@@ -24,6 +24,7 @@ def _write_frame_attrs(frame, hdf5_handle):
         hdf5_handle.attrs["frame_reference"] = frame.reference or ""
         if frame.station is not None:
             _write_station_attrs(frame.station, hdf5_handle)
+            hdf5_handle.attrs["frame_earth_model"] = frame.earth_model
 
 
 def _write_station_attrs(station, hdf5_handle):
@@ -82,6 +83,10 @@ def _read_frame_descriptor(hdf5_handle):
     reference = hdf5_handle.attrs.get("frame_reference", "")
     if isinstance(reference, bytes):
         reference = reference.decode()
+    # Absent from files written before frames had one: the default model
+    earth_model = hdf5_handle.attrs.get("frame_earth_model")
+    if isinstance(earth_model, bytes):
+        earth_model = earth_model.decode()
     return FrameDescriptor(
         origin=hdf5_handle.attrs["frame_origin"],
         axes=hdf5_handle.attrs["frame_axes"],
@@ -92,6 +97,7 @@ def _read_frame_descriptor(hdf5_handle):
             if "frame_station_name" in hdf5_handle.attrs
             else None
         ),
+        earth_model=earth_model,
     )
 
 

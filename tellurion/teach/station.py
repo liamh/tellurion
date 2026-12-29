@@ -55,7 +55,8 @@ def station_axes(station):
 
     The ellipsoid matters twice: it places a station given by latitude,
     longitude and altitude, and it defines up. Here the station is placed
-    on the default Earth model, IERS 2010, with an altitude read as height
+    on the default Earth model, IERS 2010, as ``station.frame`` places it
+    (``station.frame_on`` gives another), with an altitude read as height
     above the geoid unless the station was made with
     ``height="ellipsoidal"``; see the user guide's sections on the Earth
     model and station height.
