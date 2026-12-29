@@ -31,7 +31,8 @@ def test_not_imported_with_tellurion():
     )
     assert run.stdout.strip() == "False"
     assert not hasattr(tell, "gravity_coefficients")
-    assert teach.__all__ == ["gravity_coefficients"]
+    assert "gravity_coefficients" in teach.__all__
+    assert "station_geometry" in teach.__all__
 
 
 def test_unnormcoef_is_gone():
@@ -134,3 +135,117 @@ def test_time():
 def test_bad_degree_or_order(degree, order, message):
     with pytest.raises(ValueError, match=message):
         teach.gravity_coefficients(degree, order)
+
+
+# Station geometry: the "Locating a satellite from one station" tutorial's
+
+KOKEE = tell.Station(tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m), "Kokee Park")
+ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+
+
+@pytest.fixture(scope="module")
+def kokee_result():
+    """Three passes over Kokee Park, in ephemeris mode."""
+    return tell.propagate(
+        tell.pvt(tell.sample_orbit("leo2")),
+        290 * u.min,
+        events={"visibility": [KOKEE]},
+        mode="ephemeris",
+    )
+
+
+@pytest.fixture(scope="module")
+def geometry(kokee_result):
+    return teach.station_geometry(kokee_result, KOKEE)
+
+
+def test_station_axes_are_orekits():
+    from tellurion.ork import force
+    from tellurion.ork.geog import _topoframe
+
+    axes = teach.station_axes(KOKEE)
+    frame = _topoframe(KOKEE, force._view_environment(force.deffe))
+    for mine, theirs in (
+        (axes.east, frame.getEast()),
+        (axes.north, frame.getNorth()),
+        (axes.up, frame.getZenith()),
+    ):
+        np.testing.assert_allclose(
+            mine, [theirs.getX(), theirs.getY(), theirs.getZ()], atol=1e-15
+        )
+    assert axes.latitude.to_value(u.deg) == pytest.approx(22.13)
+    assert axes.longitude.to_value(u.deg) == pytest.approx(-159.67)
+    # Near the Earth's equatorial radius, a little above it at 1170 m
+    assert 6370 * u.km < np.linalg.norm(axes.position) < 6380 * u.km
+
+
+def test_look_direction():
+    axes = teach.station_axes(KOKEE)
+    np.testing.assert_allclose(
+        teach.look_direction(0 * u.deg, 0 * u.deg, axes), axes.north, atol=1e-15
+    )
+    directions = teach.look_direction([90, 180, 0] * u.deg, [0, 0, 90] * u.deg, axes)
+    assert directions.shape == (3, 3)
+    np.testing.assert_allclose(
+        directions, [axes.east, -axes.north, axes.up], atol=1e-15
+    )
+    slanted = teach.look_direction(30 * u.deg, 40 * u.deg, axes)
+    assert np.linalg.norm(slanted) == pytest.approx(1)
+    assert slanted @ axes.up == pytest.approx(np.sin(np.radians(40)))
+
+
+def test_geometry_points_are_the_satellite(geometry, kokee_result):
+    assert len(geometry.passes) == 3
+    assert len(geometry.times) == len(geometry.range) == len(geometry.points)
+    for rise, set_ in geometry.passes:
+        inside = (geometry.times >= rise) & (geometry.times <= set_)
+        assert inside.sum() > 40  # 10 s steps over passes of 7 min or more
+    states = kokee_result.trajectory.at(geometry.times).states
+    truth = states.transform_to(ITRF).position_vector
+    gaps = np.linalg.norm(geometry.points - truth, axis=1)
+    assert gaps.max() < 1e-5 * u.m
+    assert geometry.elevation.min() >= KOKEE.minimum_elevation - 1e-5 * u.deg
+
+
+def test_geometry_needs_an_ephemeris_with_the_stations_visibility(kokee_result):
+    direct = tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 10 * u.min)
+    with pytest.raises(ValueError, match="mode='ephemeris'"):
+        teach.station_geometry(direct, KOKEE)
+    other = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Elsewhere")
+    with pytest.raises(ValueError, match="no visibility events for 'Elsewhere'"):
+        teach.station_geometry(kokee_result, other)
+
+
+def test_packets(geometry):
+    pytest.importorskip("czml3")
+
+    def ids(shown):
+        return [packet.id for packet in geometry.packets(shown)]
+
+    assert ids(["azimuth"]) == ["azimuth"]
+    assert ids(["range"]) == ["range"]
+    # Two surfaces give the direction, three the point
+    assert ids(["elevation", "azimuth"]) == [
+        "azimuth",
+        "elevation",
+        "direction-end",
+        "direction",
+    ]
+    assert ids(["azimuth", "elevation", "range"])[-1] == "fix"
+    with pytest.raises(ValueError, match="unknown surfaces"):
+        geometry.packets(["distance"])
+
+
+def test_show_and_the_tickboxes(geometry):
+    pytest.importorskip("czml3")
+    pytest.importorskip("ipywidgets")
+    start = geometry.passes[0][0] + 2 * tell.tq("1min")
+    globe = geometry.show(start=start, name="leo2")
+    viewer = globe.viewer
+    assert {"kokee-park", "azimuth", "elevation", "range", "fix"} <= set(viewer._ids())
+    assert abs(viewer.current_time - start) < 1 * u.ms
+    globe.boxes["range"].value = False
+    assert "range" not in viewer._ids()
+    assert "fix" not in viewer._ids()
+    assert "direction" in viewer._ids()
+    assert abs(viewer.current_time - start) < 1 * u.ms

@@ -6,6 +6,7 @@ it::
     import tellurion.teach as teach
 
     teach.gravity_coefficients(4)
+    teach.station_geometry(result, station).show()
 
 The main namespace, ``tellurion``, holds what you build on. A function is
 here instead when its purpose is to show how something works, or how two
@@ -19,5 +20,21 @@ gives.
 """
 
 from .gravity import gravity_coefficients
+from .station import (
+    StationAxes,
+    StationGeometry,
+    StationGlobe,
+    look_direction,
+    station_axes,
+    station_geometry,
+)
 
-__all__ = ["gravity_coefficients"]
+__all__ = [
+    "StationAxes",
+    "StationGeometry",
+    "StationGlobe",
+    "gravity_coefficients",
+    "look_direction",
+    "station_axes",
+    "station_geometry",
+]

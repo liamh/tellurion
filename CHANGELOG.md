@@ -22,6 +22,14 @@ that heading to the version and date and start a new empty
   the Earth's gravity coefficients, unnormalized and fully normalized, with
   the factor between them, from the gravity model Tellurion propagates
   with, through degree 86 (#73).
+- `tellurion.teach.station_axes`, `look_direction` and `station_geometry`:
+  a station's east, north and up axes, the direction toward an azimuth and
+  elevation, and a station's measurements of a satellite through its
+  passes, with the points they give and, with `show()`, their surfaces on
+  a CesiumJS globe with tickboxes. They were local code in the "Locating a
+  satellite from one station" tutorial, which is now about 200 lines
+  shorter, has a new section on the station's frame, and moves to the
+  Teaching group (#227).
 - A Teaching group of tutorials, starting with "Normalized gravity
   coefficients": J2 and the factor between the two forms checked, and why
   only the normalized form can hold a detailed gravity model in floating
