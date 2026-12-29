@@ -11,6 +11,18 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- A "Pickling and Parallel Processing" page in the user guide (#30): what
+  pickles and what doesn't, pickle for passing work between processes and
+  caching but HDF5 for keeping results, and how to run Tellurion in
+  parallel with processes. It cautions against the `fork` start method once
+  Java has started, says worker functions must be in a module, not a
+  notebook cell, and that threads are untested and not recommended (#220).
+- Pickle tests for every public class and for direct-mode results, and
+  tests that unpickle in a fresh interpreter without starting Java and that
+  propagate in a pool of spawned processes (#30).
+
 ### Fixed
 
 - A `PropagationResult` from `mode="ephemeris"` pickles, for example to

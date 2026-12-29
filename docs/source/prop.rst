@@ -184,6 +184,8 @@ additional times after the run without propagating again; use ephemeris mode
 when reusable trajectory access is needed. A slow callback runs
 synchronously and delays propagation.
 
+.. _prop-one-step-ephemeris:
+
 One-Step Ephemeris Propagation
 ------------------------------
 
@@ -240,7 +242,7 @@ derivatives. Its trajectory keeps its bounds, but evaluating it needs the
 Orekit propagator, which can't be pickled, so ``at`` on an unpickled
 trajectory raises ``RuntimeError``. To send or cache states at other times,
 call ``at`` first and pickle the :class:`~tellurion.PropagationSample` it
-returns.
+returns. See :doc:`pickling`.
 
 .. _prop-one-step-derivatives:
 

@@ -12,6 +12,9 @@ AstroPy type support.
 This works identically for all Tellurion objects — ``PositionVelocityT``,
 ``ElementSetT``, spacetrack data, or any combination of them.
 
+HDF5 is for keeping results. To pass them between processes or cache them,
+use pickle instead (see :doc:`pickling`).
+
 .. note::
    HDF5 serialization requires the optional ``[hdf5]`` extra. See
    :ref:`hdf5-installation` for installation instructions.
