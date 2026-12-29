@@ -44,6 +44,12 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `tell.vstack` checks field names as well as units (#163). Quantities
+  with different fields but the same units, such as `x, y` and `x, z` in
+  meters, got past its check and failed inside Astropy with "lengths of
+  units and field names must match"; they now raise a `ValueError` naming
+  both sets of fields. Fields in different orders are matched by name, so
+  they stack even when their units differ by position.
 - A `PropagationResult` from `mode="ephemeris"` pickles, for example to
   return it from a `multiprocessing` worker or to cache it, with its
   samples, events and derivatives (#29). Its `trajectory` keeps its bounds
