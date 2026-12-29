@@ -10,6 +10,7 @@ class FrameKind(str, Enum):
     INERTIAL = "inertial"
     BODY_FIXED = "body-fixed"
     LOCAL_ORBITAL = "local-orbital"
+    TOPOCENTRIC = "topocentric"
     CUSTOM = "custom"
 
 
@@ -30,16 +31,23 @@ class FrameDescriptor:
         Axis convention, such as ``"EME2000"``, ``"ICRF"``, ``"LVLH"``,
         or ``"NTW"``.
     kind : FrameKind, optional
-        Whether the frame is inertial, body-fixed, local orbital, or custom.
+        Whether the frame is inertial, body-fixed, local orbital,
+        topocentric, or custom.
     reference : str, optional
         Identifier for the object defining a local frame, when available.
         This is descriptive metadata; it is not the reference trajectory.
+    station : `~tellurion.Station`, optional
+        The station whose east, north and zenith axes a topocentric frame
+        has, and only for that kind; `Station.frame
+        <tellurion.Station.frame>` gives the descriptor.
     """
 
     origin: str
     axes: str
     kind: FrameKind = FrameKind.INERTIAL
     reference: str | None = None
+    # Not hashed: a Station holds a quantity, which can't be
+    station: object = dataclasses.field(default=None, hash=False)
 
     def __post_init__(self):
         if not isinstance(self.origin, str) or not self.origin.strip():
@@ -55,3 +63,8 @@ class FrameDescriptor:
             not isinstance(self.reference, str) or not self.reference.strip()
         ):
             raise ValueError("Frame reference must be a non-empty string or None")
+        if (self.kind is FrameKind.TOPOCENTRIC) != (self.station is not None):
+            raise ValueError(
+                "a topocentric frame needs its station, and only a topocentric "
+                "frame has one: use Station.frame"
+            )

@@ -5,6 +5,8 @@ This module extends astropy-hdf5io to support the custom position/velocity class
 Simply import this module after importing astropy_hdf5io to enable serialization.
 """
 
+import astropy.coordinates as coord
+import astropy.units as u
 import h5py
 import numpy as np
 from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
@@ -20,6 +22,54 @@ def _write_frame_attrs(frame, hdf5_handle):
         hdf5_handle.attrs["frame_axes"] = frame.axes
         hdf5_handle.attrs["frame_kind"] = frame.kind.value
         hdf5_handle.attrs["frame_reference"] = frame.reference or ""
+        if frame.station is not None:
+            _write_station_attrs(frame.station, hdf5_handle)
+
+
+def _write_station_attrs(station, hdf5_handle):
+    """A topocentric frame's station: its name, location, height type and
+    minimum elevation, so the frame can be resolved again once read.
+    """
+    attrs = hdf5_handle.attrs
+    attrs["frame_station_name"] = station.name
+    attrs["frame_station_minimum_elevation_deg"] = station.minimum_elevation.degree
+    location = station.location
+    if isinstance(location, coord.EarthLocation):
+        attrs["frame_station_xyz_m"] = [
+            value.to_value(u.m) for value in (location.x, location.y, location.z)
+        ]
+    else:
+        attrs["frame_station_lla"] = [
+            location["latitude"].to_value(u.deg),
+            location["longitude"].to_value(u.deg),
+            location["altitude"].to_value(u.m),
+        ]
+        attrs["frame_station_height"] = station.height
+
+
+def _read_station_attrs(attrs):
+    """The station written by `_write_station_attrs`."""
+    from tellurion.core.geodetic import lla  # noqa: PLC0415
+    from tellurion.core.geog import Station  # noqa: PLC0415
+
+    def text(value):
+        return value.decode() if isinstance(value, bytes) else str(value)
+
+    if "frame_station_xyz_m" in attrs:
+        location = coord.EarthLocation.from_geocentric(
+            *attrs["frame_station_xyz_m"], unit=u.m
+        )
+        height = None
+    else:
+        latitude, longitude, altitude = attrs["frame_station_lla"]
+        location = lla(latitude * u.deg, longitude * u.deg, altitude * u.m)
+        height = text(attrs["frame_station_height"])
+    return Station(
+        location,
+        text(attrs["frame_station_name"]),
+        attrs["frame_station_minimum_elevation_deg"] * u.deg,
+        height,
+    )
 
 
 def _write_frame_descriptor(state, hdf5_handle):
@@ -37,6 +87,11 @@ def _read_frame_descriptor(hdf5_handle):
         axes=hdf5_handle.attrs["frame_axes"],
         kind=FrameKind(hdf5_handle.attrs["frame_kind"]),
         reference=reference or None,
+        station=(
+            _read_station_attrs(hdf5_handle.attrs)
+            if "frame_station_name" in hdf5_handle.attrs
+            else None
+        ),
     )
 
 

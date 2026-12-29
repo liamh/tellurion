@@ -13,6 +13,16 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A station's topocentric frame, `station.frame`: a `FrameDescriptor` of the
+  new kind `FrameKind.TOPOCENTRIC`, carrying the station, with east, north
+  and zenith axes. A state transformed to it has `azim`, `elev` and `range`
+  as its spherical coordinates, azimuth clockwise from north, and with
+  velocity their rates `azim_r`, `elev_r` and `range_r`, so azimuth and
+  elevation rates are now available. `state_to_observation`,
+  `observation_to_position` and `tellurion.teach`'s `station_axes` and
+  `look_direction` all use this one definition of the frame and the
+  azimuth, which was in three places. HDF5 saves the station with such a
+  state (#230).
 - `tellurion.teach`, a module of teaching tools: functions that show how
   something works, or how two representations relate, kept out of the main
   namespace. Like `tellurion.plot` and `tellurion.viz`, it's imported
