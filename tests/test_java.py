@@ -43,14 +43,16 @@ def test_a_found_java_is_used(monkeypatch):
     # Installed or named by JAVA_HOME: JPype's own choice stands
     monkeypatch.setenv("JAVA_HOME", "/their/java")
     monkeypatch.setattr(jpype, "getDefaultJVMPath", lambda: "/their/java/libjvm.so")
-    _use_bundled_java_if_none()
+    # With no JVM options: it may be a Java too old to accept them
+    assert _use_bundled_java_if_none() is None
     assert os.environ["JAVA_HOME"] == "/their/java"
 
 
 def test_without_java_the_bundled_one(monkeypatch):
     _without_system_java(monkeypatch)
-    _use_bundled_java_if_none()
+    vmargs = _use_bundled_java_if_none()
     assert os.environ["JAVA_HOME"] == str(jdk4py.JAVA_HOME)
+    assert vmargs == "--enable-native-access=ALL-UNNAMED"
     path = Path(jpype.getDefaultJVMPath())
     assert path.is_file()
     assert Path(jdk4py.JAVA_HOME).resolve() in path.resolve().parents
@@ -80,3 +82,6 @@ def test_without_java_the_bundled_one_runs_orekit(tmp_path):
     assert run.returncode == 0, run.stderr[-2000:]
     home = run.stdout.strip().splitlines()[-1]
     assert Path(home).resolve() == Path(jdk4py.JAVA_HOME).resolve()
+    # Without Java 24's warning that native access will be blocked (#146)
+    assert "restricted method" not in run.stderr
+    assert "enable-native-access" not in run.stderr

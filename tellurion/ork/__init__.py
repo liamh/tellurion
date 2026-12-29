@@ -74,9 +74,8 @@ def init_orekit():
             import orekit_jpype as orekit
 
             starting = not jpype.isJVMStarted()
-            if starting:
-                _use_bundled_java_if_none()
-            orekit.initVM()
+            vmargs = _use_bundled_java_if_none() if starting else None
+            orekit.initVM(vmargs=vmargs)
             if starting and threading.current_thread() is not threading.main_thread():
                 _release_starting_thread()
             from java.io import File
@@ -104,6 +103,12 @@ def init_orekit():
             ) from exc
 
 
+# Java 24 and later warn, at start-up, that JPype loads its native library,
+# and that a future release will block it unless this is given; the option
+# exists from Java 22 (#146)
+_NATIVE_ACCESS = "--enable-native-access=ALL-UNNAMED"
+
+
 def _use_bundled_java_if_none():
     """Point JAVA_HOME at the bundled Java runtime if JPype finds no Java.
 
@@ -113,6 +118,10 @@ def _use_bundled_java_if_none():
     package bundles, which Tellurion requires: JPype doesn't look for it,
     and orekit_jpype asks JPype for the JVM again after starting it, so
     naming the library alone isn't enough.
+
+    Returns the JVM options to start it with: ``--enable-native-access``
+    for the bundled runtime, whose version is known, and none for a Java
+    found otherwise, which may be too old to accept it.
     """
     import os
 
@@ -125,6 +134,9 @@ def _use_bundled_java_if_none():
 
         os.environ["JAVA_HOME"] = str(jdk4py.JAVA_HOME)
         jpype.getDefaultJVMPath()  # raises, saying why, if it has no JVM
+        if jdk4py.JAVA_VERSION[0] >= 22:
+            return _NATIVE_ACCESS
+    return None
 
 
 def _release_starting_thread():
