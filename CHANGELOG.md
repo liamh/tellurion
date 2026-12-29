@@ -11,6 +11,22 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Fixed
+
+- The Cesium viewer draws the globe in Google Colab again: 0.2.2's fix
+  depended on a test worker failing there, and once CesiumJS was cached
+  it didn't, so the viewer kept CesiumJS's own workers, which draw
+  nothing in Colab. The widget now tells the viewer when it's in Colab,
+  and the workers always run in frames of the page there.
+- In Colab, the viewer's clock no longer jumps after the page stalls
+  while shapes are redrawn: playing backward, the jump went to the start,
+  where CesiumJS stopped the clock. A stall now advances it by one frame.
+- In Colab, toggling the station geometry tutorial's tickboxes during a
+  pass sometimes paused a clock playing backward. A pause nobody asked
+  for while CZML reloads is now undone. Not completely solved: it still
+  happens in about one toggle in five playing backward; playing forward
+  is unaffected.
+
 ## [0.2.2] - 2026-12-28
 
 Tests: 1591 in all, of which 1546 are quick, 36 slow and 9 browser tests.

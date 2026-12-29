@@ -590,8 +590,14 @@ async function render({ model, el }) {
   // CZML, whether given at the start or added later
   let framed = false;
   // Whether the clock played when reloads began, and until when a pause
-  // nobody asked for is undone. In Colab a reload sometimes paused a clock
-  // playing backward; the dial, or Python, still pauses it at any time
+  // nobody asked for is undone; the dial, or Python, still pauses it at any
+  // time. In Colab, toggling the station geometry tutorial's tickboxes
+  // during a pass sometimes paused a clock playing backward, at the time of
+  // the click. The cause wasn't found: it couldn't be reproduced outside
+  // Colab, so this undoes the effect. NOT COMPLETELY SOLVED: checked in
+  // Colab (2026-12-28), the clock still paused in about 1 toggle in 5 when
+  // playing backward, presumably where the pause comes after this window
+  // or in a way this doesn't catch. Playing forward is unaffected.
   let playedBefore = false;
   let keepPlayingUntil = 0;
   let reloadsBegan = 0;
