@@ -178,6 +178,16 @@ class ForceEnvironment(Mapping):
     def _legacy_values(self):
         return self._resolved_view.to_legacy()
 
+    # Cached from Orekit, which can't be pickled; rebuilt when next used (#28)
+    _CACHED = ("_resolved_view", "_legacy_values")
+
+    def __getstate__(self):
+        return {
+            name: value
+            for name, value in self.__dict__.items()
+            if name not in self._CACHED
+        }
+
     def __getitem__(self, key):
         return self._legacy_values[key]
 
