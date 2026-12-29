@@ -4,6 +4,7 @@ import html
 import json
 import os
 import pathlib
+import sys
 import warnings
 
 import anywidget
@@ -124,6 +125,13 @@ class CesiumViewer(anywidget.AnyWidget):
     view = traitlets.Dict().tag(sync=True)
     speed = traitlets.Float(None, allow_none=True).tag(sync=True)
     playing = traitlets.Bool(False).tag(sync=True)
+    # In Colab, CesiumJS's own workers draw no globe, even where a test
+    # worker runs, so the browser runs them in frames of the page instead
+    _colab = traitlets.Bool().tag(sync=True)
+
+    @traitlets.default("_colab")
+    def _in_colab(self):
+        return "google.colab" in sys.modules
 
     def __init__(
         self,
