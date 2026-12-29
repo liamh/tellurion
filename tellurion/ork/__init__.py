@@ -101,6 +101,21 @@ def init_orekit():
                 "Install/configure Java + orekit-jpype, then call "
                 "`tellurion.ork.init_orekit()`."
             ) from exc
+    _check_leap_seconds()
+
+
+def _check_leap_seconds():
+    """Warn, once Orekit has started, if its leap seconds differ from
+    Astropy's (#224). A failure of the check itself doesn't stop Tellurion.
+    """
+    try:
+        from tellurion.ork import convert
+
+        convert._check_leap_seconds()
+    except Warning:
+        raise  # a warning made an error by the warnings filter
+    except Exception:  # noqa: BLE001, S110 - the check is advisory
+        pass
 
 
 # Java 24 and later warn, at start-up, that JPype loads its native library,

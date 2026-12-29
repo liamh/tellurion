@@ -13,6 +13,10 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- When Orekit starts, Tellurion checks that Astropy's and Orekit's
+  leap-second tables agree, and warns if they don't. Times cross between the
+  libraries as UTC, so after a leap second only one table has, the same UTC
+  time would be different instants in the two (#224).
 - `tellurion.teach.astropy_way.transform_teme`: TEME states, as from SGP4,
   to the GCRF or ITRF with Astropy's `TEME` frame. Astropy defines TEME as
   Vallado et al. (2006) do, from Greenwich mean sidereal time and the
