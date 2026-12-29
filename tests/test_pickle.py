@@ -1,7 +1,11 @@
 """Pickling Tellurion objects (#31)."""
 
+import multiprocessing
 import pickle
+import subprocess
+import sys
 
+import astropy.time
 import astropy.units as u
 import numpy as np
 import pytest
@@ -110,3 +114,155 @@ def test_evaluated_ephemeris_states_pickle(ephemeris_results, kind, output):
         assert np.all(copy.states.time == sample.states.time)
     if kind == "multibody":
         np.testing.assert_array_equal(copy.derivatives.stm, sample.derivatives.stm)
+
+
+# --- Round trips for every public class (#30) ---
+
+_EPOCH = tell.abstime("2025-01-01T00:00:00")
+_KICKAPOO = tell.Station(tell.lla(33.5 * u.deg, -97 * u.deg, 0 * u.m), "Kickapoo")
+
+
+def _leo():
+    return tell.pvtcart(LEO, _EPOCH, frame=EARTH_EME2000)
+
+
+def _sentinel():
+    """A mean element set made in memory, as in test_spacetrack_hdf5."""
+    els = {
+        "sma": 7167.744 * u.km,
+        "ecc": 0.0001234 * u.one,
+        "inc": 98.5693 * u.deg,
+        "raan": 312.3456 * u.deg,
+        "argper": 90.1234 * u.deg,
+        "ma": 270.0123 * u.deg,
+        "memo": 14.26734567 * u.rev / u.day,
+        "B": 0.000456 * u.m**2 / u.kg,
+    }
+    return tell.MeanElementSetT(
+        els=els,
+        time=astropy.time.Time("2024-11-01T12:00:00", scale="utc"),
+        tle=(
+            "1 41335U 16011A   24306.50000000  .00000072  00000-0  45678-4 0  9993",
+            "2 41335  98.5693 312.3456 0001234  90.1234 270.0123 14.26734567456789",
+        ),
+        model="SGP4",
+        scdata={"name": "SENTINEL 3A", "catid": 41335},
+    )
+
+
+_OBJECTS = {
+    "PositionVelocityT": _leo,
+    "PositionVelocityT series": lambda: tell.propagate(
+        _leo(), TIMES[:3], output="pvt"
+    ).pvt(),
+    "PositionT": lambda: _leo().position,
+    "FrameDescriptor": lambda: EARTH_EME2000,
+    "FrameKind": lambda: next(iter(tell.FrameKind)),
+    "Keplerian ElementSetT": lambda: _leo().kepler(),
+    "equinoctial ElementSetT": lambda: _leo().equinoctial(),
+    "circular ElementSetT": lambda: _leo().circular(),
+    "MeanElementSetT": _sentinel,
+    "Station": lambda: _KICKAPOO,
+    "LLA position": lambda: tell.lla(33.5 * u.deg, -97 * u.deg, 0 * u.m),
+    "EarthObservationT": lambda: tell.azelrange(
+        10 * u.deg, 20 * u.deg, 1000 * u.km, _KICKAPOO, _EPOCH
+    ),
+    "IntegratorOptions": tell.IntegratorOptions,
+    "MultibodyIntegratorOptions": tell.MultibodyIntegratorOptions,
+    "DragOptions": lambda: tell.DragOptions("hp", 2.2, 3),
+    "ForceEnvironment": lambda: tell.dragforce(tell.setgravity(4, 4), "hp", 2.2, 3),
+}
+
+
+@pytest.mark.parametrize("name", list(_OBJECTS))
+def test_public_classes_pickle(name):
+    obj = _OBJECTS[name]()
+    copy = _round_trip(obj)
+    assert type(copy) is type(obj)
+    assert np.all(copy == obj)
+    if isinstance(obj, tell.PositionVelocityT):
+        _assert_same_pvt(copy, obj)
+        assert copy.frame == obj.frame
+
+
+def _assert_same_table(actual, expected):
+    assert actual.colnames == expected.colnames
+    for name in expected.colnames:
+        assert np.all(actual[name] == expected[name])
+
+
+@pytest.mark.parametrize("propagator", ["keplerian", "numerical", "sgp4"])
+def test_direct_result_pickles(propagator):
+    """A direct-mode result pickles with its samples, final state and
+    derivatives, and so do the tables made from it."""
+    initial = _sentinel() if propagator == "sgp4" else _leo()
+    kwargs = {} if propagator == "sgp4" else {"events": {"stm": True}}
+    result = tell.propagate(
+        initial, TIMES[:3], mode="direct", propagator=propagator, **kwargs
+    )
+    copy = _round_trip(result)
+    _assert_same_pvt(copy.pvt(), result.pvt())
+    _assert_same_pvt(copy.final_state, result.final_state)
+    _assert_same_table(copy.states, result.states)
+    _assert_same_table(copy.ephemeris(), result.ephemeris())
+    _assert_same_table(_round_trip(result.ephemeris()), result.ephemeris())
+    assert copy.propagator == result.propagator
+    if result.derivatives is not None:
+        np.testing.assert_array_equal(copy.derivatives.stm, result.derivatives.stm)
+
+
+def test_prepared_generator_does_not_pickle():
+    """prepare()'s dictionary holds Orekit objects: pickle a result instead."""
+    with pytest.raises((pickle.PicklingError, TypeError)):
+        pickle.dumps(tell.prepare(_leo(), 3 * u.min))
+
+
+# --- Another interpreter and other processes (#30) ---
+
+_UNPICKLE = """
+import pickle, sys
+import jpype
+objects = pickle.load(open(sys.argv[1], "rb"))
+assert not jpype.isJVMStarted(), "unpickling started the JVM"
+pickle.dump(objects, open(sys.argv[2], "wb"))
+"""
+
+
+def test_unpickle_in_a_fresh_interpreter(tmp_path):
+    """Objects pickled here load in a new, isolated interpreter without
+    starting Java, and come back unchanged."""
+    names = [name for name in _OBJECTS if name != "PositionVelocityT series"]
+    objects = {name: _OBJECTS[name]() for name in names}
+    objects["direct result"] = tell.propagate(_leo(), TIMES[:3], output="pvt").pvt()
+    sent, back = tmp_path / "sent.pickle", tmp_path / "back.pickle"
+    sent.write_bytes(pickle.dumps(objects))
+    subprocess.run(
+        [sys.executable, "-I", "-c", _UNPICKLE, str(sent), str(back)],
+        check=True,
+        timeout=120,
+    )
+    returned = pickle.loads(back.read_bytes())
+    assert returned.keys() == objects.keys()
+    for name, obj in objects.items():
+        assert np.all(returned[name] == obj), name
+
+
+def _propagate_in_worker(task):
+    """Run in a spawned worker process: propagate, and return the result."""
+    initial, forceenv = task
+    return tell.propagate(initial, TIMES[:3], forceenv=forceenv, output="pvt")
+
+
+@pytest.mark.slow
+def test_spawned_workers_propagate():
+    """A pool of two spawned processes, each with its own JVM, propagates
+    states it was sent, and the results match propagating here."""
+    tasks = [
+        (_leo(), tell.setgravity(4, 4)),
+        (_leo(), tell.dragforce(tell.setgravity(2, 0), "hp", 2.2, 3)),
+    ]
+    with multiprocessing.get_context("spawn").Pool(2) as pool:
+        results = pool.map(_propagate_in_worker, tasks)
+    for (initial, forceenv), result in zip(tasks, results, strict=True):
+        here = tell.propagate(initial, TIMES[:3], forceenv=forceenv, output="pvt")
+        _assert_same_pvt(result.pvt(), here.pvt())
