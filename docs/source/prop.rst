@@ -234,6 +234,14 @@ model rather than storing numerical interpolation steps. DSST ephemerides
 store integration data. DSST mean output requires a second propagation;
 ephemeris mode retains both physical and mean trajectories.
 
+**Pickling:** an ephemeris-mode result pickles, for example to return it from
+a ``multiprocessing`` worker or to cache it, with its samples, events and
+derivatives. Its trajectory keeps its bounds, but evaluating it needs the
+Orekit propagator, which can't be pickled, so ``at`` on an unpickled
+trajectory raises ``RuntimeError``. To send or cache states at other times,
+call ``at`` first and pickle the :class:`~tellurion.PropagationSample` it
+returns.
+
 .. _prop-one-step-derivatives:
 
 Requesting Derivatives

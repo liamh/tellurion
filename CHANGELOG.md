@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- A `PropagationResult` from `mode="ephemeris"` pickles, for example to
+  return it from a `multiprocessing` worker or to cache it, with its
+  samples, events and derivatives (#29). Its `trajectory` keeps its bounds
+  but can't be evaluated after unpickling, since it needs the Orekit
+  propagator: `at` then raises `RuntimeError`, saying to evaluate it before
+  pickling. Both the Earth and multibody propagators are covered.
 - `tell.kepler`, `tell.equinoctial` and `tell.circular` put an element
   set's fields in one standard order, the one the conversions from a state
   use, whatever order the dictionary gives them in (#97). The same orbit
