@@ -32,8 +32,8 @@ bundled for Orekit: on 2026-12-23, by 0.32″ in sidereal time, and by 4.8″ in
 2028, beyond Orekit's tables, where Orekit takes UT1 − UTC as 0 and Astropy
 holds its last prediction. At the equator, 0.32″ is 10 m.
 
-The examples below use 2020, which the tables bundled with Astropy cover, so
-that Astropy's own way runs without a download.
+The examples below use 2020 and January 2026, which the tables bundled with
+Astropy cover, so that Astropy's own way runs without a download.
 
 .. jupyter-execute::
 
@@ -176,14 +176,83 @@ the daily polar motion: a few millimeters here, and up to several
 centimeters at other times (66 mm on 1980-03-01 at 06:00, the largest
 measured).
 
+Topocentric Observations
+------------------------
+
+:func:`~tellurion.teach.astropy_way.state_to_observation` uses Astropy's
+``AltAz`` frame. Tellurion's :func:`~tellurion.state_to_observation` is
+geometric: where the satellite is at the time, seen from the station. There
+are two ways to get azimuth and elevation in Astropy:
+
+- **Geometric**, the default: take the satellite to the Earth-fixed ITRS,
+  subtract the station's position, and turn the difference to azimuth and
+  elevation. This is what Astropy's documentation recommends for nearby
+  objects.
+- **Apparent**, ``apparent=True``: transform the satellite's GCRS position to
+  ``AltAz`` directly, as for a star. That applies annual aberration, the
+  shift in direction from the Earth's motion around the Sun, up to 20.5″,
+  and light deflection by the Sun.
+
+Here is a pass of a satellite in low Earth orbit over Kokee Park, every
+20 s, compared with Tellurion in meters at the satellite:
+
+.. jupyter-execute::
+
+    result = tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 110 * u.min,
+                            events={"visibility": [kokee]}, mode="ephemeris")
+    rise = result.events["visibility"]["Kokee Park"].time[0]
+    states = result.trajectory.at(rise + np.arange(0, 400, 20) * u.s).states
+    reference = tell.state_to_observation(states, kokee).obs
+
+    def gaps(observation):
+        a, rng = observation.obs, reference["range"].to_value(u.m)
+        azim = (a["azim"] - reference["azim"] + 180 * u.deg) % (360 * u.deg) - 180 * u.deg
+        across = np.hypot((azim * np.cos(reference["elev"])).to_value(u.rad),
+                          (a["elev"] - reference["elev"]).to_value(u.rad)) * rng
+        along = np.abs(a["range"] - reference["range"]).to_value(u.m)
+        return f"across {across.max():8.3f} m, range {along.max():8.3f} m"
+
+    for bridged in (False, True):
+        for apparent in (False, True):
+            observation = astropy_way.state_to_observation(
+                states, kokee, bridged=bridged, apparent=apparent)
+            print(f"bridged={bridged!s:5} apparent={apparent!s:5}: {gaps(observation)}")
+
+Geometric, Astropy's own way is off by the station's placement, as for
+station positions, and bridged it agrees with Tellurion to about a
+centimeter. Apparent, it is hundreds of meters off, bridged or not. Astropy
+applies aberration for a star, whose light reaches an Earth moving around
+the Sun; but a satellite moves around the Sun with the Earth, so its
+direction has no annual aberration. Astropy turns the direction from the
+Earth's center by up to 20.5″, and at the satellite's 7000 km from the
+center that is about 600 m. What does matter for a satellite is smaller:
+in the light's travel time, a few milliseconds, the satellite moves tens of
+meters, and neither library includes that here.
+
+:func:`~tellurion.teach.astropy_way.topocentric_radec` gives the
+satellite's right ascension and declination seen from the station, in the
+GCRS's axes, the same two ways. Tellurion's geometric equivalent is the
+difference of the two states:
+
+.. jupyter-execute::
+
+    gcrf_states = states.transform_to(gcrf)
+    relative = (gcrf_states.position_vector
+                - tell.site_state(kokee, states.time).transform_to(gcrf).position_vector)
+
+    for apparent in (False, True):
+        sky = astropy_way.topocentric_radec(states, kokee, bridged=True,
+                                            apparent=apparent)
+        xyz = np.moveaxis(sky.cartesian.xyz, 0, -1)
+        gap = np.linalg.norm((xyz - relative).to_value(u.m), axis=-1).max()
+        print(f"apparent={apparent!s:5}: {gap:.3f} m")
+
 Still to Compare
 ----------------
 
 The other overlaps, to be added here (`#224
 <https://github.com/liamh/tellurion/issues/224>`__):
 
-- topocentric observations: ``AltAz``, apparent and geometric, against
-  :func:`~tellurion.state_to_observation`;
 - Sun, Moon and planet positions: ``get_body`` against Orekit's DE440;
 - the TEME frame, for SGP4 output;
 - the two leap-second tables.
@@ -203,3 +272,7 @@ Reference
 .. autofunction:: tellurion.teach.astropy_way.station_location
 
 .. autofunction:: tellurion.teach.astropy_way.site_state
+
+.. autofunction:: tellurion.teach.astropy_way.state_to_observation
+
+.. autofunction:: tellurion.teach.astropy_way.topocentric_radec

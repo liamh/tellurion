@@ -13,6 +13,14 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach.astropy_way.state_to_observation` and
+  `topocentric_radec`: azimuth, elevation and range, and topocentric right
+  ascension and declination, with Astropy's `AltAz` and GCRS frames,
+  geometric or, with `apparent=True`, with Astropy's corrections for a star.
+  Geometric and bridged, they agree with Tellurion to about a centimeter.
+  The apparent ones are hundreds of meters off, because Astropy applies
+  annual aberration, which a satellite moving with the Earth doesn't have;
+  the "Astropy and Orekit in Tellurion" page explains it (#224).
 - `tellurion.teach.astropy_way`: Astropy's own versions of calculations
   Tellurion does with Orekit, to show how and why they differ. Each mirrors
   a Tellurion function, by default with Astropy's data and conventions, and
