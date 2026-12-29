@@ -286,15 +286,38 @@ frame as time passes: go to the same time as well as the same view.
 saved from the viewer opens as it was.
 
 The viewer loads CesiumJS from a CDN, so the browser needs network access,
-but no Cesium account: the globe's imagery is Natural Earth II, which
-ships with CesiumJS. Pass ``imagery="osm"`` for OpenStreetMap, or
-``imagery="ion"`` for Cesium ion's world imagery, with a token from a free
-Cesium ion account as ``ion_token=`` or in the ``CESIUM_ION_TOKEN``
-environment variable; the token is sent to the browser but isn't saved with
-the notebook.
+but no Cesium account (see `Imagery`_).
 
 The viewer shows nothing where no kernel runs it, as in a notebook rendered
 on GitHub; save it as a web page to look at it elsewhere.
+
+Imagery
+-------
+
+``imagery=`` chooses the picture of the Earth on the globe:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``imagery=``
+     - Imagery
+     - Account
+   * - ``"offline"``, the default
+     - Natural Earth II, a set of image tiles that ships with CesiumJS
+     - none
+   * - ``"osm"``
+     - OpenStreetMap's street map, from its tile servers
+     - none
+   * - ``"ion"``
+     - Cesium ion's world imagery: satellite and aerial photographs
+     - a free `Cesium ion <https://ion.cesium.com/signup>`_ account's token
+
+Natural Earth II covers the whole Earth but is coarse when you zoom in close,
+to a region or a ground station; that detail is what Cesium ion's imagery
+adds. Give the token as ``ion_token=``, in the ``CESIUM_ION_TOKEN``
+environment variable, or with :func:`~tellurion.set_credentials`; in a
+notebook, the viewer asks for it if none is set (see :doc:`credentials`).
+The token is sent to the browser but isn't saved with the notebook.
 
 Saving a web page
 -----------------

@@ -3,6 +3,7 @@
 import ast
 import inspect
 import sys
+import warnings
 from functools import wraps
 from importlib import import_module as _import_module, util as _importlib_util
 from importlib.metadata import PackageNotFoundError, version as _version
@@ -43,6 +44,7 @@ from tellurion.core import (
     DEFAULT_EARTH_MODEL,
     DEFAULT_EARTH_MU,
     PVT,
+    CredentialsError,
     DragOptions,
     EarthObservationT,
     ElementSetT,
@@ -65,6 +67,7 @@ from tellurion.core import (
     circeltta_names,
     circtimeelements,
     circular,
+    credentials,
     earth_fixed_to_geodetic,
     elev,
     equeltma_names,
@@ -88,6 +91,7 @@ from tellurion.core import (
     plane_names,
     pvtcart,
     satdata,
+    set_credentials,
     sfdict,
     spacetrack_history,
     spacetrack_latest,
@@ -96,7 +100,6 @@ from tellurion.core import (
     statefnval,
     stscdata,
     timeelements,
-    userid,
 )
 from tellurion.samples import SAMPLE_ORBITS, sample_orbit
 
@@ -333,6 +336,15 @@ def inv_lvlh(*args, **kwargs):
 
 def __getattr__(name):
     """Fallback lazy Orekit symbol exposure for advanced/internal use."""
+    if name == "userid":
+        warnings.warn(
+            "tellurion.userid is deprecated, and setting it never changed the "
+            "GeoNames userid: set GEONAMES_USERID, or call "
+            'tell.set_credentials("geonames", userid=...)',
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _core.geonames.userid
     if name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5"):
         if hasattr(_core, name):
             value = getattr(_core, name)
@@ -353,6 +365,7 @@ __all__ = [
     "DEFAULT_EARTH_MU",
     "PVT",
     "SAMPLE_ORBITS",
+    "CredentialsError",
     "DragOptions",
     "EarthObservationT",
     "ElementSetT",
@@ -378,6 +391,7 @@ __all__ = [
     "circeltta_names",
     "circtimeelements",
     "circular",
+    "credentials",
     "dragforce",
     "earth_fixed_to_geodetic",
     "elementval",
@@ -432,6 +446,7 @@ __all__ = [
     "revolution",
     "sample_orbit",
     "satdata",
+    "set_credentials",
     "setgravity",
     "sfdict",
     "siderealtime",
@@ -457,7 +472,6 @@ __all__ = [
     "transform_pvt",
     "transform_state",
     "tselements",
-    "userid",
     "vstack",
 ]
 

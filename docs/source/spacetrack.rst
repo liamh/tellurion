@@ -13,19 +13,12 @@ the `spacetrack <https://github.com/python-astrodynamics/spacetrack>`_
 package (``pip install "tellurion[spacetrack]"``). You need to `create a free
 space-track.org account
 <https://www.space-track.org/auth/createAccount>`_ if you do not
-already have one. The first call prompts for your username and
-password; to avoid that, define ``stclient`` in your Python startup
-file:
-
-.. not run: needs a Space-Track account
-
-.. code-block:: python
-
-    import spacetrack
-    stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
-
-or pass a client explicitly with the ``stclient`` argument of any
-function below.
+already have one. In a notebook or at a terminal, the first call asks
+for your username and password. To avoid that, or to run where no one can
+answer, such as a script or a web app, set ``SPACETRACK_IDENTITY`` and
+``SPACETRACK_PASSWORD`` or call :func:`~tellurion.set_credentials`; see
+:doc:`credentials`. You can also pass a client explicitly with the
+``stclient`` argument of any function below.
 
 Three functions are provided:
 

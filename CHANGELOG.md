@@ -13,6 +13,18 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- One way to supply credentials for every online data provider:
+  Space-Track, GeoNames and Cesium ion (#79). In order: an explicit
+  argument, `with tell.credentials(...)` for the current context,
+  `tell.set_credentials(...)` for the process, environment variables
+  (`SPACETRACK_IDENTITY` and `SPACETRACK_PASSWORD` are new), then a prompt,
+  but only in an interactive session. Elsewhere, as in a script, a server
+  or a web app, `tell.CredentialsError` says how to supply them, instead of
+  a prompt on the server's console or a hang on `input()`. The
+  `credentials` context is per thread or async task, so a web app can use
+  each user's own account; Space-Track clients are kept per account, not
+  one per process. A new "Accounts and Credentials" page covers notebooks,
+  scripts and web apps.
 - A "Pickling and Parallel Processing" page in the user guide (#30): what
   pickles and what doesn't, pickle for passing work between processes and
   caching but HDF5 for keeping results, and how to run Tellurion in
@@ -22,6 +34,13 @@ that heading to the version and date and start a new empty
 - Pickle tests for every public class and for direct-mode results, and
   tests that unpickle in a fresh interpreter without starting Java and that
   propagate in a pool of spawned processes (#30).
+
+### Deprecated
+
+- An `stclient` defined in `__main__` for Space-Track, and setting
+  `tellurion.core.geonames.userid`: use the environment variables or
+  `tell.set_credentials` (#79). `tell.userid` is deprecated too, and is no
+  longer in `__all__`; setting it never changed the userid used.
 
 ### Fixed
 

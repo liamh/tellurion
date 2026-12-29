@@ -2,6 +2,7 @@
 
 from importlib import import_module
 
+from tellurion.core._credentials import CredentialsError, credentials, set_credentials
 from tellurion.core.element import (
     DEFAULT_EARTH_MU,
     ElementSetT,
@@ -66,6 +67,7 @@ __all__ = [
     "DEFAULT_EARTH_MODEL",
     "DEFAULT_EARTH_MU",
     "PVT",
+    "CredentialsError",
     "DragOptions",
     "EarthObservationT",
     "ElementSetT",
@@ -88,6 +90,7 @@ __all__ = [
     "circeltta_names",
     "circtimeelements",
     "circular",
+    "credentials",
     "earth_fixed_to_geodetic",
     "elev",
     "equeltma_names",
@@ -111,6 +114,7 @@ __all__ = [
     "plane_names",
     "pvtcart",
     "satdata",
+    "set_credentials",
     "sfdict",
     "spacetrack_history",
     "spacetrack_latest",
