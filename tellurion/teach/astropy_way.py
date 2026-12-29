@@ -518,9 +518,10 @@ def transform_teme(state, target="GCRF", *, bridged=False):
 
     The two differ by the error of the older models, 16 to 33
     milliarcseconds at dates from 1995 to 2026: about a meter in low Earth
-    orbit, against SGP4's own error of about a kilometer. To the GCRF, Earth orientation data
-    hardly matters, because Astropy turns the Earth forward with it and then
-    back; to the ITRF it does, and ``bridged=True`` uses Orekit's.
+    orbit, against SGP4's own error of about a kilometer. To the GCRF,
+    Earth orientation data hardly matters, because Astropy turns the Earth
+    forward with it and then back; to the ITRF it does, and
+    ``bridged=True`` uses Orekit's.
 
     Parameters
     ----------
