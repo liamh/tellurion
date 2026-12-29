@@ -13,6 +13,10 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach.astropy_way.leap_seconds`: Astropy's and Orekit's
+  leap-second tables side by side. Times cross between the libraries as UTC
+  calendar fields, so the tables must agree; they do for every change since
+  1961, and differ only in 1960, where Orekit takes TAI - UTC as 0 (#224).
 - `tellurion.teach.astropy_way.transform_teme`: TEME states, as from SGP4,
   to the GCRF or ITRF with Astropy's `TEME` frame. Astropy defines TEME as
   Vallado et al. (2006) do, from Greenwich mean sidereal time and the
