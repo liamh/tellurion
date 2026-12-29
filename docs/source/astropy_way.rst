@@ -247,13 +247,67 @@ difference of the two states:
         gap = np.linalg.norm((xyz - relative).to_value(u.m), axis=-1).max()
         print(f"apparent={apparent!s:5}: {gap:.3f} m")
 
+The Sun, Moon and Planets
+-------------------------
+
+Orekit takes the positions of the Sun, the Moon and the planets from JPL's
+DE440 ephemeris, bundled with Tellurion, for eclipses, third-body gravity
+and multibody propagation.
+:func:`~tellurion.teach.astropy_way.orekit_body_position` gives Orekit's
+position of a body from the Earth's center, in the GCRF. For the Sun and the
+Moon, it is also where Tellurion's Sun- and Moon-centered frames put their
+origins.
+
+:func:`~tellurion.teach.astropy_way.body_position` is Astropy's. Two things
+differ:
+
+- **Apparent or geometric.** Astropy's ``get_body``, the default here, gives
+  the body as seen from the Earth's center: where it was when the light
+  left it, shifted by aberration, from the Earth's motion. Orekit gives the
+  geometric position, where the body is. ``apparent=False`` gives Astropy's
+  geometric position.
+- **The ephemeris.** Without extra packages or downloads, Astropy uses its
+  built-in ephemeris, an analytic approximation.
+
+.. jupyter-execute::
+
+    month = Time("2020-06-01T00:00:00", scale="utc") + np.arange(0, 30, 3) * u.day
+
+    for body in ("sun", "moon", "mars", "uranus"):
+        reference = astropy_way.orekit_body_position(body, month).position_vector
+        distance = np.linalg.norm(reference.to_value(u.km), axis=-1)
+        line = f"{body:7}"
+        for apparent in (True, False):
+            position = astropy_way.body_position(body, month, apparent=apparent)
+            gap = np.linalg.norm((position.position_vector - reference).to_value(u.km), axis=-1)
+            angle = (gap / distance * u.rad).to(u.arcsec).max()
+            line += f"  {'apparent' if apparent else 'geometric'} {gap.max():9.1f} km {angle:6.2f}"
+        print(line)
+
+Here the apparent difference is right, not a convention: the Sun is
+seen about 20″ from where it is, the aberration that the Earth's motion
+around the Sun causes, about 15,000 km at the Sun's distance. Unlike a
+satellite, the Sun doesn't move with the Earth. Tellurion's geometric
+positions are what force models and eclipse geometry need; light time and
+aberration matter when pointing a telescope at the Sun or a planet.
+
+Geometrically, the built-in ephemeris is within about 10 km of DE440 for the
+Sun and the Moon, 5″ for the Moon's direction, and 1″ to 20″ for the
+planets. With the ``jplephem`` package, Astropy can use a JPL ephemeris too,
+which it downloads the first time:
+
+.. not run: needs the jplephem package and downloads DE440
+.. code-block:: python
+
+    mars = astropy_way.body_position("mars", month, apparent=False,
+                                     ephemeris="de440")
+
 Still to Compare
 ----------------
 
 The other overlaps, to be added here (`#224
 <https://github.com/liamh/tellurion/issues/224>`__):
 
-- Sun, Moon and planet positions: ``get_body`` against Orekit's DE440;
 - the TEME frame, for SGP4 output;
 - the two leap-second tables.
 
@@ -276,3 +330,7 @@ Reference
 .. autofunction:: tellurion.teach.astropy_way.state_to_observation
 
 .. autofunction:: tellurion.teach.astropy_way.topocentric_radec
+
+.. autofunction:: tellurion.teach.astropy_way.body_position
+
+.. autofunction:: tellurion.teach.astropy_way.orekit_body_position

@@ -288,3 +288,59 @@ def test_observation_needs_a_frame(pass_states):
     )
     with pytest.raises(ValueError, match="no frame descriptor"):
         astropy_way.state_to_observation(untagged, KOKEE)
+
+
+MONTH = Time("2020-06-01T00:00:00", scale="utc") + np.arange(0, 30, 3) * u.day
+
+
+def _apart(a, b):
+    """Largest distance between two positions, and the angle it makes from
+    the Earth's center."""
+    gaps = np.linalg.norm(
+        (a.position_vector - b.position_vector).to_value(u.km), axis=-1
+    )
+    distance = np.linalg.norm(b.position_vector.to_value(u.km), axis=-1)
+    return gaps.max() * u.km, (gaps / distance).max() * u.rad
+
+
+def test_orekit_body_position_is_tellurions_sun():
+    origin = tell.PositionT(
+        time=MONTH,
+        cartesian=np.zeros((len(MONTH), 3)) * u.km,
+        frame=tell.FrameDescriptor("Sun", "ICRF"),
+    )
+    sun = astropy_way.orekit_body_position("sun", MONTH)
+    assert sun.frame == GCRF
+    assert _apart(origin.transform_to(GCRF), sun)[0] < 1 * u.mm
+    assert astropy_way.orekit_body_position("Moon", MONTH[0]).position_vector.shape == (
+        3,
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "bound"),
+    [
+        ("sun", 20 * u.km),
+        ("moon", 20 * u.km),
+        ("mars", 15 * u.arcsec),
+        ("uranus", 60 * u.arcsec),
+    ],
+)
+def test_builtin_geometric_body_positions(body, bound):
+    # Astropy's built-in analytic ephemeris against DE440: measured 9 km for
+    # the Sun and Moon, 10 arcsec for Mars, 21 for Uranus
+    distance, angle = _apart(
+        astropy_way.body_position(body, MONTH, apparent=False),
+        astropy_way.orekit_body_position(body, MONTH),
+    )
+    assert (distance if bound.unit is u.km else angle) < bound
+
+
+def test_apparent_sun_has_aberration():
+    apparent = astropy_way.body_position("sun", MONTH)
+    geometric = astropy_way.body_position("sun", MONTH, apparent=False)
+    assert apparent.frame == GCRF
+    # Aberration, up to 20.5 arcsec: about 15,000 km at the Sun
+    distance, angle = _apart(apparent, geometric)
+    assert 15 * u.arcsec < angle < 25 * u.arcsec
+    assert 10000 * u.km < distance < 20000 * u.km

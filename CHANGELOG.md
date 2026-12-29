@@ -13,6 +13,13 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach.astropy_way.body_position` and `orekit_body_position`:
+  the positions of the Sun, the Moon and the planets from the Earth's
+  center, from Astropy (`get_body`, apparent by default, or geometric) and
+  from Orekit's DE440. Astropy's apparent Sun is 20 arcseconds, about
+  15,000 km, from the geometric one, from aberration; its built-in
+  ephemeris is within about 10 km of DE440 for the Sun and Moon, and 1 to
+  20 arcseconds for the planets (#224).
 - `tellurion.teach.astropy_way.state_to_observation` and
   `topocentric_radec`: azimuth, elevation and range, and topocentric right
   ascension and declination, with Astropy's `AltAz` and GCRS frames,
