@@ -369,3 +369,52 @@ def test_mean_element_set_is_equal_after_reload():
             path = os.path.join(directory, "mean.h5")
             save(elset, path)
             assert load(path) == elset
+
+
+# The same orbit as a state and as elements, in the standard order (#97)
+_STATE = tell.pvt(tell.sample_orbit("leo2"))
+
+
+def _shuffled(values, seed):
+    """Elements, a dict or a structured Quantity, as a dict in a shuffled
+    order."""
+    names = list(values) if isinstance(values, dict) else list(values.dtype.names)
+    np.random.default_rng(seed).shuffle(names)
+    return {name: values[name] for name in names}
+
+
+@pytest.mark.parametrize(
+    ("build", "convert", "given"),
+    [
+        (tell.kepler, "kepler", ["sma", "ecc", "inc", "argper", "raan", "ma"]),
+        (tell.kepler, "kepler", ["ma", "raan", "argper", "inc", "ecc", "sma"]),
+        (tell.kepler, "kepler", ["period", "altper", "raan", "ma", "inc", "argper"]),
+        (tell.equinoctial, "equinoctial", None),
+        (tell.circular, "circular", None),
+    ],
+)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_fields_are_in_the_standard_order(build, convert, given, seed):
+    """Whatever order the elements are given in, the fields are in the order
+    the conversion from a state gives, so the same orbit compares equal."""
+    standard = getattr(_STATE, convert)().elements
+    values = {name: standard[name] for name in given} if given else standard
+    built = build(_shuffled(values, seed))
+    assert built.dtype.names == standard.dtype.names
+    again = build(_shuffled(values, seed + 10))
+    assert built == again
+    assert np.array_equal(built.to_array(), again.to_array())
+    assert np.allclose(built.to_array(), standard.to_array(), rtol=1e-9)
+
+
+def test_series_fields_are_in_the_standard_order():
+    times = _STATE.time + np.arange(3) * u.min
+    standard = _STATE.kepler().elements
+    values = {
+        name: np.repeat(standard[name].value, 3) * standard[name].unit
+        for name in ["ma", "raan", "argper", "inc", "ecc", "sma"]
+    }
+    built = tell.kepler(values, times)
+    assert built.elements.dtype.names == standard.dtype.names
+    stacked = np.concatenate([built.elements, built.elements])
+    assert stacked.dtype.names == standard.dtype.names
