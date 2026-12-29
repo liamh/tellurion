@@ -40,6 +40,7 @@ from astropy.utils import iers
 
 __all__ = [
     "body_position",
+    "leap_seconds",
     "orekit_body_position",
     "orekit_earth_orientation",
     "orekit_iers",
@@ -572,3 +573,81 @@ def transform_teme(state, target="GCRF", *, bridged=False):
     if hasattr(state, "name"):
         transformed.name = state.name
     return transformed
+
+
+def leap_seconds():
+    """Astropy's and Orekit's leap-second tables, side by side.
+
+    Times cross between Astropy and Orekit as UTC calendar fields, and each
+    library converts UTC to its other time scales with its own table of TAI
+    - UTC. If the tables disagreed, the same UTC time would be different
+    instants in the two. Astropy's table comes with Astropy, and Astropy
+    downloads a new one when it expires; Orekit's comes with the Orekit
+    data bundled with Tellurion.
+
+    From 1961 to 1971, UTC's offset from TAI changed continuously as well
+    as in steps; from 1972, only by whole leap seconds. Each row is a date
+    on which either table changes, with TAI - UTC at noon that day in each,
+    clear of the step at midnight.
+
+    Returns
+    -------
+    `~astropy.table.QTable`
+        With columns ``date`` (a UTC `~astropy.time.Time`), ``astropy`` and
+        ``orekit`` (TAI - UTC, in seconds) and ``agree``; and in ``meta``,
+        ``expires``, when Astropy's table needs renewing.
+    """
+    import erfa  # noqa: PLC0415
+    from astropy.time import update_leap_seconds  # noqa: PLC0415
+
+    from tellurion.ork import ensure_orekit_initialized  # noqa: PLC0415
+
+    ensure_orekit_initialized()
+    from org.orekit.time import (  # noqa: PLC0415
+        AbsoluteDate,
+        DateComponents,
+        TimeComponents,
+        TimeScalesFactory,
+    )
+
+    update_leap_seconds()  # Astropy's own way: renews an expired table
+    astropy_starts = {
+        (int(row["year"]), int(row["month"]), 1) for row in erfa.leap_seconds.get()
+    }
+    utc = TimeScalesFactory.getUTC()
+    orekit_starts = set()
+    for offset in utc.getUTCTAIOffsets():
+        day = DateComponents(DateComponents.MODIFIED_JULIAN_EPOCH, offset.getMJD())
+        orekit_starts.add((day.getYear(), day.getMonth(), day.getDay()))
+    starts = sorted(astropy_starts | orekit_starts)
+    year, month, day = (np.array(column) for column in zip(*starts, strict=True))
+    by_astropy = erfa.dat(year, month, day, 0.5)
+    by_orekit = np.array(
+        [
+            -utc.offsetFromTAI(
+                AbsoluteDate(DateComponents(*start), TimeComponents.H12, utc)
+            ).toDouble()
+            for start in starts
+        ]
+    )
+    table = QTable(
+        {
+            "date": Time(
+                {
+                    "year": year,
+                    "month": month,
+                    "day": day,
+                    "hour": np.full(day.shape, 12),
+                },
+                format="ymdhms",
+                scale="utc",
+            ),
+            "astropy": by_astropy * u.s,
+            "orekit": (by_orekit + 0.0) * u.s,  # no negative zero before 1961
+            "agree": np.abs(by_astropy - by_orekit) < 1e-9,
+        },
+        meta={"expires": Time(erfa.leap_seconds.expires, scale="utc")},
+    )
+    table["date"].format = "iso"
+    table["date"].out_subfmt = "date"
+    return table
