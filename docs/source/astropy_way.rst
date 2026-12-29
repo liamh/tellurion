@@ -342,13 +342,34 @@ forward with it from TEME and back again; to the ITRF it does matter, but
 for January 2026 Astropy's bundled values and Orekit's agree to a
 millimeter here.
 
-Still to Compare
-----------------
+Leap Seconds
+------------
 
-The other overlaps, to be added here (`#224
-<https://github.com/liamh/tellurion/issues/224>`__):
+Times cross between Astropy and Orekit as UTC calendar fields: a time
+handed to Orekit is rebuilt there from its UTC year, month, day, hour,
+minute and second. Each library then converts UTC to its other time
+scales, TAI, TT and TDB, with its own table of TAI − UTC, the leap
+seconds. If the tables disagreed, the same UTC time would be two instants
+a second apart. Astropy's table comes with Astropy, which downloads a new
+one when it expires; Orekit's comes with the Orekit data bundled with
+Tellurion. :func:`~tellurion.teach.astropy_way.leap_seconds` puts them side
+by side, one row for each date either table changes:
 
-- the two leap-second tables.
+.. jupyter-execute::
+
+    table = astropy_way.leap_seconds()
+    print(table[~table["agree"]])
+    print(table[-3:])
+    print("Astropy's table expires", table.meta["expires"].iso)
+
+They agree on every change since 1961, including the years to 1972 when
+UTC also drifted continuously against TAI. They differ only in 1960, which
+ERFA's table includes and Orekit's doesn't: Orekit takes TAI − UTC as 0
+before 1961, about a second from ERFA's value. The last leap second was at
+the end of 2016. If a new leap second is announced, Astropy will download
+it once its table expires, but Orekit will have it only in newer Orekit
+data, so when Orekit starts, Tellurion compares the two tables and warns if
+they differ (see :ref:`orekit-data`).
 
 Reference
 ---------
@@ -375,3 +396,5 @@ Reference
 .. autofunction:: tellurion.teach.astropy_way.orekit_body_position
 
 .. autofunction:: tellurion.teach.astropy_way.transform_teme
+
+.. autofunction:: tellurion.teach.astropy_way.leap_seconds
