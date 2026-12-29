@@ -320,10 +320,26 @@ tell.tq("1d 2hr 3min"), tell.tc(123456 * u.s)
 # UT1 follows the Earth's irregular rotation, so it comes from measured Earth
 # orientation data. Tellurion's frame transformations and sidereal time take
 # that data from the files bundled with Tellurion for Orekit, so they need no
-# network access and all agree with each other. Astropy's `Time.ut1` instead
-# downloads its own tables, whose predictions differ slightly, so this
-# tutorial doesn't use it.
-#
+# network access and all agree with each other. Astropy's `Time.ut1` would
+# download its own tables, whose predictions differ slightly. `tell.ut1_utc`
+# gives Tellurion's UT1 − UTC, and `tell.with_ut1` a copy of a time that
+# Astropy converts to UT1 with it:
+
+# %%
+print(tell.ut1_utc(epoch))
+print("UT1 ", tell.with_ut1(epoch).ut1.iso)
+
+# %% [markdown]
+# With it, Astropy's own sidereal time agrees with `tell.siderealtime`:
+
+# %%
+gmst = tell.with_ut1(epoch).sidereal_time("mean", "greenwich")
+print(gmst, tell.siderealtime(epoch))
+
+# %%
+assert abs((gmst - tell.siderealtime(epoch)).wrap_at(180 * u.deg)) < 1e-6 * u.arcsec
+
+# %% [markdown]
 # The same instant in the other scales:
 
 # %%

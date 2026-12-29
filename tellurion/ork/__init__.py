@@ -43,6 +43,8 @@ _EXPORTS = {
     "siderealtime": "geog",
     "site_state": "geog",
     "state_to_observation": "geog",
+    "ut1_utc": "geog",
+    "with_ut1": "geog",
     "lambert": "iod",
     "prepare": "prop",
     "propagate": "prop",

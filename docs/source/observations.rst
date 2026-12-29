@@ -157,6 +157,34 @@ Astropy's ``Time.sidereal_time("mean", longitude=...)``:
     print(gst)
     print(lst)
 
+Sidereal time depends on UT1, the Earth's rotation angle as a time, which
+comes from measured Earth orientation data. Tellurion takes that data from
+the files bundled for Orekit, for sidereal time and for every transformation
+between Earth-fixed and inertial frames, so they agree with each other and
+need no network access. :func:`~tellurion.ut1_utc` gives the UT1 − UTC they
+use:
+
+.. jupyter-execute::
+
+    print(tell.ut1_utc(times))
+
+Astropy has its own: ``Time.ut1`` and ``Time.sidereal_time`` download IERS
+tables, whose predictions differ slightly from Orekit's for recent and future
+dates (0.32″ in sidereal time on 2026-12-23, 4.8″ by 2028). To make Astropy
+agree with Tellurion, :func:`~tellurion.with_ut1` returns a copy of a time
+with Tellurion's UT1 − UTC set on it, and needs no download:
+
+.. jupyter-execute::
+
+    bridged = tell.with_ut1(times)
+    print(bridged.ut1.iso)
+    print(bridged.sidereal_time("mean", "greenwich"))  # equal to gst
+
+Orekit's Earth orientation data runs from 1973 to about a year after the
+Orekit data was taken. Outside it, Orekit takes UT1 − UTC as 0, which can be
+off by up to 0.9 s (14″ in sidereal time), and ``ut1_utc`` and ``with_ut1``
+warn. Newer data extends it: see :ref:`orekit-data`.
+
 Observations
 ------------
 
@@ -274,6 +302,10 @@ API Reference
 .. autofunction:: tellurion.site_state
 
 .. autofunction:: tellurion.siderealtime
+
+.. autofunction:: tellurion.ut1_utc
+
+.. autofunction:: tellurion.with_ut1
 
 .. autofunction:: tellurion.azelrange
 
