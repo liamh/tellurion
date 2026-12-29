@@ -671,6 +671,29 @@ def test_save_html_keeps_scripts_closed(leo_states, tmp_path):
     assert _saved_state(page)["czml"][1]["description"].endswith("alert(1)</script>")
 
 
+def test_viewer_ion_token_from_credentials(leo_states, monkeypatch):
+    """The token can come from tell.set_credentials or tell.credentials,
+    as for the other data providers (#79)."""
+    monkeypatch.delenv("CESIUM_ION_TOKEN", raising=False)
+
+    def sent_token():
+        viewer = viz.CesiumViewer(leo_states, imagery="ion")
+        sent = []
+        monkeypatch.setattr(viewer, "send", sent.append)
+        viewer._on_message(viewer, {"type": "ready"}, [])
+        return sent
+
+    with tell.credentials("cesium_ion", token="from-context"):  # noqa: S106 - a stand-in
+        assert sent_token() == [{"type": "ion_token", "token": "from-context"}]
+    tell.set_credentials("cesium_ion", token="from-process")  # noqa: S106 - a stand-in
+    try:
+        assert sent_token() == [{"type": "ion_token", "token": "from-process"}]
+    finally:
+        tell.set_credentials("cesium_ion")
+    with pytest.raises(tell.CredentialsError, match="ion_token="):
+        sent_token()
+
+
 def test_save_html_never_writes_the_ion_token(leo_states, tmp_path):
     token = "secret-token"  # noqa: S105 - a stand-in, not a real token
     viewer = viz.CesiumViewer(leo_states, imagery="ion", ion_token=token)

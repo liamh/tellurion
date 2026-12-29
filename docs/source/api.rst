@@ -56,6 +56,16 @@ Ground Stations and Observations
 * :func:`tellurion.state_to_observation`
 * :func:`tellurion.observation_to_position`
 
+Online Data and Credentials
+===========================
+
+* :func:`tellurion.spacetrack_latest`
+* :func:`tellurion.spacetrack_history`
+* :func:`tellurion.spacetrack_query`
+* :func:`tellurion.set_credentials`
+* :func:`tellurion.credentials`
+* :class:`tellurion.CredentialsError`
+
 Lambert and Transfer Analysis
 =============================
 
