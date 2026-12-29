@@ -13,6 +13,10 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- When Orekit starts, Tellurion checks that Astropy's and Orekit's
+  leap-second tables agree, and warns if they don't. Times cross between the
+  libraries as UTC, so after a leap second only one table has, the same UTC
+  time would be different instants in the two (#224).
 - `tellurion.teach.astropy_way.leap_seconds`: Astropy's and Orekit's
   leap-second tables side by side. Times cross between the libraries as UTC
   calendar fields, so the tables must agree; they do for every change since

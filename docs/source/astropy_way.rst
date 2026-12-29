@@ -366,10 +366,10 @@ They agree on every change since 1961, including the years to 1972 when
 UTC also drifted continuously against TAI. They differ only in 1960, which
 ERFA's table includes and Orekit's doesn't: Orekit takes TAI − UTC as 0
 before 1961, about a second from ERFA's value. The last leap second was at
-the end of 2016, and Tellurion doesn't check at run time that the two tables
-still agree. If a new leap second is announced, Astropy will download it
-once its table expires, but Orekit will have it only when Tellurion's
-bundled data is updated.
+the end of 2016. If a new leap second is announced, Astropy will download
+it once its table expires, but Orekit will have it only in newer Orekit
+data, so when Orekit starts, Tellurion compares the two tables and warns if
+they differ (see :ref:`orekit-data`).
 
 Reference
 ---------
