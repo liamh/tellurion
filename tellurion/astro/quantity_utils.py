@@ -492,7 +492,9 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Raises
     ------
     ValueError
-        If quantities have different StructuredUnits (different fields or units).
+        If quantities have different field names, or different units for a
+        field. The fields may be in different orders: they're matched by
+        name, and the result has the first quantity's order.
 
     Examples
     --------
@@ -530,9 +532,26 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     converted to 1-element arrays before stacking.
 
     """
-    # Check that all units are the same
+    # Check that all have the same fields, in any order (#163): StructuredUnits
+    # compare equal when only their field names differ, and stack_arrays then
+    # merges the fields, failing inside Astropy
+    names = [q.dtype.names for q in quantities]
+    if any(set(n or ()) != set(names[0] or ()) for n in names):
+        fields = ["(" + ", ".join(n) + ")" if n else "(none)" for n in names]
+        raise ValueError(
+            f"All structured quantities must have the same field names. "
+            f"Got fields: {', '.join(fields)}"
+        )
+
+    # Check that each field has the same unit, matching the fields by name
     units = [q.unit for q in quantities]
-    if not all(unit == units[0] for unit in units):
+    if names[0]:
+        same = all(
+            q.unit[name] == units[0][name] for q in quantities for name in names[0]
+        )
+    else:
+        same = all(unit == units[0] for unit in units)
+    if not same:
         unit_strs = [str(unit) for unit in units]
         raise ValueError(
             f"All structured quantities must have the same unit structure. "
