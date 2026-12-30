@@ -96,7 +96,7 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5,spacetrack,maps,viz]",
+    "tellurion[hdf5,oem,spacetrack,maps,viz]",
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells

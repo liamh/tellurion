@@ -37,6 +37,54 @@ def _close_figures():
     gc.collect()
 
 
+@pytest.fixture(autouse=True)
+def _natural_earth_data(monkeypatch):
+    """Use deterministic local shapes instead of Cartopy's downloaded data."""
+    if importlib.util.find_spec("cartopy") is None:
+        return
+
+    from cartopy.io import shapereader
+    from shapely.geometry import LineString, box
+
+    land = [
+        box(-17, -35, 52, 37),
+        box(-10, 35, 180, 70),
+        box(-125, 20, -65, 60),
+        box(-75, -55, -35, 5),
+        box(115, -40, 150, -12),
+    ]
+    coastlines = []
+    for polygon in land:
+        coordinates = np.asarray(polygon.exterior.coords)
+        coast = np.concatenate(
+            [
+                np.column_stack(
+                    (
+                        np.linspace(start[0], stop[0], 80, endpoint=False),
+                        np.linspace(start[1], stop[1], 80, endpoint=False),
+                    )
+                )
+                for start, stop in itertools.pairwise(coordinates)
+            ]
+        )
+        coastlines.append(LineString(coast))
+
+    def natural_earth(*, resolution, category, name):
+        assert (resolution, category) == ("110m", "physical")
+        assert name in {"land", "coastline"}
+        return name
+
+    class Reader:
+        def __init__(self, name):
+            self.name = name
+
+        def geometries(self):
+            return iter(land if self.name == "land" else coastlines)
+
+    monkeypatch.setattr(shapereader, "natural_earth", natural_earth)
+    monkeypatch.setattr(shapereader, "Reader", Reader)
+
+
 @pytest.fixture(scope="module")
 def leo_result():
     """Three revolutions of an inclined circular orbit, sampled every minute."""

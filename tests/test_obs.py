@@ -196,7 +196,7 @@ def test_station_height_reference():
     assert tell.Station(lla, height=" Ellipsoidal ").height == "ellipsoidal"
     with pytest.raises(ValueError, match="height must be"):
         tell.Station(lla, height="msl")
-    location = coord.EarthLocation.of_site("McDonald Observatory")
+    location = coord.EarthLocation.from_geodetic(-104 * u.deg, 30 * u.deg, 2075 * u.m)
     assert tell.Station(location).height is None
     with pytest.raises(ValueError, match="EarthLocation"):
         tell.Station(location, height="orthometric")
