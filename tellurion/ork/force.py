@@ -192,7 +192,10 @@ def _resolve_environment(environment):
         return _build_environment(environment)
     if isinstance(environment, dict):
         return _ResolvedEnvironment.from_legacy(environment)
-    raise TypeError("forceenv must be a ForceEnvironment or legacy dictionary")
+    raise TypeError(
+        f"forceenv must be a ForceEnvironment, not {type(environment).__name__}; "
+        "use forceenv=tell.setgravity(2, 0)"
+    )
 
 
 def _view_environment(environment):
@@ -228,7 +231,10 @@ def dragforce(force, atmdensname=default_atmdens, dragcoef=1.0, dragarea=1.0):
     def parameter(value, name):
         if isinstance(value, (list, tuple)):
             if len(value) != 2:
-                raise ValueError(f"{name} must be a value or [value, selected]")
+                raise ValueError(
+                    f"{name} must be a value or [value, selected]; "
+                    f"for example, use {name}=[1.0, False]"
+                )
             return value
         return value, False
 
@@ -239,7 +245,10 @@ def dragforce(force, atmdensname=default_atmdens, dragcoef=1.0, dragarea=1.0):
         return replace(force, drag=options)
     if isinstance(force, dict):
         return force | _add_drag(_resolve_environment(force), options).to_legacy()
-    raise TypeError("force must be a ForceEnvironment or legacy dictionary")
+    raise TypeError(
+        f"force must be a ForceEnvironment, not {type(force).__name__}; "
+        "use tell.dragforce(tell.setgravity(2, 0))"
+    )
 
 
 def _add_drag(force, options):

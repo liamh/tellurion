@@ -53,29 +53,36 @@ class Station:
             if self.height is not None:
                 raise ValueError(
                     "height applies only to an LLA location; an "
-                    "EarthLocation is already Cartesian"
+                    "EarthLocation is already Cartesian; omit height"
                 )
         else:
             height = "orthometric" if self.height is None else self.height
             if not isinstance(height, str) or height.strip().casefold() not in HEIGHTS:
-                raise ValueError("height must be 'orthometric' or 'ellipsoidal'")
+                raise ValueError(
+                    f"height must be 'orthometric' or 'ellipsoidal', not {height!r}"
+                )
             object.__setattr__(self, "height", height.strip().casefold())
         if not isinstance(self.name, str) or not self.name.strip():
-            raise ValueError("station name must be a nonempty string")
+            raise ValueError(
+                "station name must be a nonempty string, such as 'Station'"
+            )
         elevation = self.minimum_elevation
         if not isinstance(elevation, u.Quantity):
             elevation = elevation * units.prefunits["angle"]
         try:
             elevation = coord.Angle(elevation)
         except u.UnitTypeError as exc:
-            raise ValueError("minimum_elevation must be an angle") from exc
+            raise ValueError(
+                "minimum_elevation must be an angle, such as 10 * u.deg"
+            ) from exc
         if (
             not elevation.isscalar
             or not np.isfinite(elevation.degree)
             or not -90 <= elevation.degree <= 90
         ):
             raise ValueError(
-                "minimum_elevation must be a finite angle between -90 and 90 degrees"
+                "minimum_elevation must be a finite angle between -90 and 90 degrees; "
+                "for example, use 10 * u.deg"
             )
         object.__setattr__(self, "minimum_elevation", elevation)
 
@@ -133,7 +140,7 @@ def _normalize_location(location):
     """Validate a station location: scalar LLA quantity or EarthLocation."""
     if isinstance(location, coord.EarthLocation):
         if not location.isscalar:
-            raise ValueError("EarthLocation must be scalar")
+            raise ValueError("EarthLocation must be scalar; give one station location")
         xyz = np.array([q.to_value(u.m) for q in location.to_geocentric()])
         if not np.all(np.isfinite(xyz)) or not np.any(xyz):
             raise ValueError("EarthLocation must have finite, nonzero coordinates")
@@ -145,7 +152,7 @@ def _normalize_location(location):
     ):
         result = lla(location["latitude"], location["longitude"], location["altitude"])
         if not result.isscalar:
-            raise ValueError("station location must be scalar")
+            raise ValueError("station location must be scalar; give one LLA location")
         return result
     raise TypeError(
         "station location must be an LLA quantity from tell.lla "

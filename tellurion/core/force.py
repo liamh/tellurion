@@ -16,7 +16,10 @@ def _number(value, name, unit, *, positive=False):
         try:
             value = value.to_value(unit)
         except u.UnitConversionError as exc:
-            raise ValueError(f"{name} must have units compatible with {unit}") from exc
+            raise ValueError(
+                f"{name} must have units compatible with {unit}, not {value.unit}; "
+                f"pass a quantity in {unit}"
+            ) from exc
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise ValueError(f"{name} must be a finite scalar")
     value = float(value)
@@ -43,7 +46,9 @@ class DragOptions:
 
     def __post_init__(self):
         if self.model not in ("hp", "dtm", "msis"):
-            raise ValueError("drag model must be 'hp', 'dtm', or 'msis'")
+            raise ValueError(
+                f"drag model must be 'hp', 'dtm', or 'msis', not {self.model!r}"
+            )
         object.__setattr__(
             self,
             "coefficient",
@@ -96,7 +101,9 @@ class ForceEnvironment(Mapping):
         if not isinstance(self.central_body, str) or (
             self.central_body.strip().casefold() not in ("earth", "moon")
         ):
-            raise ValueError("central_body must be 'Earth' or 'Moon'")
+            raise ValueError(
+                f"central_body must be 'Earth' or 'Moon', not {self.central_body!r}"
+            )
         object.__setattr__(self, "central_body", self.central_body.strip().title())
         if self.gravity_model is not None:
             if (
@@ -109,7 +116,8 @@ class ForceEnvironment(Mapping):
         degree, order = self.gravity_degree, self.gravity_order
         if (degree is None) != (order is None):
             raise ValueError(
-                "gravity_degree and gravity_order must both be set or both be None"
+                "gravity_degree and gravity_order must both be set or both be None; "
+                "for example, pass gravity_degree=2, gravity_order=0"
             )
         if degree is not None:
             if (
@@ -123,7 +131,8 @@ class ForceEnvironment(Mapping):
             ):
                 raise ValueError(
                     "gravity degree and order must be integers with "
-                    "0 <= order <= degree"
+                    f"0 <= order <= degree, not degree={degree!r}, order={order!r}; "
+                    "for example, use tell.setgravity(2, 0)"
                 )
             object.__setattr__(self, "gravity_degree", int(degree))
             object.__setattr__(self, "gravity_order", int(order))
@@ -131,9 +140,15 @@ class ForceEnvironment(Mapping):
             self, "mass", _number(self.mass, "mass", u.kg, positive=True)
         )
         if self.drag is not None and not isinstance(self.drag, DragOptions):
-            raise TypeError("drag must be a DragOptions instance or None")
+            raise TypeError(
+                "drag must be a DragOptions instance or None; "
+                "use tell.DragOptions() or tell.dragforce(tell.setgravity(2, 0))"
+            )
         if self.drag is not None and degree is None:
-            raise ValueError("drag requires a gravity field environment")
+            raise ValueError(
+                "drag requires a gravity field environment; "
+                "set gravity_degree=2 and gravity_order=0"
+            )
         if self.central_body != "Earth" and self.drag is not None:
             raise ValueError("drag is only supported for Earth-centered environments")
         if self.point_mass_bodies is not None:

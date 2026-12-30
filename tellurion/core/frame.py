@@ -58,18 +58,24 @@ class FrameDescriptor:
 
     def __post_init__(self):
         if not isinstance(self.origin, str) or not self.origin.strip():
-            raise ValueError("Frame origin must be a non-empty string")
+            raise ValueError("Frame origin must be a non-empty string, such as 'Earth'")
         if not isinstance(self.axes, str) or not self.axes.strip():
-            raise ValueError("Frame axes must be a non-empty string")
+            raise ValueError("Frame axes must be a non-empty string, such as 'EME2000'")
         if not isinstance(self.kind, FrameKind):
             try:
                 object.__setattr__(self, "kind", FrameKind(self.kind))
             except ValueError as exc:
-                raise ValueError(f"Unknown frame kind: {self.kind!r}") from exc
+                raise ValueError(
+                    f"Unknown frame kind: {self.kind!r}; use 'inertial', "
+                    "'body-fixed', 'local-orbital', 'topocentric', or 'custom'"
+                ) from exc
         if self.reference is not None and (
             not isinstance(self.reference, str) or not self.reference.strip()
         ):
-            raise ValueError("Frame reference must be a non-empty string or None")
+            raise ValueError(
+                "Frame reference must be a non-empty string or None; "
+                "omit reference if it is not known"
+            )
         if (self.kind is FrameKind.TOPOCENTRIC) != (self.station is not None):
             raise ValueError(
                 "a topocentric frame needs its station, and only a topocentric "
