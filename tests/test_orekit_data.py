@@ -187,7 +187,15 @@ def test_data_info_snapshot_and_loaded_path(override, tmp_path):
         assert on_end["action"] is None
         assert after["past_end"] is True
         assert after["action"]
-    assert "not an expiration" in reports[-1]["leap_seconds"]["action"]
+    assert reports[3]["space_weather"]["action"] == (
+        "Drag with 'msis' or 'dtm' uses predicted solar activity after this date. "
+        "Newer Orekit data may have later observed values; the observations "
+        "always end before the data is published."
+    )
+    assert reports[-1]["leap_seconds"]["action"] == (
+        "Nothing to do unless a leap second has been announced since this data "
+        "was published; the last leap date is not an expiration date."
+    )
 
 
 def test_missing_data_keeps_advice(tmp_path):

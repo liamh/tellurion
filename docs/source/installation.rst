@@ -126,6 +126,8 @@ are available), and the last known leap second. The latter is not an
 expiration date: a later date does not mean a leap second is missing.
 Each ``past_end`` compares calendar dates. ``action`` says what to do when
 past the end or when data is missing, and is ``None`` otherwise.
+For space weather and leap seconds, ``past_end`` is normally ``True`` even
+with current data. Check the EOP entry to see whether the data needs updating.
 ``snapshot_commit`` identifies the snapshot when one is present.
 
 Past the EOP end, Orekit does not raise an error or hold the last values:

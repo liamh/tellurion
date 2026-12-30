@@ -191,10 +191,14 @@ def _data_info(date):
     }
     actions = {
         "eop": "Update the Orekit data and start a new session.",
-        "space_weather": "Update the Orekit data for newer observed space weather.",
+        "space_weather": (
+            "Drag with 'msis' or 'dtm' uses predicted solar activity after this date. "
+            "Newer Orekit data may have later observed values; the observations "
+            "always end before the data is published."
+        ),
         "leap_seconds": (
-            "Check for newly announced leap seconds and update the data if needed; "
-            "the last leap date is not an expiration date."
+            "Nothing to do unless a leap second has been announced since this data "
+            "was published; the last leap date is not an expiration date."
         ),
     }
     return {
