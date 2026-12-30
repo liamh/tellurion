@@ -151,13 +151,13 @@ def test_rows_are_put_in_time_order():
 
 
 def test_selection(radar):
-    for item, expected in {
-        0: [1500],
-        -1: [900],
-        slice(1, None): [700, 900],
-        (0, 2): [1500, 900],
-    }.items():
-        chosen = radar[list(item) if isinstance(item, tuple) else item]
+    for item, expected in [
+        (0, [1500]),
+        (-1, [900]),
+        (slice(1, None), [700, 900]),
+        ([0, 2], [1500, 900]),
+    ]:
+        chosen = radar[item]
         assert isinstance(chosen, od.Measurements)
         np.testing.assert_array_equal(chosen["range"].to_value(u.km), expected)
     assert len(radar[radar["elev"] > 30 * u.deg]) == 2
