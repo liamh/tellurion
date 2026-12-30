@@ -430,17 +430,19 @@ change the defaults for other runs.
      - Propagators
      - Meaning
    * - ``min_step``
-     - 0.001 s
+     - ``None``: 0.001 s
      - Numerical, DSST
      - Minimum adaptive integration step.
    * - ``max_step``
-     - 1000 s
+     - ``None``: 1000 s numerical, one day DSST
      - Numerical, DSST
      - Maximum adaptive integration step.
    * - ``initial_step``
-     - 60 s
+     - ``None``: 60 s numerical, one hour DSST
      - Numerical, DSST
      - Starting step size; subsequent steps are adapted by the integrator.
+       ``None`` is brought within the minimum and maximum steps if they
+       are set.
    * - ``position_tolerance``
      - 1e-6 m (1 µm)
      - Numerical, DSST
@@ -464,7 +466,15 @@ change the defaults for other runs.
 
 The four integration controls must be finite, positive scalar Astropy
 quantities with time or length units as appropriate, and
-``min_step <= initial_step <= max_step``. The conversion tolerance must be
+``min_step <= initial_step <= max_step``; the step controls may also be
+``None``, for the propagator's default. DSST integrates slowly varying mean
+elements, so it takes longer steps by default: over 30 days with an 8 × 8
+field, one-day steps ran two to three times faster than 1000 s steps and
+changed positions by under 0.1 mm. With drag, DSST's results after a year
+differed by 0.1 to 2 km between the step limits and tolerances tried, with
+no setting settling towards the others; that is small next to the
+uncertainty of the atmosphere's density, and one-day steps took half the
+time. The conversion tolerance must be
 ``None`` or a finite positive number, the iteration limit a positive integer, and the
 damping ``None`` or a number in (0, 1].
 Quantities are stored in seconds or meters. Options are immutable; create a

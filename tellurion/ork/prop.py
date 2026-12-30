@@ -668,13 +668,11 @@ def _build_integrator(orbit, options, propagator="numerical"):
         tolerances = NumericalPropagator.tolerances(
             position_tolerance, orbit, OrbitType.CARTESIAN
         )
+    min_step, max_step, initial_step = options._steps_for(propagator)
     integrator = DormandPrince853Integrator(
-        options.min_step.to_value(u.s),
-        options.max_step.to_value(u.s),
-        tolerances[0],
-        tolerances[1],
+        min_step, max_step, tolerances[0], tolerances[1]
     )
-    integrator.setInitialStepSize(options.initial_step.to_value(u.s))
+    integrator.setInitialStepSize(initial_step)
     return integrator
 
 

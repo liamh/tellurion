@@ -89,12 +89,9 @@ elements from DSST (see the :doc:`tutorials/mean_osculating` tutorial) give:
 
 .. jupyter-execute::
 
-    steps = tell.IntegratorOptions(max_step=1*u.day, initial_step=1*u.hour,
-                                   min_step=1*u.min)
     mean = tell.propagate(initial, np.linspace(0, 60, 241)*u.day,
                           propagator="dsst", forceenv=tell.setgravity(5, 0),
-                          state_type="mean", output="pvt",
-                          integrator_options=steps)
+                          state_type="mean", output="pvt")
     ax = tplot.plot_parametric(mean, "cex", "cey", time_ticks=10*u.day)
     ax.set_aspect("equal")
 

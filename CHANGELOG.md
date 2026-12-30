@@ -125,6 +125,13 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- DSST has its own integration step defaults: a maximum of one day and an
+  initial step of one hour, where numerical propagation keeps 1000 s and
+  60 s. `IntegratorOptions`' `min_step`, `max_step` and `initial_step` now
+  default to `None`, the propagator's default; an unset initial step is
+  brought within the steps that are set. Over 30 days with an 8 × 8 field,
+  DSST runs two to three times faster, with positions changed by under
+  0.1 mm (#119).
 - `IntegratorOptions.position_tolerance` now defaults to 1 µm, not 1 mm.
   For numerical propagation over 30 days with an 8 × 8 field, 1 mm left
   110 m in low Earth orbit and 1.7 km for an orbit of 160 km by 20,250 km,

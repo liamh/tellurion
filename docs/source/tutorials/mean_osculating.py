@@ -145,16 +145,13 @@ np.testing.assert_allclose(fitted.value, predicted.value, rtol=1e-3)
 # other, with a tick across the curve every 10 days.
 #
 # Two months is long for a two-minute step, but DSST integrates the slowly
-# changing mean elements, so it can take steps of hours rather than
-# minutes. The step limits of `IntegratorOptions` are chosen for numerical
-# propagation, a maximum of 1000 s, so give DSST longer ones:
+# changing mean elements, so it takes steps of hours rather than minutes:
+# by default up to a day, where numerical propagation stops at 1000 s.
 
 # %%
-long_steps = tell.IntegratorOptions(max_step=1 * u.day, initial_step=1 * u.hour, min_step=1 * u.min)
 two_months = np.linspace(0, 60, 241) * u.day
 vector = tell.propagate(
     leo, two_months, propagator="dsst", forceenv=zonal, state_type="mean", output="pvt",
-    integrator_options=long_steps,
 )
 ax = tplot.plot_parametric(vector, "cex", "cey", time_ticks=10 * u.day)
 ax.set_aspect("equal")
@@ -246,8 +243,8 @@ assert 10 * u.m < difference < 1 * u.km
 # $J_8$ and drag, `leo2`'s osculating semimajor axis is dominated by its
 # twice-an-orbit swing; the mean semimajor axis shows the decay.
 #
-# Propagate DSST with the long steps of the last section, and in ephemeris
-# mode, which integrates once and then interpolates, for many output times:
+# Propagate DSST in ephemeris mode, which integrates once and then
+# interpolates, for many output times:
 
 # %%
 month = np.arange(0, 30 * 24 + 1, 1) * u.hour
@@ -256,7 +253,7 @@ drag = tell.dragforce(tell.setgravity(8, 0), "hp")
 numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag, output="pvt")
 semianalytic = tell.propagate(
     leo, month, propagator="dsst", forceenv=drag, state_type="mean", mode="ephemeris",
-    output="pvt", integrator_options=long_steps,
+    output="pvt",
 )
 osculating_sma = numerical.pvt().kepler().elements["sma"]
 mean_sma = semianalytic.pvt().kepler().elements["sma"]
@@ -340,8 +337,7 @@ assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 #   states.
 # - Compare osculating states with other trajectories; compare mean states
 #   only with mean states of the same theory.
-# - For DSST, set longer integration steps and use ephemeris mode for many
-#   output times.
+# - For DSST, use ephemeris mode for many output times.
 #
 # ## Next
 #
