@@ -216,7 +216,43 @@ def test_missing_data_keeps_advice(tmp_path):
     for name in ("eop", "space_weather"):
         assert report[name]["end"] is None
         assert report[name]["past_end"] is None
-        assert report[name]["action"]
+        assert "update" in report[name]["action"].lower()
+    assert "Earth orientation data" in report["eop"]["action"]
+    assert "observed space-weather data" in report["space_weather"]["action"]
+
+
+def test_missing_leap_second_date_keeps_advice(monkeypatch):
+    import tellurion.ork as ork
+
+    ork.ensure_orekit_initialized()
+    import org.orekit.frames as frames
+    import org.orekit.time as time
+
+    class EmptyHistory:
+        def getEntries(self):
+            return []
+
+    class Frames:
+        @staticmethod
+        def getEOPHistory(*_args):
+            return EmptyHistory()
+
+    class UTC:
+        def getLastKnownLeapSecond(self):
+            return time.AbsoluteDate.PAST_INFINITY
+
+    class TimeScales:
+        @staticmethod
+        def getUTC():
+            return UTC()
+
+    monkeypatch.setattr(frames, "FramesFactory", Frames)
+    monkeypatch.setattr(time, "TimeScalesFactory", TimeScales)
+    entry = tell.orekit_data_info("2020-01-01")["leap_seconds"]
+    assert entry["end"] is None
+    assert entry["past_end"] is None
+    assert "update" in entry["action"].lower()
+    assert "leap-second date" in entry["action"]
 
 
 def test_blank_eop_rows_are_not_coverage(tmp_path):

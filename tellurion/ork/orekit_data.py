@@ -201,6 +201,19 @@ def _data_info(date):
             "was published; the last leap date is not an expiration date."
         ),
     }
+    missing_actions = {
+        "eop": (
+            "No Earth orientation data found; update the Orekit data "
+            "and start a new session."
+        ),
+        "space_weather": (
+            "No observed space-weather data found; update the Orekit data "
+            "and start a new session."
+        ),
+        "leap_seconds": (
+            "No leap-second date found; update the Orekit data and start a new session."
+        ),
+    }
     return {
         "source": ork._DATA_SOURCE,
         "path": ork._DATA_PATH,
@@ -210,7 +223,13 @@ def _data_info(date):
             name: {
                 "end": end,
                 "past_end": day > end if end is not None else None,
-                "action": actions[name] if end is None or day > end else None,
+                "action": (
+                    missing_actions[name]
+                    if end is None
+                    else actions[name]
+                    if day > end
+                    else None
+                ),
             }
             for name, end in ends.items()
         },
