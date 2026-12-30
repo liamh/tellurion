@@ -13,6 +13,8 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- Run non-tutorial tests in GitHub Actions with Python 3.11 and 3.13; include
+  OEM support in the development extra for the tests.
 - `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming
   issues, avoiding overlap, testing and merging. Claude Code and GitHub
   Copilot both read it; `CLAUDE.md` only imports it.
@@ -131,6 +133,7 @@ that heading to the version and date and start a new empty
 - The documentation's front page shows what Tellurion does: a first orbit
   with its code and ground track, and a card for each main capability,
   linked to its tutorial (#165).
+- Require Python 3.11 or later, as required by Astropy 8.
 - The propagator guide's comparison of DSST with numerical propagation is
   remeasured: a run-time table, DSST rated by altitude (accurate at medium
   and high altitudes, drifting in LEO, #253), and numerical propagation

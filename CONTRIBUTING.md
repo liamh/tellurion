@@ -39,6 +39,10 @@ pytest -m browser            # the Cesium viewer in headless Firefox (see below)
 cd docs && python -m sphinx -M html source build -E   # the documentation
 ```
 
+GitHub Actions runs Ruff and the tests marked `not tutorials` on pull requests
+and on pushes to `develop`, with Python 3.11 and 3.13. The Read the Docs build
+executes the published tutorials.
+
 The browser tests (`tests/test_viz_browser.py`) open pages saved from
 the Cesium viewer in headless Firefox and check that the globe loads with
 no errors, shows every object, and moves the satellite as the clock runs.
