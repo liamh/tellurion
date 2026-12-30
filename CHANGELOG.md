@@ -15,6 +15,9 @@ that heading to the version and date and start a new empty
 
 - Run non-tutorial tests in GitHub Actions with Python 3.11 and 3.13; include
   OEM support in the development extra for the tests.
+- `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming
+  issues, avoiding overlap, testing and merging. Claude Code and GitHub
+  Copilot both read it; `CLAUDE.md` only imports it.
 - `Station.frame_on(earth_model)`: a station's topocentric frame on a given
   Earth model, by name or a force environment's. `FrameDescriptor` gains an
   `earth_model` field, for topocentric frames only, which HDF5 files keep;
