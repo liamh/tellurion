@@ -125,6 +125,11 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- When DSST's osculating-to-mean conversion does not converge, `propagate`
+  and `prepare` raise `ValueError` saying what to try, as for
+  Brouwer-Lyddane, instead of Orekit's exception. The failures recorded in
+  #119 and #169 no longer occur: they came from direct mode restarting DSST
+  at each requested time, which #246 replaced with one run (#119).
 - The altitude limit is checked every 60 s only while the osculating
   perigee is within 100 km of it, or the orbit is open, and otherwise about
   once an orbit. DSST computes its short-period terms at each check, so
