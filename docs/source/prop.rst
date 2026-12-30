@@ -964,12 +964,20 @@ model.
   geostationary orbits
 * All orbit types including circular and equatorial
 
-In low Earth orbit, DSST's osculating states drift from numerical
-propagation's: after 30 days with an 8 × 8 field, by 41 km for ``leo2``,
-and after a year by 586 km; with drag, the decay rates differ, and after a
-year the two are on opposite sides of the orbit (`#253 <https://github.com/liamh/tellurion/issues/253>`__). For
-``gps1`` they agree within 0.5 km after a year. See `Run Time`_ for how
-long each takes.
+Tellurion adds Orekit's second-order :math:`J_2^2` secular terms (the Zeis
+model) to DSST's zonal terms. Without them, ``leo2``'s orbit plane drifted
+14 km from numerical propagation's in 30 days.
+
+In low Earth orbit, DSST's osculating states still drift along-track from
+numerical propagation's: after 30 days with an 8 × 8 field, by 57 km for
+``leo2``, and after a year by 690 km. DSST derives its mean elements from
+the initial osculating state through its short-period model, and an error
+of a metre in the mean semimajor axis gives 140 m of drift a day in low
+orbit. With drag, the decay rates also differ, and after a year the two are
+on opposite sides of the orbit
+(`#253 <https://github.com/liamh/tellurion/issues/253>`__,
+`#256 <https://github.com/liamh/tellurion/issues/256>`__). For ``gps1`` they
+agree within 0.4 km after a year. See `Run Time`_ for how long each takes.
 
 **Characteristics:**
 

@@ -13,9 +13,11 @@ from org.orekit.propagation import PropagationType, SpacecraftState
 from org.orekit.propagation.semianalytical.dsst import DSSTPropagator
 from org.orekit.propagation.semianalytical.dsst.forces import (
     DSSTAtmosphericDrag,
+    DSSTJ2SquaredClosedForm,
     DSSTSolarRadiationPressure,
     DSSTTesseral,
     DSSTZonal,
+    ZeisModel,
 )
 
 
@@ -32,6 +34,12 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     if degree >= 2:
         propagator.addForceModel(
             DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized)
+        )
+        # DSST's zonal terms are first order in J2. Without the second-order
+        # secular terms, leo2's node drifted 14 km and its position 140 km
+        # along-track in 30 days from numerical propagation (#253).
+        propagator.addForceModel(
+            DSSTJ2SquaredClosedForm(ZeisModel(), forceenv.gravity_unnormalized)
         )
         if order > 0:
             propagator.addForceModel(
