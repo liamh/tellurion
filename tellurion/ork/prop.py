@@ -60,6 +60,7 @@ import warnings
 import astropy.units as u
 import numpy as np
 from astropy.time import Time
+from jpype import JImplements, JOverride
 
 import tellurion.astro.time as atime
 from tellurion.core import (
@@ -979,6 +980,62 @@ def propagate(
     )
 
 
+@JImplements("org.orekit.propagation.sampling.OrekitStepHandler")
+class _SampleCollector:
+    """An Orekit step handler that passes ``sink`` the state at each of
+    ``dates``, in order, interpolated within the step that contains it.
+
+    A DSST propagation restarted at each requested time converts its
+    osculating state to mean elements again each time, which is slow and
+    can fail to converge (#119); one run with this handler converts once.
+    An exception raised by ``sink`` is kept in ``error`` and stops further
+    calls; the caller re-raises it when the run ends.
+    """
+
+    def __init__(self, dates, sink):
+        self.dates = dates
+        self.sink = sink
+        self.count = 0
+        self.error = None
+
+    def _pass(self, state):
+        if self.error is None:
+            try:
+                self.sink(state)
+            except BaseException as exc:  # noqa: BLE001 - re-raised by the caller
+                self.error = exc
+        self.count += 1
+
+    @JOverride
+    def init(self, initial_state, target):
+        pass
+
+    @JOverride
+    def handleStep(self, interpolator):
+        end = interpolator.getCurrentState().getDate()
+        sign = 1.0 if interpolator.isForward() else -1.0
+        while (
+            self.count < len(self.dates)
+            and sign * self.dates[self.count].durationFrom(end) <= 0
+        ):
+            self._pass(interpolator.getInterpolatedState(self.dates[self.count]))
+
+    @JOverride
+    def finish(self, final_state):
+        pass
+
+    def at_end(self, final_state):
+        """Pass the final state for dates left at the end of the run: a run
+        of zero length has no steps, so the handler is not called.
+        """
+        end = final_state.getDate()
+        while (
+            self.count < len(self.dates)
+            and abs(self.dates[self.count].durationFrom(end)) <= 1e-6
+        ):
+            self._pass(final_state)
+
+
 def _propagate_one_step(
     initstate,
     reltimes,
@@ -1170,21 +1227,45 @@ def _propagate_one_step(
     final = None
     stop_index = len(requested)
     terminated = False
-    for index, when in enumerate(requested):
+
+    def deliver(state):
+        if mode == "direct":
+            reached.append(state)
+            return
+        sample = make_pvt([state], output == "pvt")
+        sample_time = sample.time if output == "pvt" else sample.time[0]
+        sample_derivatives = derivatives([state], sample_time, True)
+        callback(
+            sample if output == "pvt" else sample.ephemeris(),
+            sample_derivatives,
+        )
+
+    if propagator == "dsst":
+        # One run, sampled by a step handler, rather than one run per
+        # requested time, each of which would convert to mean elements
+        # again (#119).
+        dates = [convert._abstime_to_okad(when) for when in requested]
+        collector = _SampleCollector(dates, deliver)
+        engine.getMultiplexer().add(collector)
+        try:
+            final = engine.propagate(dates[-1])
+        finally:
+            engine.getMultiplexer().remove(collector)
+        collector.at_end(final)
+        if collector.error is not None:
+            raise collector.error
+        terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
+        stop_index = collector.count
+        if not terminated and stop_index < len(requested):
+            raise RuntimeError(
+                "propagator stopped before the requested time without an altitude event"
+            )
+    for index, when in enumerate(requested if propagator != "dsst" else ()):
         target = convert._abstime_to_okad(when)
         final = engine.propagate(target)
         reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
         if reached_target:
-            if mode == "direct":
-                reached.append(final)
-            else:
-                sample = make_pvt([final], output == "pvt")
-                sample_time = sample.time if output == "pvt" else sample.time[0]
-                sample_derivatives = derivatives([final], sample_time, True)
-                callback(
-                    sample if output == "pvt" else sample.ephemeris(),
-                    sample_derivatives,
-                )
+            deliver(final)
         if detlogs["altitude"] and detlogs["altitude"].getLoggedEvents():
             terminated = True
             stop_index = index + int(reached_target)
