@@ -37,10 +37,58 @@ def _close_figures():
     gc.collect()
 
 
+@pytest.fixture(autouse=True)
+def _natural_earth_data(monkeypatch):
+    """Use deterministic local shapes instead of Cartopy's downloaded data."""
+    if importlib.util.find_spec("cartopy") is None:
+        return
+
+    from cartopy.io import shapereader
+    from shapely.geometry import LineString, box
+
+    land = [
+        box(-17, -35, 52, 37),
+        box(-10, 35, 180, 70),
+        box(-125, 20, -65, 60),
+        box(-75, -55, -35, 5),
+        box(115, -40, 150, -12),
+    ]
+    coastlines = []
+    for polygon in land:
+        coordinates = np.asarray(polygon.exterior.coords)
+        coast = np.concatenate(
+            [
+                np.column_stack(
+                    (
+                        np.linspace(start[0], stop[0], 80, endpoint=False),
+                        np.linspace(start[1], stop[1], 80, endpoint=False),
+                    )
+                )
+                for start, stop in itertools.pairwise(coordinates)
+            ]
+        )
+        coastlines.append(LineString(coast))
+
+    def natural_earth(*, resolution, category, name):
+        assert (resolution, category) == ("110m", "physical")
+        assert name in {"land", "coastline"}
+        return name
+
+    class Reader:
+        def __init__(self, name):
+            self.name = name
+
+        def geometries(self):
+            return iter(land if self.name == "land" else coastlines)
+
+    monkeypatch.setattr(shapereader, "natural_earth", natural_earth)
+    monkeypatch.setattr(shapereader, "Reader", Reader)
+
+
 @pytest.fixture(scope="module")
 def leo_result():
     """Three revolutions of an inclined circular orbit, sampled every minute."""
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     return tell.propagate(
         initial,
         np.arange(0, 271) * u.min,
@@ -144,13 +192,13 @@ def test_plot_elements_rejects_bad_arguments(leo_result, kwargs, error):
 
 
 def test_plot_rejects_a_single_state():
-    state = tell.pvt(tell.sample_orbit("leo1"))
+    state = tell.sample_orbit("leo1").pvt()
     with pytest.raises(ValueError, match="single state"):
         tplot.plot_elements(state, "sma")
 
 
 def test_plot_rejects_callback_results():
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     result = tell.propagate(
         initial, [1, 2] * u.min, mode="callback", callback=lambda s, d: None
     )
@@ -288,7 +336,7 @@ def test_visibility_circle_matches_visibility_events():
     # Where the track is inside the circle, the station sees the satellite,
     # apart from samples very near the circle (spherical-Earth approximation)
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         np.arange(0, 1440, 0.5) * u.min,
         propagator="keplerian",
         events={"visibility": [COLLEGE_PARK]},
@@ -480,7 +528,7 @@ def test_plot_groundtrack_revolutions_and_ticks_with_cartopy(leo_result):
 def eccentric_result():
     """Three revolutions of leo2, eccentric enough to have a perigee."""
     return tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         np.arange(0, 290) * u.min,
         propagator="keplerian",
         output="pvt",
@@ -551,7 +599,7 @@ def test_plot_parametric_tick_on_a_sloping_curve_is_perpendicular():
     ax.plot(xvalues.value, yvalues.value)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 3)
-    states = tell.pvt(tell.sample_orbit("leo1"))
+    states = tell.sample_orbit("leo1").pvt()
     _draw_ticks(ax, states, seconds, xvalues, yvalues, 50 * u.s, None, "C0")
     middle, last = ax.lines[1:]
     np.testing.assert_allclose(middle.get_data(), ([0.5], [1.5]))
@@ -837,7 +885,7 @@ KOKEE_PARK = tell.Station(
 def kokee_passes():
     """Three revolutions of leo2 every 30 s, with three passes over Kokee Park."""
     return tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         np.arange(0, 290 * 60, 30) * u.s,
         propagator="brouwer-lyddane",
         forceenv=tell.setgravity(5, 0),
@@ -997,7 +1045,7 @@ MCDONALD = tell.Station(
 def day_of_passes():
     """A day of leo1 every 30 s, with visibility events at three stations."""
     return tell.propagate(
-        tell.pvt(tell.sample_orbit("leo1")),
+        tell.sample_orbit("leo1").pvt(),
         np.arange(0, 86400, 30) * u.s,
         propagator="brouwer-lyddane",
         forceenv=tell.setgravity(5, 0),
@@ -1033,7 +1081,7 @@ def test_access_from_events_matches_interpolation(day_of_passes):
 
 def test_access_from_an_ephemeris_table_result(kokee_passes):
     table = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         np.arange(0, 290 * 60, 30) * u.s,
         propagator="brouwer-lyddane",
         forceenv=tell.setgravity(5, 0),
@@ -1346,7 +1394,7 @@ def test_frame_times_skip_gaps():
 
 def test_animate_skip_gaps_after_the_initial_state():
     late = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         np.arange(18.75 * 3600, 20 * 3600, 30) * u.s,
         propagator="brouwer-lyddane",
         forceenv=tell.setgravity(5, 0),
@@ -1732,9 +1780,8 @@ def test_plot_orbit3d_inertial(leo_result):
 def test_plot_orbit3d_earth_fixed_and_combined(leo_result):
     pytest.importorskip("plotly")
     fig = tplot.plot_orbit3d(leo_result, frame="earth-fixed", coastlines=False)
-    itrf = tell.transform_state(
-        leo_result.pvt(),
-        tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED),
+    itrf = leo_result.pvt().transform_to(
+        tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     )
     np.testing.assert_allclose(
         _xyz(_trace(fig, "orbit")), itrf.position_vector.to_value(u.km), atol=1e-6
@@ -1785,7 +1832,7 @@ def test_plot_orbit3d_frames(leo_result):
     pytest.importorskip("plotly")
     states = leo_result.pvt()
     gcrf = tell.FrameDescriptor("Earth", "GCRF")
-    in_gcrf = tell.transform_state(states, gcrf)
+    in_gcrf = states.transform_to(gcrf)
     # States in the GCRF are drawn in it; the Earth turns with the frame,
     # so the drawing differs from EME2000's by the frame bias, a few
     # thousandths of a degree
@@ -1810,7 +1857,7 @@ def test_plot_orbit3d_frames(leo_result):
         tplot.plot_orbit3d(states, fig=eme, frame="earth-fixed")
 
     # States in a frame not centered on the Earth are drawn in the GCRF
-    moon = tell.transform_state(states, tell.FrameDescriptor("Moon", "ICRF"))
+    moon = states.transform_to(tell.FrameDescriptor("Moon", "ICRF"))
     fig = tplot.plot_orbit3d(moon, coastlines=False)
     assert fig.layout.scene.xaxis.title.text == f"x, {in_gcrf.frame.axes} (km)"
     np.testing.assert_allclose(
@@ -1859,10 +1906,11 @@ def test_plot_orbit3d_turns_the_earth_by_one_rotation(leo_result):
     points = np.array([[6378.0, 0, 0], [0, 6378.0, 0], [1000.0, -4000, 4500]])
     rotation = _rotation(time, states.frame)
     np.testing.assert_allclose(rotation @ rotation.T, np.eye(3), atol=1e-12)
-    direct = tell.transform_state(
-        tell.pvtcart(points * u.km, time + np.zeros(3) * u.s, frame=_ITRF),
-        states.frame,
-    ).position_vector.to_value(u.km)
+    direct = (
+        (tell.pvtcart(points * u.km, time + np.zeros(3) * u.s, frame=_ITRF))
+        .transform_to(states.frame)
+        .position_vector.to_value(u.km)
+    )
     np.testing.assert_allclose(_to_frame(points, rotation), direct, atol=1e-6)
 
 
@@ -1886,8 +1934,8 @@ def test_animate_orbit3d_flies_the_orbit(leo_result):
     assert len(fig.layout.sliders[0].steps) == 10
     # The marker is where the satellite is at each frame, here on a state,
     # and the flown orbit ends there
-    itrf = tell.transform_state(
-        states, tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    itrf = states.transform_to(
+        tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     ).position_vector.to_value(u.km)
     seconds = (states.time - states.time[0]).to_value(u.s)
     times = np.linspace(seconds[0], seconds[-1], 10)

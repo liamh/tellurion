@@ -11,6 +11,288 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-30
+
+Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.
+
+### Added
+
+- `tell.orekit_data_info()` reports the data in use and its Earth orientation,
+  observed space-weather and leap-second dates; `tell.update_orekit_data()`
+  downloads a current copy for a new session (#132).
+- `tell.element_type(x)`: whether an element set is `"keplerian"`,
+  `"equinoctial"` or `"circular"`, or None for anything else. It replaces
+  `iskepels`, `isequels` and `iscircels` (#140).
+- `tell.elementval` takes a series: states, element sets, a propagation
+  result or an ephemeris table. A list of names gives a `TimeSeries`, as
+  `tselements` did, and a single name gives a `Quantity` (#140).
+- Run non-tutorial tests in GitHub Actions with Python 3.11 and 3.13; include
+  OEM support in the development extra for the tests.
+- `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming
+  issues, avoiding overlap, testing and merging. Claude Code and GitHub
+  Copilot both read it; `CLAUDE.md` only imports it.
+- `Station.frame_on(earth_model)`: a station's topocentric frame on a given
+  Earth model, by name or a force environment's. `FrameDescriptor` gains an
+  `earth_model` field, for topocentric frames only, which HDF5 files keep;
+  `station.frame` is the frame on the default, IERS 2010.
+  `state_to_observation` and `observation_to_position` now use the frame on
+  their force environment's model, so they agree with
+  `state.transform_to(station.frame_on(forceenv))`; before, a station frame
+  was always on IERS 2010, 0.4 m from where a WGS84 force environment put
+  the station (#233).
+- When Orekit starts, Tellurion checks that Astropy's and Orekit's
+  leap-second tables agree, and warns if they don't. Times cross between the
+  libraries as UTC, so after a leap second only one table has, the same UTC
+  time would be different instants in the two (#224).
+- `tellurion.teach.astropy_way.leap_seconds`: Astropy's and Orekit's
+  leap-second tables side by side. Times cross between the libraries as UTC
+  calendar fields, so the tables must agree; they do for every change since
+  1961, and differ only in 1960, where Orekit takes TAI - UTC as 0 (#224).
+- `tellurion.teach.astropy_way.transform_teme`: TEME states, as from SGP4,
+  to the GCRF or ITRF with Astropy's `TEME` frame. Astropy defines TEME as
+  Vallado et al. (2006) do, from Greenwich mean sidereal time and the
+  IAU 2006/2000A models, and Orekit from the IAU 1976/1980 models; the two
+  differ by 0.5 to 1.1 m in low Earth orbit, the older models' error (#224).
+- `tellurion.teach.astropy_way.body_position` and `orekit_body_position`:
+  the positions of the Sun, the Moon and the planets from the Earth's
+  center, from Astropy (`get_body`, apparent by default, or geometric) and
+  from Orekit's DE440. Astropy's apparent Sun is 20 arcseconds, about
+  15,000 km, from the geometric one, from aberration; for the Moon, light
+  time and aberration nearly cancel in direction (0.7 arcseconds). Over
+  1995 to 2026, its built-in ephemeris is within 9 km of DE440 for the Sun,
+  18 km for the Moon, and 1.4 to 88 arcseconds for the planets (#224).
+- `tellurion.teach.astropy_way.state_to_observation` and
+  `topocentric_radec`: azimuth, elevation and range, and topocentric right
+  ascension and declination, with Astropy's `AltAz` and GCRS frames,
+  geometric or, with `apparent=True`, with Astropy's corrections for a star.
+  Geometric and bridged, they agree with Tellurion to about a centimeter.
+  The apparent ones are hundreds of meters off, because Astropy applies
+  annual aberration, which a satellite moving with the Earth doesn't have;
+  the "Astropy and Orekit in Tellurion" page explains it (#224).
+- `tellurion.teach.astropy_way`: Astropy's own versions of calculations
+  Tellurion does with Orekit, to show how and why they differ. Each mirrors
+  a Tellurion function, by default with Astropy's data and conventions, and
+  with `bridged=True` with Orekit's Earth orientation data and Tellurion's
+  station positions: `siderealtime` and `site_state` so far, with
+  `station_location`, which also takes Astropy's ellipsoids. `orekit_earth_orientation` makes Orekit's Earth
+  orientation data an Astropy IERS table, and `orekit_iers` sets it as
+  Astropy's within a `with` block. Bridged, sidereal time agrees with
+  Tellurion's to 1e-9 arcsecond on the data's days and 5e-4 between them,
+  and station positions to a few centimeters. The new "Astropy and Orekit
+  in Tellurion" page describes each (#224).
+- A station's topocentric frame, `station.frame`: a `FrameDescriptor` of the
+  new kind `FrameKind.TOPOCENTRIC`, carrying the station, with east, north
+  and zenith axes. A state transformed to it has `azim`, `elev` and `range`
+  as its spherical coordinates, azimuth clockwise from north, and with
+  velocity their rates `azim_r`, `elev_r` and `range_r`, so azimuth and
+  elevation rates are now available. `state_to_observation`,
+  `observation_to_position` and `tellurion.teach`'s `station_axes` and
+  `look_direction` all use this one definition of the frame and the
+  azimuth, which was in three places. HDF5 saves the station with such a
+  state (#230).
+- `tellurion.teach`, a module of teaching tools: functions that show how
+  something works, or how two representations relate, kept out of the main
+  namespace. Like `tellurion.plot` and `tellurion.viz`, it's imported
+  separately; its functions may change without a deprecation period. The
+  new Teaching Tools page explains what belongs there (#227).
+- `tellurion.teach.gravity_coefficients(degree, order, time)`: a table of
+  the Earth's gravity coefficients, unnormalized and fully normalized, with
+  the factor between them, from the gravity model Tellurion propagates
+  with, through degree 86 (#73).
+- `tellurion.teach.station_axes`, `look_direction` and `station_geometry`:
+  a station's east, north and up axes, the direction toward an azimuth and
+  elevation, and a station's measurements of a satellite through its
+  passes, with the points they give and, with `show()`, their surfaces on
+  a CesiumJS globe with tickboxes. They were local code in the "Locating a
+  satellite from one station" tutorial, which is now about 200 lines
+  shorter, has a new section on the station's frame, and moves to the
+  Teaching group (#227).
+- A Teaching group of tutorials, starting with "Normalized gravity
+  coefficients": J2 and the factor between the two forms checked, and why
+  only the normalized form can hold a detailed gravity model in floating
+  point (#73, #227).
+- `tell.ut1_utc(time)` gives UT1 - UTC from the Earth orientation data
+  Tellurion uses, the files bundled for Orekit, and `tell.with_ut1(time)` a
+  copy of a time with it set as `delta_ut1_utc`, so Astropy's `Time.ut1` and
+  `Time.sidereal_time` agree with Tellurion, with no download: measured,
+  Astropy's mean sidereal time then matches `tell.siderealtime` to 1e-8
+  arcsec (#99). Both warn for times outside Orekit's tables, where UT1 - UTC
+  is taken as 0. The observations page and the Frames and time tutorial
+  show them. A first step of #224.
+- One way to supply credentials for every online data provider:
+  Space-Track, GeoNames and Cesium ion (#79). In order: an explicit
+  argument, `with tell.credentials(...)` for the current context,
+  `tell.set_credentials(...)` for the process, environment variables
+  (`SPACETRACK_IDENTITY` and `SPACETRACK_PASSWORD` are new), then a prompt,
+  but only in an interactive session. Elsewhere, as in a script, a server
+  or a web app, `tell.CredentialsError` says how to supply them, instead of
+  a prompt on the server's console or a hang on `input()`. The
+  `credentials` context is per thread or async task, so a web app can use
+  each user's own account; Space-Track clients are kept per account, not
+  one per process. A new "Accounts and Credentials" page covers notebooks,
+  scripts and web apps.
+- A "Pickling and Parallel Processing" page in the user guide (#30): what
+  pickles and what doesn't, pickle for passing work between processes and
+  caching but HDF5 for keeping results, and how to run Tellurion in
+  parallel with processes. It cautions against the `fork` start method once
+  Java has started, says worker functions must be in a module, not a
+  notebook cell, and that threads are untested and not recommended (#220).
+- Pickle tests for every public class and for direct-mode results, and
+  tests that unpickle in a fresh interpreter without starting Java and that
+  propagate in a pool of spawned processes (#30).
+
+### Changed
+
+- DSST includes Orekit's second-order J2² secular terms (the Zeis model)
+  whenever the gravity field has zonal terms. Without them, leo2's orbit
+  plane drifted 14 km from numerical propagation's in 30 days, and its
+  position 140 km along-track with a 2 × 0 field (44 km now). With tesseral
+  terms the along-track drift had partly cancelled: for leo2 with 8 × 8 it
+  is now +57 km after 30 days instead of −39 km, the error left from
+  converting the osculating state to mean elements (#253).
+- The documentation's front page shows what Tellurion does: a first orbit
+  with its code and ground track, and a card for each main capability,
+  linked to its tutorial (#165).
+- Require Python 3.11 or later, as required by Astropy 8.
+- The propagator guide's comparison of DSST with numerical propagation is
+  remeasured: a run-time table, DSST rated by altitude (accurate at medium
+  and high altitudes, drifting in LEO, #253), and numerical propagation
+  recommended for arcs of any length.
+- When DSST's osculating-to-mean conversion does not converge, `propagate`
+  and `prepare` raise `ValueError` saying what to try, as for
+  Brouwer-Lyddane, instead of Orekit's exception. The failures recorded in
+  #119 and #169 no longer occur: they came from direct mode restarting DSST
+  at each requested time, which #246 replaced with one run (#119).
+- The altitude limit is checked every 60 s only while the osculating
+  perigee is within 100 km of it, or the orbit is open, and otherwise about
+  once an orbit. DSST computes its short-period terms at each check, so
+  checking every minute made up 90 to 95% of its run time: over 30 days
+  with an 8 × 8 field, DSST now takes 1.1 s for `leo2` instead of 6.9 s, and
+  0.5 s for `gps1` instead of 6.7 s, ahead of numerical propagation. Other
+  propagators and multibody propagation stop where they did (#119).
+- DSST's direct and callback modes integrate once and take each requested
+  time from the step that contains it, instead of restarting at each time.
+  Each restart converted the osculating state to mean elements again: over
+  30 days with drag, 721 samples took 10 s instead of 1.7 s in ephemeris
+  mode, and with DSST's new one-day steps and the 1 µm tolerance, 121
+  samples failed to converge. Both modes now cost about the same as
+  ephemeris mode, and osculating states agree with it exactly (#119).
+- DSST has its own integration step defaults: a maximum of one day and an
+  initial step of one hour, where numerical propagation keeps 1000 s and
+  60 s. `IntegratorOptions`' `min_step`, `max_step` and `initial_step` now
+  default to `None`, the propagator's default; an unset initial step is
+  brought within the steps that are set. Over 30 days with an 8 × 8 field,
+  DSST runs two to three times faster, with positions changed by under
+  0.1 mm (#119).
+- `IntegratorOptions.position_tolerance` now defaults to 1 µm, not 1 mm.
+  For numerical propagation over 30 days with an 8 × 8 field, 1 mm left
+  110 m in low Earth orbit and 1.7 km for an orbit of 160 km by 20,250 km,
+  compared with a 1 nm tolerance; 1 µm leaves 5 cm and 1.5 m, in 1.3 to
+  1.7 times the run time. DSST, which uses the same option, is barely
+  affected with its default steps (#72).
+- The Brouwer-Lyddane mean conversion's default tolerance is now 1e-10, not
+  1e-5. Across 282 orbits it reproduces the initial state to a median
+  0.5 mm (8.7 mm at most), where 1e-5 left a median 36 m (637 m at most), at
+  the same run time. `IntegratorOptions.mean_conversion_tolerance` now
+  defaults to `None`: try 1e-10, then, for the few orbits that converge only
+  there, 1e-5 with a warning giving the offset from the initial state. A
+  number is used alone, so `mean_conversion_tolerance=1e-5` gives the old
+  behavior (#72).
+
+### Deprecated
+
+- Public names that duplicate others, or that only Tellurion's own code
+  uses (#140). They still work, with a `DeprecationWarning` that names the
+  replacement, and will be removed in a later release:
+  - `iskepels`, `isequels`, `iscircels`: use `tell.element_type`;
+  - `tselements`: use `tell.elementval`;
+  - `tell.pvt(orbit)`: use `orbit.pvt()`;
+  - `transform_state`, `transform_pvt`: use `state.transform_to(frame)`;
+  - `kepleranalytic`: use `propagator="keplerian"`, with
+    `setgravity(0, 0, earth_model=...)` for another Earth model;
+  - `magdiff(a, b)`: use `np.linalg.norm(a - b, axis=-1)`;
+  - with no replacement: `location`, `elev`, `gnuserid`, `satdata`,
+    `stscdata`, `sfdict`, `statefnval`, `obsdict1`, `timeelements`,
+    `equtimeelements`, `circtimeelements`, and `kepeltma_names`,
+    `kepeltta_names`, `equeltma_names`, `equeltta_names`, `circeltma_names`
+    and `circeltta_names`.
+- An `stclient` defined in `__main__` for Space-Track, and setting
+  `tellurion.core.geonames.userid`: use the environment variables or
+  `tell.set_credentials` (#79). `tell.userid` is deprecated too, and is no
+  longer in `__all__`; setting it never changed the userid used.
+
+### Removed
+
+- `tellurion.ork.force.unnormcoef`, which was never public, failed on
+  every call and had no documentation; `tellurion.teach.gravity_coefficients`
+  replaces it (#73).
+
+### Fixed
+
+- DSST propagation no longer fails with "unable to compute DSST mean
+  parameters after 201 iterations" depending on which Earth-fixed
+  transforms the process made before (#169). A test covers the case that
+  failed in 0.2.2, and the Plotting page's examples are tested in the same
+  process as the others again.
+- The README no longer says that DSST includes solar radiation pressure:
+  no public function sets it (#74).
+- The documentation now warns that Orekit's Brouwer-Lyddane propagator,
+  from Orekit 12.2 through at least 13.1.10, puts osculating states
+  kilometers from numerical propagation within an orbit, because of five
+  wrong short-period coefficients (Orekit issue 2043, not yet fixed), which
+  also cause many near-circular mean-conversion failures. A test notices
+  when an Orekit upgrade fixes it (#109).
+- Orekit starts on the bundled Java runtime (`jdk4py`'s Java 25) without
+  printing Java's four-line warning that "a restricted method in
+  java.lang.System has been called" and will be blocked in a future
+  release: Tellurion now starts that runtime with
+  `--enable-native-access=ALL-UNNAMED` (#146). A Java found on the system
+  or through `JAVA_HOME` is started as before, since an older one won't
+  accept the option. The installation guide now says where Java comes from.
+- `tell.vstack` checks field names as well as units (#163). Quantities
+  with different fields but the same units, such as `x, y` and `x, z` in
+  meters, got past its check and failed inside Astropy with "lengths of
+  units and field names must match"; they now raise a `ValueError` naming
+  both sets of fields. Fields in different orders are matched by name, so
+  they stack even when their units differ by position.
+- A `PropagationResult` from `mode="ephemeris"` pickles, for example to
+  return it from a `multiprocessing` worker or to cache it, with its
+  samples, events and derivatives (#29). Its `trajectory` keeps its bounds
+  but can't be evaluated after unpickling, since it needs the Orekit
+  propagator: `at` then raises `RuntimeError`, saying to evaluate it before
+  pickling. Both the Earth and multibody propagators are covered.
+- `tell.kepler`, `tell.equinoctial` and `tell.circular` put an element
+  set's fields in one standard order, the one the conversions from a state
+  use, whatever order the dictionary gives them in (#97). The same orbit
+  given in two orders made element sets that compared unequal, with no
+  error, and whose arrays NumPy wouldn't compare or concatenate. The
+  Elements page lists the orders.
+- A `ForceEnvironment` pickles after it has been used with the geodetic
+  functions, `iod`, DSST or the Cesium viewer, or a legacy key such as
+  `env["gravity-degree-order"]` has been read (#28). Those cached Orekit
+  objects on it, which can't be pickled; they're now left out and rebuilt
+  when next used, so the copy propagates the same.
+- The Cesium viewer draws the globe in Google Colab again: 0.2.2's fix
+  depended on a test worker failing there, and once CesiumJS was cached
+  it didn't, so the viewer kept CesiumJS's own workers, which draw
+  nothing in Colab. The widget now tells the viewer when it's in Colab,
+  and the workers always run in frames of the page there.
+- In Colab, the viewer's clock no longer jumps after the page stalls
+  while shapes are redrawn: playing backward, the jump went to the start,
+  where CesiumJS stopped the clock. A stall now advances it by one frame.
+- In Colab, toggling the station geometry tutorial's tickboxes during a
+  pass sometimes paused a clock playing backward. A pause nobody asked
+  for while CZML reloads is now undone. Not completely solved: it still
+  happens in about one toggle in five playing backward; playing forward
+  is unaffected.
+
+### Known issues
+
+- With drag in low Earth orbit, DSST's orbit decays less than numerical
+  propagation's, and after a year the two can be on opposite sides of the
+  orbit. The likely cause is in Orekit's short-period terms for drag
+  (Orekit issues 2058 and 2059). Use numerical propagation there (#256).
+
 ## [0.2.2] - 2026-12-28
 
 Tests: 1591 in all, of which 1546 are quick, 36 slow and 9 browser tests.
@@ -972,7 +1254,8 @@ Tests: 1591 in all, of which 1546 are quick, 36 slow and 9 browser tests.
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/liamh/tellurion/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/liamh/tellurion/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/liamh/tellurion/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0

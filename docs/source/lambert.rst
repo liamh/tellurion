@@ -63,7 +63,7 @@ Transform them first:
 .. jupyter-execute::
 
     eme2000 = tell.FrameDescriptor("Earth", "EME2000")
-    p2 = tell.transform_state(p2_itrf, eme2000)
+    p2 = p2_itrf.transform_to(eme2000)
     transfer = tell.lambert(pvt0.position, p2)
     print(transfer.frame)
 

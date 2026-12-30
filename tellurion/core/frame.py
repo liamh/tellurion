@@ -4,12 +4,13 @@ import dataclasses
 from enum import Enum
 
 
-class FrameKind(str, Enum):
+class FrameKind(str, Enum):  # noqa: UP042 (StrEnum changes the string representation)
     """Classify a coordinate frame by how its origin and axes are defined."""
 
     INERTIAL = "inertial"
     BODY_FIXED = "body-fixed"
     LOCAL_ORBITAL = "local-orbital"
+    TOPOCENTRIC = "topocentric"
     CUSTOM = "custom"
 
 
@@ -30,16 +31,30 @@ class FrameDescriptor:
         Axis convention, such as ``"EME2000"``, ``"ICRF"``, ``"LVLH"``,
         or ``"NTW"``.
     kind : FrameKind, optional
-        Whether the frame is inertial, body-fixed, local orbital, or custom.
+        Whether the frame is inertial, body-fixed, local orbital,
+        topocentric, or custom.
     reference : str, optional
         Identifier for the object defining a local frame, when available.
         This is descriptive metadata; it is not the reference trajectory.
+    station : `~tellurion.Station`, optional
+        The station whose east, north and zenith axes a topocentric frame
+        has, and only for that kind; `Station.frame
+        <tellurion.Station.frame>` gives the descriptor.
+    earth_model : str, optional
+        For a topocentric frame only, the Earth model, ``"iers2010"`` or
+        ``"wgs84"``, that a station given by latitude, longitude and
+        altitude is placed on; the default model if not given.
+        `Station.frame_on <tellurion.Station.frame_on>` gives the descriptor
+        on another model.
     """
 
     origin: str
     axes: str
     kind: FrameKind = FrameKind.INERTIAL
     reference: str | None = None
+    # Not hashed: a Station holds a quantity, which can't be
+    station: object = dataclasses.field(default=None, hash=False)
+    earth_model: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.origin, str) or not self.origin.strip():
@@ -55,3 +70,24 @@ class FrameDescriptor:
             not isinstance(self.reference, str) or not self.reference.strip()
         ):
             raise ValueError("Frame reference must be a non-empty string or None")
+        if (self.kind is FrameKind.TOPOCENTRIC) != (self.station is not None):
+            raise ValueError(
+                "a topocentric frame needs its station, and only a topocentric "
+                "frame has one: use Station.frame"
+            )
+        if self.kind is FrameKind.TOPOCENTRIC:
+            # Imported here: the geodetic module imports the state classes,
+            # which import this one
+            from tellurion.core.geodetic import (  # noqa: PLC0415
+                DEFAULT_EARTH_MODEL,
+                normalize_earth_model,
+            )
+
+            model = (
+                DEFAULT_EARTH_MODEL if self.earth_model is None else self.earth_model
+            )
+            object.__setattr__(self, "earth_model", normalize_earth_model(model))
+        elif self.earth_model is not None:
+            raise ValueError(
+                "only a topocentric frame has an Earth model: use Station.frame_on"
+            )

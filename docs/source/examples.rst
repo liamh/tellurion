@@ -159,11 +159,24 @@ Applications
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/pair_separation.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/pair_separation.ipynb>`__
 
+Teaching
+--------
+
+Tutorials built on :mod:`tellurion.teach`, Tellurion's teaching tools,
+which show how something works rather than doing the work.
+
+:doc:`tutorials/gravity_coefficients`
+   Unnormalized and fully normalized gravity coefficients: J2 and the
+   factor between the two forms checked, and why only the normalized form
+   can hold a detailed gravity model in floating point.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/gravity_coefficients.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/gravity_coefficients.ipynb>`__
+
 :doc:`tutorials/station_geometry`
-   How a station's azimuth, elevation and range locate a satellite: each a
-   surface drawn on the globe, a half-plane, a cone and a sphere, meeting
-   in a line and a point checked against the satellite, and how an angle's
-   error grows with range.
+   How a station's azimuth, elevation and range locate a satellite: the
+   station's local frame, each measurement a surface drawn on the globe, a
+   half-plane, a cone and a sphere, meeting in a line and a point checked
+   against the satellite, and how an angle's error grows with range.
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/station_geometry.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/station_geometry.ipynb>`__
 
@@ -232,4 +245,11 @@ Applications
    :caption: Applications
 
    tutorials/pair_separation
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Teaching
+
+   tutorials/gravity_coefficients
    tutorials/station_geometry

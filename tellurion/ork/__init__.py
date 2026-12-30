@@ -9,6 +9,9 @@ __all__ = ["ensure_orekit_initialized", "init_orekit", "orekit_available"]
 _INIT_LOCK = Lock()
 _VM_INITIALIZED = False
 _INIT_ERROR = None
+_DATA_PATH = None
+_DATA_SOURCE = None
+_DATA_SNAPSHOT = None
 
 _OREKIT_TOPLEVEL_SUBMODULES = (
     "convert",
@@ -43,6 +46,8 @@ _EXPORTS = {
     "siderealtime": "geog",
     "site_state": "geog",
     "state_to_observation": "geog",
+    "ut1_utc": "geog",
+    "with_ut1": "geog",
     "lambert": "iod",
     "prepare": "prop",
     "propagate": "prop",
@@ -56,7 +61,7 @@ _EXPORTS = {
 
 def init_orekit():
     """Initialize JVM + Orekit data once, explicitly or on first Orekit use."""
-    global _VM_INITIALIZED, _INIT_ERROR
+    global _VM_INITIALIZED, _INIT_ERROR, _DATA_PATH, _DATA_SOURCE, _DATA_SNAPSHOT
     if _VM_INITIALIZED:
         return
     with _INIT_LOCK:
@@ -72,18 +77,19 @@ def init_orekit():
             import orekit_jpype as orekit
 
             starting = not jpype.isJVMStarted()
-            if starting:
-                _use_bundled_java_if_none()
-            orekit.initVM()
+            vmargs = _use_bundled_java_if_none() if starting else None
+            orekit.initVM(vmargs=vmargs)
             if starting and threading.current_thread() is not threading.main_thread():
                 _release_starting_thread()
             from java.io import File
             from org.orekit.data import DataContext, DirectoryCrawler
 
-            from tellurion.ork.orekit_data import orekit_data_path
+            from tellurion.ork.orekit_data import _data_selection
 
+            path, source, snapshot = _data_selection()
             manager = DataContext.getDefault().getDataProvidersManager()
-            manager.addProvider(DirectoryCrawler(File(str(orekit_data_path()))))
+            manager.addProvider(DirectoryCrawler(File(str(path))))
+            _DATA_PATH, _DATA_SOURCE, _DATA_SNAPSHOT = path, source, snapshot
             _VM_INITIALIZED = True
         except Exception as exc:
             _INIT_ERROR = exc
@@ -100,6 +106,27 @@ def init_orekit():
                 "Install/configure Java + orekit-jpype, then call "
                 "`tellurion.ork.init_orekit()`."
             ) from exc
+    _check_leap_seconds()
+
+
+def _check_leap_seconds():
+    """Warn, once Orekit has started, if its leap seconds differ from
+    Astropy's (#224). A failure of the check itself doesn't stop Tellurion.
+    """
+    try:
+        from tellurion.ork import convert
+
+        convert._check_leap_seconds()
+    except Warning:
+        raise  # a warning made an error by the warnings filter
+    except Exception:  # noqa: BLE001, S110 - the check is advisory
+        pass
+
+
+# Java 24 and later warn, at start-up, that JPype loads its native library,
+# and that a future release will block it unless this is given; the option
+# exists from Java 22 (#146)
+_NATIVE_ACCESS = "--enable-native-access=ALL-UNNAMED"
 
 
 def _use_bundled_java_if_none():
@@ -111,6 +138,10 @@ def _use_bundled_java_if_none():
     package bundles, which Tellurion requires: JPype doesn't look for it,
     and orekit_jpype asks JPype for the JVM again after starting it, so
     naming the library alone isn't enough.
+
+    Returns the JVM options to start it with: ``--enable-native-access``
+    for the bundled runtime, whose version is known, and none for a Java
+    found otherwise, which may be too old to accept it.
     """
     import os
 
@@ -123,6 +154,9 @@ def _use_bundled_java_if_none():
 
         os.environ["JAVA_HOME"] = str(jdk4py.JAVA_HOME)
         jpype.getDefaultJVMPath()  # raises, saying why, if it has no JVM
+        if jdk4py.JAVA_VERSION[0] >= 22:
+            return _NATIVE_ACCESS
+    return None
 
 
 def _release_starting_thread():
@@ -147,6 +181,49 @@ def ensure_orekit_initialized():
 def orekit_available():
     """Return True if orekit-jpype bridge module is importable."""
     return importlib_util.find_spec("orekit_jpype") is not None
+
+
+def orekit_data_info(date=None):
+    """Report the Orekit data in use and its coverage.
+
+    Parameters
+    ----------
+    date : str, datetime.date, datetime.datetime or astropy.time.Time, optional
+        UTC date to compare with the data dates; defaults to today in UTC.
+
+    Returns
+    -------
+    dict
+        ``source`` (``TELLURION_OREKIT_DATA``, ``installed snapshot`` or
+        ``cache``), ``path``, ``snapshot_commit``, and ``date``. The ``eop``,
+        ``space_weather`` and ``leap_seconds`` entries each have ``end``,
+        ``past_end`` and ``action``. Dates are datetime.date objects. Action
+        is None when not past the end. Missing data has an end and past_end
+        of None, with advice in action. The leap-second date is the last known
+        leap, not an expiration date: a later date alone does not mean that
+        the table is stale.
+    """
+    from tellurion.ork.orekit_data import _data_info
+
+    return _data_info(date)
+
+
+def update_orekit_data(path=None):
+    """Download current Orekit data and print the setting needed to use it.
+
+    The default destination is the Tellurion cache. Set the printed
+    environment variable and start a new Python session to use the download;
+    data already loaded in this session does not change. An active data
+    directory cannot be overwritten: choose another path instead.
+
+    Returns
+    -------
+    pathlib.Path
+        The downloaded data directory.
+    """
+    from tellurion.ork.orekit_data import _update_data
+
+    return _update_data(path)
 
 
 def _import_ork_submodule(name):

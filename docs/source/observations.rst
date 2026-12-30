@@ -157,6 +157,34 @@ Astropy's ``Time.sidereal_time("mean", longitude=...)``:
     print(gst)
     print(lst)
 
+Sidereal time depends on UT1, the Earth's rotation angle as a time, which
+comes from measured Earth orientation data. Tellurion takes that data from
+the files bundled for Orekit, for sidereal time and for every transformation
+between Earth-fixed and inertial frames, so they agree with each other and
+need no network access. :func:`~tellurion.ut1_utc` gives the UT1 − UTC they
+use:
+
+.. jupyter-execute::
+
+    print(tell.ut1_utc(times))
+
+Astropy has its own: ``Time.ut1`` and ``Time.sidereal_time`` download IERS
+tables, whose predictions differ slightly from Orekit's for recent and future
+dates (0.32″ in sidereal time on 2026-12-23, 4.8″ by 2028). To make Astropy
+agree with Tellurion, :func:`~tellurion.with_ut1` returns a copy of a time
+with Tellurion's UT1 − UTC set on it, and needs no download:
+
+.. jupyter-execute::
+
+    bridged = tell.with_ut1(times)
+    print(bridged.ut1.iso)
+    print(bridged.sidereal_time("mean", "greenwich"))  # equal to gst
+
+Orekit's Earth orientation data runs from 1973 to about a year after the
+Orekit data was taken. Outside it, Orekit takes UT1 − UTC as 0, which can be
+off by up to 0.9 s (14″ in sidereal time), and ``ut1_utc`` and ``with_ut1``
+warn. Newer data extends it: see :ref:`orekit-data`.
+
 Observations
 ------------
 
@@ -234,9 +262,53 @@ the same observation. An untagged state is assumed to be in the
 environment's celestial frame; tag states explicitly if they use another
 frame. Unsupported frame descriptors raise an error.
 
-This is geometric range rate, not a modeled Doppler frequency. Azimuth and
-elevation rates are not currently returned, so telescope slew-rate
-comparisons require a separate calculation.
+This is geometric range rate, not a modeled Doppler frequency.
+
+.. _station-frame:
+
+The station's frame
+~~~~~~~~~~~~~~~~~~~
+
+A station measures in its own frame: east and north along the horizon, and
+the zenith, perpendicular to the Earth's ellipsoid. ``station.frame`` is that
+frame's :class:`~tellurion.FrameDescriptor`, of kind
+``FrameKind.TOPOCENTRIC``, and a state can be transformed to it like any
+other frame. Its Cartesian coordinates are then east, north and up from the
+station, and its spherical coordinates are ``azim``, ``elev`` and ``range``:
+the azimuth is clockwise from north, so it is 90° minus the spherical
+longitude, which is measured from east toward north. These are the
+definitions :func:`~tellurion.state_to_observation` and
+:func:`~tellurion.observation_to_position` use:
+
+.. jupyter-execute::
+
+    local = pvt.transform_to(antenna.frame)
+    print(local.position_vector)  # east, north, up
+    print(local.spherical)
+
+With velocity, the spherical coordinates include the azimuth and elevation
+rates, ``azim_r`` and ``elev_r``, as well as the range rate, ``range_r``;
+the rates of a telescope's slew. A state saved to HDF5 in a station's frame
+keeps the station and its Earth model, so it can be transformed again once
+loaded.
+
+A station given by latitude, longitude and altitude is placed on an Earth
+model (see :ref:`earth-model`). ``station.frame`` places it on the default,
+IERS 2010; ``station.frame_on(model)`` places it on another, given by name
+or by a force environment, as :func:`~tellurion.state_to_observation` does
+with the same force environment. The descriptor records the model:
+
+.. jupyter-execute::
+
+    wgs84 = tell.ForceEnvironment(earth_model="wgs84")
+    on_wgs84 = pvt.transform_to(antenna.frame_on(wgs84))
+    print(on_wgs84.frame.earth_model)
+    observed = tell.state_to_observation(pvt, antenna, forceenv=wgs84)
+    print(on_wgs84.spherical["range"] - observed.obs["range"])
+    print(np.linalg.norm(on_wgs84.position_vector - local.position_vector).to(u.m))
+
+On WGS84 the station's origin moves by a few tenths of a meter; its axes
+don't, since its geodetic latitude and longitude are the same.
 
 .. _station-visibility:
 
@@ -250,7 +322,7 @@ propagated for a day:
 
 .. jupyter-execute::
 
-    initial_state = tell.pvt(tell.sample_orbit("leo1"))
+    initial_state = tell.sample_orbit("leo1").pvt()
     day = np.arange(0, 1440, 10) * u.min
     events = {
         "altitude": 125*u.km,
@@ -274,6 +346,10 @@ API Reference
 .. autofunction:: tellurion.site_state
 
 .. autofunction:: tellurion.siderealtime
+
+.. autofunction:: tellurion.ut1_utc
+
+.. autofunction:: tellurion.with_ut1
 
 .. autofunction:: tellurion.azelrange
 

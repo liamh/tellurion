@@ -209,7 +209,7 @@ def test_default_ellipsoid_is_consistent_across_apis():
     np.testing.assert_allclose(result["altitude"].to_value(u.m), 100, rtol=0, atol=1e-8)
     assert tell.ForceEnvironment().earth_model == tell.DEFAULT_EARTH_MODEL
     assert tell.setgravity(0, 0).earth_model == tell.DEFAULT_EARTH_MODEL
-    assert tell.kepleranalytic().earth_model == tell.DEFAULT_EARTH_MODEL
+    assert tell.ForceEnvironment(None, None).earth_model == tell.DEFAULT_EARTH_MODEL
 
 
 def test_earth_model_is_specified_the_same_way_everywhere():
@@ -217,7 +217,10 @@ def test_earth_model_is_specified_the_same_way_everywhere():
     for spelling in ("wgs84", "WGS84", " Wgs84 "):
         assert tell.ForceEnvironment(earth_model=spelling).earth_model == "wgs84"
         assert tell.setgravity(2, 0, earth_model=spelling).earth_model == "wgs84"
-        assert tell.kepleranalytic(earth_model=spelling).earth_model == "wgs84"
+        assert (
+            tell.ForceEnvironment(None, None, earth_model=spelling).earth_model
+            == "wgs84"
+        )
         np.testing.assert_array_equal(
             tell.geodetic_to_earth_fixed(coordinates, earth_model=spelling),
             tell.geodetic_to_earth_fixed(coordinates, earth_model="wgs84"),

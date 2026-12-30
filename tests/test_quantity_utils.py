@@ -350,6 +350,30 @@ class TestVstack:
         q1 = make_quantity({"x": [1, 2]}, "m")
         q2 = make_quantity({"x": [3, 4], "y": [5, 6]}, "m")
 
+        with pytest.raises(ValueError, match="same field names"):
+            vstack([q1, q2])
+
+    def test_mismatched_field_names_with_the_same_units(self):
+        """Different fields but equal units are caught by Tellurion, not
+        left to fail inside Astropy (#163)."""
+        q1 = make_quantity({"x": 1, "y": 2}, "m")
+        q2 = make_quantity({"x": 3, "z": 4}, "m")
+        with pytest.raises(ValueError, match=r"same field names.*\(x, y\), \(x, z\)"):
+            vstack([q1, q2])
+
+    def test_fields_in_another_order(self):
+        """Fields are matched by name, so their order may differ, even when
+        their units do; the result has the first quantity's order."""
+        q1 = make_quantity({"d": [1.0], "t": [2.0]}, {"d": "km", "t": "s"})
+        q2 = make_quantity({"t": [4.0], "d": [3.0]}, {"t": "s", "d": "km"})
+        result = vstack([q1, q2])
+        assert result.dtype.names == ("d", "t")
+        assert_array_equal(result["d"].to_value(u.km), [1, 3])
+        assert_array_equal(result["t"].to_value(u.s), [2, 4])
+
+    def test_mismatched_unit_for_a_field_in_another_order(self):
+        q1 = make_quantity({"d": [1.0], "t": [2.0]}, {"d": "km", "t": "s"})
+        q2 = make_quantity({"t": [4.0], "d": [3.0]}, {"t": "s", "d": "m"})
         with pytest.raises(ValueError, match="same unit structure"):
             vstack([q1, q2])
 

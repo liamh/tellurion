@@ -6,8 +6,8 @@ Requirements
 
 **Required:**
 
-* Orekit (orekit-jpype)
-* Python 3.10 or later
+* Orekit (orekit-jpype), which runs on Java (see `Java`_)
+* Python 3.11 or later
 * AstroPy 8.0 or later
 * NumPy 1.20 or later
 
@@ -29,6 +29,32 @@ The easiest way to install is using pip:
 
    pip install tellurion
 
+Java
+----
+
+Orekit is written in Java, so Tellurion needs a Java runtime, but you don't
+have to install one: pip installs the ``jdk4py`` package with Tellurion,
+which brings its own (Java 25). Tellurion uses, in order:
+
+1. the Java named by the ``JAVA_HOME`` environment variable;
+2. a Java installed on the system, where JPype finds it;
+3. otherwise ``jdk4py``'s, as on a laptop or a cloud host with no Java.
+
+Java 24 and later print a warning when Orekit starts, beginning "A
+restricted method in java.lang.System has been called". Tellurion starts
+``jdk4py``'s Java with ``--enable-native-access=ALL-UNNAMED``, which
+prevents it. With your own Java 24 or later, start it yourself with that
+option before using Tellurion:
+
+.. not run: starts the JVM with an option, which only the first start can do
+
+.. code-block:: python
+
+    import orekit_jpype
+    orekit_jpype.initVM(vmargs="--enable-native-access=ALL-UNNAMED")
+
+    import tellurion as tell
+
 Installing dependencies manually (optional)
 -------------------------------------------
 
@@ -37,7 +63,7 @@ only needed if you want to install dependencies individually:
 
 .. code-block:: bash
 
-   pip install jdk4py
+   pip install jdk4py # a Java runtime, used when none is installed
    pip install orekit-jpype
    pip install astropy
    pip install funcy
@@ -83,26 +109,61 @@ Some of the data goes stale. The Earth orientation parameters include
 predictions for about a year after the snapshot, and the space weather
 used by the ``'msis'`` and ``'dtm'`` atmosphere models has observed values
 only up to the snapshot. For dates well after a release, or when those
-models matter, use newer data: download it into a directory of your own,
-and point ``TELLURION_OREKIT_DATA`` at it before Tellurion first uses
-Orekit:
+models matter, check the data in use:
+
+.. jupyter-execute::
+
+   import tellurion as tell
+
+   info = tell.orekit_data_info()
+   print(info["source"], info["path"])
+   for name in ("eop", "space_weather", "leap_seconds"):
+       print(name, info[name])
+
+Pass a date such as ``"2028-01-01"`` to check another day. The report
+gives the EOP end, the last *observed* space-weather day (later predictions
+are available), and the last known leap second. The latter is not an
+expiration date: a later date does not mean a leap second is missing.
+Each ``past_end`` compares calendar dates. ``action`` says what to do when
+past the end or when data is missing, and is ``None`` otherwise.
+For space weather and leap seconds, ``past_end`` is normally ``True`` even
+with current data. Check the EOP entry to see whether the data needs updating.
+``snapshot_commit`` identifies the snapshot when one is present.
+
+Past the EOP end, Orekit does not raise an error or hold the last values:
+the tabulated corrections fall to zero, though modeled tidal corrections
+remain when they are enabled. Earth-fixed frames and ground positions can
+therefore be less accurate. For example, in the bundled snapshot at commit
+``fb5f027``, UT1 - UTC is -0.274 s on 2027-12-03. Dropping that correction
+to zero amounts to about 130 m of Earth rotation at the equator
+(``0.274 s × 465 m/s``). Update the data to extend its coverage.
+
+To download current data into Tellurion's cache, run the following with
+network access:
 
 .. not run: downloads the Orekit data, which needs network access
 
 .. code-block:: python
 
-   from pathlib import Path
-   from tellurion.ork.orekit_data import download_orekit_data
+   import tellurion as tell
+   tell.update_orekit_data()
 
-   download_orekit_data(Path.home() / "orekit-data")
-
-.. code-block:: bash
-
-   export TELLURION_OREKIT_DATA=~/orekit-data
+The function prints the ``TELLURION_OREKIT_DATA`` setting to use. Set it
+before starting a new Python session: Orekit loads data once per session,
+and the installed snapshot otherwise takes precedence over the cache. Pass
+an alternate directory as ``path`` to download elsewhere. If the destination
+is already in use by this session, choose another directory rather than
+overwriting it.
 
 The directory can also be a clone of the Orekit data repository, updated
 with ``git pull``. Tellurion checks that it contains Orekit's leap-second
 file and raises an error if it doesn't.
+
+Leap seconds are in the data too. Times cross between Astropy and Orekit as
+UTC, so the two libraries' leap-second tables must agree. When Orekit
+starts, Tellurion compares them and warns if they differ, which can happen
+after a new leap second is announced: Astropy downloads its new table when
+the old one expires, but Orekit has it only in newer Orekit data.
 
 .. _spacetrack-install:
 
@@ -270,7 +331,7 @@ Tellurion — no extra import is needed in your code:
    import tellurion as tell
    from fsc.hdf5_io import save, load
 
-   pvt = tell.pvt(tell.sample_orbit("leo1"))
+   pvt = tell.sample_orbit("leo1").pvt()
    save(pvt, 'orbit.hdf5')
 
    loaded = load('orbit.hdf5')

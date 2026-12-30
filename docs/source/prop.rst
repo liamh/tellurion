@@ -51,6 +51,9 @@ also support mean state output; DSST defaults to mean and the others default
 to osculating. ``mode='direct'`` is the default for an initial state. The
 numerical propagator in direct mode advances between samples without
 generating an interpolating ephemeris; ``result.trajectory`` is ``None``.
+DSST in direct and callback modes integrates once and takes each requested
+time from the integrator's step that contains it, so its cost hardly
+depends on the number of samples.
 The returned samples still consume memory, as do event logs when enabled.
 
 **When to prefer direct mode:** Use it when the requested times are known
@@ -184,6 +187,8 @@ additional times after the run without propagating again; use ephemeris mode
 when reusable trajectory access is needed. A slow callback runs
 synchronously and delays propagation.
 
+.. _prop-one-step-ephemeris:
+
 One-Step Ephemeris Propagation
 ------------------------------
 
@@ -233,6 +238,14 @@ Keplerian, Brouwer-Lyddane and SGP4 ephemerides evaluate the analytical
 model rather than storing numerical interpolation steps. DSST ephemerides
 store integration data. DSST mean output requires a second propagation;
 ephemeris mode retains both physical and mean trajectories.
+
+**Pickling:** an ephemeris-mode result pickles, for example to return it from
+a ``multiprocessing`` worker or to cache it, with its samples, events and
+derivatives. Its trajectory keeps its bounds, but evaluating it needs the
+Orekit propagator, which can't be pickled, so ``at`` on an unpickled
+trajectory raises ``RuntimeError``. To send or cache states at other times,
+call ``at`` first and pickle the :class:`~tellurion.PropagationSample` it
+returns. See :doc:`pickling`.
 
 .. _prop-one-step-derivatives:
 
@@ -389,13 +402,11 @@ and the force environment, or you can name one:
 Each propagator needs a suitable force environment; other combinations
 raise `ValueError`:
 
-* Keplerian uses only Earth's GM, so any Earth environment works,
-  including ``kepleranalytic()``.
+* Keplerian uses only Earth's GM, so any Earth environment works.
 * Brouwer-Lyddane uses the zonal harmonics :math:`J_2` to :math:`J_5`, so
   it needs a gravity field of degree 5 or more, e.g. ``setgravity(5, 0)``.
-* Numerical and DSST need a gravity field from ``setgravity()``;
-  ``kepleranalytic()`` has none. ``setgravity(0, 0)`` gives point-mass
-  gravity.
+* Numerical and DSST need a gravity field from ``setgravity()``.
+  ``setgravity(0, 0)`` gives point-mass gravity.
 
 The initial state can be a :class:`~tellurion.PositionVelocityT` or an
 element set (Keplerian, equinoctial or circular), including circular and
@@ -420,27 +431,30 @@ change the defaults for other runs.
      - Propagators
      - Meaning
    * - ``min_step``
-     - 0.001 s
+     - ``None``: 0.001 s
      - Numerical, DSST
      - Minimum adaptive integration step.
    * - ``max_step``
-     - 1000 s
+     - ``None``: 1000 s numerical, one day DSST
      - Numerical, DSST
      - Maximum adaptive integration step.
    * - ``initial_step``
-     - 60 s
+     - ``None``: 60 s numerical, one hour DSST
      - Numerical, DSST
      - Starting step size; subsequent steps are adapted by the integrator.
+       ``None`` is brought within the minimum and maximum steps if they
+       are set.
    * - ``position_tolerance``
-     - 0.001 m
+     - 1e-6 m (1 µm)
      - Numerical, DSST
      - Position-error scale from which Orekit derives absolute and relative
        integration tolerances for the initial orbit.
    * - ``mean_conversion_tolerance``
-     - ``1e-5``
+     - ``None``
      - Brouwer-Lyddane
      - Dimensionless convergence threshold used in conversion from
-       osculating to Brouwer-Lyddane mean elements.
+       osculating to Brouwer-Lyddane mean elements. ``None`` tries 1e-10,
+       then 1e-5 with a warning if that does not converge.
    * - ``mean_conversion_max_iterations``
      - 500
      - Brouwer-Lyddane
@@ -453,8 +467,16 @@ change the defaults for other runs.
 
 The four integration controls must be finite, positive scalar Astropy
 quantities with time or length units as appropriate, and
-``min_step <= initial_step <= max_step``. The conversion tolerance must be
-a finite positive number, the iteration limit a positive integer, and the
+``min_step <= initial_step <= max_step``; the step controls may also be
+``None``, for the propagator's default. DSST integrates slowly varying mean
+elements, so it takes longer steps by default: over 30 days with an 8 × 8
+field, one-day steps ran two to three times faster than 1000 s steps and
+changed positions by under 0.1 mm. With drag, DSST's results after a year
+differed by 0.1 to 2 km between the step limits and tolerances tried, with
+no setting settling towards the others; that is small next to the
+uncertainty of the atmosphere's density, and one-day steps took half the
+time. The conversion tolerance must be
+``None`` or a finite positive number, the iteration limit a positive integer, and the
 damping ``None`` or a number in (0, 1].
 Quantities are stored in seconds or meters. Options are immutable; create a
 new object to change them.
@@ -478,18 +500,18 @@ compatible units are accepted:
         min_step=0.01*u.s,
         max_step=300*u.s,
         initial_step=30*u.s,
-        position_tolerance=1*u.mm,
+        position_tolerance=0.1*u.um,
     )
 
     # Mean-conversion options, for Brouwer-Lyddane
     conversion = tell.IntegratorOptions(
-        mean_conversion_tolerance=1e-6,
+        mean_conversion_tolerance=1e-12,
         mean_conversion_max_iterations=200,
     )
 
     # Derive a variant by copying an existing object
     import dataclasses
-    looser = dataclasses.replace(tight, position_tolerance=1*u.cm)
+    looser = dataclasses.replace(tight, position_tolerance=1*u.mm)
 
     print(tight.max_step)   # stored in seconds
 
@@ -527,6 +549,15 @@ Start with the defaults and vary one control at a time:
   work harder; a larger one may be faster but less precise. Orekit derives
   tolerances for the state components from this scale and the initial orbit.
   These are local error estimates, not a guarantee of final position error.
+  For numerical propagation with an 8 × 8 field over 30 days, compared with
+  a tolerance of 1 nm, the default of 1 µm left 5 cm in low Earth orbit,
+  0.2 m for a geostationary transfer orbit, and 1.5 m for an elliptical
+  orbit of 160 km by 20,250 km; 1 mm, the default before 0.2.3, left about
+  13 times as much for each factor of ten, 110 m to 1.7 km, in 60 to 80%
+  of the run time. With drag, results stop converging at a few millimeters
+  to centimeters, however tight the tolerance. DSST barely responds to the
+  tolerance with the default steps, whose 1000 s cap limits it instead
+  (`#119 <https://github.com/liamh/tellurion/issues/119>`_).
 * **Maximum step:** Reduce it if a convergence comparison suggests that
   limiting step size matters for the trajectory or quantities of interest.
   A smaller cap generally costs more time and, for stored numerical/DSST
@@ -558,7 +589,7 @@ that conversion for output states. Both use the following controls:
 .. jupyter-execute::
 
     options = tell.IntegratorOptions(
-        mean_conversion_tolerance=1e-6,
+        mean_conversion_tolerance=1e-12,
         mean_conversion_max_iterations=500,
     )
     result = tell.propagate(initstate, [6, 12]*u.hour,
@@ -585,10 +616,17 @@ elements are model-specific.
 
 To see how closely a conversion converged, propagate to the initial epoch
 and compare with the initial state; a fully converged mean orbit reproduces
-it. In tests on low Earth orbits, the default tolerance of 1e-5 left
-position differences of 15 to 50 m (up to 100 m with damping 0.25), 1e-8
-a few centimeters, and 1e-10 under a millimeter, with no noticeable change
-in run time:
+it. Across 282 orbits, from low Earth orbit to geostationary, with
+eccentricities 0 to 0.6 and inclinations 0.5° to 120°, a tolerance of 1e-10
+left a median 0.5 mm (8.7 mm at most), 1e-12 a few micrometers, and 1e-5 a
+median 36 m (637 m at most), with no noticeable change in run time.
+
+So by default Tellurion converts at 1e-10. About 3% of those orbits,
+mostly near-circular and near-equatorial, converge only at the looser
+1e-5, which stops the iteration before it starts to cycle; for them it
+falls back to 1e-5 and warns, giving how far the result is from the
+initial state (22 to 378 m in the scan). A tolerance you set is used alone,
+without the fallback. To check a conversion:
 
 .. jupyter-execute::
 
@@ -610,6 +648,11 @@ part of each correction, ``mean_conversion_damping``, often converges, to a
 mean orbit that reproduces the osculating one. By default Tellurion tries
 the undamped conversion and then damping 0.5. If neither converges, it
 raises `ValueError`.
+
+Many of these failures come from the Orekit bug described under
+`Brouwer-Lyddane (zonal perturbations)`_: according to its report, one of
+the wrong coefficients makes the iteration fail for near-circular inclined
+orbits, and with it corrected such orbits converge.
 
 If the conversion fails, try in this order:
 
@@ -828,9 +871,24 @@ Analytic propagator with mean element theory accounting for second through
 fifth-order zonal harmonics (:math:`J_2` through :math:`J_5`). Specifically designed to handle circular
 and equatorial orbits.
 
+.. warning::
+
+   Orekit's Brouwer-Lyddane, from 12.2 through at least 13.1.10, has five
+   wrong coefficients in its short-period corrections
+   (`Orekit issue 2043 <https://gitlab.orekit.org/orekit/orekit/-/issues/2043>`_,
+   not yet fixed). Its osculating states are therefore kilometers from
+   numerical propagation within an orbit: with the same J2-J6 field, 15 to
+   29 km in low Earth orbit, where Orekit's Eckstein-Hechler theory is within
+   100 m; 9 km for a GNSS orbit and 3 km for a geostationary one over a day,
+   with J2 only. The same error makes the osculating-to-mean conversion fail
+   for some near-circular orbits. Until Orekit is fixed, use numerical or
+   DSST propagation where kilometers matter
+   (`#109 <https://github.com/liamh/tellurion/issues/109>`_).
+
 **When to use:**
 
-* Medium-accuracy propagation needed
+* Rough propagation with zonal effects, until the Orekit bug in the warning
+  above is fixed
 * Perturbation effects important (:math:`J_2` precession of the node, etc.)
 * Circular or equatorial orbits (key advantage over Keplerian)
 
@@ -863,8 +921,8 @@ The examples for circular and equatorial orbits use two of the
 
 .. jupyter-execute::
 
-    leo_pvt = tell.pvt(tell.sample_orbit("leo1"))  # circular, 350 km
-    geo_pvt = tell.pvt(tell.sample_orbit("geo1"))  # geostationary
+    leo_pvt = tell.sample_orbit("leo1").pvt()  # circular, 350 km
+    geo_pvt = tell.sample_orbit("geo1").pvt()  # geostationary
 
 **Handling Circular Orbits:**
 
@@ -900,10 +958,32 @@ model.
 
 **When to use:**
 
-* Long-duration propagation (days to weeks)
-* Full gravity model needed (not just :math:`J_2`--:math:`J_5`)
-* Mean elements wanted over a long arc
+* Mean elements wanted over a long arc, with a full gravity model (not
+  just :math:`J_2`--:math:`J_5`)
+* Long arcs at medium and high altitudes, such as navigation and
+  geostationary orbits
 * All orbit types including circular and equatorial
+
+Tellurion adds Orekit's second-order :math:`J_2^2` secular terms (the Zeis
+model) to DSST's zonal terms. Without them, ``leo2``'s orbit plane drifted
+14 km from numerical propagation's in 30 days.
+
+In low Earth orbit, DSST's osculating states still drift along-track from
+numerical propagation's: after 30 days with an 8 × 8 field, by 57 km for
+``leo2``, and after a year by 690 km. DSST derives its mean elements from
+the initial osculating state through its short-period model, and an error
+of a meter in the mean semimajor axis gives 140 m of drift a day in low
+orbit (`#253 <https://github.com/liamh/tellurion/issues/253>`__). For
+``gps1`` they agree within 0.4 km after a year. See `Run Time`_ for how long
+each takes.
+
+With drag in low orbit, the decay rates also differ, and after a year the two
+are on opposite sides of the orbit
+(`#256 <https://github.com/liamh/tellurion/issues/256>`__). The likely cause
+is in Orekit's short-period terms for drag
+(`Orekit issue 2058 <https://gitlab.orekit.org/orekit/orekit/-/issues/2058>`_,
+`Orekit issue 2059 <https://gitlab.orekit.org/orekit/orekit/-/issues/2059>`_),
+so use numerical propagation when drag matters.
 
 **Characteristics:**
 
@@ -1005,8 +1085,7 @@ Force Environments
 
 ``forceenv`` describes Earth gravity, spacecraft mass and optional drag;
 it does not configure integration controls, events or output frames.
-:func:`tellurion.setgravity`, :func:`tellurion.kepleranalytic` and
-:func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
+:func:`tellurion.setgravity` and :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
 objects. A configuration can also be constructed directly:
 
 .. jupyter-execute::
@@ -1042,8 +1121,8 @@ For barycentric point-mass propagation, the default ``central_body`` does not
 select an attraction center; the listed bodies determine the forces.
 
 The default environment and automatic propagator selection are unchanged.
-``kepleranalytic()`` has no configured gravity field and selects the analytic
-two-body path; the default environment corresponds to ``setgravity(0, 0)``.
+The default environment corresponds to ``setgravity(0, 0)``. For analytic
+two-body motion, give ``propagator="keplerian"``.
 For multibody propagation, configure ``point_mass_bodies`` instead; see
 :ref:`multibody`.
 
@@ -1077,8 +1156,8 @@ raises ``ValueError``.
 
 The name is given in two places:
 
-* **The force environment**, ``ForceEnvironment(earth_model=...)``, or
-  ``setgravity(..., earth_model=...)`` and ``kepleranalytic(earth_model=...)``.
+* **The force environment**, ``ForceEnvironment(earth_model=...)`` or
+  ``setgravity(..., earth_model=...)``.
   Everything computed with that ``forceenv`` uses it: the ``altitude``,
   ``eclipse`` and ``visibility`` events, the placement of a
   :class:`~tellurion.Station` given in LLA, including the geoid used for an
@@ -1202,22 +1281,63 @@ Quick reference for choosing a propagator:
      - Any
 
    * - Brouwer-Lyddane
-     - ★★★☆☆
+     - ★★☆☆☆ (Orekit bug, see above)
      - J2-J5 only
-     - Medium accuracy, mean elements
+     - Mean elements, rough zonal effects
      - Days
 
    * - DSST
-     - ★★★★☆
+     - ★★★★☆ medium and high orbits; ★★☆☆☆ LEO (`#253 <https://github.com/liamh/tellurion/issues/253>`__)
      - Full (20x20+)
-     - Long-term, full gravity
-     - Weeks-months
+     - Mean elements; long arcs at medium and high altitudes
+     - Any
 
    * - Numerical
      - ★★★★★
      - Full (20x20+)
      - High accuracy, drag
-     - Hours-days
+     - Any
+
+Run Time
+--------
+
+How long DSST and numerical propagation take, with the same force model
+and default settings, 121 requested times, and the default altitude limit.
+Each time is from a single run, single-threaded, so expect variations of
+about 20%:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Orbit, force model, arc
+     - DSST, mean
+     - DSST, osculating
+     - Numerical
+   * - ``leo2``, 8 × 8, 30 days
+     - 1.1 s
+     - 2.1 s
+     - 2.0 s
+   * - ``leo2``, 8 × 0 with drag, 30 days
+     - 8.1 s
+     - 4.7 s
+     - 3.4 s
+   * - ``leo2``, 8 × 8, 365 days
+     - 7.9 s
+     - 6.3 s
+     - 15.8 s
+   * - ``leo2``, 8 × 8 with drag, 365 days
+     - 102 s
+     - 85 s
+     - 49 s
+   * - ``gps1``, 8 × 8, 365 days
+     - 4.0 s
+     - 3.3 s
+     - 2.6 s
+
+DSST is faster only over long arcs in low orbit without drag, where
+numerical propagation takes many steps per day. Drag makes DSST slower,
+since it averages the drag force by numerical quadrature over each orbit,
+and at high altitudes numerical propagation's steps are already long.
 
 Input Coordinate Systems
 ========================
@@ -1290,8 +1410,13 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility and every 60 s for eclipse and altitude. A state that lasts less
-than that, such as a visibility pass of a few seconds, can be missed.
+visibility and every 60 s for eclipse. A state that lasts less than that,
+such as a visibility pass of a few seconds, can be missed. The altitude
+limit is checked every 60 s while the osculating perigee is within 100 km
+of the limit, or the orbit is open, and otherwise about once an orbit: the
+altitude cannot reach the limit until the perigee does. Each check is cheap
+for most propagators, but DSST computes its short-period terms for every
+one, so checking every minute made up 90 to 95% of a 30-day DSST run.
 
 Eclipse Detection
 -----------------
@@ -1374,7 +1499,10 @@ see :ref:`ground-stations` for how to define them:
     from astropy.coordinates import EarthLocation
 
     stations = [
-        tell.Station(EarthLocation.of_site("McDonald Observatory"), "McDonald"),
+        tell.Station(
+            EarthLocation.from_geodetic(-104.0217*u.deg, 30.6717*u.deg, 2075*u.m),
+            "McDonald",
+        ),
         tell.Station(tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m),
                      "Kickapoo", minimum_elevation=30*u.deg),
     ]
@@ -1753,7 +1881,7 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity:
          "inc": 28.5*u.deg, "argper": 0*u.deg,
          "raan": 0*u.deg, "ma": 0*u.deg},
         t0)
-    init = tell.pvt(kep)
+    init = kep.pvt()
     init.frame = eci                      # tag the initial state
 
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
@@ -1875,13 +2003,13 @@ Converting between frames
 -------------------------
 
 Any supported state can be moved between Earth-centered and barycentric frames
-with :func:`tellurion.transform_pvt` (including the origin's velocity):
+with :meth:`~tellurion.PositionBase.transform_to` (including the origin's velocity):
 
 .. jupyter-execute::
 
     bary = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
-    earth_view = tell.transform_pvt(cruise, tell.FrameDescriptor("Earth", "EME2000"))
-    back = tell.transform_pvt(earth_view, bary)
+    earth_view = cruise.transform_to(tell.FrameDescriptor("Earth", "EME2000"))
+    back = earth_view.transform_to(bary)
 
 .. _prop-horizons-oem:
 
@@ -1905,7 +2033,7 @@ transforms it to barycentric ICRF, including the Earth's position and velocity:
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
     mine = tell.propagate(init, np.linspace(1*u.hour, 3*u.day, 72),
                           forceenv=env, output="pvt").pvt()
-    mine = tell.transform_pvt(mine, tell.FrameDescriptor("Earth", "GCRF"))
+    mine = mine.transform_to(tell.FrameDescriptor("Earth", "GCRF"))
 
 Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of
 unmodeled forces (thrust, solar radiation pressure, Earth's non-spherical

@@ -2,8 +2,8 @@
 
 import html
 import json
-import os
 import pathlib
+import sys
 import warnings
 
 import anywidget
@@ -13,6 +13,7 @@ import traitlets
 from astropy.time import Time
 
 import tellurion as tell
+from tellurion.core import _credentials
 from tellurion.core.geog import Station
 
 from .czml import Packets, _is_source, _slug, czml, czml_document
@@ -51,9 +52,10 @@ class CesiumViewer(anywidget.AnyWidget):
     imagery : {"offline", "osm", "ion"}, default "offline"
         The globe's imagery: Natural Earth II, shipped with CesiumJS, which
         needs no tile server; OpenStreetMap; or Cesium ion's world imagery,
-        which needs ``ion_token`` or the ``CESIUM_ION_TOKEN`` environment
-        variable. The token is sent to the browser but isn't saved with the
-        notebook.
+        which needs a token: ``ion_token``, or one set with
+        `~tellurion.set_credentials` or the ``CESIUM_ION_TOKEN`` environment
+        variable, or asked for in an interactive session. The token is sent
+        to the browser but isn't saved with the notebook.
     height : int, default 500
         The height in pixels.
     camera : {"inertial", "fixed"}, default "inertial"
@@ -124,6 +126,13 @@ class CesiumViewer(anywidget.AnyWidget):
     view = traitlets.Dict().tag(sync=True)
     speed = traitlets.Float(None, allow_none=True).tag(sync=True)
     playing = traitlets.Bool(False).tag(sync=True)
+    # In Colab, CesiumJS's own workers draw no globe, even where a test
+    # worker runs, so the browser runs them in frames of the page instead
+    _colab = traitlets.Bool().tag(sync=True)
+
+    @traitlets.default("_colab")
+    def _in_colab(self):
+        return "google.colab" in sys.modules
 
     def __init__(
         self,
@@ -143,12 +152,7 @@ class CesiumViewer(anywidget.AnyWidget):
             )
         token = None
         if imagery == "ion":
-            token = ion_token or os.environ.get("CESIUM_ION_TOKEN")
-            if not token:
-                raise ValueError(
-                    'imagery="ion" needs ion_token= or the CESIUM_ION_TOKEN '
-                    "environment variable"
-                )
+            token = _credentials.lookup("cesium_ion", token=ion_token)["token"]
         self._ion_token = token
         self._title = title
         self._items = []

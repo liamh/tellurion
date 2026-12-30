@@ -88,10 +88,18 @@ def resolve_orekit_frame(descriptor):
       realizations such as ``ITRF2014`` or ``ITRF-93``, as used in OEM
       files;
     * barycentric ICRF, Sun- and Moon-centered ICRF-aligned axes, Orekit's
-      lunar equator/node frame, and its Moon body-oriented frame.
+      lunar equator/node frame, and its Moon body-oriented frame;
+    * a station's topocentric frame, from `Station.frame
+      <tellurion.Station.frame>` or `Station.frame_on
+      <tellurion.Station.frame_on>`: Orekit's ``TopocentricFrame``, with
+      east, north and zenith axes, on the descriptor's Earth model.
     """
     if not isinstance(descriptor, FrameDescriptor):
         raise TypeError("descriptor must be a FrameDescriptor")
+    if descriptor.kind is FrameKind.TOPOCENTRIC:
+        from tellurion.ork.geog import _topoframe_on  # noqa: PLC0415 - imports this
+
+        return _topoframe_on(descriptor.station, descriptor.earth_model)
 
     origin = _key(descriptor.origin)
     axes = _key(descriptor.axes)
@@ -214,9 +222,18 @@ def transform_state(state, target_frame):
         raise ValueError("state must have an epoch")
     if not isinstance(target_frame, FrameDescriptor):
         raise TypeError("target_frame must be a FrameDescriptor")
+    return _transform_between(
+        state,
+        resolve_orekit_frame(state.frame),
+        resolve_orekit_frame(target_frame),
+        target_frame,
+    )
 
-    source = resolve_orekit_frame(state.frame)
-    target = resolve_orekit_frame(target_frame)
+
+def _transform_between(state, source, target, target_frame):
+    """Transform a state or series from the Orekit frame ``source`` to
+    ``target``, tagging the result with the descriptor ``target_frame``.
+    """
 
     def transform_one(state):
         date = convert._abstime_to_okad(state.time)

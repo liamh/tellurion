@@ -1,13 +1,15 @@
 import datetime
-import getpass
+import hashlib
 import importlib
 import sys
+import warnings
 
 import astropy.units as u
 import numpy as np
 from astropy.time import Time
 
 import tellurion.astro.time as atime
+from tellurion.core import _credentials
 
 # Example with Sentinel 3A
 # isssent = tell.spacetrack_latest([25544, 41335])
@@ -18,7 +20,7 @@ import tellurion.astro.time as atime
 # sent_badpvt = tell.kepler(sentst.els, sentst.time).pvt() # This no longer works
 # A better choice would be to use Orekit to propagate/convert;
 # sentpvt = tell.propagate(sentst, 0*u.s, output='pvt').final_state
-# tell.magdiff(sentpvt.cartesian, sent_badpvt.cartesian)
+# np.linalg.norm(sentpvt.position_vector - sent_badpvt.position_vector, axis=-1)
 
 
 def _spacetrack(module="spacetrack"):
@@ -223,7 +225,7 @@ def spacetrack_query(class_="gp", stclient=None, recent=30, **predicates):
     if stclient is None:
         stclient = get_stclient()
     if class_ == "gp" and recent is not None and "epoch" not in predicates:
-        cutoff = datetime.datetime.now(datetime.timezone.utc).replace(
+        cutoff = datetime.datetime.now(datetime.UTC).replace(
             tzinfo=None
         ) - datetime.timedelta(days=recent)
         predicates["epoch"] = op.greater_than(cutoff)
@@ -300,33 +302,37 @@ def spacetrack_history(satnums, start, end, stclient=None, in_orbit=False):
     )
 
 
-_prompted_client = None
+# One client per account, so users of one process never share a login (#79)
+_clients = {}
 
 
 def get_stclient():
     """The `space-track.org` client used when none is passed.
 
-    This is ``stclient`` from the interactive session (the ``__main__``
-    module) if you have defined one. To avoid entering credentials every
-    session, define it in your Python startup file::
+    Its username and password come from a `~tellurion.credentials` context,
+    `~tellurion.set_credentials`, the ``SPACETRACK_IDENTITY`` and
+    ``SPACETRACK_PASSWORD`` environment variables, or a prompt in an
+    interactive session, in that order; otherwise
+    `~tellurion.CredentialsError` is raised. One client is kept per account.
 
-         import spacetrack
-
-         stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
-
-    Otherwise you are prompted for a username and password once; that
-    client is kept by Tellurion for the rest of the session, without
-    changing the ``__main__`` namespace.
+    An ``stclient`` defined in the ``__main__`` module, such as in a Python
+    startup file, is still used, but is deprecated: use the environment
+    variables or `~tellurion.set_credentials` instead.
     """
-    global _prompted_client
     stclient = getattr(sys.modules.get("__main__"), "stclient", None)
     if stclient:
-        return stclient
-    if _prompted_client is None:
-        st_identity = input("Enter space-track.org username/email: ")
-        st_password = getpass.getpass("Enter space-track.org password: ")
-        _prompted_client = _spacetrack().SpaceTrackClient(
-            identity=st_identity, password=st_password
+        warnings.warn(
+            "an stclient defined in __main__ is deprecated: set "
+            "SPACETRACK_IDENTITY and SPACETRACK_PASSWORD, or call "
+            'tell.set_credentials("spacetrack", identity=..., password=...)',
+            DeprecationWarning,
+            stacklevel=3,
         )
-        del st_password
-    return _prompted_client
+        return stclient
+    found = _credentials.lookup("spacetrack")
+    key = (found["identity"], hashlib.sha256(found["password"].encode()).hexdigest())
+    if key not in _clients:
+        _clients[key] = _spacetrack().SpaceTrackClient(
+            identity=found["identity"], password=found["password"]
+        )
+    return _clients[key]

@@ -126,7 +126,7 @@ umbra, penumbra
 # direction:
 
 # %%
-initial = tell.pvt(leo)
+initial = leo.pvt()
 sun = get_body("sun", initial.time).transform_to(GCRS(obstime=initial.time))
 sun_direction = sun.cartesian.xyz / np.linalg.norm(sun.cartesian.xyz)
 normal = np.cross(initial.position_vector, initial.velocity_vector)

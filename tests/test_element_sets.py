@@ -177,7 +177,7 @@ def test_elements_from_states_are_in_0_to_360(convert, names):
 
 def test_tselements_angles_are_in_0_to_360():
     state = tell.kepler(KEPLER | {"ma": [350, 10] * u.deg}, T2).pvt()
-    table = tell.tselements(state.ephemeris(), ["raan", "ma", "inc"])
+    table = tell.elementval(state.ephemeris(), ["raan", "ma", "inc"])
     raan = table["raan"].to_value(u.deg)
     assert np.all((raan >= 0) & (raan < 360))
     np.testing.assert_allclose(table["ma"].to_value(u.deg), [350, 10], atol=1e-9)
@@ -211,7 +211,7 @@ def test_elementval_chooses_the_element_type_for_a_state(convert, names):
 )
 def test_tselements_gives_equinoctial_and_circular_elements(convert, names):
     state = tell.kepler(KEPLER | {"ma": [350, 10] * u.deg}, T2).pvt()
-    table = tell.tselements(state.ephemeris(), names)
+    table = tell.elementval(state.ephemeris(), names)
     for row, one in zip(table, state, strict=True):
         expected = tell.elementval(getattr(one, convert)(), names)
         _assert_quantities_close([row[name] for name in names], expected)
@@ -273,7 +273,7 @@ def test_series_convert_both_ways(build, elements):
 def test_element_set_pvt_is_tagged_and_takes_forceenv():
     elset = tell.kepler(KEPLER, T0)
     assert elset.pvt().frame == EME2000
-    assert tell.pvt(elset, tell.ForceEnvironment()).frame == EME2000
+    assert elset.pvt(tell.ForceEnvironment()).frame == EME2000
     assert elset.pvt(forceenv=tell.ForceEnvironment()) == elset.pvt()
 
 
@@ -282,7 +282,7 @@ def test_element_set_pvt_is_tagged_and_takes_forceenv():
 )
 def test_states_in_other_frames_are_transformed_first(frame):
     state = tell.kepler(KEPLER, T0).pvt()
-    other = tell.transform_state(state, frame)
+    other = state.transform_to(frame)
     elements = other.kepler().elements
     expected = state.kepler().elements
     for name in ("sma", "ecc", "inc", "raan", "argper", "ma"):
@@ -299,7 +299,7 @@ def test_states_in_other_frames_are_transformed_first(frame):
     ],
 )
 def test_states_not_centered_on_the_earth_are_rejected(frame):
-    state = tell.transform_state(tell.kepler(KEPLER, T0).pvt(), frame)
+    state = tell.kepler(KEPLER, T0).pvt().transform_to(frame)
     with pytest.raises(ValueError, match="not centered on the Earth"):
         state.kepler()
 
@@ -369,3 +369,52 @@ def test_mean_element_set_is_equal_after_reload():
             path = os.path.join(directory, "mean.h5")
             save(elset, path)
             assert load(path) == elset
+
+
+# The same orbit as a state and as elements, in the standard order (#97)
+_STATE = tell.sample_orbit("leo2").pvt()
+
+
+def _shuffled(values, seed):
+    """Elements, a dict or a structured Quantity, as a dict in a shuffled
+    order."""
+    names = list(values) if isinstance(values, dict) else list(values.dtype.names)
+    np.random.default_rng(seed).shuffle(names)
+    return {name: values[name] for name in names}
+
+
+@pytest.mark.parametrize(
+    ("build", "convert", "given"),
+    [
+        (tell.kepler, "kepler", ["sma", "ecc", "inc", "argper", "raan", "ma"]),
+        (tell.kepler, "kepler", ["ma", "raan", "argper", "inc", "ecc", "sma"]),
+        (tell.kepler, "kepler", ["period", "altper", "raan", "ma", "inc", "argper"]),
+        (tell.equinoctial, "equinoctial", None),
+        (tell.circular, "circular", None),
+    ],
+)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_fields_are_in_the_standard_order(build, convert, given, seed):
+    """Whatever order the elements are given in, the fields are in the order
+    the conversion from a state gives, so the same orbit compares equal."""
+    standard = getattr(_STATE, convert)().elements
+    values = {name: standard[name] for name in given} if given else standard
+    built = build(_shuffled(values, seed))
+    assert built.dtype.names == standard.dtype.names
+    again = build(_shuffled(values, seed + 10))
+    assert built == again
+    assert np.array_equal(built.to_array(), again.to_array())
+    assert np.allclose(built.to_array(), standard.to_array(), rtol=1e-9)
+
+
+def test_series_fields_are_in_the_standard_order():
+    times = _STATE.time + np.arange(3) * u.min
+    standard = _STATE.kepler().elements
+    values = {
+        name: np.repeat(standard[name].value, 3) * standard[name].unit
+        for name in ["ma", "raan", "argper", "inc", "ecc", "sma"]
+    }
+    built = tell.kepler(values, times)
+    assert built.elements.dtype.names == standard.dtype.names
+    stacked = np.concatenate([built.elements, built.elements])
+    assert stacked.dtype.names == standard.dtype.names

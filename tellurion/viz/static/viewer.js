@@ -8,6 +8,12 @@
 
 // Report the clock's time to Python at most this often while it runs
 const TIME_REPORT_MS = 250;
+// With CesiumJS's workers in frames, a gap this long between frames is the
+// page stalled by their work; the clock then advances by one frame
+const STALL_MS = 250;
+const FRAME_MS = 1000 / 60;
+// How long after CZML reloads a pause that nobody asked for is undone
+const KEEP_PLAYING_MS = 2000;
 
 const loading = {};
 
@@ -136,7 +142,7 @@ function useFrameWorkers(base) {
   };
 }
 
-function loadCesium(version) {
+function loadCesium(version, colab = false) {
   if (window.Cesium) return Promise.resolve(window.Cesium);
   if (loading[version]) return loading[version];
   const base = `https://cdn.jsdelivr.net/npm/cesium@${version}/Build/Cesium/`;
@@ -188,8 +194,14 @@ function loadCesium(version) {
     document.head.appendChild(script);
   });
   // Tested while CesiumJS loads, and settled before it starts a worker; other
-  // pages, VS Code's and saved ones, have their workers fixed above
-  const tested = /^https?:$/.test(location.protocol) ? workersStart(base) : true;
+  // pages, VS Code's and saved ones, have their workers fixed above. In
+  // Colab, which Python reports, CesiumJS's workers draw no globe even where
+  // a test worker runs, so there they always run in frames.
+  const tested = colab
+    ? false
+    : /^https?:$/.test(location.protocol)
+      ? workersStart(base)
+      : true;
   loading[version] = Promise.all([cesium, tested]).then(([Cesium, start]) => {
     if (!start) useFrameWorkers(base);
     return Cesium;
@@ -337,7 +349,8 @@ async function render({ model, el }) {
 
   let Cesium;
   try {
-    Cesium = await loadCesium(model.get("cesium_version"));
+    const colab = Boolean(model.get("_colab"));
+    Cesium = await loadCesium(model.get("cesium_version"), colab);
   } catch (error) {
     container.textContent = String(error);
     status("error", String(error));
@@ -360,6 +373,20 @@ async function render({ model, el }) {
   ownDialGradients(viewer, container);
   // For debugging in the browser's console, and for tests
   container.cesiumViewer = viewer;
+  // CesiumJS's clock advances by the time since its last tick, times its
+  // speed. Where its workers run in frames, as in Colab, the page stalls
+  // while they redraw shapes, and the clock would then jump: when playing
+  // backward, to the start, where CesiumJS stops it. A stall advances it by
+  // one frame instead, as if the work had run beside the page.
+  if (window.__tellurionFrameWorkers) {
+    const clock = viewer.clock;
+    const tick = clock.tick.bind(clock);
+    clock.tick = () => {
+      const now = Cesium.getTimestamp();
+      if (now - clock._lastSystemTime > STALL_MS) clock._lastSystemTime = now - FRAME_MS;
+      return tick();
+    };
+  }
   viewer.scene.globe.tileLoadProgressEvent.addEventListener((queued) => {
     if (queued === 0) status("globe", "loaded");
   });
@@ -552,6 +579,7 @@ async function render({ model, el }) {
   function setPlaying() {
     const playing = Boolean(model.get("playing"));
     if (playing === reportedPlaying) return;
+    asked = Date.now();
     reportedPlaying = playing;
     viewer.clock.shouldAnimate = playing;
     status("playing", playing);
@@ -561,12 +589,48 @@ async function render({ model, el }) {
   // Whether the view has been framed on what's shown: once, on the first
   // CZML, whether given at the start or added later
   let framed = false;
+  // Whether the clock played when reloads began, and until when a pause
+  // nobody asked for is undone; the dial, or Python, still pauses it at any
+  // time. In Colab, toggling the station geometry tutorial's tickboxes
+  // during a pass sometimes paused a clock playing backward, at the time of
+  // the click. The cause wasn't found: it couldn't be reproduced outside
+  // Colab, so this undoes the effect. NOT COMPLETELY SOLVED: checked in
+  // Colab (2026-12-28), the clock still paused in about 1 toggle in 5 when
+  // playing backward, presumably where the pause comes after this window
+  // or in a way this doesn't catch. Playing forward is unaffected.
+  let playedBefore = false;
+  let keepPlayingUntil = 0;
+  let reloadsBegan = 0;
+  // When the dial, or Python, last set whether the clock plays
+  let asked = 0;
+  if (viewer.animation) {
+    viewer.animation.container.addEventListener("pointerdown", () => {
+      asked = Date.now();
+    });
+  }
+  viewer.clock.onTick.addEventListener((clock) => {
+    if (clock.shouldAnimate || !playedBefore) return;
+    const now = Date.now();
+    if (!loads && now > keepPlayingUntil) return;
+    if (asked > reloadsBegan) return;
+    const inside =
+      Cesium.JulianDate.lessThan(clock.startTime, clock.currentTime) &&
+      Cesium.JulianDate.lessThan(clock.currentTime, clock.stopTime);
+    if (!inside) return;
+    clock.shouldAnimate = true;
+    viewer.clockViewModel.shouldAnimate = true;
+  });
   async function load(keepView) {
+    if (!loads) {
+      playedBefore = keepView && viewer.clock.shouldAnimate;
+      reloadsBegan = Date.now();
+    }
     loads++;
     try {
       await loadCzml(keepView);
     } finally {
       loads--;
+      if (!loads) keepPlayingUntil = Date.now() + KEEP_PLAYING_MS;
     }
   }
   async function loadCzml(keepView) {

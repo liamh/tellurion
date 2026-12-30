@@ -3,6 +3,7 @@
 import ast
 import inspect
 import sys
+import warnings
 from functools import wraps
 from importlib import import_module as _import_module, util as _importlib_util
 from importlib.metadata import PackageNotFoundError, version as _version
@@ -43,6 +44,7 @@ from tellurion.core import (
     DEFAULT_EARTH_MODEL,
     DEFAULT_EARTH_MU,
     PVT,
+    CredentialsError,
     DragOptions,
     EarthObservationT,
     ElementSetT,
@@ -61,42 +63,23 @@ from tellurion.core import (
     PropagationSample,
     Station,
     azelrange,
-    circeltma_names,
-    circeltta_names,
-    circtimeelements,
     circular,
+    credentials,
     earth_fixed_to_geodetic,
-    elev,
-    equeltma_names,
-    equeltta_names,
+    element_type,
     equinoctial,
-    equtimeelements,
     geodetic_to_earth_fixed,
-    gnuserid,
     horizons,
-    iscircels,
-    isequels,
-    iskepels,
-    kepeltma_names,
-    kepeltta_names,
     kepler,
     lla,
-    location,
-    magdiff,
-    obsdict1,
     oempvt,
     plane_names,
     pvtcart,
-    satdata,
-    sfdict,
+    set_credentials,
     spacetrack_history,
     spacetrack_latest,
     spacetrack_query,
     spherical_angle_names,
-    statefnval,
-    stscdata,
-    timeelements,
-    userid,
 )
 from tellurion.samples import SAMPLE_ORBITS, sample_orbit
 
@@ -203,6 +186,14 @@ def orekit_available():
         return bool(_importlib_util.find_spec("orekit_jpype") is not None)
 
 
+def orekit_data_info(date=None):
+    return _ork_attr("orekit_data_info")(date)
+
+
+def update_orekit_data(path=None):
+    return _ork_attr("update_orekit_data")(path)
+
+
 def prepare(*args, **kwargs):
     """Prepare an Orekit-backed propagation."""
     return _ork_attr("prepare")(*args, **kwargs)
@@ -228,19 +219,19 @@ def siderealtime(*args, **kwargs):
     return _ork_attr("siderealtime")(*args, **kwargs)
 
 
+def ut1_utc(*args, **kwargs):
+    """UT1 - UTC from the Earth orientation data Tellurion uses."""
+    return _ork_attr("ut1_utc")(*args, **kwargs)
+
+
+def with_ut1(*args, **kwargs):
+    """A copy of ``time`` whose UT1 agrees with Tellurion's."""
+    return _ork_attr("with_ut1")(*args, **kwargs)
+
+
 def resolve_orekit_frame(*args, **kwargs):
     """Resolve a supported frame descriptor to an Orekit Frame."""
     return _ork_attr("resolve_orekit_frame")(*args, **kwargs)
-
-
-def transform_pvt(*args, **kwargs):
-    """Transform a PVT state or series to a supported frame."""
-    return _ork_attr("transform_pvt")(*args, **kwargs)
-
-
-def transform_state(*args, **kwargs):
-    """Transform a position or position-velocity state to a supported frame."""
-    return _ork_attr("transform_state")(*args, **kwargs)
 
 
 def state_to_observation(*args, **kwargs):
@@ -264,41 +255,13 @@ def observation_to_position(*args, **kwargs):
 
 
 def elementval(*args, **kwargs):
-    """Compute orbital element values from a state representation.
-
-    ``elementval(orbstate, elt, earthrad=None, forceenv=...)``. ``elt`` is a
-    name or a list of names. An element set gives elements of its own type. A
-    Cartesian state gives Keplerian elements, or equinoctial or circular ones
-    when the names need them, such as ``"ex"`` or ``"cex"``. Names from more
-    than one of those types in one request raise `ValueError`, except names
-    the types share (``sma``, ``inc``, ``raan``).
-    """
+    """Compute orbital element values from a state or a series of states."""
     return _ork_attr("elementval")(*args, **kwargs)
-
-
-def pvt(*args, **kwargs):
-    """Convert an Orekit/object representation to PositionVelocityT."""
-    return _ork_attr("pvt")(*args, **kwargs)
 
 
 def sma(*args, **kwargs):
     """Compute semimajor axis from related orbit parameters."""
     return _ork_attr("sma")(*args, **kwargs)
-
-
-def kepleranalytic(*args, **kwargs):
-    """Create a Kepler-only Orekit force environment."""
-    return _ork_attr("kepleranalytic")(*args, **kwargs)
-
-
-def tselements(*args, **kwargs):
-    """Build a TimeSeries of orbital elements from one or more states.
-
-    ``tselements(ephem, elements, forceenv=...)``. ``ephem`` is an ephemeris
-    table and ``elements`` a list of names, of one element type, chosen for
-    each state as `elementval` does.
-    """
-    return _ork_attr("tselements")(*args, **kwargs)
 
 
 def timerange(*args, **kwargs):
@@ -331,8 +294,65 @@ def inv_lvlh(*args, **kwargs):
     return _ork_attr("inv_lvlh")(*args, **kwargs)
 
 
+_INTERNAL = "it is an internal name, with no public replacement"
+
+# Names that were public until 0.2.3 (#140), each with what to use instead.
+# They still work, with a DeprecationWarning.
+_DEPRECATED = {
+    "iskepels": 'use tell.element_type(x) == "keplerian"',
+    "isequels": 'use tell.element_type(x) == "equinoctial"',
+    "iscircels": 'use tell.element_type(x) == "circular"',
+    "tselements": "use tell.elementval, which takes a series of states too",
+    "pvt": "use the element set's method, orbit.pvt()",
+    "transform_state": "use the state's method, state.transform_to(frame)",
+    "transform_pvt": "use the state's method, state.transform_to(frame)",
+    "kepleranalytic": 'use tell.propagate(..., propagator="keplerian"), with '
+    "forceenv=tell.setgravity(0, 0, earth_model=...) for another Earth model",
+    "magdiff": "use np.linalg.norm(a - b, axis=-1)",
+    **dict.fromkeys(
+        (
+            "circeltma_names",
+            "circeltta_names",
+            "circtimeelements",
+            "elev",
+            "equeltma_names",
+            "equeltta_names",
+            "equtimeelements",
+            "gnuserid",
+            "kepeltma_names",
+            "kepeltta_names",
+            "location",
+            "obsdict1",
+            "satdata",
+            "sfdict",
+            "statefnval",
+            "stscdata",
+            "timeelements",
+        ),
+        _INTERNAL,
+    ),
+}
+
+
 def __getattr__(name):
-    """Fallback lazy Orekit symbol exposure for advanced/internal use."""
+    """Deprecated names, and lazy Orekit symbols for advanced/internal use."""
+    if name in _DEPRECATED:
+        warnings.warn(
+            f"tellurion.{name} is deprecated: {_DEPRECATED[name]}",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        # Not cached in globals(), so that each use warns
+        return getattr(_core, name) if hasattr(_core, name) else _ork_attr(name)
+    if name == "userid":
+        warnings.warn(
+            "tellurion.userid is deprecated, and setting it never changed the "
+            "GeoNames userid: set GEONAMES_USERID, or call "
+            'tell.set_credentials("geonames", userid=...)',
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _core.geonames.userid
     if name in ("element_hdf5", "posvel_hdf5", "spacetrack_hdf5"):
         if hasattr(_core, name):
             value = getattr(_core, name)
@@ -353,6 +373,7 @@ __all__ = [
     "DEFAULT_EARTH_MU",
     "PVT",
     "SAMPLE_ORBITS",
+    "CredentialsError",
     "DragOptions",
     "EarthObservationT",
     "ElementSetT",
@@ -374,23 +395,17 @@ __all__ = [
     "abstime",
     "azelrange",
     "change_units",
-    "circeltma_names",
-    "circeltta_names",
-    "circtimeelements",
     "circular",
+    "credentials",
     "dragforce",
     "earth_fixed_to_geodetic",
+    "element_type",
     "elementval",
-    "elev",
-    "equeltma_names",
-    "equeltta_names",
     "equinoctial",
-    "equtimeelements",
     "from_array",
     "fromtime",
     "geodetic_to_earth_fixed",
     "geoid_height",
-    "gnuserid",
     "gravconstunits",
     "hcat",
     "horizons",
@@ -398,32 +413,23 @@ __all__ = [
     "init_orekit",
     "inv_lvlh",
     "inv_ntw",
-    "iscircels",
-    "isequels",
-    "iskepels",
-    "kepeltma_names",
-    "kepeltta_names",
     "kepler",
-    "kepleranalytic",
     "lambert",
     "lla",
-    "location",
     "lvlh",
-    "magdiff",
     "make_quantity",
     "normalizeangle",
     "ntw",
-    "obsdict1",
     "observation_to_position",
     "oempvt",
     "orekit_available",
+    "orekit_data_info",
     "orkunits",
     "plane_names",
     "prefnumabstime",
     "prefunits",
     "prepare",
     "propagate",
-    "pvt",
     "pvtcart",
     "quantity_to_array",
     "quantity_to_dict",
@@ -431,9 +437,8 @@ __all__ = [
     "rev",
     "revolution",
     "sample_orbit",
-    "satdata",
+    "set_credentials",
     "setgravity",
-    "sfdict",
     "siderealtime",
     "sifloat",
     "site_state",
@@ -444,21 +449,17 @@ __all__ = [
     "spacetrack_query",
     "spherical_angle_names",
     "state_to_observation",
-    "statefnval",
     "striptime",
-    "stscdata",
     "tc",
     "time_concat",
-    "timeelements",
     "timerange",
     "timesec",
     "to_array",
     "tq",
-    "transform_pvt",
-    "transform_state",
-    "tselements",
-    "userid",
+    "update_orekit_data",
+    "ut1_utc",
     "vstack",
+    "with_ut1",
 ]
 
 __all__ += [

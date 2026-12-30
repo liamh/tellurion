@@ -288,7 +288,7 @@ def czml(
 
     # Elements about the Earth, in EME2000 where tellurion computes them,
     # whatever the frame: a multibody result is barycentric
-    earth = states if states.frame == EME2000 else tell.transform_state(states, EME2000)
+    earth = states if states.frame == EME2000 else states.transform_to(EME2000)
     period = _period(earth)
     if period is not None and np.max(np.diff(seconds)) > COARSEST_STEP * period:
         warnings.warn(
@@ -587,7 +587,7 @@ def _positions(states, final, target):
     for part in (states, final):
         if part is None:
             continue
-        moved = part if part.frame == target else tell.transform_state(part, target)
+        moved = part if part.frame == target else part.transform_to(target)
         xyz.append(np.reshape(moved.position_vector.to_value(u.m), (-1, 3)))
         vxyz.append(np.reshape(moved.velocity_vector.to_value(u.m / u.s), (-1, 3)))
     return np.vstack(xyz), np.vstack(vxyz)

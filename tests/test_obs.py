@@ -196,7 +196,9 @@ def test_station_height_reference():
     assert tell.Station(lla, height=" Ellipsoidal ").height == "ellipsoidal"
     with pytest.raises(ValueError, match="height must be"):
         tell.Station(lla, height="msl")
-    location = coord.EarthLocation.of_site("McDonald Observatory")
+    location = coord.EarthLocation.from_geodetic(
+        -104.0217 * u.deg, 30.6717 * u.deg, 2075 * u.m
+    )
     assert tell.Station(location).height is None
     with pytest.raises(ValueError, match="EarthLocation"):
         tell.Station(location, height="orthometric")
@@ -379,7 +381,7 @@ def test_observation_uses_declared_frame():
         tell.FrameDescriptor("Earth", "GCRF"),
         tell.FrameDescriptor("Solar System Barycenter", "ICRF"),
     ):
-        converted = tell.transform_pvt(initial, target)
+        converted = initial.transform_to(target)
         actual = tell.state_to_observation(converted.position, station)
         for field in ("azim", "elev", "range"):
             np.testing.assert_allclose(

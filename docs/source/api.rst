@@ -22,7 +22,6 @@ Core State and Time
 * :func:`tellurion.lla`
 * :func:`tellurion.geodetic_to_earth_fixed`
 * :func:`tellurion.earth_fixed_to_geodetic`
-* :func:`tellurion.transform_state`
   
       
 Orbital Elements
@@ -32,6 +31,7 @@ Orbital Elements
 * :func:`tellurion.equinoctial`
 * :func:`tellurion.circular`
 * :func:`tellurion.elementval`
+* :func:`tellurion.element_type`
 * :func:`tellurion.sample_orbit`
 * :data:`tellurion.SAMPLE_ORBITS`
 
@@ -52,9 +52,23 @@ Ground Stations and Observations
 * :func:`tellurion.geoid_height`
 * :func:`tellurion.site_state`
 * :func:`tellurion.siderealtime`
+* :func:`tellurion.ut1_utc`
+* :func:`tellurion.with_ut1`
 * :func:`tellurion.azelrange`
 * :func:`tellurion.state_to_observation`
 * :func:`tellurion.observation_to_position`
+
+Online Data and Credentials
+===========================
+
+* :func:`tellurion.orekit_data_info`
+* :func:`tellurion.update_orekit_data`
+* :func:`tellurion.spacetrack_latest`
+* :func:`tellurion.spacetrack_history`
+* :func:`tellurion.spacetrack_query`
+* :func:`tellurion.set_credentials`
+* :func:`tellurion.credentials`
+* :class:`tellurion.CredentialsError`
 
 Lambert and Transfer Analysis
 =============================
@@ -101,3 +115,31 @@ Optional; import :mod:`tellurion.viz` separately (see :doc:`viz`).
 * :func:`tellurion.viz.czml`
 * :func:`tellurion.viz.czml_document`
 * :func:`tellurion.viz.write_czml`
+
+Teaching Tools
+==============
+
+Optional; import :mod:`tellurion.teach` separately (see :doc:`teach`).
+Functions that show how something works, rather than ones to build on.
+
+* :func:`tellurion.teach.gravity_coefficients`
+* :func:`tellurion.teach.station_axes`
+* :class:`tellurion.teach.StationAxes`
+* :func:`tellurion.teach.look_direction`
+* :func:`tellurion.teach.station_geometry`
+* :class:`tellurion.teach.StationGeometry`
+* :class:`tellurion.teach.StationGlobe`
+
+The Astropy way, :mod:`tellurion.teach.astropy_way` (see :doc:`astropy_way`):
+
+* :func:`tellurion.teach.astropy_way.orekit_earth_orientation`
+* :func:`tellurion.teach.astropy_way.orekit_iers`
+* :func:`tellurion.teach.astropy_way.siderealtime`
+* :func:`tellurion.teach.astropy_way.station_location`
+* :func:`tellurion.teach.astropy_way.site_state`
+* :func:`tellurion.teach.astropy_way.state_to_observation`
+* :func:`tellurion.teach.astropy_way.topocentric_radec`
+* :func:`tellurion.teach.astropy_way.body_position`
+* :func:`tellurion.teach.astropy_way.orekit_body_position`
+* :func:`tellurion.teach.astropy_way.transform_teme`
+* :func:`tellurion.teach.astropy_way.leap_seconds`

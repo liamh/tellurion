@@ -153,8 +153,6 @@ class ElementSetT:
 
         Notes
         -----
-        This is the instance-method form of :func:`tellurion.pvt` for callers
-        who already have an :class:`ElementSetT`.
         Unlike :class:`~tellurion.core.posvel.PositionVelocityT` conversion
         methods, this method does not accept ``mean_time_element`` because the
         element set already encodes whether it uses mean or true angular
@@ -189,6 +187,19 @@ _keppt = {
 
 plane_names = ["sma", "ecc", "radper", "radapo", "altper", "altapo", "memo", "period"]
 """Element names describing an orbit's size and shape; `kepler` computes them all."""
+
+# The fields' order in an element set, whatever order they're given in: the
+# order the conversions from a state use, so that element sets for the same
+# orbit compare equal and stack (#97)
+_KEPLER_ORDER = ["sma", "ecc", "inc", "argper", "raan", "ma", "ta", *plane_names[2:]]
+_EQUINOCTIAL_ORDER = ["sma", "ex", "ey", "hx", "hy", "ml", "tl"]
+_CIRCULAR_ORDER = ["sma", "cex", "cey", "inc", "raan", "mla", "tla"]
+
+
+def _in_order(values, order):
+    """``values``, a dict, with its keys in ``order``."""
+    return {name: values[name] for name in order if name in values}
+
 
 _PLANE_SI = {
     "sma": u.m,
@@ -441,6 +452,7 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
         )
         for name in plane_names[2:]
     }
+    values = _in_order(values, _KEPLER_ORDER)
     kepsq = quant.make_quantity(
         values, {name: _keppt[name] for name in values}, isscalar, unitlookup
     )
@@ -522,6 +534,7 @@ def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
         "equinoctial",
         unitlookup,
     )
+    oes = _in_order(oes, _EQUINOCTIAL_ORDER)
     eqsq = quant.make_quantity(
         oes, {name: _equpt[name] for name in oes}, isscalar, unitlookup
     )
@@ -566,6 +579,7 @@ def circular(oes, time=None, unitlookup=tunits.prefunits):
         "circular",
         unitlookup,
     )
+    oes = _in_order(oes, _CIRCULAR_ORDER)
     csq = quant.make_quantity(
         oes, {name: _circpt[name] for name in oes}, isscalar, unitlookup
     )
@@ -584,3 +598,42 @@ def iscircels(obj, est=True):
             or not set(circeltta_names) - set(obj.dtype.names)
         )
     )
+
+
+# -----------------------------------------
+#     Element set types
+# -----------------------------------------
+
+
+def element_type(x):
+    """The type of an orbital element set.
+
+    Parameters
+    ----------
+    x : object
+        Usually an `~tellurion.ElementSetT`, or its elements alone, a
+        structured `~astropy.units.Quantity`. Single sets and series are
+        both recognized.
+
+    Returns
+    -------
+    str or None
+        ``"keplerian"``, ``"equinoctial"`` or ``"circular"``, or None if
+        ``x`` is not an element set.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> tell.element_type(orbit)
+    'keplerian'
+    >>> tell.element_type(orbit) == "circular"
+    False
+    """
+    if iskepels(x):
+        return "keplerian"
+    if isequels(x):
+        return "equinoctial"
+    if iscircels(x):
+        return "circular"
+    return None

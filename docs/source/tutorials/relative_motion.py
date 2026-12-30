@@ -271,7 +271,7 @@ lvlh_frame = tell.FrameDescriptor(
 above = tell.pvtcart(
     ([1.0, 0.0, 0.0] * u.km, [0.0, 0.0, 0.0] * u.km / u.s), leo.time, frame=lvlh_frame
 )
-above_initial = tell.inv_lvlh(above, tell.pvt(leo))
+above_initial = tell.inv_lvlh(above, leo.pvt())
 above_states = tell.propagate(
     above_initial, times, propagator="keplerian", output="pvt"
 ).pvt()
@@ -377,12 +377,12 @@ period_a.to(u.s)
 
 # %%
 np.testing.assert_allclose(
-    tell.pvt(orbit_a).position_vector.to_value(u.km),
+    orbit_a.pvt().position_vector.to_value(u.km),
     a.position_vector.to_value(u.km),
     atol=0.05,
 )
 np.testing.assert_allclose(
-    tell.pvt(orbit_b).velocity_vector.to_value(u.km / u.s),
+    orbit_b.pvt().velocity_vector.to_value(u.km / u.s),
     b.velocity_vector.to_value(u.km / u.s),
     atol=1e-4,
 )

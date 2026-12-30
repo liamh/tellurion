@@ -123,10 +123,13 @@ predicted = (-1.5 * n * J2 * (R / (a * (1 - e**2))) ** 2 * np.cos(i)).to(u.deg /
 residual = node.to(u.deg) - (node[0] + fitted * day).to(u.deg)
 print(f"node rate: mean elements {fitted:.4f}, J2 formula {predicted:.4f};"
       f" largest departure from a line {np.abs(residual).max().to(u.arcsec):.2f}")
-np.testing.assert_allclose(fitted.value, predicted.value, rtol=1e-3)
+np.testing.assert_allclose(fitted.value, predicted.value, rtol=5e-3)
 
 # %% [markdown]
-# The osculating node follows the same drift, with a wobble on top.
+# They agree to a quarter of a percent. The formula is first order in $J_2$;
+# DSST also includes the second-order $J_2^2$ terms and the higher zonal
+# terms, which make up the rest. The osculating node follows the same drift,
+# with a wobble on top.
 #
 # The argument of perigee is a different story for this orbit. Its mean
 # rate from $J_2$ alone would be $\tfrac32 n J_2 (R/p)^2 (2 - \tfrac52
@@ -145,16 +148,13 @@ np.testing.assert_allclose(fitted.value, predicted.value, rtol=1e-3)
 # other, with a tick across the curve every 10 days.
 #
 # Two months is long for a two-minute step, but DSST integrates the slowly
-# changing mean elements, so it can take steps of hours rather than
-# minutes. The step limits of `IntegratorOptions` are chosen for numerical
-# propagation, a maximum of 1000 s, so give DSST longer ones:
+# changing mean elements, so it takes steps of hours rather than minutes:
+# by default up to a day, where numerical propagation stops at 1000 s.
 
 # %%
-long_steps = tell.IntegratorOptions(max_step=1 * u.day, initial_step=1 * u.hour, min_step=1 * u.min)
 two_months = np.linspace(0, 60, 241) * u.day
 vector = tell.propagate(
     leo, two_months, propagator="dsst", forceenv=zonal, state_type="mean", output="pvt",
-    integrator_options=long_steps,
 )
 ax = tplot.plot_parametric(vector, "cex", "cey", time_ticks=10 * u.day)
 ax.set_aspect("equal")
@@ -246,8 +246,8 @@ assert 10 * u.m < difference < 1 * u.km
 # $J_8$ and drag, `leo2`'s osculating semimajor axis is dominated by its
 # twice-an-orbit swing; the mean semimajor axis shows the decay.
 #
-# Propagate DSST with the long steps of the last section, and in ephemeris
-# mode, which integrates once and then interpolates, for many output times:
+# Propagate DSST in ephemeris mode, which integrates once and then
+# interpolates, for many output times:
 
 # %%
 month = np.arange(0, 30 * 24 + 1, 1) * u.hour
@@ -256,7 +256,7 @@ drag = tell.dragforce(tell.setgravity(8, 0), "hp")
 numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag, output="pvt")
 semianalytic = tell.propagate(
     leo, month, propagator="dsst", forceenv=drag, state_type="mean", mode="ephemeris",
-    output="pvt", integrator_options=long_steps,
+    output="pvt",
 )
 osculating_sma = numerical.pvt().kepler().elements["sma"]
 mean_sma = semianalytic.pvt().kepler().elements["sma"]
@@ -281,9 +281,8 @@ assert np.all(np.diff(mean_sma) <= 0 * u.m)
 # {doc}`Events and lifetime <events_lifetime>` tutorial.
 #
 # How fast DSST is compared with numerical propagation depends on the force
-# model: the tesseral harmonics, which depend on longitude, are expensive
-# in DSST, and Tellurion's defaults weren't chosen for it. Time both for
-# your own case.
+# model and the orbit: the tesseral harmonics, which depend on longitude,
+# are the expensive part of DSST. Time both for your own case.
 
 # %% [markdown]
 # ## When the conversion fails
@@ -319,15 +318,18 @@ print(f"Brouwer-Lyddane mean semimajor axis {brouwer_mean['sma'].min():.3f} to"
 assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 
 # %% [markdown]
-# Its mean semimajor axis isn't quite constant: the conversion stops at a
-# tolerance, which leaves tens of meters, as the user guide describes.
+# Its mean semimajor axis isn't quite constant, but varies by about 20 m: for
+# about a third of the samples, the conversion converges only at a looser
+# tolerance, as the warning says, which leaves tens of meters; the user guide
+# describes this.
 # Where conversion fails whatever the settings, use DSST or numerical
 # propagation.
 #
 # Brouwer-Lyddane's osculating states also differ from numerical
-# propagation by kilometers within an orbit, more than expected; that is being investigated
-# ([#109](https://github.com/liamh/tellurion/issues/109)), so check it
-# against numerical propagation before relying on it.
+# propagation by kilometers within an orbit. That is a bug in Orekit, which
+# also causes many of these conversion failures, and is not yet fixed
+# ([#109](https://github.com/liamh/tellurion/issues/109)), so check
+# Brouwer-Lyddane against numerical propagation before relying on it.
 #
 # ## In practice
 #
@@ -337,8 +339,7 @@ assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 #   states.
 # - Compare osculating states with other trajectories; compare mean states
 #   only with mean states of the same theory.
-# - For DSST, set longer integration steps and use ephemeris mode for many
-#   output times.
+# - For DSST, use ephemeris mode for many output times.
 #
 # ## Next
 #

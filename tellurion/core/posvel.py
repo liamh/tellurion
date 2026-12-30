@@ -14,6 +14,7 @@ import astropy.time
 import astropy.units as u
 import numpy as np
 from astropy.coordinates import (
+    Angle,
     CartesianDifferential,
     CartesianRepresentation,
     SphericalDifferential,
@@ -32,6 +33,12 @@ INERTIAL_ANGLE_NAMES = ("rtasc", "decl")
 """Spherical angle names in an inertial or untagged frame: right ascension
 and declination."""
 
+TOPOCENTRIC_NAMES = ("azim", "elev", "range")
+"""Spherical names in a station's topocentric frame, of east, north and
+zenith axes: azimuth, clockwise from north, elevation above the horizon, and
+range. The azimuth is 90° minus the spherical longitude, which is measured
+from east toward north."""
+
 FRAME_ANGLE_NAMES = ("lon", "lat")
 """Spherical angle names in any other frame (Earth-fixed, local orbital,
 custom): spherical longitude and latitude. In the Earth-fixed frame these are
@@ -42,24 +49,58 @@ def spherical_angle_names(frame):
     """The names of the two spherical angles for states in ``frame``.
 
     Right ascension and declination (``rtasc``, ``decl``) apply to inertial
-    frames, and to untagged states (``frame`` is None). Every other frame
-    uses spherical longitude and latitude (``lon``, ``lat``). The distance
-    is always ``distance``, and time derivatives add the suffix ``_r``.
+    frames, and to untagged states (``frame`` is None). A station's
+    topocentric frame (``station.frame``) uses azimuth and elevation
+    (``azim``, ``elev``), the azimuth clockwise from north, 90° minus the
+    spherical longitude. Every other frame uses spherical longitude and
+    latitude (``lon``, ``lat``). The distance is ``range`` in a topocentric
+    frame and ``distance`` in every other; time derivatives add the suffix
+    ``_r``.
     """
     if frame is None or frame.kind is FrameKind.INERTIAL:
         return INERTIAL_ANGLE_NAMES
+    if frame.kind is FrameKind.TOPOCENTRIC:
+        return TOPOCENTRIC_NAMES[:2]
     return FRAME_ANGLE_NAMES
 
 
-def _present_angle_names(spherical):
-    """The angle names used by an existing spherical quantity."""
+def _spherical_names(frame):
+    """The two angles' and the distance's names for states in ``frame``."""
+    if frame is not None and frame.kind is FrameKind.TOPOCENTRIC:
+        return TOPOCENTRIC_NAMES
+    return (*spherical_angle_names(frame), "distance")
+
+
+def _from_lon(lon, frame):
+    """The first spherical angle for ``frame``, from the spherical longitude:
+    in a station's frame, the azimuth, 90° - lon, from 0° to 360°.
+    """
+    if _spherical_names(frame) != TOPOCENTRIC_NAMES:
+        return lon
+    return Angle(90 * u.deg - lon).wrap_at(360 * u.deg)
+
+
+def _to_lon(angle, name):
+    """The spherical longitude from the first spherical angle, ``name``."""
+    if name != TOPOCENTRIC_NAMES[0]:
+        return angle
+    return 90 * u.deg - angle
+
+
+def _present_names(spherical):
+    """The two angles' and the distance's names in a spherical quantity."""
     names = spherical.dtype.names or ()
-    for angles in (INERTIAL_ANGLE_NAMES, FRAME_ANGLE_NAMES):
-        if set(angles) <= set(names):
-            return angles
+    for candidate in (
+        (*INERTIAL_ANGLE_NAMES, "distance"),
+        (*FRAME_ANGLE_NAMES, "distance"),
+        TOPOCENTRIC_NAMES,
+    ):
+        if set(candidate) <= set(names):
+            return candidate
     raise ValueError(
         "spherical coordinates need the angles ('rtasc', 'decl') or ('lon', 'lat') "
-        f"and 'distance'; got fields {names}"
+        "and 'distance', or in a station's frame 'azim', 'elev' and 'range'; got "
+        f"fields {names}"
     )
 
 
@@ -377,8 +418,7 @@ class PositionBase(abc.ABC):
 
     def _check_spherical(self, spherical):
         """Reject spherical coordinates whose names do not suit the frame."""
-        expected = spherical_angle_names(self.frame)
-        names = (*expected, "distance")
+        names = _spherical_names(self.frame)
         if self._spherical_has_velocity:
             names += tuple(name + "_r" for name in names)
         if set(spherical.dtype.names or ()) != set(names):
@@ -392,8 +432,9 @@ class PositionBase(abc.ABC):
                 f"a{'n' if kind[0] in 'aeiou' else ''} {kind} frame must have the "
                 f"fields {names}; got {spherical.dtype.names}. "
                 "Right ascension and declination ('rtasc', 'decl') apply only to "
-                "inertial and untagged states; other frames use spherical longitude "
-                "and latitude ('lon', 'lat')."
+                "inertial and untagged states, and azimuth, elevation and range "
+                "('azim', 'elev', 'range') to a station's frame; other frames use "
+                "spherical longitude and latitude ('lon', 'lat') and 'distance'."
             )
 
     def __len__(self):
@@ -487,16 +528,19 @@ class PositionBase(abc.ABC):
         ``lat`` (spherical, so geocentric in the Earth-fixed frame, unlike the
         geodetic ``longitude`` and ``latitude`` of `~tellurion.lla`) in any
         other frame; see `spherical_angle_names`. Then ``distance``, and with
-        velocity the time derivatives with suffix ``_r``.
+        velocity the time derivatives with suffix ``_r``. In a station's
+        topocentric frame (`Station.frame <tellurion.Station.frame>`), they
+        are ``azim``, ``elev`` and ``range``: azimuth clockwise from north,
+        elevation and range, as a station measures them.
 
         Returns
         -------
         `~astropy.units.Quantity`
             Spherical coordinates with structured dtype
         """
-        if self._spherical is not None and _present_angle_names(
+        if self._spherical is not None and _present_names(
             self._spherical
-        ) != spherical_angle_names(self.frame):
+        ) != _spherical_names(self.frame):
             # The frame tag changed since these were computed; rename by recomputing.
             if self._cartesian is None:
                 self._cartesian = self._spherical_to_cartesian(self._spherical)
@@ -1127,9 +1171,9 @@ class PositionT(PositionBase):
             SphericalRepresentation
         )
         ret = pvhelper._sphericalpv(
-            [sph.lon, sph.lat, sph.distance],
+            [_from_lon(sph.lon, self.frame), sph.lat, sph.distance],
             None,
-            labels=[*spherical_angle_names(self.frame), "distance"],
+            labels=list(_spherical_names(self.frame)),
         )
         return quant.change_units(ret, unit_lookup=units.prefunits)
 
@@ -1147,9 +1191,11 @@ class PositionT(PositionBase):
         `~astropy.units.Quantity`
             Cartesian position, shape ``(3,)`` for one state or ``(N, 3)``
         """
-        lon, lat = _present_angle_names(spherical)
+        lon, lat, distance = _present_names(spherical)
         sph = SphericalRepresentation(
-            lon=spherical[lon], lat=spherical[lat], distance=spherical["distance"]
+            lon=_to_lon(spherical[lon], lon),
+            lat=spherical[lat],
+            distance=spherical[distance],
         )
         return sph.to_cartesian().get_xyz(xyz_axis=-1).to(units.prefunits["length"])
 
@@ -1354,10 +1400,15 @@ class PositionVelocityT(PositionBase):
             SphericalRepresentation, differential_class=SphericalDifferential
         )
         rates = sph.differentials["s"]
+        topocentric = _spherical_names(self.frame) == TOPOCENTRIC_NAMES
         ret = pvhelper._sphericalpv(
-            [sph.lon, sph.lat, sph.distance],
-            [rates.d_lon, rates.d_lat, rates.d_distance],
-            labels=[*spherical_angle_names(self.frame), "distance"],
+            [_from_lon(sph.lon, self.frame), sph.lat, sph.distance],
+            [
+                -rates.d_lon if topocentric else rates.d_lon,
+                rates.d_lat,
+                rates.d_distance,
+            ],
+            labels=list(_spherical_names(self.frame)),
         )
         return quant.change_units(ret, unit_lookup=units.prefunits)
 
@@ -1376,16 +1427,17 @@ class PositionVelocityT(PositionBase):
         `~astropy.units.Quantity`
             Structured Cartesian state with position and velocity fields
         """
-        lon, lat = _present_angle_names(spherical)
+        lon, lat, distance = _present_names(spherical)
+        sign = -1 if lon == TOPOCENTRIC_NAMES[0] else 1
         rates = SphericalDifferential(
-            d_lon=spherical[lon + "_r"],
+            d_lon=sign * spherical[lon + "_r"],
             d_lat=spherical[lat + "_r"],
-            d_distance=spherical["distance_r"],
+            d_distance=spherical[distance + "_r"],
         )
         sph = SphericalRepresentation(
-            lon=spherical[lon],
+            lon=_to_lon(spherical[lon], lon),
             lat=spherical[lat],
-            distance=spherical["distance"],
+            distance=spherical[distance],
             differentials=rates,
         )
         cart = sph.represent_as(

@@ -2,11 +2,15 @@
 and conversions between states and azimuth/elevation/range observations.
 """
 
+import sys
+import warnings
 from functools import cache, lru_cache
+from pathlib import Path
 
 import astropy.coordinates as coord
 import astropy.units as u
 import numpy as np
+from astropy.time import Time
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
@@ -23,13 +27,13 @@ from tellurion.ork import convert, ensure_orekit_initialized, force, frame
 ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
-from org.orekit.bodies import GeodeticPoint
+from org.orekit.bodies import GeodeticPoint, OneAxisEllipsoid
 from org.orekit.errors import OrekitException
 from org.orekit.forces.gravity.potential import GravityFieldFactory
 from org.orekit.frames import FramesFactory, TopocentricFrame
 from org.orekit.models.earth import Geoid, ReferenceEllipsoid
-from org.orekit.time import AbsoluteDate
-from org.orekit.utils import IERSConventions, PVCoordinates
+from org.orekit.time import AbsoluteDate, TimeScalesFactory
+from org.orekit.utils import IERSConventions
 
 _GEOID_MAX_DEGREE = 360
 
@@ -101,6 +105,118 @@ def _earth_model_of(earth):
     raise ValueError("unrecognized Earth ellipsoid")
 
 
+# The tellurion package, for warnings that point at the caller's code
+_PACKAGE = str(Path(__file__).parent.parent)  # as code objects name their files
+
+
+def _outside_stacklevel():
+    """The ``stacklevel`` of the first caller outside Tellurion, for a warning
+    raised by the function that calls this.
+    """
+    level, caller = 1, sys._getframe(1)
+    while caller is not None and caller.f_code.co_filename.startswith(_PACKAGE):
+        caller = caller.f_back
+        level += 1
+    return level
+
+
+@cache
+def _eop_history():
+    """Orekit's Earth orientation history, the one sidereal time uses, with
+    the times it covers.
+    """
+    history = TimeScalesFactory.getUT1(IERSConventions.IERS_2010, True).getEOPHistory()
+    start = convert._abstime_from_okad(history.getStartDate())
+    end = convert._abstime_from_okad(history.getEndDate())
+    return history, start, end
+
+
+def _ut1_utc(time):
+    if not isinstance(time, Time):
+        time = atime.abstime(time)
+    history, start, end = _eop_history()
+    times = [time] if time.isscalar else time
+    values = np.array(
+        [history.getUT1MinusUTC(convert._abstime_to_okad(t)) for t in times]
+    )
+    outside = int(np.count_nonzero((time < start) | (time > end)))
+    if outside:
+        warnings.warn(
+            f"{'the time is' if time.isscalar else f'{outside} of the times are'} "
+            f"outside Orekit's Earth orientation data ({start.isot[:10]} to "
+            f"{end.isot[:10]}), where UT1 - UTC is taken as 0: UT1 may be off by "
+            "up to 0.9 s, and sidereal time by up to 14 arcsec. Newer Orekit "
+            "data extends the tables (see the Orekit data section of the "
+            "installation guide).",
+            stacklevel=_outside_stacklevel(),
+        )
+    return (values[0] if time.isscalar else values) * u.s
+
+
+def ut1_utc(time):
+    """UT1 - UTC from the Earth orientation data Tellurion uses.
+
+    UT1 follows the Earth's irregular rotation, and is the time that sets
+    sidereal time and the Earth-fixed frames. This is the value Tellurion
+    uses for them, from the Earth orientation data bundled for Orekit, not
+    from the IERS tables Astropy downloads for ``Time.ut1``: those use
+    other predictions, so they differ slightly from Tellurion's for recent
+    and future dates. To make Astropy agree with Tellurion, use `with_ut1`.
+
+    Parameters
+    ----------
+    time : `~astropy.time.Time`
+        A time or times, in any scale; anything `~tellurion.abstime` accepts.
+
+    Returns
+    -------
+    `~astropy.units.Quantity`
+        UT1 - UTC in seconds, a scalar or one per time.
+
+    Warns
+    -----
+    UserWarning
+        If a time is outside the Earth orientation data (from 1973 to about a
+        year after the Orekit data was taken), where Orekit takes UT1 - UTC
+        as 0. UT1 may then be off by up to 0.9 s.
+    """
+    return _ut1_utc(time)
+
+
+def with_ut1(time):
+    """A copy of ``time`` whose UT1 agrees with Tellurion's.
+
+    The copy has ``delta_ut1_utc`` set from `ut1_utc`, so Astropy's
+    ``Time.ut1`` and ``Time.sidereal_time`` use the Earth orientation data
+    Tellurion uses, with no download, and agree with
+    `~tellurion.siderealtime`. ``time`` itself isn't changed.
+
+    Parameters
+    ----------
+    time : `~astropy.time.Time`
+        A time or times, in any scale.
+
+    Returns
+    -------
+    `~astropy.time.Time`
+        The copy, in the same scale.
+
+    Warns
+    -----
+    UserWarning
+        If a time is outside the Earth orientation data, as for `ut1_utc`.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> t = tell.with_ut1(tell.abstime("2025-01-01T00:00:00"))
+    >>> gmst = t.sidereal_time("mean", "greenwich")  # agrees with tell.siderealtime(t)
+    """
+    copy = time.copy() if isinstance(time, Time) else atime.abstime(time)
+    copy.delta_ut1_utc = _ut1_utc(copy).to_value(u.s)
+    return copy
+
+
 def siderealtime(time=None, station=None, forceenv=force.deffe):
     """The Greenwich or local sidereal time(s).
 
@@ -170,6 +286,32 @@ def _topoframe(station, forceenv=force.deffe):
     )
 
 
+@cache
+def _earth_ellipsoid(earth_model):
+    """The Earth's ellipsoid on a named model, in the ITRF, as a force
+    environment with that model builds it.
+    """
+    radius, flattening = EARTH_MODELS[normalize_earth_model(earth_model)]
+    return OneAxisEllipsoid(
+        radius, flattening, FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+    )
+
+
+def _topoframe_on(station, earth_model):
+    """The station's Orekit topocentric frame on a named Earth model: the
+    frame `Station.frame_on` describes.
+    """
+    earth = _earth_ellipsoid(earth_model)
+    return TopocentricFrame(earth, _geodetic_point(station, earth), station.name)
+
+
+def _station_frame(station, forceenv):
+    """The descriptor of the station's frame on a resolved force
+    environment's Earth model.
+    """
+    return station.frame_on(_earth_model_of(forceenv.earth))
+
+
 def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe):
     """Return the station's position and velocity at the specified times.
 
@@ -222,34 +364,30 @@ def observation_to_position(
     except ValueError as exc:
         raise ValueError("observation values must match the observation times") from exc
 
-    def position(az, el, rng, time):
-        horizontal = rng * np.cos(el)
-        local = Vector3D(
-            float(horizontal * np.sin(az)),
-            float(horizontal * np.cos(az)),
-            float(rng * np.sin(el)),
-        )
-        transform = tf.getTransformTo(
-            forceenv.celestial_frame, convert._abstime_to_okad(time)
-        )
-        return np.array(transform.transformPosition(local).toArray())
-
-    if observation.time.isscalar:
-        xyz = position(azimuth, elevation, distance, observation.time)
-    else:
-        xyz = np.array(
-            [
-                position(az, el, rng, time)
-                for az, el, rng, time in zip(
-                    azimuth, elevation, distance, observation.time, strict=True
-                )
-            ]
-        )
-    return PositionT(
+    # In the station's frame, from azimuth, elevation and range, the
+    # spherical coordinates of that frame; then to the celestial frame
+    station = observation.station
+    local = PositionT(
         time=observation.time,
-        cartesian=quant.change_units(xyz * u.m, unitlookup),
-        frame=frame.describe_orekit_frame(forceenv.celestial_frame),
+        spherical=quant.make_quantity(
+            {
+                "azim": azimuth * u.rad,
+                "elev": elevation * u.rad,
+                "range": distance * u.m,
+            },
+            {"azim": "angle", "elev": "angle", "range": "length"},
+            not shape,
+        ),
+        frame=_station_frame(station, forceenv),
     )
+    result = frame._transform_between(
+        local,
+        tf,
+        forceenv.celestial_frame,
+        frame.describe_orekit_frame(forceenv.celestial_frame),
+    )
+    result.cartesian = quant.change_units(result.cartesian, unitlookup)
+    return result
 
 
 def state_to_observation(state, station, forceenv=force.deffe):
@@ -270,34 +408,16 @@ def state_to_observation(state, station, forceenv=force.deffe):
         else forceenv.celestial_frame
     )
 
-    def aer(postime):
-        if postime.isscalar:
-            pt = Vector3D(postime.position_vector.to_value(u.m).tolist())
-            oktime = convert._abstime_to_okad(postime.time)
-            azm = tf.getAzimuth(pt, cf, oktime)
-            elv = tf.getElevation(pt, cf, oktime)
-            rng = tf.getRange(pt, cf, oktime)
-            if not postime.has_velocity:
-                return [azm, elv, rng]
-            if rng == 0:
-                raise ValueError("range rate is undefined at zero range")
-            vel = Vector3D(*postime.velocity_vector.to_value(u.m / u.s))
-            local = cf.getTransformTo(tf, oktime).transformPVCoordinates(
-                PVCoordinates(pt, vel)
-            )
-            rate = Vector3D.dotProduct(local.getPosition(), local.getVelocity()) / rng
-            return [azm, elv, rng, rate]
-        else:
-            return [aer(pt) for pt in postime]
-
-    data = np.array(aer(state))
-    if data.ndim == 1:
-        azm = coord.Angle(data[0], u.radian)
-        elv = coord.Angle(data[1], u.radian)
-        rng = data[2] * u.m
-    else:
-        azm = coord.Angle(data[:, 0], u.radian)
-        elv = coord.Angle(data[:, 1], u.radian)
-        rng = data[:, 2] * u.m
-    rangerate = (data[..., 3] * u.m / u.s) if state.has_velocity else None
+    # The state in the station's frame, whose spherical coordinates are
+    # azimuth, elevation and range, and with velocity their rates
+    local = frame._transform_between(
+        state, cf, tf, _station_frame(station, forceenv)
+    ).spherical
+    rng = local["range"]
+    rangerate = None
+    if state.has_velocity:
+        if np.any(rng == 0):
+            raise ValueError("range rate is undefined at zero range")
+        rangerate = local["range_r"]
+    azm, elv = coord.Angle(local["azim"]), coord.Angle(local["elev"])
     return obs.azelrange(azm, elv, rng, station, state.time, rangerate=rangerate)

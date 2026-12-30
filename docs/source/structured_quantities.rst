@@ -166,7 +166,10 @@ This is like adding rows to a table:
     print(len(catalog))
     catalog['ra']
 
-All quantities must have the same structure (same field names and units):
+All quantities must have the same structure: the same field names, and the
+same unit for each field. The fields may come in different orders, since
+they're matched by name; the result has the first quantity's order.
+Different fields raise a ``ValueError`` naming both sets:
 
 .. jupyter-execute::
    :raises: ValueError

@@ -66,7 +66,7 @@ class ForceEnvironment(Mapping):
     cannot yet be used for propagation or resolved to Orekit objects.
     ``gravity_degree`` and ``gravity_order`` select the gravity field;
     ``mass`` is in kg when given as a number. Set both gravity values to
-    None for the analytic two-body environment used by ``kepleranalytic``.
+    None for an analytic two-body environment.
     ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
     a nonempty sequence of unique Orekit body names, or None for Earth-orbit
     propagation. Point masses cannot be combined with Earth harmonics or drag.
@@ -177,6 +177,16 @@ class ForceEnvironment(Mapping):
     @cached_property
     def _legacy_values(self):
         return self._resolved_view.to_legacy()
+
+    # Cached from Orekit, which can't be pickled; rebuilt when next used (#28)
+    _CACHED = ("_resolved_view", "_legacy_values")
+
+    def __getstate__(self):
+        return {
+            name: value
+            for name, value in self.__dict__.items()
+            if name not in self._CACHED
+        }
 
     def __getitem__(self, key):
         return self._legacy_values[key]

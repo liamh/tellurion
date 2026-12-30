@@ -1,10 +1,21 @@
 """Numerical controls for Earth-orbit propagation."""
 
+import itertools
 import math
 import numbers
 from dataclasses import dataclass, field
 
 import astropy.units as u
+
+# Each propagator's step defaults, (min_step, max_step, initial_step) in
+# seconds, for steps not set in IntegratorOptions. DSST integrates slowly
+# varying mean elements, so it takes long steps: over 30 days with an 8 x 8
+# field, one-day steps ran two to three times faster than 1000 s steps and
+# changed positions by under 0.1 mm (#119).
+_STEP_DEFAULTS = {
+    "numerical": (0.001, 1000.0, 60.0),
+    "dsst": (0.001, 86400.0, 3600.0),
+}
 
 
 @dataclass(frozen=True)
@@ -18,18 +29,27 @@ class IntegratorOptions:
 
     Parameters
     ----------
-    min_step : `~astropy.units.Quantity`, default 0.001 s
-        Minimum adaptive integration step for numerical and DSST propagation.
-    max_step : `~astropy.units.Quantity`, default 1000 s
-        Maximum adaptive integration step for numerical and DSST propagation.
-    initial_step : `~astropy.units.Quantity`, default 60 s
+    min_step : `~astropy.units.Quantity` or None, default None
+        Minimum adaptive integration step for numerical and DSST
+        propagation. `None` is 0.001 s.
+    max_step : `~astropy.units.Quantity` or None, default None
+        Maximum adaptive integration step for numerical and DSST
+        propagation. `None` is 1000 s for numerical propagation and one day
+        for DSST.
+    initial_step : `~astropy.units.Quantity` or None, default None
         Starting integration step for numerical and DSST propagation. Must
-        lie between ``min_step`` and ``max_step``.
+        lie between ``min_step`` and ``max_step``. `None` is 60 s for
+        numerical propagation and one hour for DSST, brought within the
+        minimum and maximum steps if they are set.
     position_tolerance : `~astropy.units.Quantity`
         Positive scalar length used to derive numerical and DSST integrator
-        tolerances; default 0.001 m.
-    mean_conversion_tolerance : float, default 1e-5
+        tolerances; default 1e-6 m (1 µm).
+    mean_conversion_tolerance : float or None, default None
         Dimensionless convergence threshold for Brouwer-Lyddane conversion.
+        With `None`, the conversion is tried at 1e-10, which reproduces the
+        initial state to about a millimeter, and, if it does not converge,
+        again at 1e-5 with a warning giving how far the result is from the
+        initial state. A number is used alone.
     mean_conversion_max_iterations : int, default 500
         Maximum iterations for each Brouwer-Lyddane mean conversion.
     mean_conversion_damping : float or None, default None
@@ -48,11 +68,11 @@ class IntegratorOptions:
     for tuning guidance and examples.
     """
 
-    min_step: u.Quantity = field(default_factory=lambda: 0.001 * u.s)
-    max_step: u.Quantity = field(default_factory=lambda: 1000.0 * u.s)
-    initial_step: u.Quantity = field(default_factory=lambda: 60.0 * u.s)
-    position_tolerance: u.Quantity = field(default_factory=lambda: 1e-3 * u.m)
-    mean_conversion_tolerance: float = 1e-5
+    min_step: u.Quantity | None = None
+    max_step: u.Quantity | None = None
+    initial_step: u.Quantity | None = None
+    position_tolerance: u.Quantity = field(default_factory=lambda: 1e-6 * u.m)
+    mean_conversion_tolerance: float | None = None
     mean_conversion_max_iterations: int = 500
     mean_conversion_damping: float | None = None
 
@@ -64,6 +84,8 @@ class IntegratorOptions:
             ("position_tolerance", u.m),
         ):
             value = getattr(self, name)
+            if value is None and name != "position_tolerance":
+                continue
             if not isinstance(value, u.Quantity) or not value.isscalar:
                 raise ValueError(f"{name} must be a scalar quantity in {unit}")
             try:
@@ -78,17 +100,25 @@ class IntegratorOptions:
             canonical.flags.writeable = False
             object.__setattr__(self, name, canonical)
 
-        if not self.min_step <= self.initial_step <= self.max_step:
+        steps = [
+            value
+            for value in (self.min_step, self.initial_step, self.max_step)
+            if value is not None
+        ]
+        if any(low > high for low, high in itertools.pairwise(steps)):
             raise ValueError("min_step <= initial_step <= max_step is required")
         tolerance = self.mean_conversion_tolerance
-        if (
-            isinstance(tolerance, bool)
-            or not isinstance(tolerance, numbers.Real)
-            or not math.isfinite(tolerance)
-            or tolerance <= 0
-        ):
-            raise ValueError("mean_conversion_tolerance must be finite and positive")
-        object.__setattr__(self, "mean_conversion_tolerance", float(tolerance))
+        if tolerance is not None:
+            if (
+                isinstance(tolerance, bool)
+                or not isinstance(tolerance, numbers.Real)
+                or not math.isfinite(tolerance)
+                or tolerance <= 0
+            ):
+                raise ValueError(
+                    "mean_conversion_tolerance must be finite and positive, or None"
+                )
+            object.__setattr__(self, "mean_conversion_tolerance", float(tolerance))
         iterations = self.mean_conversion_max_iterations
         if (
             isinstance(iterations, bool)
@@ -108,6 +138,32 @@ class IntegratorOptions:
             ):
                 raise ValueError("mean_conversion_damping must be in (0, 1] or None")
             object.__setattr__(self, "mean_conversion_damping", float(damping))
+
+    def _steps_for(self, propagator):
+        """The minimum, maximum and initial steps for ``propagator``, in
+        seconds, with that propagator's defaults for those not set.
+        """
+        default_min, default_max, default_initial = _STEP_DEFAULTS[propagator]
+
+        def seconds(value, default):
+            return default if value is None else value.to_value(u.s)
+
+        low = seconds(self.min_step, default_min)
+        high = seconds(self.max_step, default_max)
+        if low > high:
+            raise ValueError(
+                f"min_step must not exceed max_step, {high:g} s for {propagator}"
+            )
+        if self.initial_step is None:
+            initial = min(max(default_initial, low), high)
+        else:
+            initial = self.initial_step.to_value(u.s)
+            if not low <= initial <= high:
+                raise ValueError(
+                    f"initial_step must lie between min_step ({low:g} s) and "
+                    f"max_step ({high:g} s) for {propagator}"
+                )
+        return low, high, initial
 
     def _validate_for(self, propagator):
         """Reject controls that the selected propagator cannot use."""

@@ -170,7 +170,7 @@ one per contiguous frame run. This keeps states in unlike frames separate.
 Known origins and axes are classified; unknown values are retained in a
 custom frame descriptor, so reading does not depend on Orekit supporting that
 frame. An unknown descriptor cannot necessarily be transformed by
-:func:`tellurion.transform_pvt`.
+:meth:`~tellurion.PositionBase.transform_to`.
 
 .. _horizons-queries:
 
@@ -229,13 +229,13 @@ coordinates:
     )
     earth_state = tell.pvtcart(state, time, frame=earth_eme2000)
     barycentric_state = earth_state.transform_to(barycentric_icrf)
-    earth_state_again = tell.transform_state(barycentric_state, earth_eme2000)
+    earth_state_again = barycentric_state.transform_to(earth_eme2000)
     print(barycentric_state.position_vector.to(u.au))
     print(earth_state_again.position_vector - earth_state.position_vector)
 
-Both interfaces also accept a ``PositionT`` and return a position without
+A ``PositionT`` has the same method, which returns a position without
 inventing a velocity. For a ``PositionVelocityT``, the full state is
-transformed. ``transform_pvt`` remains available for PVTs.
+transformed.
 
 .. _earth-fixed-frame:
 
@@ -268,7 +268,7 @@ The Moon-centered frames are:
         "Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM)
     moon_fixed = tell.FrameDescriptor(
         "Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
-    lunar_state = tell.transform_pvt(barycentric_state, moon_equator)
+    lunar_state = barycentric_state.transform_to(moon_equator)
     print(np.linalg.norm(lunar_state.position_vector).to(u.km))  # Earth-Moon distance
 
 ``moon_icrf`` has fixed ICRF-aligned axes and a translating lunar origin.
@@ -400,10 +400,16 @@ right ascension and declination only make sense in an inertial frame:
    * - Earth-fixed (ITRF), local orbital (LVLH, NTW), custom
      - ``lon``, ``lat``
      - Spherical longitude and latitude, measured from the frame's origin
+   * - A station's topocentric frame, ``station.frame`` or ``station.frame_on(...)``
+     - ``azim``, ``elev``
+     - Azimuth, clockwise from north, and elevation above the horizon, as
+       the station measures them (see :ref:`station-frame`)
 
-The distance is always ``distance`` (:math:`r`). With velocity, the time
-derivatives add the suffix ``_r``: ``rtasc_r``, ``decl_r`` and ``distance_r``
-in an inertial frame, or ``lon_r``, ``lat_r`` and ``distance_r`` otherwise.
+The distance is ``distance`` (:math:`r`), except in a station's frame, where
+it is the range, ``range``. With velocity, the time derivatives add the
+suffix ``_r``: ``rtasc_r``, ``decl_r`` and ``distance_r`` in an inertial
+frame, ``azim_r``, ``elev_r`` and ``range_r`` in a station's frame, or
+``lon_r``, ``lat_r`` and ``distance_r`` otherwise.
 The angular rates are rates of change of the angles, not velocity components;
 ``distance_r`` is the radial speed. :func:`tellurion.spherical_angle_names`
 returns the angle names for a frame.
@@ -418,8 +424,8 @@ returns the angle names for a frame.
    short names are always spherical and the long names always geodetic. See
    :ref:`geodetic-coordinates`.
 
-Angles are returned in degrees, with ``rtasc``/``lon`` in [0°, 360°) and
-``decl``/``lat`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
+Angles are returned in degrees, with ``rtasc``/``lon``/``azim`` in [0°, 360°) and
+``decl``/``lat``/``elev`` in [−90°, 90°]; distance in km; angular rates in rad/s; and
 radial speed in km/s (see :ref:`units`). A state can also be created from
 spherical coordinates in any units, and its ``.cartesian`` is computed when
 first used:
@@ -561,7 +567,7 @@ For a single state, each value is one entry. Here an orbit is sampled every
 
 .. jupyter-execute::
 
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     times = np.arange(0, 100, 5) * u.min
     sampled = tell.propagate(initial, times, events={"eclipse": [True, True]},
                              output="pvt").pvt()
@@ -797,8 +803,6 @@ Constructors
 .. autofunction:: tellurion.horizons
 
 .. autofunction:: tellurion.resolve_orekit_frame
-
-.. autofunction:: tellurion.transform_pvt
 
 Helpers
 -------

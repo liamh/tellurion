@@ -4,8 +4,7 @@ Propagate orbit states in one step or using `prepare()` and `propagate()`.
 Overview of Propagators
 -----------------------
 1. **Keplerian (two-body, analytic)**: ``propagator='keplerian'``; any force
-   environment, of which only Earth's GM is used. ``kepleranalytic()``
-   gives a two-body environment.
+   environment, of which only Earth's GM is used.
 2. **Brouwer-Lyddane (zonal harmonics J2-J5, analytic)**:
    ``propagator='brouwer-lyddane'`` with a gravity field of degree 5 or
    more, e.g. ``setgravity(5, 0)``.
@@ -54,11 +53,14 @@ Adding new event detectors requires defining three support functions:
 ``_mkdetlog()``, ``_gentrans()``, and ``_statechar()``.
 """
 
+import functools
 import numbers
+import warnings
 
 import astropy.units as u
 import numpy as np
 from astropy.time import Time
+from jpype import JImplements, JOverride
 
 import tellurion.astro.time as atime
 from tellurion.core import (
@@ -108,6 +110,49 @@ from org.orekit.utils import (
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
 
 
+def _dsst_unconverged(exc):
+    """The iteration count, or 0 if not given, if ``exc`` or an exception it
+    wraps is Orekit's failure to convert to DSST mean elements; otherwise
+    None.
+    """
+    while exc is not None:
+        if isinstance(exc, OrekitException) and exc.getSpecifier().equals(
+            OrekitMessages.UNABLE_TO_COMPUTE_DSST_MEAN_PARAMETERS
+        ):
+            parts = exc.getParts()
+            return int(parts[0]) if len(parts) else 0
+        exc = exc.getCause() if hasattr(exc, "getCause") else None
+    return None
+
+
+def _explain_dsst_conversion(func):
+    """Raise Orekit's DSST mean-conversion failure from ``func`` as a
+    `ValueError` that says what to try, as for Brouwer-Lyddane.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except OrekitException as exc:
+            iterations = _dsst_unconverged(exc)
+            if iterations is None:
+                raise
+            after = f" after {iterations} iterations" if iterations else ""
+            raise ValueError(
+                "DSST's osculating-to-mean conversion did not converge"
+                f"{after}. It depends on the orbit, the force model and the "
+                "integration settings. Try a different "
+                "IntegratorOptions.position_tolerance or max_step, or "
+                "mode='ephemeris'; otherwise use the numerical propagator. If "
+                "the same call succeeds in a new Python process, an earlier "
+                "Orekit computation in this one affected it"
+            ) from exc
+
+    return wrapper
+
+
+@_explain_dsst_conversion
 def prepare(
     initstate,
     proptime,
@@ -458,7 +503,11 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
             converter,
         )
 
-    propagator = _with_mean_conversion(options, build)
+    def offset(propagator):
+        at_epoch = propagator.propagate(ork0.getDate()).getPosition()
+        return at_epoch.subtract(ork0.getPosition()).getNorm()
+
+    propagator = _with_mean_conversion(options, build, offset)
     return ork0, propagator
 
 
@@ -470,42 +519,88 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
 # that converts back to the osculating one.
 _FALLBACK_DAMPING = 0.5
 
+# The default mean-conversion tolerance, and the looser one tried when it
+# fails. Across 282 orbits (#72), 1e-10 reproduced the initial state to a
+# median 0.5 mm (8.7 mm at most), and 1e-5 to a median 36 m (637 m at
+# most), at the same run time; but about 3% of them converge only at 1e-5,
+# where the iteration stops before it starts to cycle.
+_DEFAULT_MEAN_TOLERANCE = 1e-10
+_FALLBACK_MEAN_TOLERANCE = 1e-5
 
-def _with_mean_conversion(options, build):
+
+def _with_mean_conversion(options, build, offset=None):
     """Call ``build(converter)`` with the Brouwer-Lyddane mean converter(s)
-    the options select, retrying with damping if an undamped conversion
-    fails and the damping was not chosen.
+    the options select.
+
+    When the damping was not chosen, an undamped conversion that fails is
+    retried with damping; when the tolerance was not chosen, one that fails
+    at the default is retried at the fallback tolerance, with a warning.
+    ``offset(result)``, if given, measures how far the result is from the
+    initial state, in meters, for that warning.
     """
     dampings = (
         (1.0, _FALLBACK_DAMPING)
         if options.mean_conversion_damping is None
         else (options.mean_conversion_damping,)
     )
-    for attempt, damping in enumerate(dampings, 1):
-        converter = FixedPointConverter(
-            options.mean_conversion_tolerance,
-            options.mean_conversion_max_iterations,
-            damping,
+    tolerances = (
+        (_DEFAULT_MEAN_TOLERANCE, _FALLBACK_MEAN_TOLERANCE)
+        if options.mean_conversion_tolerance is None
+        else (options.mean_conversion_tolerance,)
+    )
+    for tolerance in tolerances:
+        for damping in dampings:
+            converter = FixedPointConverter(
+                tolerance, options.mean_conversion_max_iterations, damping
+            )
+            try:
+                result = build(converter)
+            except OrekitException as exc:
+                if not exc.getSpecifier().equals(
+                    OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
+                ):
+                    raise
+                failure = exc
+                continue
+            if tolerance != tolerances[0]:
+                _warn_loose_mean_conversion(result, offset)
+            return result
+    tried = " and ".join(f"{value:g}" for value in dampings)
+    at = " and ".join(f"{value:g}" for value in tolerances)
+    raise ValueError(
+        "the Brouwer-Lyddane osculating-to-mean conversion did not converge "
+        f"with damping {tried} at tolerance {at} in "
+        f"{options.mean_conversion_max_iterations} iterations. This happens "
+        "for some near-circular orbits. Try raising "
+        "IntegratorOptions.mean_conversion_max_iterations (e.g. to 2000), then "
+        "a smaller mean_conversion_damping such as 0.25; otherwise use the "
+        "numerical or DSST propagator"
+    ) from failure
+
+
+def _warn_loose_mean_conversion(result, offset):
+    """Warn that the mean conversion converged only at the fallback
+    tolerance.
+    """
+    from tellurion.ork.geog import _outside_stacklevel  # noqa: PLC0415
+
+    measured = ""
+    if offset is not None:
+        measured = (
+            f", and the result is {offset(result):.3g} m from the initial "
+            "state at its epoch"
         )
-        try:
-            return build(converter)
-        except OrekitException as exc:
-            if not exc.getSpecifier().equals(
-                OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
-            ):
-                raise
-            if attempt == len(dampings):
-                tried = " and ".join(f"{value:g}" for value in dampings)
-                raise ValueError(
-                    "the Brouwer-Lyddane osculating-to-mean conversion did not "
-                    f"converge with damping {tried} in "
-                    f"{options.mean_conversion_max_iterations} iterations. This "
-                    "happens for some near-circular orbits. Try raising "
-                    "IntegratorOptions.mean_conversion_max_iterations (e.g. to "
-                    "2000), then a smaller mean_conversion_damping such as 0.25 "
-                    "with a tighter mean_conversion_tolerance; otherwise use the "
-                    "numerical or DSST propagator"
-                ) from exc
+    warnings.warn(
+        "the Brouwer-Lyddane osculating-to-mean conversion did not converge at "
+        f"the default tolerance, {_DEFAULT_MEAN_TOLERANCE:g}; it converged at "
+        f"{_FALLBACK_MEAN_TOLERANCE:g}{measured}. This happens for some "
+        "near-circular orbits. For a closer result, try raising "
+        "IntegratorOptions.mean_conversion_max_iterations (e.g. to 2000) or a "
+        "smaller mean_conversion_damping such as 0.25, or use the numerical or "
+        "DSST propagator. Setting mean_conversion_tolerance uses that value "
+        "alone, without this warning.",
+        stacklevel=_outside_stacklevel(),
+    )
 
 
 def _check_bl_stm_conversion(propagator, forceenv):
@@ -617,13 +712,11 @@ def _build_integrator(orbit, options, propagator="numerical"):
         tolerances = NumericalPropagator.tolerances(
             position_tolerance, orbit, OrbitType.CARTESIAN
         )
+    min_step, max_step, initial_step = options._steps_for(propagator)
     integrator = DormandPrince853Integrator(
-        options.min_step.to_value(u.s),
-        options.max_step.to_value(u.s),
-        tolerances[0],
-        tolerances[1],
+        min_step, max_step, tolerances[0], tolerances[1]
     )
-    integrator.setInitialStepSize(options.initial_step.to_value(u.s))
+    integrator.setInitialStepSize(initial_step)
     return integrator
 
 
@@ -763,6 +856,7 @@ def _stop_bounded(propfn, generator, span):
     return bounded
 
 
+@_explain_dsst_conversion
 def propagate(
     generator=None,
     reltimes=None,
@@ -928,6 +1022,62 @@ def propagate(
         mode,
         callback,
     )
+
+
+@JImplements("org.orekit.propagation.sampling.OrekitStepHandler")
+class _SampleCollector:
+    """An Orekit step handler that passes ``sink`` the state at each of
+    ``dates``, in order, interpolated within the step that contains it.
+
+    A DSST propagation restarted at each requested time converts its
+    osculating state to mean elements again each time, which is slow and
+    can fail to converge (#119); one run with this handler converts once.
+    An exception raised by ``sink`` is kept in ``error`` and stops further
+    calls; the caller re-raises it when the run ends.
+    """
+
+    def __init__(self, dates, sink):
+        self.dates = dates
+        self.sink = sink
+        self.count = 0
+        self.error = None
+
+    def _pass(self, state):
+        if self.error is None:
+            try:
+                self.sink(state)
+            except BaseException as exc:  # noqa: BLE001 - re-raised by the caller
+                self.error = exc
+        self.count += 1
+
+    @JOverride
+    def init(self, initial_state, target):
+        pass
+
+    @JOverride
+    def handleStep(self, interpolator):
+        end = interpolator.getCurrentState().getDate()
+        sign = 1.0 if interpolator.isForward() else -1.0
+        while (
+            self.count < len(self.dates)
+            and sign * self.dates[self.count].durationFrom(end) <= 0
+        ):
+            self._pass(interpolator.getInterpolatedState(self.dates[self.count]))
+
+    @JOverride
+    def finish(self, final_state):
+        pass
+
+    def at_end(self, final_state):
+        """Pass the final state for dates left at the end of the run: a run
+        of zero length has no steps, so the handler is not called.
+        """
+        end = final_state.getDate()
+        while (
+            self.count < len(self.dates)
+            and abs(self.dates[self.count].durationFrom(end)) <= 1e-6
+        ):
+            self._pass(final_state)
 
 
 def _propagate_one_step(
@@ -1121,21 +1271,45 @@ def _propagate_one_step(
     final = None
     stop_index = len(requested)
     terminated = False
-    for index, when in enumerate(requested):
+
+    def deliver(state):
+        if mode == "direct":
+            reached.append(state)
+            return
+        sample = make_pvt([state], output == "pvt")
+        sample_time = sample.time if output == "pvt" else sample.time[0]
+        sample_derivatives = derivatives([state], sample_time, True)
+        callback(
+            sample if output == "pvt" else sample.ephemeris(),
+            sample_derivatives,
+        )
+
+    if propagator == "dsst":
+        # One run, sampled by a step handler, rather than one run per
+        # requested time, each of which would convert to mean elements
+        # again (#119).
+        dates = [convert._abstime_to_okad(when) for when in requested]
+        collector = _SampleCollector(dates, deliver)
+        engine.getMultiplexer().add(collector)
+        try:
+            final = engine.propagate(dates[-1])
+        finally:
+            engine.getMultiplexer().remove(collector)
+        collector.at_end(final)
+        if collector.error is not None:
+            raise collector.error
+        terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
+        stop_index = collector.count
+        if not terminated and stop_index < len(requested):
+            raise RuntimeError(
+                "propagator stopped before the requested time without an altitude event"
+            )
+    for index, when in enumerate(requested if propagator != "dsst" else ()):
         target = convert._abstime_to_okad(when)
         final = engine.propagate(target)
         reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
         if reached_target:
-            if mode == "direct":
-                reached.append(final)
-            else:
-                sample = make_pvt([final], output == "pvt")
-                sample_time = sample.time if output == "pvt" else sample.time[0]
-                sample_derivatives = derivatives([final], sample_time, True)
-                callback(
-                    sample if output == "pvt" else sample.ephemeris(),
-                    sample_derivatives,
-                )
+            deliver(final)
         if detlogs["altitude"] and detlogs["altitude"].getLoggedEvents():
             terminated = True
             stop_index = index + int(reached_target)

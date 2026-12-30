@@ -1,3 +1,4 @@
+import pickle
 from dataclasses import FrozenInstanceError, replace
 
 import astropy.units as u
@@ -104,9 +105,9 @@ def test_force_constructors_and_legacy_access():
     assert env["gravity-degree-order"] == [2, 0]
     with pytest.raises(TypeError):
         env["mass"] = 20
-    assert tell.kepleranalytic().gravity_degree is None
+    assert tell.ForceEnvironment(None, None).gravity_degree is None
     assert tell.setgravity(0, 0, earth_model="wgs84").earth_model == "wgs84"
-    assert tell.kepleranalytic(earth_model="wgs84").earth_model == "wgs84"
+    assert tell.ForceEnvironment(None, None, earth_model="wgs84").earth_model == "wgs84"
 
 
 def test_independent_orekit_force_models():
@@ -234,4 +235,27 @@ def test_typed_and_legacy_environments_produce_same_states(leo1, mode):
         old.velocity_vector.to_value(u.m / u.s),
         rtol=0,
         atol=1e-9,
+    )
+
+
+@pytest.mark.parametrize("legacy_first", [False, True], ids=["fresh", "after legacy"])
+def test_force_environment_pickles(leo1, legacy_first):
+    """A force environment pickles, also once a legacy lookup has cached
+    Orekit objects on it, and the copy resolves and propagates the same (#28)."""
+    env = tell.dragforce(tell.setgravity(4, 4, mass=500), "hp", [2.2, True], [3, False])
+    if legacy_first:
+        assert env["gravity-degree-order"] == [4, 4]
+        assert "_resolved_view" in env.__dict__
+    copy = pickle.loads(pickle.dumps(env))
+    assert copy == env
+    assert "_resolved_view" not in copy.__dict__
+    assert copy["gravity-degree-order"] == [4, 4]
+    assert dict(copy).keys() == dict(env).keys()
+    states = [
+        tell.propagate(leo1["pvt"], 2 * u.min, forceenv=e, output="pvt").pvt()
+        for e in (env, copy)
+    ]
+    np.testing.assert_array_equal(
+        states[0].position_vector.to_value(u.m),
+        states[1].position_vector.to_value(u.m),
     )

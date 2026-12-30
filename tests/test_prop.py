@@ -60,7 +60,8 @@ def test_sgp4_explicit_osculating():
         {"initial_step": 2 * u.km},
         {"position_tolerance": -1 * u.m},
         {"position_tolerance": [1, 2] * u.m},
-        {"min_step": 70 * u.s},
+        {"min_step": 70 * u.s, "initial_step": 60 * u.s},
+        {"min_step": 2 * u.hour, "max_step": 1 * u.hour},
         {"mean_conversion_tolerance": np.nan},
         {"mean_conversion_max_iterations": 0},
         {"mean_conversion_max_iterations": True},
@@ -261,6 +262,46 @@ def test_initial_step_is_configured(leo1, monkeypatch):
 
 
 @pytest.mark.propagation_fast
+@pytest.mark.parametrize(
+    ("kind", "kwargs", "expected"),
+    [
+        # Each propagator's defaults (#119)
+        ("numerical", {}, (0.001, 1000.0, 60.0)),
+        ("dsst", {}, (0.001, 86400.0, 3600.0)),
+        # A set step is kept; an unset initial step is brought within the
+        # minimum and maximum
+        ("dsst", {"max_step": 300 * u.s}, (0.001, 300.0, 300.0)),
+        ("numerical", {"min_step": 70 * u.s}, (70.0, 1000.0, 70.0)),
+        ("dsst", {"initial_step": 10 * u.min}, (0.001, 86400.0, 600.0)),
+    ],
+)
+def test_step_defaults_depend_on_the_propagator(
+    leo1, monkeypatch, kind, kwargs, expected
+):
+    from tellurion.ork import prop
+
+    seen = []
+
+    class IntegratorSpy:
+        def __init__(self, min_step, max_step, *tolerances):
+            seen.extend([min_step, max_step])
+
+        def setInitialStepSize(self, step):
+            seen.append(step)
+
+    monkeypatch.setattr(prop, "DormandPrince853Integrator", IntegratorSpy)
+    orbit = prop._convert_to_orbit(leo1["pvt"], tell.setgravity(2, 0))
+    prop._build_integrator(orbit, tell.IntegratorOptions(**kwargs), kind)
+    assert tuple(seen) == pytest.approx(expected)
+
+
+def test_min_step_above_a_default_max_step_is_rejected():
+    options = tell.IntegratorOptions(min_step=2 * u.day)
+    with pytest.raises(ValueError, match="min_step must not exceed max_step, 1000 s"):
+        options._steps_for("numerical")
+
+
+@pytest.mark.propagation_fast
 def test_configure_events_and_stm_without_propagating(leo1):
     from tellurion.ork import prop
 
@@ -433,18 +474,20 @@ class TestBrouwerLyddanePropagator:
         initial = tell.propagate(
             gens["osculating"], 0 * u.s, include_init=False, output="pvt"
         )
+        # The default conversion tolerance, 1e-10, reproduces the initial
+        # state to about a millimeter (#72)
         assert (
             np.linalg.norm(
                 (initial.position_vector - ell2["pvt"].position_vector).to_value(u.m)
             )
-            < 10
+            < 0.01
         )
 
         date = gens["mean"]["epoch"].shiftedBy(600.0)
         physical = gens["mean"]["osculating propfn"](date)
         provider = forceenv["gravity-unnorm"]
         expected = BrouwerLyddanePropagator.computeMeanOrbit(
-            physical.getOrbit(), provider, provider.onDate(date), 0.0, 1e-5, 500
+            physical.getOrbit(), provider, provider.onDate(date), 0.0, 1e-10, 500
         )
         actual = gens["mean"]["propfn"](date)
         assert (
@@ -1499,3 +1542,30 @@ class TestDSSTPropagator:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_default_position_tolerance_converges():
+    """The default position tolerance, 1 µm, leaves well under a millimeter
+    after a day in low Earth orbit; the old default, 1 mm, left centimeters
+    (#72).
+    """
+    assert tell.IntegratorOptions().position_tolerance == 1 * u.um
+    state = tell.sample_orbit("leo2")
+    forceenv = tell.setgravity(8, 8)
+
+    def final(options=None):
+        return tell.propagate(
+            state,
+            1 * u.day,
+            propagator="numerical",
+            forceenv=forceenv,
+            integrator_options=options,
+            output="pvt",
+        ).final_state.position_vector
+
+    reference = final(tell.IntegratorOptions(position_tolerance=1 * u.nm))
+    gap = np.linalg.norm((final() - reference).to_value(u.m))
+    old = tell.IntegratorOptions(position_tolerance=1 * u.mm)
+    old_gap = np.linalg.norm((final(old) - reference).to_value(u.m))
+    assert gap < 1e-4
+    assert old_gap > 1e-2

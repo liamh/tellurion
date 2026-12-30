@@ -72,6 +72,11 @@ class PropagationEphemeris:
 
     ``start_time`` and ``end_time`` are inclusive absolute bounds. Relative
     query times are measured from ``epoch``, the initial state time.
+
+    An ephemeris pickles, but the copy keeps only its bounds and epoch:
+    evaluating it needs the Orekit propagator, which can't be pickled, so
+    `at` raises. To send results to another process or cache them, evaluate
+    the ephemeris first and pickle the states that `at` returns.
     """
 
     start_time: Time
@@ -105,8 +110,20 @@ class PropagationEphemeris:
         ValueError
             If times are empty, multidimensional, nonfinite or outside the
             bounds, or if ``output`` is unsupported.
+        RuntimeError
+            If the ephemeris was unpickled.
         """
+        if self._evaluate is None:
+            raise RuntimeError(
+                "this ephemeris was unpickled and can't be evaluated: it needs "
+                "the Orekit propagator, which isn't pickled. Evaluate it with "
+                "at() before pickling and pickle those states, or propagate again"
+            )
         return self._evaluate(times, output)
+
+    def __getstate__(self):
+        # The evaluator wraps an Orekit propagator, which can't be pickled (#29)
+        return self.__dict__ | {"_evaluate": None}
 
 
 @dataclass

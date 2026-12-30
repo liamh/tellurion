@@ -32,6 +32,8 @@ every function and class, see the :doc:`api`.
 
    spacetrack
    hdf5_serialization
+   pickling
+   credentials
 
 States from JPL Horizons and from CCSDS OEM files are covered in
 :ref:`horizons-queries` and :ref:`oem-files`, and propagating from them in
@@ -49,3 +51,10 @@ States from JPL Horizons and from CCSDS OEM files are covered in
 
    plot
    viz
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Teaching
+
+   teach
+   astropy_way
