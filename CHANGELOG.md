@@ -125,6 +125,13 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- DSST's direct and callback modes integrate once and take each requested
+  time from the step that contains it, instead of restarting at each time.
+  Each restart converted the osculating state to mean elements again: over
+  30 days with drag, 721 samples took 10 s instead of 1.7 s in ephemeris
+  mode, and with DSST's new one-day steps and the 1 µm tolerance, 121
+  samples failed to converge. Both modes now cost about the same as
+  ephemeris mode, and osculating states agree with it exactly (#119).
 - DSST has its own integration step defaults: a maximum of one day and an
   initial step of one hour, where numerical propagation keeps 1000 s and
   60 s. `IntegratorOptions`' `min_step`, `max_step` and `initial_step` now

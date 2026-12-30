@@ -51,6 +51,9 @@ also support mean state output; DSST defaults to mean and the others default
 to osculating. ``mode='direct'`` is the default for an initial state. The
 numerical propagator in direct mode advances between samples without
 generating an interpolating ephemeris; ``result.trajectory`` is ``None``.
+DSST in direct and callback modes integrates once and takes each requested
+time from the integrator's step that contains it, so its cost hardly
+depends on the number of samples.
 The returned samples still consume memory, as do event logs when enabled.
 
 **When to prefer direct mode:** Use it when the requested times are known
