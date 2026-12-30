@@ -960,10 +960,18 @@ model.
 
 **When to use:**
 
-* Long-duration propagation (days to weeks)
-* Full gravity model needed (not just :math:`J_2`--:math:`J_5`)
-* Mean elements wanted over a long arc
+* Mean elements wanted over a long arc, with a full gravity model (not
+  just :math:`J_2`--:math:`J_5`)
+* Long arcs at medium and high altitudes, such as navigation and
+  geostationary orbits
 * All orbit types including circular and equatorial
+
+In low Earth orbit, DSST's osculating states drift from numerical
+propagation's: after 30 days with an 8 × 8 field, by 41 km for ``leo2``,
+and after a year by 586 km; with drag, the decay rates differ, and after a
+year the two are on opposite sides of the orbit (`#253 <https://github.com/liamh/tellurion/issues/253>`__). For
+``gps1`` they agree within 0.5 km after a year. See `Run Time`_ for how
+long each takes.
 
 **Characteristics:**
 
@@ -1268,16 +1276,57 @@ Quick reference for choosing a propagator:
      - Days
 
    * - DSST
-     - ★★★★☆
+     - ★★★★☆ medium and high orbits; ★★☆☆☆ LEO (`#253 <https://github.com/liamh/tellurion/issues/253>`__)
      - Full (20x20+)
-     - Long-term, full gravity
-     - Weeks-months
+     - Mean elements; long arcs at medium and high altitudes
+     - Any
 
    * - Numerical
      - ★★★★★
      - Full (20x20+)
      - High accuracy, drag
-     - Hours-days
+     - Any
+
+Run Time
+--------
+
+How long DSST and numerical propagation take, with the same force model
+and default settings, 121 requested times, and the default altitude limit.
+Each time is from a single run, single-threaded, so expect variations of
+about 20%:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Orbit, force model, arc
+     - DSST, mean
+     - DSST, osculating
+     - Numerical
+   * - ``leo2``, 8 × 8, 30 days
+     - 1.1 s
+     - 2.1 s
+     - 2.0 s
+   * - ``leo2``, 8 × 0 with drag, 30 days
+     - 8.1 s
+     - 4.7 s
+     - 3.4 s
+   * - ``leo2``, 8 × 8, 365 days
+     - 7.9 s
+     - 6.3 s
+     - 15.8 s
+   * - ``leo2``, 8 × 8 with drag, 365 days
+     - 102 s
+     - 85 s
+     - 49 s
+   * - ``gps1``, 8 × 8, 365 days
+     - 4.0 s
+     - 3.3 s
+     - 2.6 s
+
+DSST is faster only over long arcs in low orbit without drag, where
+numerical propagation takes many steps per day. Drag makes DSST slower,
+since it averages the drag force by numerical quadrature over each orbit,
+and at high altitudes numerical propagation's steps are already long.
 
 Input Coordinate Systems
 ========================
