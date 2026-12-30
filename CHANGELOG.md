@@ -11,6 +11,13 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- Documentation: a "How do I…?" page of short recipes from a goal to a call; a
+  "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
+  a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
+  generated with the docs (#137).
+
 ### Changed
 
 - Main-path argument errors explain the expected input and how to correct
