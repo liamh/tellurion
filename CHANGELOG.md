@@ -11,6 +11,10 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-30
+
+Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.
+
 ### Added
 
 - `tell.orekit_data_info()` reports the data in use and its Earth orientation,
@@ -193,7 +197,7 @@ that heading to the version and date and start a new empty
   defaults to `None`: try 1e-10, then, for the few orbits that converge only
   there, 1e-5 with a warning giving the offset from the initial state. A
   number is used alone, so `mean_conversion_tolerance=1e-5` gives the old
-  behaviour (#72).
+  behavior (#72).
 
 ### Deprecated
 
@@ -281,6 +285,13 @@ that heading to the version and date and start a new empty
   for while CZML reloads is now undone. Not completely solved: it still
   happens in about one toggle in five playing backward; playing forward
   is unaffected.
+
+### Known issues
+
+- With drag in low Earth orbit, DSST's orbit decays less than numerical
+  propagation's, and after a year the two can be on opposite sides of the
+  orbit. The likely cause is in Orekit's short-period terms for drag
+  (Orekit issues 2058 and 2059). Use numerical propagation there (#256).
 
 ## [0.2.2] - 2026-12-28
 
@@ -1243,7 +1254,8 @@ Tests: 1591 in all, of which 1546 are quick, 36 slow and 9 browser tests.
 ### Added
 - Initial release.
 
-[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/liamh/tellurion/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/liamh/tellurion/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/liamh/tellurion/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/liamh/tellurion/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liamh/tellurion/compare/v0.1.2...v0.2.0
