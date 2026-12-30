@@ -128,6 +128,13 @@ that heading to the version and date and start a new empty
 - The documentation's front page shows what Tellurion does: a first orbit
   with its code and ground track, and a card for each main capability,
   linked to its tutorial (#165).
+- The altitude limit is checked every 60 s only while the osculating
+  perigee is within 100 km of it, or the orbit is open, and otherwise about
+  once an orbit. DSST computes its short-period terms at each check, so
+  checking every minute made up 90 to 95% of its run time: over 30 days
+  with an 8 × 8 field, DSST now takes 1.1 s for `leo2` instead of 6.9 s, and
+  0.5 s for `gps1` instead of 6.7 s, ahead of numerical propagation. Other
+  propagators and multibody propagation stop where they did (#119).
 - DSST's direct and callback modes integrate once and take each requested
   time from the step that contains it, instead of restarting at each time.
   Each restart converted the osculating state to mean elements again: over
