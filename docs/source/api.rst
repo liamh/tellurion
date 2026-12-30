@@ -58,6 +58,13 @@ Ground Stations and Observations
 * :func:`tellurion.state_to_observation`
 * :func:`tellurion.observation_to_position`
 
+Orbit Determination
+===================
+
+Import :mod:`tellurion.od` separately (see :doc:`od`).
+
+* :class:`tellurion.od.Measurements`
+
 Online Data and Credentials
 ===========================
 
