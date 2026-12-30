@@ -22,9 +22,10 @@ every function and class, see the :doc:`api`.
 
 .. toctree::
    :maxdepth: 1
-   :caption: Observations
+   :caption: Observations and orbit determination
 
    observations
+   od
 
 .. toctree::
    :maxdepth: 1

@@ -28,7 +28,8 @@ These pickle, and come back equal to the original:
 - element sets: :class:`~tellurion.ElementSetT` of every type, and
   :class:`~tellurion.MeanElementSetT`;
 - ground stations and observations: :class:`~tellurion.Station`, positions
-  from :func:`~tellurion.lla`, and :class:`~tellurion.EarthObservationT`;
+  from :func:`~tellurion.lla`, :class:`~tellurion.EarthObservationT` and
+  :class:`tellurion.od.Measurements`;
 - configuration: :class:`~tellurion.ForceEnvironment`,
   :class:`~tellurion.DragOptions`, :class:`~tellurion.IntegratorOptions` and
   :class:`~tellurion.MultibodyIntegratorOptions`;

@@ -12,6 +12,7 @@ import pytest
 from astropy.coordinates import EarthLocation
 
 import tellurion as tell
+from tellurion import od
 
 pytestmark = pytest.mark.requires_orekit_data
 
@@ -166,6 +167,12 @@ _OBJECTS = {
     "LLA position": lambda: tell.lla(33.5 * u.deg, -97 * u.deg, 0 * u.m),
     "EarthObservationT": lambda: tell.azelrange(
         10 * u.deg, 20 * u.deg, 1000 * u.km, _KICKAPOO, _EPOCH
+    ),
+    "Measurements": lambda: od.Measurements(
+        _EPOCH + TIMES[:2],
+        _KICKAPOO,
+        range=[1000, np.nan] * u.km,
+        rangerate=1 * u.km / u.s,
     ),
     "IntegratorOptions": tell.IntegratorOptions,
     "MultibodyIntegratorOptions": tell.MultibodyIntegratorOptions,
