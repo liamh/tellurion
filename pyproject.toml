@@ -8,12 +8,12 @@ version = "0.2.2"
 description = "Astrodynamics and satellite navigation using Orekit and AstroPy"
 authors = [{name = "Liam Healy"}]
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 # Classifiers help PyPI index and search your license correctly
 classifiers = [
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Education"
@@ -148,6 +148,7 @@ markers = [
 # Astropy's configuration (astropy main, 2026-12-24), adapted. Rules
 # Tellurion intends to fix are ignored temporarily in .ruff.toml, which
 # extends this file; remove them there as they are fixed (#53).
+target-version = "py311"
 line-length = 88
 extend-exclude = [
     "tellurion/ork/_orekit_data",  # vendored orekitdata package

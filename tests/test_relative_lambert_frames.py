@@ -196,6 +196,10 @@ def test_lambert_rejects_frames_that_are_not_earth_inertial(transfer, frame, whi
 # --- Frames -----------------------------------------------------------------
 
 
+def test_frame_kind_string_representation():
+    assert str(FrameKind.INERTIAL) == "FrameKind.INERTIAL"
+
+
 @pytest.mark.parametrize(
     "axes, version",
     [

@@ -225,7 +225,7 @@ def spacetrack_query(class_="gp", stclient=None, recent=30, **predicates):
     if stclient is None:
         stclient = get_stclient()
     if class_ == "gp" and recent is not None and "epoch" not in predicates:
-        cutoff = datetime.datetime.now(datetime.timezone.utc).replace(
+        cutoff = datetime.datetime.now(datetime.UTC).replace(
             tzinfo=None
         ) - datetime.timedelta(days=recent)
         predicates["epoch"] = op.greater_than(cutoff)

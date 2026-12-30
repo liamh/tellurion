@@ -40,7 +40,7 @@ cd docs && python -m sphinx -M html source build -E   # the documentation
 ```
 
 GitHub Actions runs Ruff and the tests marked `not tutorials` on pull requests
-and on pushes to `develop`, with Python 3.10 and 3.13. The Read the Docs build
+and on pushes to `develop`, with Python 3.11 and 3.13. The Read the Docs build
 executes the published tutorials.
 
 The browser tests (`tests/test_viz_browser.py`) open pages saved from
