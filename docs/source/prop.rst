@@ -1350,8 +1350,13 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility and every 60 s for eclipse and altitude. A state that lasts less
-than that, such as a visibility pass of a few seconds, can be missed.
+visibility and every 60 s for eclipse. A state that lasts less than that,
+such as a visibility pass of a few seconds, can be missed. The altitude
+limit is checked every 60 s while the osculating perigee is within 100 km
+of the limit, or the orbit is open, and otherwise about once an orbit: the
+altitude cannot reach the limit until the perigee does. Each check is cheap
+for most propagators, but DSST computes its short-period terms for every
+one, so checking every minute made up 90 to 95% of a 30-day DSST run.
 
 Eclipse Detection
 -----------------

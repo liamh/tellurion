@@ -278,9 +278,8 @@ assert np.all(np.diff(mean_sma) <= 0 * u.m)
 # {doc}`Events and lifetime <events_lifetime>` tutorial.
 #
 # How fast DSST is compared with numerical propagation depends on the force
-# model: the tesseral harmonics, which depend on longitude, are expensive
-# in DSST, and Tellurion's defaults weren't chosen for it. Time both for
-# your own case.
+# model and the orbit: the tesseral harmonics, which depend on longitude,
+# are the expensive part of DSST. Time both for your own case.
 
 # %% [markdown]
 # ## When the conversion fails

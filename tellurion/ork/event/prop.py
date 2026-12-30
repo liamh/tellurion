@@ -2,6 +2,7 @@
 
 import astropy.units as u
 import numpy as np
+from jpype import JImplements, JOverride
 
 from tellurion.core.geog import Station
 from tellurion.ork import ensure_orekit_initialized
@@ -83,12 +84,51 @@ def _check_initial_altitude(events, state, earth):
         )
 
 
+@JImplements("org.orekit.propagation.events.intervals.AdaptableInterval")
+class _AltitudeInterval:
+    """How long to wait before checking the altitude limit again.
+
+    The altitude can only reach the limit near the perigee, and the
+    altitude above the ellipsoid is never less than the perigee radius less
+    the equatorial radius. While that perigee altitude, from the osculating
+    orbit, is more than ``_ALTITUDE_NEAR_MARGIN`` above the limit, the limit
+    is checked about once an orbit; within the margin, or on an open orbit,
+    every ``_ALTITUDE_MAX_CHECK``. Perturbations move the perigee far less
+    than the margin in an orbit while it is that high.
+
+    A check is cheap for most propagators but not for DSST, which computes
+    its short-period terms for each one: checking every minute made up 90 to
+    95% of a 30-day DSST run (#119).
+    """
+
+    def __init__(self, limit, equatorial_radius):
+        self.limit = limit
+        self.equatorial_radius = equatorial_radius
+
+    @JOverride
+    def currentInterval(self, state, is_forward):
+        # Multibody states have no orbit about the Earth
+        if not state.isOrbitDefined():
+            return util._ALTITUDE_MAX_CHECK
+        orbit = state.getOrbit()
+        eccentricity = orbit.getE()
+        if eccentricity >= 1.0:
+            return util._ALTITUDE_MAX_CHECK
+        perigee = orbit.getA() * (1.0 - eccentricity) - self.equatorial_radius
+        if perigee - self.limit < util._ALTITUDE_NEAR_MARGIN:
+            return util._ALTITUDE_MAX_CHECK
+        return max(util._ALTITUDE_MAX_CHECK, orbit.getKeplerianPeriod())
+
+
 def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     """Add detectors and loggers for all events."""
     altitude_logger = None
     if events["altitude"] is not None:
-        altitude = AltitudeDetector(float(events["altitude"].si.value), forceenv.earth)
-        altitude = altitude.withMaxCheck(util._ALTITUDE_MAX_CHECK)
+        limit = float(events["altitude"].si.value)
+        altitude = AltitudeDetector(limit, forceenv.earth)
+        altitude = altitude.withMaxCheck(
+            _AltitudeInterval(limit, forceenv.earth.getEquatorialRadius())
+        )
         if backward:
             altitude = altitude.withHandler(StopOnIncreasing())
         altitude_logger = EventsLogger() if log_altitude else None

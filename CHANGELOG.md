@@ -128,6 +128,18 @@ that heading to the version and date and start a new empty
 ### Changed
 
 - Require Python 3.11 or later, as required by Astropy 8.
+- When DSST's osculating-to-mean conversion does not converge, `propagate`
+  and `prepare` raise `ValueError` saying what to try, as for
+  Brouwer-Lyddane, instead of Orekit's exception. The failures recorded in
+  #119 and #169 no longer occur: they came from direct mode restarting DSST
+  at each requested time, which #246 replaced with one run (#119).
+- The altitude limit is checked every 60 s only while the osculating
+  perigee is within 100 km of it, or the orbit is open, and otherwise about
+  once an orbit. DSST computes its short-period terms at each check, so
+  checking every minute made up 90 to 95% of its run time: over 30 days
+  with an 8 × 8 field, DSST now takes 1.1 s for `leo2` instead of 6.9 s, and
+  0.5 s for `gps1` instead of 6.7 s, ahead of numerical propagation. Other
+  propagators and multibody propagation stop where they did (#119).
 - DSST's direct and callback modes integrate once and take each requested
   time from the step that contains it, instead of restarting at each time.
   Each restart converted the osculating state to mean elements again: over
