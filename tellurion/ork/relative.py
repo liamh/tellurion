@@ -33,10 +33,9 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
         origin and orientation.  Must be inertial, with one state per
         ``relsc`` state at the same epoch; otherwise `ValueError` is
         raised.
-    unitlookup : callable or mapping, optional
-        Selects the units of the output quantities; default
-        `tellurion.astro.units.prefunits`.  Pass `tellurion.siunits`
-        for SI units.
+    unitlookup : dict, optional
+        Units of the result, by default km and km/s; pass ``tell.siunits`` for
+        SI units.
 
     Returns
     -------
@@ -58,8 +57,15 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
 
     Examples
     --------
-    >>> rel = tell.ntw(pvt_b, pvt_a)  # doctest: +SKIP
-    >>> rel = tell.ntw(pvt_b, pvt_a, tell.siunits)  # doctest: +SKIP
+    A spacecraft 1 km ahead of the reference, along its velocity:
+
+    >>> import tellurion as tell
+    >>> t0 = tell.abstime("2027-01-01T00:00:00")
+    >>> chief = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], t0)
+    >>> deputy = tell.pvtcart([7000, 1, 0, 0, 7.5, 0], t0)
+    >>> relative = tell.ntw(deputy, chief)
+    >>> print(relative.position_vector[1].round(6))
+    1.0 km
     """
     rf = _relframe(LOFType.NTW, relsc, refsc, unitlookup)
     rf.name = "NTW"
@@ -77,30 +83,53 @@ def lvlh(relsc, refsc, unitlookup=units.prefunits):
     * **S** -- along-track, completing the right-handed set
     * **W** -- cross-track, along the orbital angular momentum
 
-    Parameters, Returns
-    -------------------
-    As for `ntw`; the returned object has ``name == "LVLH"``.
-
     Parameters
     ----------
-    relsc, refsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
-        Secondary and reference inertial states.
-    unitlookup : callable or mapping, optional
-        Output unit selection; default `tellurion.astro.units.prefunits`.
+    relsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
+        The secondary ("deputy" or "chaser") state, or a series, in an inertial
+        frame.
+    refsc : `~tellurion.PositionVelocityT` or Orekit ``SpacecraftState``
+        The reference ("chief" or "target") state, or a series with one state
+        for each of ``relsc``'s at the same epoch, in an inertial frame.
+    unitlookup : dict, optional
+        Units of the result, by default km and km/s; pass ``tell.siunits`` for
+        SI units.
 
     Returns
     -------
     `~tellurion.PositionVelocityT`
-        Relative position and velocity in the RSW axes.
+        Position and velocity of ``relsc`` relative to ``refsc`` in the RSW
+        axes, with ``name == "LVLH"``. A series if the inputs are.
+
+    Raises
+    ------
+    ValueError
+        If the two series have different lengths or epochs.
 
     See Also
     --------
-    ntw, inv_lvlh
+    ntw : The same, with an axis along the velocity.
+    inv_lvlh : The inverse.
 
     Notes
     -----
+    The velocity is as seen in the rotating frame, so it includes the frame's
+    rotation.
+
     This is the convention of Curtis, *Orbital Mechanics for Engineering
     Students*, 4th ed., Example 7.1 (see the Relative motion tutorial).
+
+    Examples
+    --------
+    A spacecraft 1 km above the reference is at 1 km on the radial axis:
+
+    >>> import tellurion as tell
+    >>> t0 = tell.abstime("2027-01-01T00:00:00")
+    >>> chief = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], t0)
+    >>> deputy = tell.pvtcart([7001, 0, 0, 0, 7.5, 0], t0)
+    >>> relative = tell.lvlh(deputy, chief)
+    >>> print(relative.position_vector[0].round(6))
+    1.0 km
     """
     rf = _relframe(LOFType.LVLH, relsc, refsc, unitlookup)
     rf.name = "LVLH"

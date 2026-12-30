@@ -568,11 +568,28 @@ def _circular(object, forceenv=force.deffe, mean_time_element=True):
 
 
 def pvt(object, forceenv=force.deffe):
-    """The Cartesian state of an element set with an epoch.
+    """Convert an element set with an epoch to a Cartesian state.
 
-    A series of element sets gives a state series. The state is in the
-    force environment's celestial frame (EME2000 by default), which supplies
-    the gravitational parameter, and is tagged with that frame.
+    This is the element set's method, ``orbit.pvt()``; use that.
+
+    Parameters
+    ----------
+    object : `~tellurion.ElementSetT`
+        The element set, or a series of them.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the gravitational parameter and the celestial frame, EME2000 by
+        default.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The state at the same epoch, or a series, tagged with the celestial
+        frame.
+
+    Raises
+    ------
+    ValueError
+        If ``object`` isn't an element set with an epoch.
     """
     forceenv = force._view_environment(forceenv)
     if element.iskepels(object, True):

@@ -33,6 +33,7 @@ extensions = [
     'sphinx_automodapi.automodapi',  # AstroPy's API doc generator
     'sphinx_automodapi.smart_resolver',
     'sphinx_changelog',
+    'sphinx_llms_txt',           # llms.txt and llms-full.txt, for AI assistants
     'sphinx_copybutton',
     'sphinx_design',
     'sphinxcontrib.globalsubs',
@@ -120,6 +121,22 @@ napoleon_use_ivar = True
 
 # Automodapi settings
 numpydoc_show_class_members = False
+
+# llms.txt lists the pages, and llms-full.txt holds the source of all of them in
+# one file, for AI assistants (see ai_assistants.rst). Links in llms.txt are
+# absolute, built on html_baseurl, which Read the Docs gives for each version.
+html_baseurl = os.environ.get(
+    'READTHEDOCS_CANONICAL_URL',
+    'https://tellurion.readthedocs.io/en/production/',
+)
+llms_txt_exclude = ['conf', 'contributing']  # not about using Tellurion
+llms_txt_title = 'Tellurion'
+llms_txt_summary = (
+    'Tellurion is a Python package for astrodynamics: orbits, propagation, '
+    'ground stations and transfers, computed by Orekit, with AstroPy units and '
+    'times. Read "Using Tellurion with an AI Assistant" first for the '
+    'conventions, then "How do I…?" for the call that meets a goal.'
+)
 
 templates_path = ['_templates']
 # Tutorials listed here are not published: not built, not synced to Colab and

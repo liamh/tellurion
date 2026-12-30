@@ -7,6 +7,13 @@ every function and class, see the :doc:`api`.
 
 .. toctree::
    :maxdepth: 1
+   :caption: Recipes
+
+   howto
+   ai_assistants
+
+.. toctree::
+   :maxdepth: 1
    :caption: States, frames and elements
 
    posvel

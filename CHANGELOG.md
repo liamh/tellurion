@@ -18,6 +18,23 @@ that heading to the version and date and start a new empty
   from ground stations. Values and uncertainties are structured quantities;
   sets can be selected from, joined, split into passes with `passes()`, and
   made into a time series with `ephemeris()` (#264).
+- Documentation: a "How do I…?" page of short recipes from a goal to a call; a
+  "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
+  a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
+  generated with the docs (#137).
+
+### Changed
+
+- Main-path argument errors explain the expected input and how to correct
+  the call, including units where validated (#139).
+- The docstrings of the core functions, such as `help(tell.propagate)`, give
+  units, defaults, returned objects, errors and an example, which the tests
+  now run (#138).
+
+### Fixed
+
+- `pvtcart` rejects position and velocity Quantities with incompatible units
+  instead of carrying the incorrect units into the state (#273).
 
 ## [0.2.3] - 2026-12-30
 

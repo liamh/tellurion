@@ -1213,6 +1213,69 @@ class TestArrayInputAndRoundTrip:
             pvt.velocity_vector.to_value(u.km / u.s), [[0, 7.5, 0], [-7.5, 0, 0]]
         )
 
+    @pytest.mark.parametrize(
+        ("data", "field", "unit"),
+        [
+            (np.array([7000, 0, 0]) * u.s, "position", "s"),
+            (np.array([7000, 0, 0]) * u.one, "position", "dimensionless"),
+            ((np.array([7000, 0, 0]) * u.s,), "position", "s"),
+            ((np.array([7000, 0, 0]) * u.km, np.ones(3) * u.km), "velocity", "km"),
+            ((np.ones(3), np.ones(3) * u.one), "velocity", "dimensionless"),
+            ((np.ones(3) * u.s, np.ones(3)), "position", "s"),
+            ((np.ones(3) * u.km / u.s, np.ones(3) * u.km), "position", "km / s"),
+            (np.ones((2, 3)) * u.s, "position", "s"),
+            ([1 * u.s, 2 * u.s, 3 * u.s], "position", "s"),
+            ([1 * u.km] * 6, "velocity", "km"),
+            ([np.ones(3) * u.km, np.ones(3) * u.s], "position", "s"),
+            ([(np.ones(3) * u.km,), (np.ones(3) * u.s,)], "position", "s"),
+            (
+                [
+                    (np.ones(3) * u.km, np.ones(3) * u.km / u.s),
+                    (np.ones(3) * u.km, np.ones(3) * u.km),
+                ],
+                "velocity",
+                "km",
+            ),
+        ],
+    )
+    def test_wrong_quantity_units_raise(self, data, field, unit):
+        with pytest.raises(ValueError) as exc:
+            posvel.pvtcart(data, None)
+        message = str(exc.value)
+        assert field in message
+        assert unit in message
+        example = (
+            "[7000, 0, 0] * u.km" if field == "position" else "[0, 7.5, 0] * u.km / u.s"
+        )
+        assert example in message
+
+    @pytest.mark.parametrize("unit", [u.m, u.au, u.imperial.mile])
+    def test_position_units_of_length(self, unit):
+        pt = posvel.pvtcart(np.array([1, 0, 0]) * unit, None)
+        assert_allclose(pt.position_vector.to_value(unit), [1, 0, 0])
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            (np.array([7000, 0, 0]) * u.km, np.array([0, 7500, 0])),
+            (np.array([7000000, 0, 0]), np.array([0, 7500, 0]) * u.m / u.s),
+            (np.array([7000000, 0, 0]), np.array([0, 7500, 0])),
+            np.array([7000000, 0, 0, 0, 7500, 0]),
+        ],
+    )
+    def test_plain_and_mixed_inputs_use_specunits(self, data):
+        pvt = posvel.pvtcart(data, None, specunits=tell_units.siunits)
+        assert_allclose(pvt.position_vector.to_value(u.km), [7000, 0, 0])
+        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s), [0, 7.5, 0])
+
+    def test_message_examples_work(self):
+        assert_allclose(
+            posvel.pvtcart([7000, 0, 0] * u.km, None).position_vector.to_value(u.km),
+            [7000, 0, 0],
+        )
+        pvt = posvel.pvtcart(([7000, 0, 0] * u.km, [0, 7.5, 0] * u.km / u.s), None)
+        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s), [0, 7.5, 0])
+
 
 # --- Frame descriptors in ephemeris tables (#102) ---
 

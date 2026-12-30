@@ -103,6 +103,17 @@ def _cartesianpv(posvel, isscalar, given=units.prefunits, convert=units.prefunit
             pv = {_eph_pos: arr[..., 0:3]}
             scalar = arr.ndim == 1
 
+    for field, expected, example in (
+        (_eph_pos, u.m, "[7000, 0, 0] * u.km"),
+        (_eph_vel, u.m / u.s, "[0, 7.5, 0] * u.km / u.s"),
+    ):
+        value = pv.get(field)
+        if isinstance(value, u.Quantity) and not value.unit.is_equivalent(expected):
+            raise ValueError(
+                f"Invalid {field} unit {value.unit!r}; expected units equivalent to "
+                f"{expected}, for example {example}."
+            )
+
     return quant.change_units(quant.make_quantity(pv, pvunit, scalar, given), convert)
 
 

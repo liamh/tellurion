@@ -136,6 +136,8 @@ Where to go next
 
 - :doc:`getting_started`: install Tellurion and take your first steps.
 - :doc:`examples`: tutorials in order, each runnable in Google Colab.
+- :doc:`howto`: short recipes, from a goal to the call that does it.
+- :doc:`ai_assistants`: what to give an assistant so that it writes correct calls.
 - :doc:`user_guide`: how each part works, page by page.
 - :doc:`api`: every function and class.
 - :doc:`Contributing <contributing>`: how changes are made, and how to write a tutorial.
