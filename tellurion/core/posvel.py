@@ -1658,7 +1658,8 @@ def pvtcart(
     Raises
     ------
     ValueError
-        If the data don't have the shape of positions or states.
+        If the data don't have the shape of positions or states, or a position
+        isn't a length or a velocity isn't a speed.
 
     See Also
     --------
