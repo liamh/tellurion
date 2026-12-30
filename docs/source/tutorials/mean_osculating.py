@@ -319,8 +319,10 @@ print(f"Brouwer-Lyddane mean semimajor axis {brouwer_mean['sma'].min():.3f} to"
 assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 
 # %% [markdown]
-# Its mean semimajor axis isn't quite constant: the conversion stops at a
-# tolerance, which leaves tens of meters, as the user guide describes.
+# Its mean semimajor axis isn't quite constant, but varies by about 20 m: for
+# about a third of the samples, the conversion converges only at a looser
+# tolerance, as the warning says, which leaves tens of meters; the user guide
+# describes this.
 # Where conversion fails whatever the settings, use DSST or numerical
 # propagation.
 #

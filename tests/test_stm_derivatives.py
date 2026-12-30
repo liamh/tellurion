@@ -80,7 +80,7 @@ def test_brouwer_lyddane_trajectory_matches_mean_initialization():
     from org.orekit.propagation.analytical import BrouwerLyddanePropagator
 
     from tellurion.ork import convert, force
-    from tellurion.ork.prop import _convert_to_orbit
+    from tellurion.ork.prop import _DEFAULT_MEAN_TOLERANCE, _convert_to_orbit
 
     forceenv = force._view_environment(
         force._resolve_environment(tell.setgravity(6, 0))
@@ -93,7 +93,7 @@ def test_brouwer_lyddane_trajectory_matches_mean_initialization():
         provider,
         provider.onDate(orbit.getDate()),
         0.0,
-        options.mean_conversion_tolerance,
+        _DEFAULT_MEAN_TOLERANCE,
         options.mean_conversion_max_iterations,
     )
     reference = BrouwerLyddanePropagator(mean, provider, PropagationType.MEAN, 0.0)

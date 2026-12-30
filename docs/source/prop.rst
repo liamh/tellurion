@@ -447,10 +447,11 @@ change the defaults for other runs.
      - Position-error scale from which Orekit derives absolute and relative
        integration tolerances for the initial orbit.
    * - ``mean_conversion_tolerance``
-     - ``1e-5``
+     - ``None``
      - Brouwer-Lyddane
      - Dimensionless convergence threshold used in conversion from
-       osculating to Brouwer-Lyddane mean elements.
+       osculating to Brouwer-Lyddane mean elements. ``None`` tries 1e-10,
+       then 1e-5 with a warning if that does not converge.
    * - ``mean_conversion_max_iterations``
      - 500
      - Brouwer-Lyddane
@@ -464,7 +465,7 @@ change the defaults for other runs.
 The four integration controls must be finite, positive scalar Astropy
 quantities with time or length units as appropriate, and
 ``min_step <= initial_step <= max_step``. The conversion tolerance must be
-a finite positive number, the iteration limit a positive integer, and the
+``None`` or a finite positive number, the iteration limit a positive integer, and the
 damping ``None`` or a number in (0, 1].
 Quantities are stored in seconds or meters. Options are immutable; create a
 new object to change them.
@@ -493,7 +494,7 @@ compatible units are accepted:
 
     # Mean-conversion options, for Brouwer-Lyddane
     conversion = tell.IntegratorOptions(
-        mean_conversion_tolerance=1e-6,
+        mean_conversion_tolerance=1e-12,
         mean_conversion_max_iterations=200,
     )
 
@@ -568,7 +569,7 @@ that conversion for output states. Both use the following controls:
 .. jupyter-execute::
 
     options = tell.IntegratorOptions(
-        mean_conversion_tolerance=1e-6,
+        mean_conversion_tolerance=1e-12,
         mean_conversion_max_iterations=500,
     )
     result = tell.propagate(initstate, [6, 12]*u.hour,
@@ -595,10 +596,17 @@ elements are model-specific.
 
 To see how closely a conversion converged, propagate to the initial epoch
 and compare with the initial state; a fully converged mean orbit reproduces
-it. In tests on low Earth orbits, the default tolerance of 1e-5 left
-position differences of 15 to 50 m (up to 100 m with damping 0.25), 1e-8
-a few centimeters, and 1e-10 under a millimeter, with no noticeable change
-in run time:
+it. Across 282 orbits, from low Earth orbit to geostationary, with
+eccentricities 0 to 0.6 and inclinations 0.5° to 120°, a tolerance of 1e-10
+left a median 0.5 mm (8.7 mm at most), 1e-12 a few micrometers, and 1e-5 a
+median 36 m (637 m at most), with no noticeable change in run time.
+
+So by default Tellurion converts at 1e-10. About 3% of those orbits,
+mostly near-circular and near-equatorial, converge only at the looser
+1e-5, which stops the iteration before it starts to cycle; for them it
+falls back to 1e-5 and warns, giving how far the result is from the
+initial state (22 to 378 m in the scan). A tolerance you set is used alone,
+without the fallback. To check a conversion:
 
 .. jupyter-execute::
 
