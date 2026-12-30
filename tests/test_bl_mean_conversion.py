@@ -110,7 +110,7 @@ def test_unconverged_state_reports_value_error():
         tell.abstime("2026-01-01T09:30:00"),
     )
     with pytest.raises(ValueError, match="numerical or DSST"):
-        tell.prepare(tell.pvt(kepler), 30 * u.min, forceenv=_gravity(), **BL)
+        tell.prepare(kepler.pvt(), 30 * u.min, forceenv=_gravity(), **BL)
 
 
 # Default mean-conversion tolerance (#72)
@@ -148,7 +148,7 @@ def _offset_at_epoch(initstate, options=None):
 
 def test_default_tolerance_reproduces_the_initial_state():
     assert tell.IntegratorOptions().mean_conversion_tolerance is None
-    state = tell.pvt(tell.sample_orbit("leo1"))
+    state = tell.sample_orbit("leo1").pvt()
     assert _offset_at_epoch(state) < 1e-2
     loose = tell.IntegratorOptions(mean_conversion_tolerance=1e-5)
     assert _offset_at_epoch(state, loose) > 1

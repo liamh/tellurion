@@ -54,7 +54,7 @@ import tellurion as tell
 # tutorials, as a state:
 
 # %%
-state = tell.pvt(tell.sample_orbit("ell2"))
+state = tell.sample_orbit("ell2").pvt()
 state
 
 # %% [markdown]
@@ -241,7 +241,7 @@ barycentric = state.transform_to(
 )
 print(np.linalg.norm(barycentric.position_vector).to(u.au))
 print(np.linalg.norm(barycentric.velocity_vector))
-again = tell.transform_state(barycentric, state.frame)
+again = barycentric.transform_to(state.frame)
 np.testing.assert_allclose(
     again.position_vector.to_value(u.km),
     state.position_vector.to_value(u.km),
@@ -259,7 +259,7 @@ np.testing.assert_allclose(
 # Giving a state a frame, as with `frame=` in {py:func}`~tellurion.pvtcart`,
 # only says what frame the numbers are in; it doesn't change them. Use it for
 # data you know to be in that frame, as with the site above. To change
-# frames, use `.transform_to()` or {py:func}`~tellurion.transform_state`.
+# frames, use `.transform_to()`.
 # A descriptor Tellurion doesn't support, such as an ITRF that isn't marked
 # body-fixed, is rejected rather than guessed:
 

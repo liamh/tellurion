@@ -85,7 +85,7 @@ def lvlh_matrix(reference):
 
 
 leo = tell.sample_orbit("leo1")
-initial = tell.pvt(leo)
+initial = leo.pvt()
 T0_inverse = np.linalg.inv(lvlh_matrix(initial))
 
 # %% [markdown]

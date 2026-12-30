@@ -91,7 +91,7 @@ def _rotation(time, frame):
     if frame.kind is tell.FrameKind.BODY_FIXED:
         return np.eye(3)
     axes = tell.pvtcart(np.eye(3) * 1e4 * u.km, time + np.zeros(3) * u.s, frame=_ITRF)
-    turned = tell.transform_state(axes, frame).position_vector.to_value(u.km)
+    turned = axes.transform_to(frame).position_vector.to_value(u.km)
     # Column k is where the ITRF's k-th axis points in ``frame``
     return turned.T / 1e4
 
@@ -338,7 +338,7 @@ def plot_orbit3d(
     if states.frame == descriptor:
         xyz = states.position_vector.to_value(u.km)
     else:
-        xyz = tell.transform_state(states, descriptor).position_vector.to_value(u.km)
+        xyz = states.transform_to(descriptor).position_vector.to_value(u.km)
     if earth_time is None:
         earth_time = states.time[0]
     rotation = _rotation(earth_time, descriptor)
@@ -503,7 +503,7 @@ def animate_orbit3d(
     if states.frame == descriptor:
         xyz = states.position_vector.to_value(u.km)
     else:
-        xyz = tell.transform_state(states, descriptor).position_vector.to_value(u.km)
+        xyz = states.transform_to(descriptor).position_vector.to_value(u.km)
     seconds = (states.time - states.time[0]).to_value(u.s)
     times = _frame_times(seconds, frames, [], 1, _gaps(seconds, skip_gaps))
     clock = (

@@ -153,8 +153,6 @@ class ElementSetT:
 
         Notes
         -----
-        This is the instance-method form of :func:`tellurion.pvt` for callers
-        who already have an :class:`ElementSetT`.
         Unlike :class:`~tellurion.core.posvel.PositionVelocityT` conversion
         methods, this method does not accept ``mean_time_element`` because the
         element set already encodes whether it uses mean or true angular
@@ -600,3 +598,42 @@ def iscircels(obj, est=True):
             or not set(circeltta_names) - set(obj.dtype.names)
         )
     )
+
+
+# -----------------------------------------
+#     Element set types
+# -----------------------------------------
+
+
+def element_type(x):
+    """The type of an orbital element set.
+
+    Parameters
+    ----------
+    x : object
+        Usually an `~tellurion.ElementSetT`, or its elements alone, a
+        structured `~astropy.units.Quantity`. Single sets and series are
+        both recognized.
+
+    Returns
+    -------
+    str or None
+        ``"keplerian"``, ``"equinoctial"`` or ``"circular"``, or None if
+        ``x`` is not an element set.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> tell.element_type(orbit)
+    'keplerian'
+    >>> tell.element_type(orbit) == "circular"
+    False
+    """
+    if iskepels(x):
+        return "keplerian"
+    if isequels(x):
+        return "equinoctial"
+    if iscircels(x):
+        return "circular"
+    return None

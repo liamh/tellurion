@@ -198,7 +198,7 @@ Here is a pass of a satellite in low Earth orbit over Kokee Park, every
 
 .. jupyter-execute::
 
-    result = tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 110 * u.min,
+    result = tell.propagate(tell.sample_orbit("leo2").pvt(), 110 * u.min,
                             events={"visibility": [kokee]}, mode="ephemeris")
     rise = result.events["visibility"]["Kokee Park"].time[0]
     states = result.trajectory.at(rise + np.arange(0, 400, 20) * u.s).states

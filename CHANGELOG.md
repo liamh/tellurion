@@ -13,6 +13,12 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tell.element_type(x)`: whether an element set is `"keplerian"`,
+  `"equinoctial"` or `"circular"`, or None for anything else. It replaces
+  `iskepels`, `isequels` and `iscircels` (#140).
+- `tell.elementval` takes a series: states, element sets, a propagation
+  result or an ephemeris table. A list of names gives a `TimeSeries`, as
+  `tselements` did, and a single name gives a `Quantity` (#140).
 - Run non-tutorial tests in GitHub Actions with Python 3.11 and 3.13; include
   OEM support in the development extra for the tests.
 - `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming
@@ -181,6 +187,21 @@ that heading to the version and date and start a new empty
 
 ### Deprecated
 
+- Public names that duplicate others, or that only Tellurion's own code
+  uses (#140). They still work, with a `DeprecationWarning` that names the
+  replacement, and will be removed in a later release:
+  - `iskepels`, `isequels`, `iscircels`: use `tell.element_type`;
+  - `tselements`: use `tell.elementval`;
+  - `tell.pvt(orbit)`: use `orbit.pvt()`;
+  - `transform_state`, `transform_pvt`: use `state.transform_to(frame)`;
+  - `kepleranalytic`: use `propagator="keplerian"`, with
+    `setgravity(0, 0, earth_model=...)` for another Earth model;
+  - `magdiff(a, b)`: use `np.linalg.norm(a - b, axis=-1)`;
+  - with no replacement: `location`, `elev`, `gnuserid`, `satdata`,
+    `stscdata`, `sfdict`, `statefnval`, `obsdict1`, `timeelements`,
+    `equtimeelements`, `circtimeelements`, and `kepeltma_names`,
+    `kepeltta_names`, `equeltma_names`, `equeltta_names`, `circeltma_names`
+    and `circeltta_names`.
 - An `stclient` defined in `__main__` for Space-Track, and setting
   `tellurion.core.geonames.userid`: use the environment variables or
   `tell.set_credentials` (#79). `tell.userid` is deprecated too, and is no

@@ -41,7 +41,7 @@ minute:
     import tellurion as tell
     import tellurion.viz as viz
 
-    initial = tell.pvt(tell.sample_orbit("leo2"))
+    initial = tell.sample_orbit("leo2").pvt()
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
                             forceenv=tell.setgravity(5, 0), output="pvt")
@@ -64,7 +64,7 @@ it as in Jupyter:
     import tellurion as tell
     import tellurion.viz as viz
 
-    _initial = tell.pvt(tell.sample_orbit("leo2"))
+    _initial = tell.sample_orbit("leo2").pvt()
     _result = tell.propagate(_initial, np.arange(0, 290)*u.min,
                              propagator="brouwer-lyddane",
                              forceenv=tell.setgravity(5, 0), output="pvt")
@@ -386,7 +386,7 @@ several, into a document with a clock, and
     import tellurion as tell
     import tellurion.viz as viz
 
-    initial = tell.pvt(tell.sample_orbit("leo2"))
+    initial = tell.sample_orbit("leo2").pvt()
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
                             forceenv=tell.setgravity(5, 0), output="pvt")

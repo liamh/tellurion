@@ -25,7 +25,7 @@ MU = 398600.4418  # km^3/s^2
 @pytest.fixture(scope="module")
 def leo_states():
     """One and a half revolutions of leo1, every minute, in EME2000."""
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     result = tell.propagate(
         initial, np.arange(0, 136) * u.min, propagator="keplerian", output="pvt"
     )
@@ -91,7 +91,7 @@ def test_czml_positions_are_gcrf(leo_states):
     (packet,) = viz.czml(leo_states, name="leo1")
     assert packet.position.referenceFrame == "INERTIAL"
     samples = _samples(packet)
-    gcrf = tell.transform_state(leo_states, GCRF).position_vector.to_value(u.m)
+    gcrf = leo_states.transform_to(GCRF).position_vector.to_value(u.m)
     # The states are in EME2000, whose frame bias puts low orbits about
     # half a meter from GCRF
     eme = leo_states.position_vector.to_value(u.m)
@@ -152,7 +152,7 @@ def test_czml_velocity(leo_states):
     (packet,) = viz.czml(leo_states, use_velocity=True)
     assert packet.position.interpolationAlgorithm == "HERMITE"
     samples = _samples(packet, 7)
-    gcrf = tell.transform_state(leo_states, GCRF)
+    gcrf = leo_states.transform_to(GCRF)
     np.testing.assert_allclose(
         samples[:, 4:], gcrf.velocity_vector.to_value(u.m / u.s), rtol=0, atol=1e-6
     )
@@ -336,7 +336,7 @@ def test_show(leo_states):
     # Defaults that differ stay as they are; repeats are numbered,
     # descriptions too
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo1")),
+        tell.sample_orbit("leo1").pvt(),
         np.arange(0, 20) * u.min,
         propagator="keplerian",
         output="pvt",
@@ -357,12 +357,12 @@ ISS_TLE = (
 
 
 def _gcrf_xyz(states):
-    return tell.transform_state(states, GCRF).position_vector.to_value(u.m)
+    return states.transform_to(GCRF).position_vector.to_value(u.m)
 
 
 @pytest.mark.parametrize("propagator", ["keplerian", "numerical"])
 def test_czml_of_a_result(propagator):
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     result = tell.propagate(
         initial, np.arange(0, 30) * u.min, propagator=propagator, output="pvt"
     )
@@ -382,7 +382,7 @@ def test_czml_of_a_result(propagator):
 
 def test_czml_of_a_multibody_result():
     environment = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     result = tell.propagate(
         initial, np.arange(0, 30) * u.min, forceenv=environment, output="pvt"
     )
@@ -429,7 +429,7 @@ def test_czml_of_a_result_that_stopped_early():
 
 def test_czml_of_a_callback_result():
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo1")),
+        tell.sample_orbit("leo1").pvt(),
         np.arange(0, 3) * u.min,
         propagator="keplerian",
         mode="callback",
@@ -440,7 +440,7 @@ def test_czml_of_a_callback_result():
 
 
 def test_czml_of_an_ephemeris():
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     result = tell.propagate(initial, 90 * u.min, mode="ephemeris")
     trajectory = result.trajectory
     (packet,) = viz.czml(trajectory)
@@ -725,13 +725,13 @@ ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
 def test_czml_in_the_fixed_frame(leo_states):
     (packet,) = viz.czml(leo_states, frame="fixed")
     assert packet.position.referenceFrame == czml3.enums.ReferenceFrames.FIXED
-    expected = tell.transform_pvt(leo_states, ITRF).position_vector.to_value(u.m)
+    expected = leo_states.transform_to(ITRF).position_vector.to_value(u.m)
     np.testing.assert_allclose(_samples(packet)[:, 1:], expected, rtol=0, atol=1e-3)
     (inertial,) = viz.czml(leo_states)
     assert inertial.position.referenceFrame == czml3.enums.ReferenceFrames.INERTIAL
     np.testing.assert_array_equal(_samples(packet)[:, 0], _samples(inertial)[:, 0])
     (velocity,) = viz.czml(leo_states, frame="fixed", use_velocity=True)
-    expected = tell.transform_pvt(leo_states, ITRF).velocity_vector.to_value(u.m / u.s)
+    expected = leo_states.transform_to(ITRF).velocity_vector.to_value(u.m / u.s)
     np.testing.assert_allclose(
         _samples(velocity, 7)[:, 4:], expected, rtol=0, atol=1e-6
     )
@@ -807,7 +807,7 @@ def test_ground_track_of_a_result_that_stopped_early():
     satellite, track = viz.czml(result, frame="fixed", ground_track=True)
     samples = np.reshape(track.position.cartographicDegrees.values, (-1, 4))
     assert len(samples) == len(_samples(satellite)) == len(result.pvt()) + 1
-    last = _orekit_geodetic([tell.transform_pvt(result.final_state, EME2000)])
+    last = _orekit_geodetic([result.final_state.transform_to(EME2000)])
     np.testing.assert_allclose(samples[-1, 2:0:-1], last[0], rtol=0, atol=1e-9)
 
 
@@ -834,7 +834,7 @@ COLLEGE_PARK = tell.Station(
 @pytest.fixture(scope="module")
 def event_result():
     """Three revolutions of leo2, with eclipse and visibility events."""
-    initial = tell.pvt(tell.sample_orbit("leo2"))
+    initial = tell.sample_orbit("leo2").pvt()
     return tell.propagate(
         initial,
         np.arange(0, 290) * u.min,
@@ -881,7 +881,7 @@ def test_eclipse_colors(event_result):
 
 def test_no_events_one_color_and_no_lines(leo_states):
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo1")),
+        tell.sample_orbit("leo1").pvt(),
         np.arange(0, 30) * u.min,
         propagator="keplerian",
         output="pvt",
@@ -903,7 +903,7 @@ def test_station_position():
     xyz = np.array(packet.position.cartesian.values)
     # Where Orekit puts the station for visibility, to 1 mm
     time = tell.abstime("2026-01-01T09:30:00")
-    site = tell.transform_pvt(tell.site_state(KOKEE, time), ITRF)
+    site = tell.site_state(KOKEE, time).transform_to(ITRF)
     np.testing.assert_allclose(
         xyz, site.position_vector.to_value(u.m), rtol=0, atol=1e-3
     )
@@ -1004,7 +1004,7 @@ def test_static_view_for_where_no_kernel_runs(leo_states):
 def test_czml_of_an_ephemeris_mode_result():
     station = KOKEE
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         3 * u.hour,
         events={"visibility": [station]},
         mode="ephemeris",
@@ -1012,7 +1012,7 @@ def test_czml_of_an_ephemeris_mode_result():
     satellite, _, line = viz.czml(result, stations=[station])
     assert satellite.name == result.propagator
     samples = _samples(satellite)
-    period = tell.elementval(tell.pvt(tell.sample_orbit("leo2")), "period")
+    period = tell.elementval(tell.sample_orbit("leo2").pvt(), "period")
     assert len(samples) > 3 * u.hour / period * 120
     assert samples[-1, 0] == pytest.approx(3 * 3600, abs=1e-6)
     assert any(seen for _, _, seen in _spans(line.polyline.show))

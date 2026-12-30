@@ -170,7 +170,7 @@ one per contiguous frame run. This keeps states in unlike frames separate.
 Known origins and axes are classified; unknown values are retained in a
 custom frame descriptor, so reading does not depend on Orekit supporting that
 frame. An unknown descriptor cannot necessarily be transformed by
-:func:`tellurion.transform_pvt`.
+:meth:`~tellurion.PositionBase.transform_to`.
 
 .. _horizons-queries:
 
@@ -229,13 +229,13 @@ coordinates:
     )
     earth_state = tell.pvtcart(state, time, frame=earth_eme2000)
     barycentric_state = earth_state.transform_to(barycentric_icrf)
-    earth_state_again = tell.transform_state(barycentric_state, earth_eme2000)
+    earth_state_again = barycentric_state.transform_to(earth_eme2000)
     print(barycentric_state.position_vector.to(u.au))
     print(earth_state_again.position_vector - earth_state.position_vector)
 
-Both interfaces also accept a ``PositionT`` and return a position without
+A ``PositionT`` has the same method, which returns a position without
 inventing a velocity. For a ``PositionVelocityT``, the full state is
-transformed. ``transform_pvt`` remains available for PVTs.
+transformed.
 
 .. _earth-fixed-frame:
 
@@ -268,7 +268,7 @@ The Moon-centered frames are:
         "Moon", "OREKIT_MOON_EQUATOR", tell.FrameKind.CUSTOM)
     moon_fixed = tell.FrameDescriptor(
         "Moon", "IAU_MOON", tell.FrameKind.BODY_FIXED)
-    lunar_state = tell.transform_pvt(barycentric_state, moon_equator)
+    lunar_state = barycentric_state.transform_to(moon_equator)
     print(np.linalg.norm(lunar_state.position_vector).to(u.km))  # Earth-Moon distance
 
 ``moon_icrf`` has fixed ICRF-aligned axes and a translating lunar origin.
@@ -567,7 +567,7 @@ For a single state, each value is one entry. Here an orbit is sampled every
 
 .. jupyter-execute::
 
-    initial = tell.pvt(tell.sample_orbit("leo1"))
+    initial = tell.sample_orbit("leo1").pvt()
     times = np.arange(0, 100, 5) * u.min
     sampled = tell.propagate(initial, times, events={"eclipse": [True, True]},
                              output="pvt").pvt()
@@ -803,8 +803,6 @@ Constructors
 .. autofunction:: tellurion.horizons
 
 .. autofunction:: tellurion.resolve_orekit_frame
-
-.. autofunction:: tellurion.transform_pvt
 
 Helpers
 -------

@@ -147,7 +147,7 @@ ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
 def kokee_result():
     """Three passes over Kokee Park, in ephemeris mode."""
     return tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         290 * u.min,
         events={"visibility": [KOKEE]},
         mode="ephemeris",
@@ -240,7 +240,7 @@ def test_geometry_points_are_the_satellite(geometry, kokee_result):
 
 
 def test_geometry_needs_an_ephemeris_with_the_stations_visibility(kokee_result):
-    direct = tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 10 * u.min)
+    direct = tell.propagate(tell.sample_orbit("leo2").pvt(), 10 * u.min)
     with pytest.raises(ValueError, match="mode='ephemeris'"):
         teach.station_geometry(direct, KOKEE)
     other = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Elsewhere")

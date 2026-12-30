@@ -73,7 +73,7 @@ import tellurion.viz as viz
 # result:
 
 # %%
-initial = tell.pvt(tell.sample_orbit("leo2"))
+initial = tell.sample_orbit("leo2").pvt()
 three_orbits = np.arange(0, 290) * u.min
 leo2 = tell.propagate(
     initial, three_orbits, events={"eclipse": [True, True]}, output="pvt"

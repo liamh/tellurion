@@ -20,7 +20,7 @@ def keppvt(name):
     orbits are defined in `tellurion.samples`, shared with the tutorials.
     """
     d = {"kep": tell.sample_orbit(name)}
-    d["pvt"] = tell.pvt(d["kep"])
+    d["pvt"] = d["kep"].pvt()
     d["pvt"].spherical  # noqa: B018 (computes and caches it)
     return d
 

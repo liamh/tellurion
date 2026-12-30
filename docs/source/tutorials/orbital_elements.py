@@ -328,17 +328,12 @@ iss_circular.elements.to_dict()
 np.testing.assert_allclose(iss_circular.elements["mla"].to_value(u.deg), 150.0)
 
 # %% [markdown]
-# Every kind of element set converts to a state with `.pvt()`, and the
-# predicates {py:func}`~tellurion.iskepels`, {py:func}`~tellurion.isequels`
-# and {py:func}`~tellurion.iscircels` say which kind a set is:
+# Every kind of element set converts to a state with `.pvt()`, and
+# {py:func}`~tellurion.element_type` says which kind a set is:
 
 # %%
 for elements in (geo, geo_equinoctial, iss_circular):
-    print(
-        tell.iskepels(elements),
-        tell.isequels(elements),
-        tell.iscircels(elements),
-    )
+    print(tell.element_type(elements))
 
 # %%
 np.testing.assert_allclose(
@@ -398,12 +393,13 @@ np.linalg.norm(states.position_vector, axis=-1)
 # propagation does; the {doc}`Propagation basics <propagation_basics>` tutorial
 # does it, and much more, with {py:func}`~tellurion.propagate`.
 #
-# {py:func}`~tellurion.tselements` computes elements over an ephemeris table.
+# {py:func}`~tellurion.elementval` also computes elements over an ephemeris
+# table.
 # The perigee and apogee altitudes stay fixed while the true anomaly grows,
 # fastest near perigee:
 
 # %%
-tell.tselements(states.ephemeris(), ["altper", "altapo", "ta"])
+tell.elementval(states.ephemeris(), ["altper", "altapo", "ta"])
 
 # %% [markdown]
 # ## Sample orbits

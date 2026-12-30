@@ -141,12 +141,12 @@ table["distance"] = np.linalg.norm(table["position"], axis=-1)
 table[table["distance"] > 20000 * u.km]
 
 # %% [markdown]
-# {py:func}`~tellurion.tselements` makes a table of orbital elements over the
+# {py:func}`~tellurion.elementval` makes a table of orbital elements over the
 # states, and {py:func}`~tellurion.hcat` joins two tables with the same times
 # side by side:
 
 # %%
-elements = tell.tselements(table, ["altper", "altapo", "ta"])
+elements = tell.elementval(table, ["altper", "altapo", "ta"])
 with_elements = tell.hcat(table, elements)
 with_elements.colnames
 
@@ -167,7 +167,7 @@ orbit_states = tell.propagate(
     orbit, np.arange(1, 72) * 5 * u.min, propagator="keplerian", output="pvt"
 ).pvt()
 orbit_table = tell.hcat(
-    orbit_states.ephemeris(), tell.tselements(orbit_states.ephemeris(), ["ta"])
+    orbit_states.ephemeris(), tell.elementval(orbit_states.ephemeris(), ["ta"])
 )
 hours = (orbit_table["time"] - orbit.time).to_value(u.hour)
 fig, (top, bottom) = plt.subplots(2, 1, sharex=True)
@@ -181,8 +181,8 @@ plt.show()
 # %% [markdown]
 # ## Comparing states
 #
-# {py:func}`~tellurion.magdiff` gives the size of the difference between pairs
-# of vectors, such as the positions of two series at the same times. Here is
+# NumPy's `norm` gives the size of the difference between pairs of vectors,
+# along the last axis, such as the positions of two series at the same times. Here is
 # the ISS-like sample orbit `leo1`, propagated for three hours three ways: with
 # two-body motion, numerically with the same point-mass gravity, and
 # numerically with the Earth's oblateness (the $J_2$ term) added. The
@@ -214,10 +214,12 @@ oblate = tell.propagate(
 # of kilometers away in three hours.
 
 # %%
-same_model = tell.magdiff(
-    two_body.pvt().position_vector, point_mass.pvt().position_vector
+same_model = np.linalg.norm(
+    two_body.pvt().position_vector - point_mass.pvt().position_vector, axis=-1
 )
-with_j2 = tell.magdiff(two_body.pvt().position_vector, oblate.pvt().position_vector)
+with_j2 = np.linalg.norm(
+    two_body.pvt().position_vector - oblate.pvt().position_vector, axis=-1
+)
 assert np.all(same_model < 1 * u.cm)
 assert with_j2[-1] > 10 * u.km
 same_model.to(u.mm), with_j2.to(u.km)

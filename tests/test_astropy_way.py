@@ -211,7 +211,7 @@ def pass_states():
     January 2026, inside Astropy's bundled Earth orientation tables.
     """
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         110 * u.min,
         events={"visibility": [KOKEE]},
         mode="ephemeris",
@@ -378,7 +378,7 @@ ITRF = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
 @pytest.fixture(scope="module")
 def teme_states():
     """leo2 over a day, in TEME: 1995, 2010 and 2020."""
-    initial = tell.pvt(tell.sample_orbit("leo2"))
+    initial = tell.sample_orbit("leo2").pvt()
     states = []
     for date in ("1995-06-01T00:00:00", "2010-01-01T12:00:00", "2020-06-01T00:00:00"):
         moved = tell.PositionVelocityT(

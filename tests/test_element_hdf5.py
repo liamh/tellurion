@@ -187,8 +187,8 @@ class TestElementSetTHdf5:
         """The PVT derived from the loaded element set should match the original."""
         est = _leo1_est()
         loaded = _roundtrip(est)
-        pvt_orig = tell.pvt(est)
-        pvt_loaded = tell.pvt(loaded)
+        pvt_orig = est.pvt()
+        pvt_loaded = loaded.pvt()
         np.testing.assert_allclose(
             pvt_loaded.cartesian["position"].si.value,
             pvt_orig.cartesian["position"].si.value,

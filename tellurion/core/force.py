@@ -66,7 +66,7 @@ class ForceEnvironment(Mapping):
     cannot yet be used for propagation or resolved to Orekit objects.
     ``gravity_degree`` and ``gravity_order`` select the gravity field;
     ``mass`` is in kg when given as a number. Set both gravity values to
-    None for the analytic two-body environment used by ``kepleranalytic``.
+    None for an analytic two-body environment.
     ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
     a nonempty sequence of unique Orekit body names, or None for Earth-orbit
     propagation. Point masses cannot be combined with Earth harmonics or drag.
