@@ -125,6 +125,10 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- The propagator guide's comparison of DSST with numerical propagation is
+  remeasured: a run-time table, DSST rated by altitude (accurate at medium
+  and high altitudes, drifting in LEO, #253), and numerical propagation
+  recommended for arcs of any length.
 - When DSST's osculating-to-mean conversion does not converge, `propagate`
   and `prepare` raise `ValueError` saying what to try, as for
   Brouwer-Lyddane, instead of Orekit's exception. The failures recorded in
