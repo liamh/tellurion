@@ -155,6 +155,12 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- The documentation now warns that Orekit's Brouwer-Lyddane propagator,
+  from Orekit 12.2 through at least 13.1.10, puts osculating states
+  kilometers from numerical propagation within an orbit, because of five
+  wrong short-period coefficients (Orekit issue 2043, not yet fixed), which
+  also cause many near-circular mean-conversion failures. A test notices
+  when an Orekit upgrade fixes it (#109).
 - Orekit starts on the bundled Java runtime (`jdk4py`'s Java 25) without
   printing Java's four-line warning that "a restricted method in
   java.lang.System has been called" and will be blocked in a future

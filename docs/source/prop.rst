@@ -638,6 +638,11 @@ mean orbit that reproduces the osculating one. By default Tellurion tries
 the undamped conversion and then damping 0.5. If neither converges, it
 raises `ValueError`.
 
+Many of these failures come from the Orekit bug described under
+`Brouwer-Lyddane (zonal perturbations)`_: according to its report, one of
+the wrong coefficients makes the iteration fail for near-circular inclined
+orbits, and with it corrected such orbits converge.
+
 If the conversion fails, try in this order:
 
 1. Raise ``mean_conversion_max_iterations``, for example to 2000. With the
@@ -855,9 +860,24 @@ Analytic propagator with mean element theory accounting for second through
 fifth-order zonal harmonics (:math:`J_2` through :math:`J_5`). Specifically designed to handle circular
 and equatorial orbits.
 
+.. warning::
+
+   Orekit's Brouwer-Lyddane, from 12.2 through at least 13.1.10, has five
+   wrong coefficients in its short-period corrections
+   (`Orekit issue 2043 <https://gitlab.orekit.org/orekit/orekit/-/issues/2043>`_,
+   not yet fixed). Its osculating states are therefore kilometers from
+   numerical propagation within an orbit: with the same J2-J6 field, 15 to
+   29 km in low Earth orbit, where Orekit's Eckstein-Hechler theory is within
+   100 m; 9 km for a GNSS orbit and 3 km for a geostationary one over a day,
+   with J2 only. The same error makes the osculating-to-mean conversion fail
+   for some near-circular orbits. Until Orekit is fixed, use numerical or
+   DSST propagation where kilometers matter
+   (`#109 <https://github.com/liamh/tellurion/issues/109>`_).
+
 **When to use:**
 
-* Medium-accuracy propagation needed
+* Rough propagation with zonal effects, until the Orekit bug in the warning
+  above is fixed
 * Perturbation effects important (:math:`J_2` precession of the node, etc.)
 * Circular or equatorial orbits (key advantage over Keplerian)
 
@@ -1229,9 +1249,9 @@ Quick reference for choosing a propagator:
      - Any
 
    * - Brouwer-Lyddane
-     - ★★★☆☆
+     - ★★☆☆☆ (Orekit bug, see above)
      - J2-J5 only
-     - Medium accuracy, mean elements
+     - Mean elements, rough zonal effects
      - Days
 
    * - DSST

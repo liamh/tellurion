@@ -77,9 +77,10 @@ with_drag
 # which suits long arcs; by default it returns *mean* states, the subject
 # of the {doc}`Mean and osculating elements <mean_osculating>` tutorial, so pass
 # `state_type="osculating"` to compare it with the others. Brouwer–Lyddane
-# is a closed-form theory for the zonal harmonics; its accuracy is under
-# investigation in [#109](https://github.com/liamh/tellurion/issues/109),
-# so it isn't compared here.
+# is a closed-form theory for the zonal harmonics; Orekit's version has a bug
+# that puts it kilometers off within an orbit
+# ([#109](https://github.com/liamh/tellurion/issues/109)), so it isn't
+# compared here.
 #
 # Here are the other three for one day of the ISS-like sample orbit `leo1`,
 # with the gravity field to degree 5 and no tesseral terms, against a
