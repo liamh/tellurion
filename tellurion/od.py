@@ -17,7 +17,70 @@ import astropy.units as u
 
 from tellurion.core.measurements import Measurements
 
-__all__ = ["Measurements", "simulate"]
+__all__ = ["Measurements", "gauss", "simulate"]
+
+
+def gauss(measurements):
+    """Find an orbit from the angles of three sightings, by Gauss's method.
+
+    This is a first estimate, which needs no earlier knowledge of the orbit.
+
+    Parameters
+    ----------
+    measurements : `Measurements`
+        Sightings with azimuth and elevation from one pass, of which the
+        first, the last and the one nearest the middle in time are used. To
+        choose others, select three sightings first, such as
+        ``one_pass[[2, 5, 8]]``. Three sightings may be from any stations.
+        Range, range rate and uncertainties are not used.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The satellite's state at the middle sighting, in the Earth-centered
+        inertial frame EME2000.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three sightings with angles, or more than
+        three from more than one pass, or if no closed orbit fits them.
+
+    Warns
+    -----
+    UserWarning
+        If the orbit passes below the Earth's surface.
+
+    Notes
+    -----
+    The method assumes two-body motion, and approximates it with the first
+    terms of a series in time. The approximation gets worse as the sightings
+    get farther apart. When they are close together, errors in the angles
+    matter more instead. An arc in between is best, for a low orbit often a
+    minute or two each side of the middle.
+
+    Light time is not corrected for.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
+    >>> tracking = od.simulate(
+    ...     orbit, maui, 1 * u.hour, sigma={"angles": 1 * u.arcsec}, seed=1
+    ... )
+    >>> state = od.gauss(tracking[[4, 6, 8]])
+    >>> state.time == tracking.time[6]
+    True
+    >>> print(tell.elementval(state, "inc").round(1))
+    28.5 deg
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import iod  # noqa: PLC0415
+
+    return iod.gauss(measurements)
 
 
 def simulate(

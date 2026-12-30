@@ -1,6 +1,12 @@
+import warnings
+
+import astropy.units as u
+import numpy as np
+
 from tellurion.astro import quantity_utils as qu
 from tellurion.core import posvel
 from tellurion.core.frame import FrameKind
+from tellurion.core.measurements import Measurements, _mask
 from tellurion.ork import convert, ensure_orekit_initialized, force
 from tellurion.ork.frame import (
     _same_origin,
@@ -8,10 +14,13 @@ from tellurion.ork.frame import (
     resolve_orekit_frame,
     transform_state,
 )
+from tellurion.ork.measurements import _to_orekit
 
 ensure_orekit_initialized()
 
-from org.orekit.estimation.iod import IodLambert
+from org.hipparchus.exception import MathRuntimeException
+from org.orekit.errors import OrekitException
+from org.orekit.estimation.iod import IodGauss, IodLambert
 
 # Currently does not get long-period solutions
 # This should be possible in Orekit 14: https://forum.orekit.org/t/orekit-lambert-solver/4265/16
@@ -147,3 +156,63 @@ def _lambert_frame(descriptor, name, forceenv):
             "its transform_to method first"
         )
     return frame
+
+
+def gauss(measurements, forceenv=force.deffe):
+    """See `tellurion.od.gauss`."""
+    if not isinstance(measurements, Measurements):
+        raise TypeError("gauss takes od.Measurements, such as od.simulate gives")
+    chosen = _three_sightings(measurements)
+    forceenv = force._view_environment(forceenv)
+    angles = [
+        measurement
+        for _, kind, measurement in _to_orekit(chosen, forceenv)
+        if kind == ("azim", "elev")
+    ]
+    advice = (
+        "choose three sightings farther apart if these are close together, or "
+        "closer together if they cover much of an orbit"
+    )
+    solver = IodGauss(qu.sifloat(forceenv.earth_mu))
+    try:
+        orbit = solver.estimate(forceenv.celestial_frame, *angles)
+    except (OrekitException, MathRuntimeException) as exc:
+        raise ValueError(
+            f"Gauss's method found no orbit through these sightings; {advice}"
+        ) from exc
+    # A hyperbola or a NaN fails this comparison too
+    if orbit is None or not 0 <= orbit.getE() < 1 or not orbit.getA() > 0:
+        raise ValueError(
+            f"Gauss's method found no closed orbit through these sightings; {advice}"
+        )
+    if orbit.getA() * (1 - orbit.getE()) < forceenv.earth_radius.to_value(u.m):
+        warnings.warn(
+            "the orbit from Gauss's method passes below the Earth's surface, so "
+            f"it is a rough estimate at best; to improve it, {advice}",
+            UserWarning,
+            stacklevel=3,
+        )
+    return convert._pvt(orbit)
+
+
+def _three_sightings(measurements):
+    """The first, middle and last sightings with angles, of a single pass."""
+    if "azim" not in measurements.obs.dtype.names:
+        raise ValueError("Gauss's method needs azimuth and elevation")
+    seen = measurements[~_mask(measurements.obs["azim"])]
+    if len(seen) < 3:
+        raise ValueError(
+            f"Gauss's method needs three sightings with angles, not {len(seen)}"
+        )
+    # Three sightings are a choice already made, whatever stations or passes
+    # they are from
+    if len(seen) > 3 and len(seen.passes()) > 1:
+        raise ValueError(
+            "Gauss's method needs sightings from one pass; choose one, such as "
+            "tracking.passes()[0], or choose three sightings yourself"
+        )
+    elapsed = (seen.time - seen.time[0]).to_value(u.s)
+    middle = 1 + int(np.argmin(np.abs(elapsed[1:-1] - elapsed[-1] / 2)))
+    if not 0 < elapsed[middle] < elapsed[-1]:
+        raise ValueError("Gauss's method needs sightings at three different times")
+    return seen[[0, middle, len(seen) - 1]]

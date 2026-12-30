@@ -65,6 +65,7 @@ Import :mod:`tellurion.od` separately (see :doc:`od`).
 
 * :class:`tellurion.od.Measurements`
 * :func:`tellurion.od.simulate`
+* :func:`tellurion.od.gauss`
 
 Online Data and Credentials
 ===========================
