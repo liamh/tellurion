@@ -26,22 +26,36 @@ def _event_options(events, default_altitude=None):
     if events is None:
         events = {}
     if not isinstance(events, dict):
-        raise TypeError("events must be a dictionary")
+        raise TypeError(
+            "events must be a dictionary; for example, use events={'altitude': None}"
+        )
     for key in events:
         if key not in ("altitude", "eclipse", "visibility", "stm"):
-            raise ValueError(f"unsupported event option {key!r}")
+            raise ValueError(
+                f"unsupported event option {key!r}; use 'altitude', 'eclipse', "
+                "'visibility', or 'stm'"
+            )
     altitude = events.get("altitude", default_altitude)
     if altitude is False:
         altitude = None
     if altitude is not None:
         if not isinstance(altitude, u.Quantity) or not altitude.isscalar:
-            raise ValueError("altitude must be a scalar length quantity")
+            raise ValueError(
+                "altitude must be a scalar length quantity; "
+                "use events={'altitude': 125 * u.km} or set altitude to None"
+            )
         try:
             value = altitude.to_value(u.m)
         except u.UnitConversionError as exc:
-            raise ValueError("altitude must be a scalar length quantity") from exc
+            raise ValueError(
+                "altitude must be a scalar length quantity; "
+                "use events={'altitude': 125 * u.km} or set altitude to None"
+            ) from exc
         if not np.isfinite(value) or value < 0:
-            raise ValueError("altitude must be finite and nonnegative")
+            raise ValueError(
+                "altitude must be finite and nonnegative; "
+                "use events={'altitude': 125 * u.km} or set altitude to None"
+            )
     eclipse_flags = events.get("eclipse", [])
     if eclipse_flags is None or eclipse_flags is False:
         eclipse_flags = []
@@ -49,17 +63,29 @@ def _event_options(events, default_altitude=None):
         len(eclipse_flags) not in (0, 2)
         or any(not isinstance(value, (bool, np.bool_)) for value in eclipse_flags)
     ):
-        raise ValueError("eclipse must be empty or a pair of booleans")
+        raise ValueError(
+            "eclipse must be empty or a pair of booleans; "
+            "for example, use events={'eclipse': [True, True]}"
+        )
     stations = events.get("visibility", [])
     if stations is None or stations is False:
         stations = []
     if not isinstance(stations, (list, tuple)):
-        raise ValueError("visibility must be a sequence of tell.Station objects")
+        raise ValueError(
+            "visibility must be a sequence of tell.Station objects; "
+            "use events={'visibility': [station]}"
+        )
     if any(not isinstance(station, Station) for station in stations):
-        raise ValueError("visibility entries must be tell.Station objects")
+        raise ValueError(
+            "visibility entries must be tell.Station objects; "
+            "use events={'visibility': [station]}"
+        )
     names = [station.name for station in stations]
     if len(set(names)) != len(names):
-        raise ValueError("visibility observer names must be unique")
+        raise ValueError(
+            "visibility observer names must be unique; "
+            "give each station a different name"
+        )
     return {
         "altitude": altitude,
         "eclipse": list(eclipse_flags),

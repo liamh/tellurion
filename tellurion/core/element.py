@@ -89,7 +89,10 @@ class ElementSetT:
 
     def __init__(self, elements, time):
         if not isinstance(time, Time):
-            raise TypeError(f"time must be an astropy Time, got {type(time)}")
+            raise TypeError(
+                f"time must be an astropy Time, got {type(time)}; "
+                "use tell.abstime('2025-01-01')"
+            )
         shape = np.shape(elements)
         if time.shape != shape:
             have = "a scalar time" if time.isscalar else f"{time.size} time(s)"
@@ -221,7 +224,8 @@ def _plane_constants(forceenv):
     if isinstance(forceenv, ForceEnvironment):
         if forceenv.central_body != "Earth":
             raise ValueError(
-                "orbit size and shape can only be computed for Earth orbits"
+                "orbit size and shape can only be computed for Earth orbits; "
+                "use an Earth-centered force environment"
             )
         return DEFAULT_EARTH_MU.si.value, earth_model_parameters(forceenv.earth_model)[
             0
@@ -265,7 +269,7 @@ def _plane(given, mu, radius):
         raise ValueError(
             "an orbit's size and shape need two independent quantities from: "
             "sma (or memo or period), ecc, radper (or altper), radapo (or altapo); "
-            f"got {sorted(given) or 'none'}"
+            f"got {sorted(given) or 'none'}; for example, give sma and ecc"
         )
     if a is not None and e is not None:
         pass
@@ -282,15 +286,19 @@ def _plane(given, mu, radius):
 
     a, e = np.asarray(a, dtype=float), np.asarray(e, dtype=float)
     if np.any(e < 0):
-        raise ValueError("eccentricity is negative; is perigee above apogee?")
+        raise ValueError(
+            "eccentricity is negative; use a nonnegative ecc and "
+            "ensure perigee is not above apogee"
+        )
     if np.any(e == 1) or not np.all(np.isfinite(a)):
-        raise ValueError("parabolic orbits are not supported")
+        raise ValueError("parabolic orbits are not supported; use ecc below or above 1")
     hyperbolic = e > 1
     if np.any(hyperbolic) and a_from == "period":
-        raise ValueError("a hyperbolic orbit has no period")
+        raise ValueError("a hyperbolic orbit has no period; give sma or memo instead")
     if np.any(hyperbolic & (a > 0)) or np.any(~hyperbolic & (a < 0)):
         raise ValueError(
-            "sma must be positive for an ellipse and negative for a hyperbola"
+            "sma must be positive for an ellipse and negative for a hyperbola; "
+            "choose its sign to match ecc"
         )
 
     out = {"sma": a, "ecc": e, "radper": a * (1 - e)}
@@ -313,7 +321,7 @@ def _plane(given, mu, radius):
                 shown, implied = shown.to(u.km), implied.to(u.km)
             raise ValueError(
                 f"inconsistent orbit size and shape: {name} = {shown} but "
-                f"the other values given imply {implied}"
+                f"the other values given imply {implied}; remove or correct {name}"
             )
     return out
 
@@ -328,22 +336,28 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     if isinstance(oes, u.Quantity) and oes.dtype.names is not None:
         oes = {name: oes[name] for name in oes.dtype.names}
     if not isinstance(oes, dict):
-        raise TypeError(f"{kind} elements must be a dict or a structured Quantity")
+        raise TypeError(
+            f"{kind} elements must be a dict or a structured Quantity; "
+            "pass a dict of element names and values"
+        )
     unknown = sorted(set(oes) - set(phystypes))
     if unknown:
         raise ValueError(
             f"unknown {kind} element(s) {unknown}; the known ones "
-            f"are {sorted(phystypes)}"
+            f"are {sorted(phystypes)}; correct or remove the unknown names"
         )
     given_time = [name for name in time_names if name in oes]
     if len(given_time) != 1:
         raise ValueError(
             f"{kind} elements need exactly one of {' or '.join(time_names)}; "
-            f"got {' and '.join(given_time) if given_time else 'neither'}"
+            f"got {' and '.join(given_time) if given_time else 'neither'}; "
+            f"give only one of {' or '.join(time_names)}"
         )
     missing = [name for name in required if name not in oes]
     if missing:
-        raise ValueError(f"missing {kind} element(s) {missing}")
+        raise ValueError(
+            f"missing {kind} element(s) {missing}; add them to the elements dict"
+        )
 
     values = {}
     for name, value in oes.items():
@@ -354,8 +368,8 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
             if not value.unit.is_equivalent(default):
                 example = default.to_string() or "a plain number"
                 raise ValueError(
-                    f"{kind} element {name!r} must be of type {phystype}, such as "
-                    f"{example}, not {value.unit}"
+                    f"{kind} element {name!r} must be of type {phystype}, "
+                    f"not {value.unit}; use {example} for {name}"
                 )
         else:
             value = u.Quantity(value, default)
@@ -364,15 +378,27 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     try:
         shape = np.broadcast_shapes(*(value.shape for value in values.values()))
     except ValueError:
-        raise ValueError(f"{kind} element arrays have different lengths") from None
+        raise ValueError(
+            f"{kind} element arrays have different lengths; "
+            "use scalars or arrays of the same length"
+        ) from None
     if len(shape) > 1:
-        raise ValueError(f"{kind} elements must be scalars or one-dimensional arrays")
+        raise ValueError(
+            f"{kind} elements must be scalars or one-dimensional arrays; "
+            "pass one value per element set"
+        )
     if time is not None and not time.isscalar:
         if shape not in ((), (len(time),)):
-            raise ValueError(f"{shape[0]} {kind} element set(s) for {len(time)} times")
+            raise ValueError(
+                f"{shape[0]} {kind} element set(s) for {len(time)} times; "
+                "give one time per element set"
+            )
         shape = (len(time),)
     elif time is not None and shape != ():
-        raise ValueError(f"a scalar time for {shape[0]} {kind} element sets")
+        raise ValueError(
+            f"a scalar time for {shape[0]} {kind} element sets; "
+            "give one time per element set"
+        )
     values = {
         name: np.broadcast_to(value, shape, subok=True).copy()
         for name, value in values.items()
@@ -380,7 +406,10 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     if "inc" in values:
         inc = values["inc"].to_value(u.deg)
         if np.any((inc < 0) | (inc > 180)):
-            raise ValueError("inclination must be in [0°, 180°]")
+            raise ValueError(
+                "inclination must be in [0°, 180°]; "
+                "supply inc between 0 and 180 degrees"
+            )
     return values, shape == ()
 
 

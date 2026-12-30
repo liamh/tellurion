@@ -61,9 +61,14 @@ def lla(latitude, longitude, altitude):
     if not all(
         np.all(np.isfinite(value)) for value in (lat_values, lon_values, alt_values)
     ):
-        raise ValueError("latitude, longitude and altitude must be finite")
+        raise ValueError(
+            "latitude, longitude and altitude must be finite; "
+            "supply finite angles and a finite altitude"
+        )
     if np.any(np.abs(lat_values) > 90):
-        raise ValueError("latitude must be between -90 and 90 degrees")
+        raise ValueError(
+            "latitude must be between -90 and 90 degrees; supply an angle in that range"
+        )
     names = ("latitude", "longitude", "altitude")
     values = np.empty(lat_values.shape, dtype=[(name, float) for name in names])
     for name, value in zip(names, (lat_values, lon_values, alt_values), strict=True):
