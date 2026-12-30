@@ -26,6 +26,11 @@ that heading to the version and date and start a new empty
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
 
+### Fixed
+
+- `pvtcart` rejects position and velocity Quantities with incompatible units
+  instead of carrying the incorrect units into the state (#273).
+
 ## [0.2.3] - 2026-12-30
 
 Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.
