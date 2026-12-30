@@ -11,6 +11,13 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- Documentation: a "How do I…?" page of short recipes from a goal to a call; a
+  "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
+  a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
+  generated with the docs (#137).
+
 ## [0.2.3] - 2026-12-30
 
 Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.

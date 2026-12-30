@@ -79,6 +79,7 @@ docs = [
     "sphinx-changelog",
     "sphinx-copybutton",
     "sphinx-design",
+    "sphinx-llms-txt",
     "sphinxcontrib-globalsubs",
     "myst-nb",
     "jupytext",
