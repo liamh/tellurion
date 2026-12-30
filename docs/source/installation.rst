@@ -7,7 +7,7 @@ Requirements
 **Required:**
 
 * Orekit (orekit-jpype), which runs on Java (see `Java`_)
-* Python 3.10 or later
+* Python 3.11 or later
 * AstroPy 8.0 or later
 * NumPy 1.20 or later
 

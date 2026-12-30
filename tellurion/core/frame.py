@@ -4,7 +4,7 @@ import dataclasses
 from enum import Enum
 
 
-class FrameKind(str, Enum):
+class FrameKind(str, Enum):  # noqa: UP042 (StrEnum changes the string representation)
     """Classify a coordinate frame by how its origin and axes are defined."""
 
     INERTIAL = "inertial"

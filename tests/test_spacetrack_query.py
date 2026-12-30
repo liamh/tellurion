@@ -174,7 +174,7 @@ def test_query_recent_default_30_days():
     arg = _epoch_arg(c)
     assert arg.startswith(">")
     cutoff = datetime.datetime.fromisoformat(arg[1:])
-    age = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - cutoff
+    age = datetime.datetime.now(datetime.UTC).replace(tzinfo=None) - cutoff
     assert abs(age - datetime.timedelta(days=30)) < datetime.timedelta(minutes=1)
 
 

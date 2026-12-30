@@ -1488,7 +1488,10 @@ see :ref:`ground-stations` for how to define them:
     from astropy.coordinates import EarthLocation
 
     stations = [
-        tell.Station(EarthLocation.of_site("McDonald Observatory"), "McDonald"),
+        tell.Station(
+            EarthLocation.from_geodetic(-104.0217*u.deg, 30.6717*u.deg, 2075*u.m),
+            "McDonald",
+        ),
         tell.Station(tell.lla(33.552361*u.deg, -98.763839*u.deg, 0*u.m),
                      "Kickapoo", minimum_elevation=30*u.deg),
     ]
