@@ -31,7 +31,7 @@ def viewer():
     """leo2 with eclipse colors, a station with its elevation mask and line of
     sight, and the ground track."""
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         np.arange(0, 200) * u.min,
         events={"eclipse": [True, True], "visibility": [KOKEE]},
         output="pvt",

@@ -71,8 +71,8 @@ def test_transform_pvt_round_trip_scalar():
         frame=EARTH_EME2000,
     )
 
-    barycentric = tell.transform_pvt(state, SSB_ICRF)
-    restored = tell.transform_pvt(barycentric, EARTH_EME2000)
+    barycentric = state.transform_to(SSB_ICRF)
+    restored = barycentric.transform_to(EARTH_EME2000)
 
     assert barycentric.frame == SSB_ICRF
     assert np.linalg.norm(barycentric.position_vector.to_value(u.m)) > 1e10
@@ -101,7 +101,7 @@ def test_gcrf_transforms_translate_origin_and_rotate_eme2000():
         tell.abstime("2025-01-01T00:00:00"),
         frame=EARTH_GCRF,
     )
-    bary = tell.transform_pvt(state, SSB_ICRF)
+    bary = state.transform_to(SSB_ICRF)
     earth = CelestialBodyFactory.getEarth().getPVCoordinates(
         convert._abstime_to_okad(state.time), FramesFactory.getICRF()
     )
@@ -131,7 +131,7 @@ def test_gcrf_transforms_translate_origin_and_rotate_eme2000():
         rtol=0,
         atol=1e-8,
     )
-    restored = tell.transform_pvt(bary, EARTH_GCRF)
+    restored = bary.transform_to(EARTH_GCRF)
     assert restored.frame == EARTH_GCRF
     np.testing.assert_allclose(
         restored.position_vector.to_value(u.m),
@@ -145,7 +145,7 @@ def test_gcrf_transforms_translate_origin_and_rotate_eme2000():
         rtol=0,
         atol=1e-8,
     )
-    eme = tell.transform_pvt(state, EARTH_EME2000)
+    eme = state.transform_to(EARTH_EME2000)
     assert (
         np.linalg.norm(
             eme.position_vector.to_value(u.m) - state.position_vector.to_value(u.m)
@@ -172,9 +172,9 @@ def test_itrf_round_trip():
         ]
     )
     pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
-    fixed = tell.transform_pvt(pvt, EARTH_ITRF)
+    fixed = pvt.transform_to(EARTH_ITRF)
     assert fixed.frame == EARTH_ITRF
-    restored = tell.transform_pvt(fixed, EARTH_EME2000)
+    restored = fixed.transform_to(EARTH_EME2000)
     np.testing.assert_allclose(
         restored.position_vector.to_value(u.m),
         pvt.position_vector.to_value(u.m),
@@ -200,7 +200,7 @@ def test_itrf_matches_orekit():
     xyz = np.array([7000.0e3, -1200.0e3, 500.0e3])
     vxyz = np.array([1.0e3, 7.0e3, -0.5e3])
     state = tell.pvtcart(np.r_[xyz, vxyz] / 1e3, time, frame=EARTH_EME2000)
-    fixed = tell.transform_pvt(state, EARTH_ITRF)
+    fixed = state.transform_to(EARTH_ITRF)
 
     itrf = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
     transform = FramesFactory.getEME2000().getTransformTo(itrf, _abstime_to_okad(time))
@@ -240,7 +240,7 @@ def test_transform_pvt_round_trip_series():
     )
     pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
 
-    restored = tell.transform_pvt(tell.transform_pvt(pvt, SSB_ICRF), EARTH_EME2000)
+    restored = pvt.transform_to(SSB_ICRF).transform_to(EARTH_EME2000)
 
     assert len(restored) == len(pvt)
     assert np.all(restored.time == pvt.time)
@@ -264,7 +264,7 @@ def test_transform_requires_frame_and_epoch():
         tell.abstime("2025-01-01T00:00:00"),
     )
     with pytest.raises(ValueError, match="frame descriptor"):
-        tell.transform_pvt(pvt, SSB_ICRF)
+        pvt.transform_to(SSB_ICRF)
 
     no_epoch = tell.pvtcart(
         [7000.0, 0.0, 0.0, 0.0, 7.5, 0.0],
@@ -272,7 +272,7 @@ def test_transform_requires_frame_and_epoch():
         frame=EARTH_EME2000,
     )
     with pytest.raises(ValueError, match="epoch"):
-        tell.transform_pvt(no_epoch, SSB_ICRF)
+        no_epoch.transform_to(SSB_ICRF)
     with pytest.raises(ValueError, match="epoch"):
         no_epoch.position.transform_to(SSB_ICRF)
     with pytest.raises(ValueError, match="frame descriptor"):
@@ -288,7 +288,7 @@ def test_transform_state_position_and_pvt_series(count):
     pvt = tell.pvtcart(states, times, frame=EARTH_EME2000)
     pvt.aux = {"label": ["sample"] * count}
     pvt.name = "satellite"
-    transformed = tell.transform_state(state=pvt, target_frame=SSB_ICRF)
+    transformed = pvt.transform_to(SSB_ICRF)
     position = pvt.position
     position.name = pvt.name
     transformed_position = position.transform_to(SSB_ICRF)
@@ -328,7 +328,7 @@ def test_moon_icrf_origin_and_velocity(epoch):
     state = tell.pvtcart(
         [2000, -100, 500, 0.2, 1.5, -0.1], tell.abstime(epoch), frame=MOON_ICRF
     )
-    bary = tell.transform_pvt(state, SSB_ICRF)
+    bary = state.transform_to(SSB_ICRF)
     moon = CelestialBodyFactory.getMoon().getPVCoordinates(
         convert._abstime_to_okad(state.time), FramesFactory.getICRF()
     )
@@ -370,7 +370,7 @@ def test_moon_transform_series_roundtrip(target):
         times,
         frame=MOON_ICRF,
     )
-    restored = tell.transform_pvt(tell.transform_pvt(pvt, target), MOON_ICRF)
+    restored = pvt.transform_to(target).transform_to(MOON_ICRF)
     assert restored.frame == MOON_ICRF
     assert np.all(restored.time == pvt.time)
     np.testing.assert_allclose(
@@ -391,7 +391,7 @@ def test_moon_fixed_transport_velocity():
     fixed = tell.pvtcart(
         [1737.4, 0, 0, 0, 0, 0], tell.abstime("2025-01-01"), frame=MOON_FIXED
     )
-    inertial = tell.transform_pvt(fixed, MOON_ICRF)
+    inertial = fixed.transform_to(MOON_ICRF)
     velocity = np.linalg.norm(inertial.velocity_vector.to_value(u.m / u.s))
     assert 4 < velocity < 5
 
@@ -468,7 +468,7 @@ def test_sun_icrf_origin():
     from tellurion.ork import convert
 
     state = tell.pvtcart([1e6, -2e5, 3e5], tell.abstime("2026-01-01"), frame=SUN_ICRF)
-    bary = tell.transform_state(state, SSB_ICRF)
+    bary = state.transform_to(SSB_ICRF)
     sun = CelestialBodyFactory.getSun().getPVCoordinates(
         convert._abstime_to_okad(state.time), FramesFactory.getICRF()
     )
@@ -509,7 +509,7 @@ def test_observe_a_body_centered_frame(descriptor, low, high):
     distance = seen["range"].to_value(u.km)
     assert np.all((distance > low) & (distance < high))
     # The same as observing the body's position in the GCRF
-    gcrf = tell.transform_state(origin, EARTH_GCRF)
+    gcrf = origin.transform_to(EARTH_GCRF)
     direct = tell.state_to_observation(gcrf, station).obs
     for name in ("azim", "elev"):
         np.testing.assert_allclose(

@@ -4,8 +4,7 @@ Propagate orbit states in one step or using `prepare()` and `propagate()`.
 Overview of Propagators
 -----------------------
 1. **Keplerian (two-body, analytic)**: ``propagator='keplerian'``; any force
-   environment, of which only Earth's GM is used. ``kepleranalytic()``
-   gives a two-body environment.
+   environment, of which only Earth's GM is used.
 2. **Brouwer-Lyddane (zonal harmonics J2-J5, analytic)**:
    ``propagator='brouwer-lyddane'`` with a gravity field of degree 5 or
    more, e.g. ``setgravity(5, 0)``.

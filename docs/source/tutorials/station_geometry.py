@@ -65,7 +65,7 @@ import tellurion.teach as teach
 kokee = tell.Station(
     tell.lla(22.13 * u.deg, -159.67 * u.deg, 1170 * u.m), "Kokee Park"
 )
-initial = tell.pvt(tell.sample_orbit("leo2"))
+initial = tell.sample_orbit("leo2").pvt()
 result = tell.propagate(
     initial, 290 * u.min, events={"visibility": [kokee]}, mode="ephemeris"
 )

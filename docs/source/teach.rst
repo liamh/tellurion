@@ -130,7 +130,7 @@ mode that recorded the station's visibility, measures the satellite every
 
 .. jupyter-execute::
 
-    result = tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 290 * u.min,
+    result = tell.propagate(tell.sample_orbit("leo2").pvt(), 290 * u.min,
                             events={"visibility": [kokee]}, mode="ephemeris")
     geometry = teach.station_geometry(result, kokee)
     print(len(geometry.passes), "passes,", len(geometry.times), "measurements")

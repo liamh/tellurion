@@ -175,7 +175,7 @@ absolute.pvt().time
 # states:
 
 # %%
-initial = tell.pvt(orbit)
+initial = orbit.pvt()
 from_state = tell.propagate(initial, hours, propagator="keplerian", output="pvt")
 np.testing.assert_allclose(
     from_state.pvt().position_vector.to_value(u.km),

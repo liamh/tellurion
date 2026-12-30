@@ -161,8 +161,8 @@ def test_lambert_untagged_positions_use_environment_frame(transfer):
 
 def test_lambert_solves_in_the_first_position_frame(transfer):
     initial, final = transfer
-    initial_gcrf = tell.transform_state(initial, GCRF)
-    final_gcrf = tell.transform_state(final, GCRF)
+    initial_gcrf = initial.transform_to(GCRF)
+    final_gcrf = final.transform_to(GCRF)
     for p2 in (final_gcrf.position, final.position):  # same frame, then mixed
         result = tell.lambert(initial_gcrf.position, p2)
         assert result.frame == GCRF
@@ -186,9 +186,9 @@ def test_lambert_rejects_frames_that_are_not_earth_inertial(transfer, frame, whi
     initial, final = transfer
     p1, p2 = initial.position, final.position
     if which == "p1":
-        p1 = tell.transform_state(initial, frame).position
+        p1 = initial.transform_to(frame).position
     else:
-        p2 = tell.transform_state(final, frame).position
+        p2 = final.transform_to(frame).position
     with pytest.raises(ValueError, match=f"{which} must be in an Earth-centered"):
         tell.lambert(p1, p2)
 
@@ -226,7 +226,7 @@ def test_unknown_itrf_realization_is_rejected():
 
 
 def test_geodetic_from_itrf_realization(leo1):
-    state = tell.transform_state(leo1["pvt"], ITRF)
+    state = leo1["pvt"].transform_to(ITRF)
     expected = tell.earth_fixed_to_geodetic(state)
     realization = FrameDescriptor("Earth", "ITRF-93", FrameKind.BODY_FIXED)
     tagged = tell.pvtcart(
@@ -252,14 +252,14 @@ def test_teme_tod_mod_resolve_and_transform(leo1, axes, orekit_name):
     assert descriptor.kind is FrameKind.INERTIAL
     frame = tell.resolve_orekit_frame(descriptor)
     assert str(frame.getName()).startswith(orekit_name)
-    there = tell.transform_state(leo1["pvt"], descriptor)
+    there = leo1["pvt"].transform_to(descriptor)
     assert there.frame == descriptor
     # Not the same axes as EME2000, but the same origin
     rotation = np.linalg.norm(
         (there.position_vector - leo1["pvt"].position_vector).to_value(u.m)
     )
     assert 1 < rotation < 1e5
-    back = tell.transform_state(there, EME2000)
+    back = there.transform_to(EME2000)
     np.testing.assert_allclose(
         back.position_vector.to_value(u.m),
         leo1["pvt"].position_vector.to_value(u.m),

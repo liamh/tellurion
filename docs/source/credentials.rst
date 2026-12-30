@@ -17,7 +17,7 @@ Some online data providers need an account:
      - ``identity`` (username or email) and ``password``
      - ``SPACETRACK_IDENTITY``, ``SPACETRACK_PASSWORD``
    * - ``"geonames"``: `GeoNames <https://www.geonames.org>`_
-     - ``tell.location``
+     - ``tell.location`` (deprecated)
      - ``userid``
      - ``GEONAMES_USERID``
    * - ``"cesium_ion"``: `Cesium ion <https://ion.cesium.com>`_

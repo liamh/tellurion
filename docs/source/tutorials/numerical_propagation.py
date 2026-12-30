@@ -108,7 +108,9 @@ runs = {
     ),
 }
 largest = {
-    name: tell.magdiff(run.ephemeris()["position"], reference["position"]).max()
+    name: np.linalg.norm(
+        run.ephemeris()["position"] - reference["position"], axis=-1
+    ).max()
     for name, run in runs.items()
 }
 for name, difference in largest.items():
@@ -144,7 +146,10 @@ def leo_day(degree):
 field_reference = leo_day(70)["position"]
 degrees = [0, 2, 4, 8, 12, 20, 30, 40, 60]
 field_difference = u.Quantity(
-    [tell.magdiff(leo_day(d)["position"], field_reference).max() for d in degrees]
+    [
+        np.linalg.norm(leo_day(d)["position"] - field_reference, axis=-1).max()
+        for d in degrees
+    ]
 )
 
 fig, ax = plt.subplots()

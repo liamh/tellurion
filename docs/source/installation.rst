@@ -302,7 +302,7 @@ Tellurion — no extra import is needed in your code:
    import tellurion as tell
    from fsc.hdf5_io import save, load
 
-   pvt = tell.pvt(tell.sample_orbit("leo1"))
+   pvt = tell.sample_orbit("leo1").pvt()
    save(pvt, 'orbit.hdf5')
 
    loaded = load('orbit.hdf5')

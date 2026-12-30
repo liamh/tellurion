@@ -61,7 +61,7 @@ import tellurion as tell
 
 # %%
 leo = tell.sample_orbit("leo2")
-release = tell.pvt(leo)
+release = leo.pvt()
 lvlh_frame = tell.FrameDescriptor("reference spacecraft", "LVLH", tell.FrameKind.LOCAL_ORBITAL)
 
 
@@ -209,7 +209,7 @@ assert 3.6 < at_10 / at_5 < 4.4  # twice the time, four times the lead
 # {doc}`Events and lifetime <events_lifetime>` tutorial:
 
 # %%
-low = tell.pvt(tell.sample_orbit("leo3"))
+low = tell.sample_orbit("leo3").pvt()
 hours = np.arange(1, 20 * 24 + 1) * u.hour
 lifetimes, decays = {}, {}
 for name, area in (("payload", 1 * u.m**2), ("stage", 4 * u.m**2)):

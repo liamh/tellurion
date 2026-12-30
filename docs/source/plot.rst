@@ -41,7 +41,7 @@ The examples on this page propagate three revolutions of the
     import tellurion as tell
     import tellurion.plot as tplot
 
-    initial = tell.pvt(tell.sample_orbit("leo2"))
+    initial = tell.sample_orbit("leo2").pvt()
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
                             forceenv=tell.setgravity(5, 0), output="pvt")
