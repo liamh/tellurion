@@ -78,8 +78,8 @@ def test_orekit_date_from_datetime_types():
 def test_earth_fixed_transform_ignores_the_scale_label():
     """A TDB-labeled copy of a GCRF state was transformed at the wrong instant."""
     gcrf = tell.FrameDescriptor("Earth", "GCRF")
-    utc = tell.transform_state(tell.pvtcart(STATE, INSTANT, frame=gcrf), ITRF)
-    tdb = tell.transform_state(tell.pvtcart(STATE, INSTANT.tdb, frame=gcrf), ITRF)
+    utc = tell.pvtcart(STATE, INSTANT, frame=gcrf).transform_to(ITRF)
+    tdb = tell.pvtcart(STATE, INSTANT.tdb, frame=gcrf).transform_to(ITRF)
     np.testing.assert_allclose(
         tdb.position_vector.to_value(u.m), utc.position_vector.to_value(u.m), atol=1e-6
     )
@@ -87,7 +87,7 @@ def test_earth_fixed_transform_ignores_the_scale_label():
 
 def test_transform_state_keeps_the_input_time():
     state = tell.pvtcart(STATE, INSTANT.tt, frame=EME2000)
-    result = tell.transform_state(state, ITRF)
+    result = state.transform_to(ITRF)
     assert result.time.scale == "tt"
     assert result.time == state.time
 

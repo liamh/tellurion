@@ -200,7 +200,9 @@ for label, start in starts.items():
         start, later, forceenv=forces, propagator="numerical", output="pvt",
         include_init=False,
     ).pvt()
-    differences[label] = tell.magdiff(numerical.position_vector, states[1:].position_vector)
+    differences[label] = np.linalg.norm(
+        numerical.position_vector - states[1:].position_vector, axis=-1
+    )
 
 fig, ax = plt.subplots()
 for label, difference in differences.items():

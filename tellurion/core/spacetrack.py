@@ -20,7 +20,7 @@ from tellurion.core import _credentials
 # sent_badpvt = tell.kepler(sentst.els, sentst.time).pvt() # This no longer works
 # A better choice would be to use Orekit to propagate/convert;
 # sentpvt = tell.propagate(sentst, 0*u.s, output='pvt').final_state
-# tell.magdiff(sentpvt.cartesian, sent_badpvt.cartesian)
+# np.linalg.norm(sentpvt.position_vector - sent_badpvt.position_vector, axis=-1)
 
 
 def _spacetrack(module="spacetrack"):

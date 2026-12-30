@@ -381,7 +381,7 @@ def test_observation_uses_declared_frame():
         tell.FrameDescriptor("Earth", "GCRF"),
         tell.FrameDescriptor("Solar System Barycenter", "ICRF"),
     ):
-        converted = tell.transform_pvt(initial, target)
+        converted = initial.transform_to(target)
         actual = tell.state_to_observation(converted.position, station)
         for field in ("azim", "elev", "range"):
             np.testing.assert_allclose(

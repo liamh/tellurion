@@ -64,7 +64,7 @@ def lambert(
     ValueError
         If a position's frame is not Earth-centered and inertial (such as
         the Earth-fixed ITRF, or a lunar or barycentric frame); transform it
-        first with `~tellurion.transform_state`.
+        first with its ``transform_to`` method.
 
     Notes
     -----
@@ -134,6 +134,6 @@ def _lambert_frame(descriptor, name, forceenv):
         raise ValueError(
             f"{name} must be in an Earth-centered inertial frame, such as "
             f"EME2000 or GCRF, not {axes}; transform it with "
-            "tell.transform_state first"
+            "its transform_to method first"
         )
     return frame

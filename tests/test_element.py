@@ -625,14 +625,14 @@ class TestEquinoctialRoundTrip:
 
     def test_round_trip_elliptical(self, ell2):
         eq_est = _make_eq_from_pvt(ell2["pvt"])
-        recovered = tell.pvt(eq_est)
+        recovered = eq_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(ell2["pvt"]), rtol=1e-9
         )
 
     def test_round_trip_geo(self, geo1):
         eq_est = _make_eq_from_pvt(geo1["pvt"])
-        recovered = tell.pvt(eq_est)
+        recovered = eq_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(geo1["pvt"]), rtol=1e-9
         )
@@ -778,14 +778,14 @@ class TestCircularRoundTrip:
 
     def test_round_trip_elliptical(self, ell2):
         circ_est = _make_circ_from_pvt(ell2["pvt"])
-        recovered = tell.pvt(circ_est)
+        recovered = circ_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(ell2["pvt"]), rtol=1e-9
         )
 
     def test_round_trip_gps(self, gps1):
         circ_est = _make_circ_from_pvt(gps1["pvt"])
-        recovered = tell.pvt(circ_est)
+        recovered = circ_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(gps1["pvt"]), rtol=1e-9
         )

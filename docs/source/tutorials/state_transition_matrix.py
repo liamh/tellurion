@@ -133,7 +133,7 @@ np.linalg.norm(predicted[:3]) * u.m
 # times the error.
 
 # %%
-initial = tell.pvt(leo)
+initial = leo.pvt()
 final = states[-1]
 errors = []
 for d in (1, 10, 100, 1000, 10000):

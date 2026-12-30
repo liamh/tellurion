@@ -16,6 +16,12 @@ that heading to the version and date and start a new empty
 - `tell.orekit_data_info()` reports the data in use and its Earth orientation,
   observed space-weather and leap-second dates; `tell.update_orekit_data()`
   downloads a current copy for a new session (#132).
+- `tell.element_type(x)`: whether an element set is `"keplerian"`,
+  `"equinoctial"` or `"circular"`, or None for anything else. It replaces
+  `iskepels`, `isequels` and `iscircels` (#140).
+- `tell.elementval` takes a series: states, element sets, a propagation
+  result or an ephemeris table. A list of names gives a `TimeSeries`, as
+  `tselements` did, and a single name gives a `Quantity` (#140).
 - Run non-tutorial tests in GitHub Actions with Python 3.11 and 3.13; include
   OEM support in the development extra for the tests.
 - `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming
@@ -133,6 +139,9 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- The documentation's front page shows what Tellurion does: a first orbit
+  with its code and ground track, and a card for each main capability,
+  linked to its tutorial (#165).
 - Require Python 3.11 or later, as required by Astropy 8.
 - The propagator guide's comparison of DSST with numerical propagation is
   remeasured: a run-time table, DSST rated by altitude (accurate at medium
@@ -181,6 +190,21 @@ that heading to the version and date and start a new empty
 
 ### Deprecated
 
+- Public names that duplicate others, or that only Tellurion's own code
+  uses (#140). They still work, with a `DeprecationWarning` that names the
+  replacement, and will be removed in a later release:
+  - `iskepels`, `isequels`, `iscircels`: use `tell.element_type`;
+  - `tselements`: use `tell.elementval`;
+  - `tell.pvt(orbit)`: use `orbit.pvt()`;
+  - `transform_state`, `transform_pvt`: use `state.transform_to(frame)`;
+  - `kepleranalytic`: use `propagator="keplerian"`, with
+    `setgravity(0, 0, earth_model=...)` for another Earth model;
+  - `magdiff(a, b)`: use `np.linalg.norm(a - b, axis=-1)`;
+  - with no replacement: `location`, `elev`, `gnuserid`, `satdata`,
+    `stscdata`, `sfdict`, `statefnval`, `obsdict1`, `timeelements`,
+    `equtimeelements`, `circtimeelements`, and `kepeltma_names`,
+    `kepeltta_names`, `equeltma_names`, `equeltta_names`, `circeltma_names`
+    and `circeltta_names`.
 - An `stclient` defined in `__main__` for Space-Track, and setting
   `tellurion.core.geonames.userid`: use the environment variables or
   `tell.set_credentials` (#79). `tell.userid` is deprecated too, and is no
@@ -194,6 +218,13 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- DSST propagation no longer fails with "unable to compute DSST mean
+  parameters after 201 iterations" depending on which Earth-fixed
+  transforms the process made before (#169). A test covers the case that
+  failed in 0.2.2, and the Plotting page's examples are tested in the same
+  process as the others again.
+- The README no longer says that DSST includes solar radiation pressure:
+  no public function sets it (#74).
 - The documentation now warns that Orekit's Brouwer-Lyddane propagator,
   from Orekit 12.2 through at least 13.1.10, puts osculating states
   kilometers from numerical propagation within an orbit, because of five

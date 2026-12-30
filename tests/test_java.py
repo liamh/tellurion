@@ -67,7 +67,7 @@ def test_without_java_the_bundled_one_runs_orekit(tmp_path):
         import astropy.units as u
         import tellurion as tell
 
-        tell.propagate(tell.pvt(tell.sample_orbit("leo2")), 1 * u.min)
+        tell.propagate(tell.sample_orbit("leo2").pvt(), 1 * u.min)
         print(jpype.java.lang.System.getProperty("java.home"))
         """
     )

@@ -31,7 +31,7 @@ EPOCH = tell.abstime("2026-01-01T00:00:00")
 def pass_states():
     """leo2 through its first pass over Kokee Park, every 20 s, in GCRF."""
     result = tell.propagate(
-        tell.pvt(tell.sample_orbit("leo2")),
+        tell.sample_orbit("leo2").pvt(),
         110 * u.min,
         events={"visibility": [KOKEE]},
         mode="ephemeris",

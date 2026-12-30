@@ -235,12 +235,12 @@ def test_main_stclient_is_deprecated(monkeypatch):
 
 def test_geonames_userid(monkeypatch):
     monkeypatch.setenv("GEONAMES_USERID", "from-env")
-    assert tell.gnuserid() == "from-env"
+    assert geonames.gnuserid() == "from-env"
     with tell.credentials("geonames", userid="from-context"):
-        assert tell.gnuserid() == "from-context"
+        assert geonames.gnuserid() == "from-context"
     monkeypatch.setattr(geonames, "userid", "from-module")
     with pytest.warns(DeprecationWarning, match="GEONAMES_USERID"):
-        assert tell.gnuserid() == "from-module"
+        assert geonames.gnuserid() == "from-module"
 
 
 def test_tell_userid_is_deprecated():

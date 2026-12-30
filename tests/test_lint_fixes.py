@@ -7,14 +7,14 @@ import astropy.units as u
 import pytest
 
 import tellurion as tell
-from tellurion.core import pvhelper, spacetrack
+from tellurion.core import pvhelper, spacetrack, util
 
 
 def test_magdiff_rejects_series_of_different_lengths():
     a = tell.pvtcart([[7000, 0, 0, 0, 7.5, 0]] * 3, None).position_vector
     b = tell.pvtcart([[7000, 0, 0, 0, 7.5, 0]] * 2, None).position_vector
     with pytest.raises(ValueError, match="shorter|longer"):
-        tell.magdiff(a, b)
+        util.magdiff(a, b)
 
 
 def test_spherical_coordinates_need_three_components():

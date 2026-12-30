@@ -402,13 +402,11 @@ and the force environment, or you can name one:
 Each propagator needs a suitable force environment; other combinations
 raise `ValueError`:
 
-* Keplerian uses only Earth's GM, so any Earth environment works,
-  including ``kepleranalytic()``.
+* Keplerian uses only Earth's GM, so any Earth environment works.
 * Brouwer-Lyddane uses the zonal harmonics :math:`J_2` to :math:`J_5`, so
   it needs a gravity field of degree 5 or more, e.g. ``setgravity(5, 0)``.
-* Numerical and DSST need a gravity field from ``setgravity()``;
-  ``kepleranalytic()`` has none. ``setgravity(0, 0)`` gives point-mass
-  gravity.
+* Numerical and DSST need a gravity field from ``setgravity()``.
+  ``setgravity(0, 0)`` gives point-mass gravity.
 
 The initial state can be a :class:`~tellurion.PositionVelocityT` or an
 element set (Keplerian, equinoctial or circular), including circular and
@@ -923,8 +921,8 @@ The examples for circular and equatorial orbits use two of the
 
 .. jupyter-execute::
 
-    leo_pvt = tell.pvt(tell.sample_orbit("leo1"))  # circular, 350 km
-    geo_pvt = tell.pvt(tell.sample_orbit("geo1"))  # geostationary
+    leo_pvt = tell.sample_orbit("leo1").pvt()  # circular, 350 km
+    geo_pvt = tell.sample_orbit("geo1").pvt()  # geostationary
 
 **Handling Circular Orbits:**
 
@@ -1073,8 +1071,7 @@ Force Environments
 
 ``forceenv`` describes Earth gravity, spacecraft mass and optional drag;
 it does not configure integration controls, events or output frames.
-:func:`tellurion.setgravity`, :func:`tellurion.kepleranalytic` and
-:func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
+:func:`tellurion.setgravity` and :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
 objects. A configuration can also be constructed directly:
 
 .. jupyter-execute::
@@ -1110,8 +1107,8 @@ For barycentric point-mass propagation, the default ``central_body`` does not
 select an attraction center; the listed bodies determine the forces.
 
 The default environment and automatic propagator selection are unchanged.
-``kepleranalytic()`` has no configured gravity field and selects the analytic
-two-body path; the default environment corresponds to ``setgravity(0, 0)``.
+The default environment corresponds to ``setgravity(0, 0)``. For analytic
+two-body motion, give ``propagator="keplerian"``.
 For multibody propagation, configure ``point_mass_bodies`` instead; see
 :ref:`multibody`.
 
@@ -1145,8 +1142,8 @@ raises ``ValueError``.
 
 The name is given in two places:
 
-* **The force environment**, ``ForceEnvironment(earth_model=...)``, or
-  ``setgravity(..., earth_model=...)`` and ``kepleranalytic(earth_model=...)``.
+* **The force environment**, ``ForceEnvironment(earth_model=...)`` or
+  ``setgravity(..., earth_model=...)``.
   Everything computed with that ``forceenv`` uses it: the ``altitude``,
   ``eclipse`` and ``visibility`` events, the placement of a
   :class:`~tellurion.Station` given in LLA, including the geoid used for an
@@ -1870,7 +1867,7 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity:
          "inc": 28.5*u.deg, "argper": 0*u.deg,
          "raan": 0*u.deg, "ma": 0*u.deg},
         t0)
-    init = tell.pvt(kep)
+    init = kep.pvt()
     init.frame = eci                      # tag the initial state
 
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
@@ -1992,13 +1989,13 @@ Converting between frames
 -------------------------
 
 Any supported state can be moved between Earth-centered and barycentric frames
-with :func:`tellurion.transform_pvt` (including the origin's velocity):
+with :meth:`~tellurion.PositionBase.transform_to` (including the origin's velocity):
 
 .. jupyter-execute::
 
     bary = tell.FrameDescriptor("Solar System Barycenter", "ICRF")
-    earth_view = tell.transform_pvt(cruise, tell.FrameDescriptor("Earth", "EME2000"))
-    back = tell.transform_pvt(earth_view, bary)
+    earth_view = cruise.transform_to(tell.FrameDescriptor("Earth", "EME2000"))
+    back = earth_view.transform_to(bary)
 
 .. _prop-horizons-oem:
 
@@ -2022,7 +2019,7 @@ transforms it to barycentric ICRF, including the Earth's position and velocity:
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
     mine = tell.propagate(init, np.linspace(1*u.hour, 3*u.day, 72),
                           forceenv=env, output="pvt").pvt()
-    mine = tell.transform_pvt(mine, tell.FrameDescriptor("Earth", "GCRF"))
+    mine = mine.transform_to(tell.FrameDescriptor("Earth", "GCRF"))
 
 Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of
 unmodeled forces (thrust, solar radiation pressure, Earth's non-spherical

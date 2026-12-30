@@ -9,6 +9,11 @@ import pytest
 import tellurion as tell
 
 
+def _no_gravity():
+    """An environment with no gravity field, only the Earth's GM."""
+    return tell.ForceEnvironment(None, None)
+
+
 def _final_position(initial, propagator, forceenv, duration=1 * u.day):
     result = tell.propagate(
         initial,
@@ -56,9 +61,9 @@ def _request(workflow, initial, duration, **options):
 @pytest.mark.parametrize(
     "propagator,forceenv,message",
     [
-        ("numerical", tell.kepleranalytic, "needs a gravity field"),
-        ("dsst", tell.kepleranalytic, "needs a gravity field"),
-        ("brouwer-lyddane", tell.kepleranalytic, "degree 5 or more.*has none"),
+        ("numerical", _no_gravity, "needs a gravity field"),
+        ("dsst", _no_gravity, "needs a gravity field"),
+        ("brouwer-lyddane", _no_gravity, "degree 5 or more.*has none"),
         (
             "brouwer-lyddane",
             lambda: tell.setgravity(2, 0),
@@ -88,7 +93,7 @@ def test_incompatible_environments_are_rejected(
 @pytest.mark.parametrize(
     "propagator,forceenv",
     [
-        ("keplerian", tell.kepleranalytic),
+        ("keplerian", _no_gravity),
         ("keplerian", lambda: tell.setgravity(5, 0)),
         ("numerical", lambda: tell.setgravity(0, 0)),
         ("brouwer-lyddane", lambda: tell.setgravity(5, 5)),

@@ -132,11 +132,7 @@ PAGES = sorted(path for path in SOURCE.glob("*.rst") if executed_blocks(path))
 # Pages whose examples run in a fresh Python process, with the issue that
 # makes them depend on what ran earlier in the same process. Remove a page
 # when its issue is fixed.
-ISOLATED = {
-    # The DSST example fails after an Earth-fixed transform at certain dates,
-    # such as test_plot.py's propagations of leo1 make
-    "plot": "#169",
-}
+ISOLATED = {}
 _CHILD = "TELLURION_USER_GUIDE_CHILD"
 
 # Pages whose examples take over about 5 s, marked slow, so that a quick check,

@@ -22,7 +22,6 @@ Core State and Time
 * :func:`tellurion.lla`
 * :func:`tellurion.geodetic_to_earth_fixed`
 * :func:`tellurion.earth_fixed_to_geodetic`
-* :func:`tellurion.transform_state`
   
       
 Orbital Elements
@@ -32,6 +31,7 @@ Orbital Elements
 * :func:`tellurion.equinoctial`
 * :func:`tellurion.circular`
 * :func:`tellurion.elementval`
+* :func:`tellurion.element_type`
 * :func:`tellurion.sample_orbit`
 * :data:`tellurion.SAMPLE_ORBITS`
 

@@ -95,7 +95,7 @@ len(orion), orion.time[[0, -1]].isot, orion.time.scale, orion.frame
 
 # %%
 moon_frame = tell.FrameDescriptor("Moon", "ICRF")
-from_moon = tell.transform_pvt(orion, moon_frame)
+from_moon = orion.transform_to(moon_frame)
 moon_distance = np.linalg.norm(from_moon.position_vector, axis=1)
 earth_distance = np.linalg.norm(orion.position_vector, axis=1)
 days = (orion.time - orion.time[0]).to_value(u.day)
@@ -109,7 +109,7 @@ ax.legend()
 plt.show()
 
 # %% [markdown]
-# The Moon-centred states come from {py:func}`~tellurion.transform_pvt`,
+# The Moon-centred states come from `.transform_to()`,
 # which takes the Moon's position and velocity from the ephemerides Orekit
 # uses. Orion's closest approach to the Moon:
 
@@ -166,7 +166,9 @@ def flyby(bodies):
 
 
 propagated = flyby(("Sun", "Earth", "Moon"))
-error = tell.magdiff(propagated.position_vector, published.position_vector)
+error = np.linalg.norm(
+    propagated.position_vector - published.position_vector, axis=-1
+)
 hours = elapsed.to_value(u.hour)
 
 fig, ax = plt.subplots()

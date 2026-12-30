@@ -28,7 +28,7 @@ def test_read_only():
 def test_sample_is_keplerian_element_set(name):
     orbit = tell.sample_orbit(name)
     assert isinstance(orbit, tell.ElementSetT)
-    assert tell.iskepels(orbit)
+    assert tell.element_type(orbit) == "keplerian"
     assert orbit.time.scale == "utc"
     assert orbit.time.isscalar
 

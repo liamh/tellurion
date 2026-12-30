@@ -322,7 +322,7 @@ propagated for a day:
 
 .. jupyter-execute::
 
-    initial_state = tell.pvt(tell.sample_orbit("leo1"))
+    initial_state = tell.sample_orbit("leo1").pvt()
     day = np.arange(0, 1440, 10) * u.min
     events = {
         "altitude": 125*u.km,
