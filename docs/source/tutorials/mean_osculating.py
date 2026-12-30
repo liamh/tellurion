@@ -327,9 +327,10 @@ assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 # propagation.
 #
 # Brouwer-Lyddane's osculating states also differ from numerical
-# propagation by kilometers within an orbit, more than expected; that is being investigated
-# ([#109](https://github.com/liamh/tellurion/issues/109)), so check it
-# against numerical propagation before relying on it.
+# propagation by kilometers within an orbit. That is a bug in Orekit, which
+# also causes many of these conversion failures, and is not yet fixed
+# ([#109](https://github.com/liamh/tellurion/issues/109)), so check
+# Brouwer-Lyddane against numerical propagation before relying on it.
 #
 # ## In practice
 #
