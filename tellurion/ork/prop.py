@@ -164,12 +164,16 @@ def prepare(
     state_type=None,
     integrator_options=None,
 ):
-    """Prepare a propagation.
+    """Prepare a trajectory, to sample later with `propagate`.
+
+    This is the first step of two-step propagation. Most uses don't need it:
+    `propagate` takes an initial state directly, and its ``mode="ephemeris"``
+    keeps the trajectory for later queries.
 
     Parameters
     ----------
-    initstate : object
-        Initial state, must be in a form acceptable to the propagator chosen.
+    initstate : `~tellurion.PositionVelocityT` or element set
+        The initial state, as for `propagate`.
     proptime : `~astropy.units.Quantity`, `~astropy.time.Time`, str or float
         End of the propagation, read by `~tellurion.abstime` relative to the
         initial epoch: a duration (negative to propagate backward), such as
@@ -199,7 +203,7 @@ def prepare(
         =====================  ==================================================
         ``'auto'``             Chosen from ``initstate`` and ``forceenv``
         ``'keplerian'``        Two-body analytic
-        ``'brouwer-lyddane'``  J2 perturbations analytic
+        ``'brouwer-lyddane'``  Analytic, with J2 to J5
         ``'dsst'``             Semi-analytical with multiple perturbations
         ``'numerical'``        Numerical integration
         ``'sgp4'``             SGP4 mean elements (requires ``MeanElementSetT``)
@@ -218,6 +222,36 @@ def prepare(
         Unsupported non-default controls are rejected; Keplerian and SGP4
         reject this argument. Multibody uses `~tellurion.MultibodyIntegratorOptions`.
         See :ref:`prop-numerical-controls` for option definitions and tuning guidance.
+
+    Returns
+    -------
+    dict
+        The generator: the trajectory, to pass to `propagate` with the times
+        wanted, and its records. ``"sun transition"`` and ``"visibility"`` have
+        the event transitions, and ``"final"`` the final state transition matrix
+        and Jacobian, if requested.
+
+    Raises
+    ------
+    ValueError
+        If the forces don't suit the propagator, or it doesn't support an
+        option.
+
+    See Also
+    --------
+    propagate : Sample the generator, or propagate in one step.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo1")
+    >>> generator = tell.prepare(
+    ...     orbit, 6 * u.hour, propagator="numerical", forceenv=tell.setgravity(8, 8)
+    ... )
+    >>> states = tell.propagate(generator, [1, 2, 3] * u.hour, output="pvt")
+    >>> print(len(states))
+    4
     """
     if getattr(forceenv, "point_mass_bodies", None) is not None:
         if propagator not in ("auto", "multibody"):
@@ -917,66 +951,171 @@ def propagate(
     callback=None,
     frame=None,
 ):
-    """Propagate an initial state directly, or evaluate a prepared generator.
+    """Propagate an orbit to the times requested.
 
-    For a new one-step run, pass an initial PVT or element set and a scalar
-    or nonempty one-dimensional sequence of times. Times may be relative to
-    ``reftime`` (the initial epoch by default) or absolute Astropy times.
-    Times must be monotonic and on one side of the initial epoch:
-    nondecreasing and at or after it, or nonincreasing and at or before it
-    to propagate backward. With
-    ``include_init=None`` (default), scalar requests exclude the initial
-    state and sequences include it. ``include_init=True`` prepends the
-    initial epoch unless already requested; ``False`` does not prepend it.
+    Give an initial state or element set and the times, and name the propagator
+    and the forces::
 
-    ``mode="direct"``, ``"callback"`` and ``"ephemeris"`` support Keplerian,
-    numerical, Brouwer-Lyddane, DSST, SGP4 and multibody and return a
-    `~tellurion.PropagationResult`. DSST defaults to mean output; other
-    propagators default to osculating output. Mean output is available for
-    DSST and Brouwer-Lyddane. ``output`` selects ``"pvt"`` or ``"et"``
-    for the reached samples; the final state is always a scalar PVT. Altitude
-    termination leaves later samples in ``unreached_times``. Eclipse and
-    visibility transitions are in ``events``. Available STM and selected drag
-    parameter derivatives are aligned with reached samples and describe
-    osculating states even for mean output.
+        result = tell.propagate(
+            orbit,
+            times,
+            propagator="numerical",
+            forceenv=tell.setgravity(20, 20),
+            output="pvt",
+        )
+        states = result.pvt()
 
-    In callback mode, ``callback`` must be callable and is invoked as
-    ``callback(state, derivatives)`` once per reached requested time,
-    including the initial epoch if requested. ``state`` is a scalar PVT for
-    ``output="pvt"`` or a one-row TimeSeries for ``output="et"``;
-    ``derivatives`` is a scalar `~tellurion.PropagationDerivatives` or None.
-    Calls happen synchronously in requested order, not at every Orekit
-    integrator step. Callback exceptions propagate to the caller. The result
-    does not retain sampled states or derivatives; final metadata and event
-    transitions remain available. No callback is made for an unrequested
-    altitude stop state.
+    Parameters
+    ----------
+    generator : `~tellurion.PositionVelocityT` or element set
+        The initial state, at one epoch. An `~tellurion.ElementSetT` is read as
+        osculating elements. A `~tellurion.MeanElementSetT`, from a TLE, is
+        propagated with SGP4. Multibody propagation needs a state tagged with
+        its frame. ``initial`` is another name for this argument.
 
-    In ephemeris mode, ``result.trajectory.at(times, output)`` queries the
-    bounded trajectory and returns states and requested derivatives. Numerical
-    and DSST ephemerides store integration steps; analytical ephemerides
-    evaluate the analytical model. Direct and callback modes do not store
-    an ephemeris.
-    Set ``events["stm"]`` to true to request an STM, or select numerical
-    drag parameters in `~tellurion.dragforce` to request their Jacobian.
-    One-step STM is supported for Keplerian, numerical, Brouwer-Lyddane
-    and multibody propagation;
-    drag parameter Jacobians are supported for numerical propagation only.
-    DSST and SGP4 derivative requests raise ValueError.
-    ``result.final_derivatives`` describes the actual final physical state.
+        It can also be a generator returned by `prepare`, for two-step
+        propagation; see the Notes.
+    reltimes : `~astropy.units.Quantity`, `~astropy.time.Time`, str or sequence
+        The times wanted, one or a one-dimensional sequence. Durations, such as
+        ``np.arange(0, 91) * u.min``, are from ``reftime``; a plain number is in
+        seconds. Dates are absolute. The times must be in order and on one side
+        of the initial epoch: from it forward, or from it backward. ``times`` is
+        another name for this argument.
+    include_init : bool, optional
+        Whether to add the initial state to the results, if the times don't
+        already start with it. By default, it is added for a sequence of times,
+        and not for a single time.
+    reftime : str or `~astropy.time.Time`, optional
+        What durations in ``reltimes`` are measured from. The default,
+        ``"epoch"``, is the initial epoch.
+    output : {"et", "pvt"}, optional
+        Form of the sampled states, and of those passed to ``callback``:
+        ``"et"``, the default, is an ephemeris table
+        (`~astropy.timeseries.TimeSeries`), and ``"pvt"`` a
+        `~tellurion.PositionVelocityT`. The result's ``pvt()`` and
+        ``ephemeris()`` methods give either.
+    mode : {"direct", "callback", "ephemeris"}, optional
+        ``"direct"``, the default, returns the states at the times requested.
+        ``"callback"`` passes each to ``callback`` instead of keeping it.
+        ``"ephemeris"`` also keeps the trajectory, for
+        ``result.trajectory.at(times)`` at any time in the span.
+    propagator : str, optional
+        One of:
 
-    Passing a generator returned by `prepare` retains the two-step API and
-    returns the requested PVT or ephemeris table directly. Its default
-    ``include_init`` remains True. The keyword-only
-    construction options are only available for one-step propagation.
-    ``initial`` and ``times`` are keyword aliases for ``generator`` and
-    ``reltimes``, respectively.
+        * ``"keplerian"``: two-body motion;
+        * ``"numerical"``: numerical integration, with gravity and drag;
+        * ``"dsst"``: semianalytic, for long spans and mean elements;
+        * ``"brouwer-lyddane"``: analytic, with J2 to J5;
+        * ``"sgp4"``: for a TLE;
+        * ``"multibody"``: with the gravity of several bodies;
+        * ``"auto"``, the default: SGP4 for a `~tellurion.MeanElementSetT`,
+          multibody if ``forceenv`` has ``point_mass_bodies``, Keplerian if it
+          has no gravity field, and otherwise numerical.
+    events : dict, optional
+        Events to find and derivatives to compute:
 
-    Multibody runs require point_mass_bodies in the force environment and
-    a frame-tagged scalar PVT. ``frame`` selects their output frame; the
-    default is barycentric ICRF. Monotonic backwards times are also supported.
-    Multibody events are opt-in and use Earth-based detectors. Multibody
-    STMs describe initial and final states in the selected output frame;
-    point-mass parameter derivatives are not supported.
+        * ``"altitude"``: a length; propagation stops there. The default is
+          125 km for Earth orbits, and None is no limit.
+        * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
+          find.
+        * ``"visibility"``: a list of `~tellurion.Station` objects.
+        * ``"stm"``: True for the state transition matrix.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        The forces, from `setgravity` and `dragforce`. The default has the
+        Earth's point mass only: no J2 and no drag.
+    state_type : {"osculating", "mean"}, optional
+        The kind of state returned. The default is ``"mean"`` for DSST and
+        ``"osculating"`` for the others. Only DSST and Brouwer-Lyddane support
+        ``"mean"``. It doesn't change how the initial state is read.
+    integrator_options : `~tellurion.IntegratorOptions`, optional
+        Step sizes and tolerances, or `~tellurion.MultibodyIntegratorOptions`
+        for multibody propagation.
+    initial, times : optional
+        Other names for ``generator`` and ``reltimes``.
+    callback : callable, optional
+        For ``mode="callback"``: called as ``callback(state, derivatives)`` at
+        each time requested, in order. ``derivatives`` is a
+        `~tellurion.PropagationDerivatives`, or None if none were requested. An
+        exception it raises stops the run.
+    frame : `~tellurion.FrameDescriptor`, optional
+        Output frame, for multibody propagation only. The default is
+        barycentric ICRF.
+
+    Returns
+    -------
+    `~tellurion.PropagationResult`
+        Its main contents are:
+
+        * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
+        * ``final_state``: the state where propagation ended;
+        * ``termination_reason``: ``"completed"``, or ``"altitude"`` if it
+          stopped at the altitude limit; ``unreached_times`` has the times after
+          the stop;
+        * ``events``: the transitions, under ``"sun transition"`` for eclipses
+          and ``"visibility"``, by station name;
+        * ``derivatives``: the state transition matrices and any Jacobians;
+        * ``trajectory``: the trajectory, in ephemeris mode.
+
+        Earth orbits are in EME2000 by default; ``frame`` says which frame it is.
+
+    Raises
+    ------
+    ValueError
+        If the times aren't in order on one side of the epoch, the forces don't
+        suit the propagator, the orbit starts below the altitude limit, or an
+        option isn't supported by the propagator, such as derivatives with DSST
+        or SGP4.
+    TypeError
+        If the initial state or times are missing, or an argument has the wrong
+        type.
+
+    See Also
+    --------
+    setgravity, dragforce : The forces.
+    kepler, pvtcart : The initial orbit.
+    earth_fixed_to_geodetic : Ground track of the states.
+    prepare : The first step of two-step propagation.
+
+    Notes
+    -----
+    The state transition matrix is available for Keplerian, numerical,
+    Brouwer-Lyddane and multibody propagation, and the Jacobians of the drag
+    parameters selected in `dragforce` for numerical propagation. They are
+    derivatives of osculating states, even with mean output.
+
+    Given a generator from `prepare`, this returns the states directly, as a
+    table or `~tellurion.PositionVelocityT`, not a result. It then includes the
+    initial state unless ``include_init=False``, and takes none of the options
+    from ``mode`` on, except ``frame`` for multibody propagation.
+
+    Multibody events are found only if requested, including the altitude limit,
+    and use the Earth. See :ref:`propagation` for more on all of these.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import numpy as np
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo1")
+    >>> forces = tell.dragforce(tell.setgravity(8, 8), "hp", dragcoef=2.2)
+    >>> result = tell.propagate(
+    ...     orbit,
+    ...     np.arange(0, 91) * u.min,
+    ...     propagator="numerical",
+    ...     forceenv=forces,
+    ...     output="pvt",
+    ... )
+    >>> states = result.pvt()
+    >>> print(states.position_vector.shape, result.termination_reason)
+    (91, 3) completed
+
+    The state transition matrix, in SI units:
+
+    >>> result = tell.propagate(
+    ...     orbit, 90 * u.min, propagator="keplerian", events={"stm": True}
+    ... )
+    >>> print(result.derivatives.stm.shape)
+    (6, 6)
     """
     if initial is not None:
         if generator is not None:

@@ -414,33 +414,86 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
 
 
 def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
-    """Make a Kepler orbital element set with either mean (``ma``) or true
-    (``ta``) anomaly as the time element. Units not specified default to
-    those given in unitlookup.
+    """Make a Keplerian element set.
 
-    The orbit's size and shape may be given by any two independent
-    quantities from: semimajor axis ``sma`` (or mean motion ``memo``, or
-    ``period``), eccentricity ``ecc``, perigee radius ``radper`` (or altitude
-    ``altper``), and apogee radius ``radapo`` (or altitude ``altapo``). All
-    of them are computed and stored in the result. More may be given, such
-    as a complete set from another element set, if they agree to a relative
-    tolerance of 1e-9; otherwise ValueError is raised.
+    Give the elements as a dictionary. The result has the six elements, and the
+    perigee and apogee, mean motion and period that follow from them.
 
-    Altitudes are measured from the equatorial radius of the Earth model;
-    mean motion and period use Earth's gravitational parameter. Both are
-    taken from ``forceenv`` when given, and are otherwise the defaults
-    (`DEFAULT_EARTH_MU` and the IERS 2010 ellipsoid). The JVM is started only
-    if ``forceenv`` is a resolved or legacy environment.
-    A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
-    ``altapo`` and ``period``.
+    Parameters
+    ----------
+    oes : dict or structured Quantity
+        The elements by name. ``inc``, ``raan`` and ``argper`` (inclination,
+        right ascension of the ascending node and argument of perigee) are
+        required, and exactly one of ``ma`` and ``ta`` (mean and true
+        anomaly). So are two independent quantities for the orbit's size and
+        shape, from:
 
-    Exactly one of ``ma`` and ``ta`` is required, with ``inc``, ``raan`` and
-    ``argper``; unknown names, and values of the wrong physical type, such
-    as an inclination in meters, raise ValueError. Plain numbers get the
-    units of ``unitlookup``. Values may be scalars or one-dimensional
-    arrays, broadcast together, with one value per time when ``time`` is a
-    series. ``raan``, ``argper`` and the anomaly are returned in
-    [0°, 360°); ``inc`` is not wrapped.
+        * ``sma``, or ``memo`` or ``period``: semimajor axis, mean motion or
+          period;
+        * ``ecc``: eccentricity;
+        * ``radper`` or ``altper``: perigee radius or altitude;
+        * ``radapo`` or ``altapo``: apogee radius or altitude.
+
+        More may be given, such as a complete set from another element set, if
+        they agree to a relative tolerance of 1e-9. Values may be scalars or
+        one-dimensional arrays, broadcast together, with one value per time
+        when ``time`` is a series.
+    time : `~astropy.time.Time`, optional
+        Epoch or epochs, for example from `abstime`. Without it, the result has
+        no epoch, and can't be propagated.
+    unitlookup : dict, optional
+        Units for plain numbers and for the computed values. The default is km,
+        degrees, seconds and rad/s.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the Earth's gravitational parameter, for mean motion and
+        period, and its equatorial radius, for altitudes. The defaults are
+        `DEFAULT_EARTH_MU` and the IERS 2010 ellipsoid.
+
+    Returns
+    -------
+    `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
+        An element set if ``time`` is given, and otherwise only the elements.
+        ``raan``, ``argper`` and the anomaly are in [0°, 360°); ``inc`` is not
+        wrapped. A hyperbolic orbit has a negative ``sma`` and infinite
+        ``radapo``, ``altapo`` and ``period``.
+
+    Raises
+    ------
+    ValueError
+        If an element is missing or unknown, has the wrong kind of unit, such
+        as an inclination in meters, or conflicts with the others.
+
+    See Also
+    --------
+    equinoctial, circular : Element sets for near-circular orbits.
+    pvtcart : A state from its position and velocity.
+    sample_orbit : Ready-made element sets.
+
+    Notes
+    -----
+    The elements are osculating: they describe the orbit at the epoch. Those of
+    a TLE are SGP4 mean elements, and give a different orbit here; propagate
+    them with SGP4 instead (see `spacetrack_latest`).
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.kepler(
+    ...     {
+    ...         "altper": 410 * u.km,
+    ...         "altapo": 420 * u.km,
+    ...         "inc": 51.6 * u.deg,
+    ...         "raan": 0 * u.deg,
+    ...         "argper": 0 * u.deg,
+    ...         "ma": 0 * u.deg,
+    ...     },
+    ...     tell.abstime("2027-01-01T00:00:00"),
+    ... )
+    >>> print(f"{orbit.elements['sma']:.1f}")
+    6793.1 km
+    >>> print(f"{orbit.elements['period'].to(u.min):.2f}")
+    92.87 min
     """
     oes, isscalar = _element_values(
         oes,
@@ -540,19 +593,60 @@ _circpt = {
 
 
 def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
-    """Make an equinoctial orbital element set.
+    """Make an equinoctial element set, for near-circular or equatorial orbits.
 
     Parameters
     ----------
     oes : dict or structured Quantity
-        Keys: sma, ex, ey, hx, hy, and one of ml (mean longitude) or tl
-        (true longitude).
-    time : `~astropy.time.Time`, optional
-        Epoch; if supplied, returns an ``ElementSetT``.
+        The elements by name, all required, with e, i, ω and Ω the
+        eccentricity, inclination, argument of perigee and right ascension of
+        the ascending node:
 
-    All of sma, ex, ey, hx and hy, and exactly one of ml and tl, are
-    required; values are checked as for `kepler`. The longitude is returned
-    in [0°, 360°).
+        * ``sma``: semimajor axis;
+        * ``ex``, ``ey``: e cos(ω + Ω) and e sin(ω + Ω);
+        * ``hx``, ``hy``: tan(i/2) cos Ω and tan(i/2) sin Ω;
+        * ``ml`` or ``tl``, exactly one: mean or true longitude, the mean or
+          true anomaly plus ω + Ω.
+
+        Values may be scalars or one-dimensional arrays, as for `kepler`.
+    time : `~astropy.time.Time`, optional
+        Epoch or epochs. Without it, the result has no epoch.
+    unitlookup : dict, optional
+        Units for plain numbers. The default is km and degrees.
+
+    Returns
+    -------
+    `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
+        An element set if ``time`` is given, and otherwise only the elements.
+        The longitude is in [0°, 360°).
+
+    Raises
+    ------
+    ValueError
+        If an element is missing or unknown, or has the wrong kind of unit.
+
+    See Also
+    --------
+    kepler : Keplerian elements.
+    circular : Elements that keep the inclination and node.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.equinoctial(
+    ...     {
+    ...         "sma": 42164 * u.km,
+    ...         "ex": 0.001,
+    ...         "ey": 0.0,
+    ...         "hx": 0.0,
+    ...         "hy": 0.0,
+    ...         "ml": 75 * u.deg,
+    ...     },
+    ...     tell.abstime("2027-01-01T00:00:00"),
+    ... )
+    >>> print(f"{orbit.pvt().kepler().elements['ecc']:.4f}")
+    0.0010
     """
     oes, isscalar = _element_values(
         oes,
@@ -585,19 +679,64 @@ def isequels(obj, est=True):
 
 
 def circular(oes, time=None, unitlookup=tunits.prefunits):
-    """Make a circular orbital element set.
+    """Make a circular element set, for near-circular orbits.
+
+    Unlike `equinoctial` elements, these keep the inclination and node, so they
+    don't suit equatorial orbits.
 
     Parameters
     ----------
     oes : dict or structured Quantity
-        Keys: sma, cex, cey, inc, raan, and one of mla (mean latitude
-        argument) or tla (true latitude argument).
-    time : `~astropy.time.Time`, optional
-        Epoch; if supplied, returns an ``ElementSetT``.
+        The elements by name, all required, with e and ω the eccentricity and
+        argument of perigee:
 
-    All of sma, cex, cey, inc and raan, and exactly one of mla and tla, are
-    required; values are checked as for `kepler`. ``raan`` and the latitude
-    argument are returned in [0°, 360°); ``inc`` is not wrapped.
+        * ``sma``: semimajor axis;
+        * ``cex``, ``cey``: e cos ω and e sin ω;
+        * ``inc``: inclination;
+        * ``raan``: right ascension of the ascending node;
+        * ``mla`` or ``tla``, exactly one: mean or true argument of latitude,
+          the mean or true anomaly plus ω.
+
+        Values may be scalars or one-dimensional arrays, as for `kepler`.
+    time : `~astropy.time.Time`, optional
+        Epoch or epochs. Without it, the result has no epoch.
+    unitlookup : dict, optional
+        Units for plain numbers. The default is km and degrees.
+
+    Returns
+    -------
+    `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
+        An element set if ``time`` is given, and otherwise only the elements.
+        ``raan`` and the argument of latitude are in [0°, 360°); ``inc`` is
+        not wrapped.
+
+    Raises
+    ------
+    ValueError
+        If an element is missing or unknown, or has the wrong kind of unit.
+
+    See Also
+    --------
+    kepler : Keplerian elements.
+    equinoctial : Elements that also suit equatorial orbits.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.circular(
+    ...     {
+    ...         "sma": 7000 * u.km,
+    ...         "cex": 0.0,
+    ...         "cey": 0.001,
+    ...         "inc": 98 * u.deg,
+    ...         "raan": 30 * u.deg,
+    ...         "mla": 0 * u.deg,
+    ...     },
+    ...     tell.abstime("2027-01-01T00:00:00"),
+    ... )
+    >>> print(f"{orbit.pvt().kepler().elements['argper']:.1f}")
+    90.0 deg
     """
     oes, isscalar = _element_values(
         oes,

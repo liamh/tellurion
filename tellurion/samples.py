@@ -166,11 +166,23 @@ def sample_orbit(name):
     ValueError
         If ``name`` is not a sample orbit.
 
+    See Also
+    --------
+    SAMPLE_ORBITS : The samples' names and descriptions.
+    kepler : Make another orbit.
+
     Notes
     -----
     ``ell1`` and ``gps1`` are defined using Orekit's Earth model (the
     geosynchronous altitude, and the semimajor axis for two revolutions per
     sidereal day), so building them needs Orekit; the others do not.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> print(orbit.elements["altper"], orbit.elements["inc"])
+    525.0 km 28.5 deg
     """
     try:
         sample = _SAMPLES[name]
