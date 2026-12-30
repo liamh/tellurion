@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from datetime import date
@@ -112,13 +113,20 @@ print(json.dumps([first, later], default=str))
 
 
 @pytest.mark.parametrize("override", [False, True])
-def test_data_info_snapshot_and_loaded_path(override):
+def test_data_info_snapshot_and_loaded_path(override, tmp_path):
     bundled = od.bundled_data_path()
     assert bundled is not None
     env = os.environ.copy()
     env.pop(od.ENV_VAR, None)
     if override:
-        env[od.ENV_VAR] = str(bundled)
+        selected = tmp_path / "custom data"
+        selected.mkdir()
+        shutil.copy(bundled / "tai-utc.dat", selected)
+        for directory in ("Earth-Orientation-Parameters", "CSSI-Space-Weather-Data"):
+            shutil.copytree(bundled / directory, selected / directory)
+        env[od.ENV_VAR] = str(selected)
+    else:
+        selected = bundled
     result = subprocess.run(
         [sys.executable, "-c", _INFO_SCRIPT],
         env=env,
@@ -129,9 +137,12 @@ def test_data_info_snapshot_and_loaded_path(override):
     )
     first, later = json.loads(result.stdout)
     assert first["source"] == (od.ENV_VAR if override else "installed snapshot")
-    assert first["path"] == str(bundled.resolve()) == later["path"]
+    assert first["path"] == str(selected.resolve()) == later["path"]
     assert first["source"] == later["source"]
-    assert first["snapshot_commit"] == (bundled / "SNAPSHOT_COMMIT").read_text().strip()
+    expected_commit = (
+        None if override else (bundled / "SNAPSHOT_COMMIT").read_text().strip()
+    )
+    assert first["snapshot_commit"] == expected_commit
     assert first["eop"]["end"] == "2028-01-22"
     assert first["space_weather"]["end"] == "2026-12-01"
     assert first["leap_seconds"]["end"] == "2016-12-31"
