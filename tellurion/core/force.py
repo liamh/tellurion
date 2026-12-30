@@ -32,10 +32,37 @@ def _number(value, name, unit, *, positive=False):
 
 @dataclass(frozen=True)
 class DragOptions:
-    """Atmospheric drag configuration; numeric area values are in m².
+    """Atmospheric drag settings of a `ForceEnvironment`.
 
-    The selection flags request derivatives with respect to the corresponding
-    parameter when supported by the propagator.
+    `dragforce` makes these from its arguments, and is the simpler way to add
+    drag.
+
+    Parameters
+    ----------
+    model : {"hp", "dtm", "msis"}, optional
+        The atmosphere's density model: Harris-Priester (the default), DTM2000
+        or NRLMSISE-00.
+    coefficient : float, optional
+        The drag coefficient, by default 1.
+    area : float or `~astropy.units.Quantity`, optional
+        The cross-sectional area, by default 1 m²; a number is in square meters.
+        It is stored as a number in square meters.
+    coefficient_selected, area_selected : bool, optional
+        Whether numerical propagation also computes the derivatives of the state
+        with respect to that parameter. By default False.
+
+    See Also
+    --------
+    dragforce : Add drag to a force environment.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> drag = tell.DragOptions("msis", coefficient=2.2, area=4 * u.m**2)
+    >>> forces = tell.ForceEnvironment(8, 8, mass=500 * u.kg, drag=drag)
+    >>> print(forces.drag.model, forces.drag.area)
+    msis 4.0
     """
 
     model: str = "hp"
@@ -63,29 +90,59 @@ class DragOptions:
 
 @dataclass(frozen=True)
 class ForceEnvironment(Mapping):
-    """Earth-orbit or multibody point-mass force configuration.
+    """The forces on a spacecraft: gravity, drag, or several bodies' gravity.
 
-    ``central_body`` selects ``"Earth"`` (the default) or ``"Moon"``.
-    ``gravity_model`` is an optional gravity-model identifier. Moon-centered
-    environments and explicit gravity models are configuration only: they
-    cannot yet be used for propagation or resolved to Orekit objects.
-    ``gravity_degree`` and ``gravity_order`` select the gravity field;
-    ``mass`` is in kg when given as a number. Set both gravity values to
-    None for an analytic two-body environment.
-    ``drag`` is a `DragOptions` instance or None. ``point_mass_bodies`` is
-    a nonempty sequence of unique Orekit body names, or None for Earth-orbit
-    propagation. Point masses cannot be combined with Earth harmonics or drag.
-    For that separate barycentric mode, ``central_body`` retains its default
-    and does not select an attraction center.
-    ``earth_model`` selects the Earth reference ellipsoid, ``"iers2010"``
-    (default) or ``"wgs84"`` in any letter case; it is stored in lowercase.
-    It applies to the altitude, eclipse and visibility events and to ground
-    stations given in LLA. The geodetic conversion functions take their own
-    ``earth_model`` argument; pass this value to match.
+    For an orbit about the Earth, `setgravity` and `dragforce` are the simpler
+    way to make one. Make one directly for point masses, such as the Sun, Earth
+    and Moon.
 
-    The object is immutable. Legacy dictionary keys can be read for
-    compatibility, but are not the configuration API and cannot be assigned.
-    Numerical controls, propagation mode and events are configured separately.
+    Parameters
+    ----------
+    gravity_degree, gravity_order : int or None, optional
+        Highest degree and order of the Earth's gravity field, by default 0 and
+        0, a point mass. Set both to None for an environment that allows only
+        analytic two-body propagation.
+    mass : float or `~astropy.units.Quantity`, optional
+        The spacecraft's mass, by default 100 kg; a number is in kilograms. It
+        is stored as a number in kilograms.
+    drag : `DragOptions`, optional
+        Atmospheric drag; None, the default, is no drag. It needs a gravity
+        field.
+    point_mass_bodies : sequence of str, optional
+        Unique Orekit body names, such as ``("Sun", "Earth", "Moon")``, for
+        multibody propagation about the solar system's barycenter. It can't be
+        combined with Earth harmonics or drag. None, the default, is for Earth
+        orbits.
+    earth_model : {"iers2010", "wgs84"}, optional
+        The Earth's reference ellipsoid, by default ``"iers2010"``, in any letter
+        case. It applies to altitude, eclipse and visibility events and to
+        ground stations given in LLA. The geodetic conversion functions take
+        their own ``earth_model`` argument; pass this value to match.
+    central_body : {"Earth", "Moon"}, optional
+        By default ``"Earth"``. ``"Moon"`` is configuration only: it can't yet be
+        used for propagation. With ``point_mass_bodies`` it doesn't select an
+        attraction center.
+    gravity_model : str, optional
+        A gravity model's name. It is configuration only, like ``"Moon"``.
+
+    See Also
+    --------
+    setgravity : The Earth's gravity field.
+    dragforce : Add drag.
+
+    Notes
+    -----
+    The object is immutable; ``dataclasses.replace`` makes a changed copy.
+    Legacy dictionary keys can be read for compatibility, but aren't the
+    configuration API and can't be assigned. Numerical controls, propagation mode
+    and events are configured separately, in `propagate`.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> cislunar = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
+    >>> print(cislunar.point_mass_bodies)
+    ('Sun', 'Earth', 'Moon')
     """
 
     gravity_degree: int | None = 0

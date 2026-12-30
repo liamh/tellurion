@@ -22,6 +22,9 @@ that heading to the version and date and start a new empty
 
 - Main-path argument errors explain the expected input and how to correct
   the call, including units where validated (#139).
+- The docstrings of the core functions, such as `help(tell.propagate)`, give
+  units, defaults, returned objects, errors and an example, which the tests
+  now run (#138).
 
 ### Fixed
 

@@ -36,10 +36,10 @@ def lambert(
 
     Parameters
     ----------
-    p1 : posvel.PositionT
+    p1 : `~tellurion.PositionT`
         Initial position and epoch. A `~tellurion.PositionVelocityT` may be
         given; its velocity is ignored.
-    p2 : posvel.PositionT
+    p2 : `~tellurion.PositionT`
         Final position and epoch.
     shortway : bool, optional
         Motion direction flag. If True, solves for short way direction;
@@ -48,11 +48,11 @@ def lambert(
         Number of complete revolutions around the central body. Default is 0.
     forceenv : `~tellurion.ForceEnvironment`, optional
         Supplies the Earth's gravitational parameter, and the frame assumed
-        for positions without a frame descriptor. Default is ``force.deffe``.
+        for positions without a frame descriptor, by default EME2000.
 
     Returns
     -------
-    pvt : posvel.PositionVelocityT
+    `~tellurion.PositionVelocityT`
         A two-row state series: the transfer orbit's position and velocity
         at the epochs of ``p1`` and ``p2``. Unpack it as
         ``pvt1, pvt2 = tell.lambert(p1, p2)``. It is in the frame of ``p1``,
@@ -79,10 +79,20 @@ def lambert(
 
     See Also
     --------
-    tellurion.ork.convert._tspvc : Convert PositionT/PositionVelocityT
-    to Orekit coordinates.
-    tellurion.ork.convert._pvt : Convert Orekit Orbit objects to PositionVelocityT.
+    pvtcart : Make a position with a time.
+    propagate : Follow the transfer from its first state.
 
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import numpy as np
+    >>> import tellurion as tell
+    >>> t0 = tell.abstime("2027-01-01T00:00:00")
+    >>> p1 = tell.pvtcart([7000, 0, 0] * u.km, t0)
+    >>> p2 = tell.pvtcart([0, 8000, 0] * u.km, t0 + 30 * u.min)
+    >>> leave, arrive = tell.lambert(p1, p2)
+    >>> bool(np.allclose(arrive.position_vector, p2.position_vector))
+    True
     """
     forceenv = force._view_environment(forceenv)
     descriptor = p1.frame or describe_orekit_frame(forceenv.celestial_frame)

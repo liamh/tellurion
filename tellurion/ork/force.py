@@ -128,7 +128,51 @@ class _ResolvedEnvironment:
 
 
 def setgravity(degree, order, mass=100.0, *, earth_model=DEFAULT_EARTH_MODEL):
-    """Create an Earth gravity environment; numeric mass is in kilograms."""
+    """Make a force environment with the Earth's gravity field.
+
+    Pass it to `propagate` as ``forceenv``, or to `dragforce` to add drag.
+
+    Parameters
+    ----------
+    degree : int
+        Highest degree of the gravity field. 0 is a point mass, and 2 with
+        order 0 is J2 alone. The field in the standard Orekit data goes to
+        degree 240.
+    order : int
+        Highest order, from 0 to ``degree``. 0 keeps only the zonal terms, which
+        don't depend on longitude.
+    mass : `~astropy.units.Quantity` or float, optional
+        The spacecraft's mass, by default 100 kg; a number is in kilograms. It
+        affects the orbit only through drag.
+    earth_model : {"iers2010", "wgs84"}, optional
+        The reference ellipsoid, by default ``"iers2010"``, for altitude,
+        eclipse and visibility events and for ground stations.
+
+    Returns
+    -------
+    `~tellurion.ForceEnvironment`
+        The environment, with no drag. It is immutable.
+
+    Raises
+    ------
+    ValueError
+        If ``degree`` and ``order`` aren't integers with
+        0 ≤ ``order`` ≤ ``degree``, or ``mass`` isn't a positive mass.
+
+    See Also
+    --------
+    dragforce : Add atmospheric drag.
+    ForceEnvironment : The Sun, Moon and planets as point masses.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> j2 = tell.setgravity(2, 0)
+    >>> field = tell.setgravity(20, 20, mass=500 * u.kg)
+    >>> print(field.gravity_degree, field.gravity_order, field.mass)
+    20 20 500.0
+    """
     return ForceEnvironment(degree, order, mass, earth_model=earth_model)
 
 
@@ -216,16 +260,54 @@ default_atmdens = "hp"  # Harris-Priester
 
 
 def dragforce(force, atmdensname=default_atmdens, dragcoef=1.0, dragarea=1.0):
-    """Add atmospheric drag force to the force model. Default
-    spacecraft parameters gives B = C_D A/m = 0.01 m^2/kg
-    `atmdens` is one of `'hp'` for Harris-Priester (default), `'dtm'`
-    for DTM2000, or `'msis'` for NRLMSIS.
+    """Add atmospheric drag to a force environment.
 
-    The parameters `dragcoef` and `dragarea` should be either a
-    numerical value, or a list of numerical value and a boolean. The
-    boolean specifies whether the Jacobian matrix should be computed;
-    if only a number is given, then the Jacobian will not be computed
-    for that parameter.
+    Parameters
+    ----------
+    force : `~tellurion.ForceEnvironment`
+        The environment to add drag to, for example from `setgravity`, which
+        also sets the spacecraft's mass. It isn't changed.
+    atmdensname : {"hp", "dtm", "msis"}, optional
+        The atmosphere's density model: Harris-Priester (the default), DTM2000
+        or NRLMSISE-00.
+    dragcoef : float or [float, bool], optional
+        The drag coefficient, by default 1. In a list with True, as in
+        ``[2.2, True]``, the derivatives of the state with respect to it are
+        computed too, in numerical propagation.
+    dragarea : float, `~astropy.units.Quantity` or [value, bool], optional
+        The cross-sectional area, by default 1 m²; a number is in square meters.
+        A list with True asks for derivatives, as for ``dragcoef``.
+
+    Returns
+    -------
+    `~tellurion.ForceEnvironment`
+        A new environment with drag.
+
+    Raises
+    ------
+    ValueError
+        If the model is unknown, the coefficient or area is negative or has the
+        wrong kind of unit, or ``force`` has no gravity field.
+
+    See Also
+    --------
+    setgravity : The gravity field and the spacecraft's mass.
+    DragOptions : The drag settings, in the result's ``drag``.
+
+    Notes
+    -----
+    Drag is proportional to the ballistic coefficient ``B = C_D A / m``. The
+    defaults, with the default mass of 100 kg, give 0.01 m²/kg. Give your
+    spacecraft's own values, since its lifetime depends on them.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> gravity = tell.setgravity(8, 8, mass=500 * u.kg)
+    >>> forces = tell.dragforce(gravity, "hp", dragcoef=2.2, dragarea=4 * u.m**2)
+    >>> print(forces.drag.coefficient, forces.drag.area)
+    2.2 4.0
     """
 
     def parameter(value, name):

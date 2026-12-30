@@ -1520,7 +1520,23 @@ class PositionVelocityT(PositionBase):
         return self
 
     def kepler(self, forceenv=None, mean_time_element=True):
-        """Convert this Cartesian state to a Keplerian element set."""
+        """Convert this Cartesian state to a Keplerian element set.
+
+        Parameters
+        ----------
+        forceenv : `~tellurion.ForceEnvironment`, optional
+            Supplies the Earth's gravitational parameter and equatorial
+            radius.
+        mean_time_element : bool, optional
+            Whether to give the position in the orbit as a mean value,
+            ``ma``, the default, or as a true one, ``ta``.
+
+        Returns
+        -------
+        `~tellurion.ElementSetT`
+            The osculating elements at the state's epoch, or a series for a
+            series of states. The values are in its ``elements``.
+        """
         ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
@@ -1528,7 +1544,23 @@ class PositionVelocityT(PositionBase):
         return ork_element._kepler(self, **kwargs)
 
     def equinoctial(self, forceenv=None, mean_time_element=True):
-        """Convert this Cartesian state to an equinoctial element set."""
+        """Convert this Cartesian state to an equinoctial element set.
+
+        Parameters
+        ----------
+        forceenv : `~tellurion.ForceEnvironment`, optional
+            Supplies the Earth's gravitational parameter and equatorial
+            radius.
+        mean_time_element : bool, optional
+            Whether to give the position in the orbit as a mean value,
+            ``ml``, the default, or as a true one, ``tl``.
+
+        Returns
+        -------
+        `~tellurion.ElementSetT`
+            The osculating elements at the state's epoch, or a series for a
+            series of states. The values are in its ``elements``.
+        """
         ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
@@ -1536,7 +1568,23 @@ class PositionVelocityT(PositionBase):
         return ork_element._equinoctial(self, **kwargs)
 
     def circular(self, forceenv=None, mean_time_element=True):
-        """Convert this Cartesian state to a circular element set."""
+        """Convert this Cartesian state to a circular element set.
+
+        Parameters
+        ----------
+        forceenv : `~tellurion.ForceEnvironment`, optional
+            Supplies the Earth's gravitational parameter and equatorial
+            radius.
+        mean_time_element : bool, optional
+            Whether to give the position in the orbit as a mean value,
+            ``mla``, the default, or as a true one, ``tla``.
+
+        Returns
+        -------
+        `~tellurion.ElementSetT`
+            The osculating elements at the state's epoch, or a series for a
+            series of states. The values are in its ``elements``.
+        """
         ork_element = importlib.import_module("tellurion.ork.element")
         kwargs = {"mean_time_element": mean_time_element}
         if forceenv is not None:
@@ -1560,8 +1608,7 @@ def pvtcart(
     time_format=atime.prefnumabstime,
     time_scale="utc",
 ):
-    """
-    Define a PositionVelocityT or PositionT by its Cartesian components.
+    """Make a state or position from its Cartesian components.
 
     Parameters
     ----------
@@ -1592,8 +1639,11 @@ def pvtcart(
         The units to be assigned to plain numbers in `pv`. Default is
         `prefunits`, which expects km and km/s. Quantities keep their own
         units.
-    frame : FrameDescriptor, optional
-        Coordinate-frame metadata. If omitted, the frame is unspecified.
+    frame : `~tellurion.FrameDescriptor`, optional
+        The frame the coordinates are in, such as
+        ``tell.FrameDescriptor("Earth", "EME2000")``. It doesn't convert them;
+        ``state.transform_to(frame)`` does. If omitted, the frame is unspecified,
+        and the state can't be transformed.
     time_format : str, optional
         Format of a time column (default: 'mjd').
     time_scale : str, optional
@@ -1605,66 +1655,55 @@ def pvtcart(
     PositionT or PositionVelocityT
         Appropriate object based on whether velocity is present
 
-    Examples
-    --------
-    Single state with explicit time:
-
-    >>> import tellurion as tell
-    >>> state = np.array(
-    ...     [5740.1326835, 3314.06715, 0.0, -2.7508268, 4.7645718, 5.5016537]
-    ... )  # km, km/s
-    >>> time = tell.abstime("2025-01-01T00:00:00")
-    >>> pvt = tell.pvtcart(state, time)
-
-    Multiple states with time in array:
-
-    >>> states = np.array(
-    ...     [
-    ...         [
-    ...             5740132.6835,
-    ...             3314067.15,
-    ...             0.0,
-    ...             -2750.8268,
-    ...             4764.5718,
-    ...             5501.6537,
-    ...             60676.0,
-    ...         ],
-    ...         [
-    ...             4581815.8086,
-    ...             4512263.1753,
-    ...             1616826.6336,
-    ...             -4891.449,
-    ...             3141.5916,
-    ...             5166.4227,
-    ...             60676.0035,
-    ...         ],
-    ...     ]
-    ... )
-    >>> pvt = tell.pvtcart(states, None, tell.siunits)  # m, m/s, MJD (UTC)
-
-    Position only, as a Quantity:
-
-    >>> pos = np.array([5740132.6835, 3314067.15, 0.0]) * u.m
-    >>> pt = tell.pvtcart(pos, time)
-    >>> pt.has_velocity
-    False
-
-    Recreate from propagator output:
-
-    >>> prop = tell.propagate(demoa.propa.gen, prop5m1h, include_init=True,
-               output='pvt')
-    >>> new = tell.pvtcart(prop.to_array(), None)
-
-    With one-step propagation, use the result's PVT directly. A time
-    sequence includes the initial state by default:
-
-    >>> result = tell.propagate(demoa.init.pvt, prop5m1h, output="pvt")
-    >>> new = result.pvt()
+    Raises
+    ------
+    ValueError
+        If the data don't have the shape of positions or states, or a position
+        isn't a length or a velocity isn't a speed.
 
     See Also
     --------
     PositionT : Position without velocity
     PositionVelocityT : Position with velocity
+    kepler : A state from orbital elements, with ``kepler(...).pvt()``
+
+    Examples
+    --------
+    A state, with its time and frame. Plain numbers are in km and km/s:
+
+    >>> import astropy.units as u
+    >>> import numpy as np
+    >>> import tellurion as tell
+    >>> epoch = tell.abstime("2027-01-01T00:00:00")
+    >>> eme2000 = tell.FrameDescriptor("Earth", "EME2000")
+    >>> state = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], epoch, frame=eme2000)
+    >>> print(state.position_vector, state.velocity_vector)
+    [7000.    0.    0.] km [0.  7.5 0. ] km / s
+
+    The same from quantities, in any units:
+
+    >>> r, v = [7.0e6, 0, 0] * u.m, [0, 7500, 0] * u.m / u.s
+    >>> same = tell.pvtcart((r, v), epoch, frame=eme2000)
+    >>> bool(np.allclose(same.position_vector, state.position_vector))
+    True
+
+    Several states, each with its time (UTC, as a modified Julian date) in the
+    last column, here in m and m/s:
+
+    >>> rows = np.array(
+    ...     [
+    ...         [7.0e6, 0.0, 0.0, 0.0, 7500.0, 0.0, 61406.0],
+    ...         [6.9e6, 4.5e5, 0.0, -480.0, 7400.0, 0.0, 61406.0007],
+    ...     ]
+    ... )
+    >>> states = tell.pvtcart(rows, None, tell.siunits)
+    >>> print(len(states), states[0].time.iso)
+    2 2027-01-01 00:00:00.000
+
+    Position only:
+
+    >>> print(tell.pvtcart([7000, 0, 0] * u.km, epoch).has_velocity)
+    False
     """
     if (
         isinstance(pv, list)

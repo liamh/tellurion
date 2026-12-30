@@ -29,7 +29,7 @@ class Station:
         Nonempty name, used to label observations and visibility results.
     minimum_elevation : Angle or float
         Elevation above which the station can see an object, for visibility
-        events; a number uses the preferred angle unit. Must be in
+        events; by default 10°. A number is in degrees. Must be in
         [-90, 90] degrees.
     height : {"orthometric", "ellipsoidal"}
         What the LLA ``altitude`` field measures. ``"orthometric"`` (the
@@ -38,6 +38,32 @@ class Station:
         ellipsoidal height with `~tellurion.geoid_height`. ``"ellipsoidal"``
         is height above the ``earth_model`` ellipsoid, as from GNSS. Must not
         be given for an ``EarthLocation``, for which it is ``None``.
+
+    Raises
+    ------
+    TypeError
+        If ``location`` is neither of these.
+    ValueError
+        If ``name`` is empty, ``minimum_elevation`` isn't an angle in range, or
+        ``height`` isn't one of its values.
+
+    See Also
+    --------
+    lla : The location's latitude, longitude and altitude.
+    state_to_observation : What the station sees of a satellite.
+    propagate : Finds passes, with ``events={"visibility": [station]}``.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> station = tell.Station(
+    ...     tell.lla(38.9 * u.deg, -77.0 * u.deg, 50 * u.m),
+    ...     "Washington",
+    ...     minimum_elevation=5 * u.deg,
+    ... )
+    >>> print(station.name, station.height)
+    Washington orthometric
     """
 
     location: object
