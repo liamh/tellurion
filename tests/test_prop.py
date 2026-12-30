@@ -60,7 +60,8 @@ def test_sgp4_explicit_osculating():
         {"initial_step": 2 * u.km},
         {"position_tolerance": -1 * u.m},
         {"position_tolerance": [1, 2] * u.m},
-        {"min_step": 70 * u.s},
+        {"min_step": 70 * u.s, "initial_step": 60 * u.s},
+        {"min_step": 2 * u.hour, "max_step": 1 * u.hour},
         {"mean_conversion_tolerance": np.nan},
         {"mean_conversion_max_iterations": 0},
         {"mean_conversion_max_iterations": True},
@@ -258,6 +259,46 @@ def test_initial_step_is_configured(leo1, monkeypatch):
         orbit, tell.IntegratorOptions(initial_step=25 * u.s)
     )
     assert result.initial_step == 25
+
+
+@pytest.mark.propagation_fast
+@pytest.mark.parametrize(
+    ("kind", "kwargs", "expected"),
+    [
+        # Each propagator's defaults (#119)
+        ("numerical", {}, (0.001, 1000.0, 60.0)),
+        ("dsst", {}, (0.001, 86400.0, 3600.0)),
+        # A set step is kept; an unset initial step is brought within the
+        # minimum and maximum
+        ("dsst", {"max_step": 300 * u.s}, (0.001, 300.0, 300.0)),
+        ("numerical", {"min_step": 70 * u.s}, (70.0, 1000.0, 70.0)),
+        ("dsst", {"initial_step": 10 * u.min}, (0.001, 86400.0, 600.0)),
+    ],
+)
+def test_step_defaults_depend_on_the_propagator(
+    leo1, monkeypatch, kind, kwargs, expected
+):
+    from tellurion.ork import prop
+
+    seen = []
+
+    class IntegratorSpy:
+        def __init__(self, min_step, max_step, *tolerances):
+            seen.extend([min_step, max_step])
+
+        def setInitialStepSize(self, step):
+            seen.append(step)
+
+    monkeypatch.setattr(prop, "DormandPrince853Integrator", IntegratorSpy)
+    orbit = prop._convert_to_orbit(leo1["pvt"], tell.setgravity(2, 0))
+    prop._build_integrator(orbit, tell.IntegratorOptions(**kwargs), kind)
+    assert tuple(seen) == pytest.approx(expected)
+
+
+def test_min_step_above_a_default_max_step_is_rejected():
+    options = tell.IntegratorOptions(min_step=2 * u.day)
+    with pytest.raises(ValueError, match="min_step must not exceed max_step, 1000 s"):
+        options._steps_for("numerical")
 
 
 @pytest.mark.propagation_fast
