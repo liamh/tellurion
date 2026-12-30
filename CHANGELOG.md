@@ -13,6 +13,9 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming
+  issues, avoiding overlap, testing and merging. Claude Code and GitHub
+  Copilot both read it; `CLAUDE.md` only imports it.
 - `Station.frame_on(earth_model)`: a station's topocentric frame on a given
   Earth model, by name or a force environment's. `FrameDescriptor` gains an
   `earth_model` field, for topocentric frames only, which HDF5 files keep;
@@ -128,6 +131,11 @@ that heading to the version and date and start a new empty
 - The documentation's front page shows what Tellurion does: a first orbit
   with its code and ground track, and a card for each main capability,
   linked to its tutorial (#165).
+- When DSST's osculating-to-mean conversion does not converge, `propagate`
+  and `prepare` raise `ValueError` saying what to try, as for
+  Brouwer-Lyddane, instead of Orekit's exception. The failures recorded in
+  #119 and #169 no longer occur: they came from direct mode restarting DSST
+  at each requested time, which #246 replaced with one run (#119).
 - The altitude limit is checked every 60 s only while the osculating
   perigee is within 100 km of it, or the orbit is open, and otherwise about
   once an orbit. DSST computes its short-period terms at each check, so

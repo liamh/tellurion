@@ -54,6 +54,7 @@ Adding new event detectors requires defining three support functions:
 ``_mkdetlog()``, ``_gentrans()``, and ``_statechar()``.
 """
 
+import functools
 import numbers
 import warnings
 
@@ -110,6 +111,49 @@ from org.orekit.utils import (
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
 
 
+def _dsst_unconverged(exc):
+    """The iteration count, or 0 if not given, if ``exc`` or an exception it
+    wraps is Orekit's failure to convert to DSST mean elements; otherwise
+    None.
+    """
+    while exc is not None:
+        if isinstance(exc, OrekitException) and exc.getSpecifier().equals(
+            OrekitMessages.UNABLE_TO_COMPUTE_DSST_MEAN_PARAMETERS
+        ):
+            parts = exc.getParts()
+            return int(parts[0]) if len(parts) else 0
+        exc = exc.getCause() if hasattr(exc, "getCause") else None
+    return None
+
+
+def _explain_dsst_conversion(func):
+    """Raise Orekit's DSST mean-conversion failure from ``func`` as a
+    `ValueError` that says what to try, as for Brouwer-Lyddane.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except OrekitException as exc:
+            iterations = _dsst_unconverged(exc)
+            if iterations is None:
+                raise
+            after = f" after {iterations} iterations" if iterations else ""
+            raise ValueError(
+                "DSST's osculating-to-mean conversion did not converge"
+                f"{after}. It depends on the orbit, the force model and the "
+                "integration settings. Try a different "
+                "IntegratorOptions.position_tolerance or max_step, or "
+                "mode='ephemeris'; otherwise use the numerical propagator. If "
+                "the same call succeeds in a new Python process, an earlier "
+                "Orekit computation in this one affected it"
+            ) from exc
+
+    return wrapper
+
+
+@_explain_dsst_conversion
 def prepare(
     initstate,
     proptime,
@@ -813,6 +857,7 @@ def _stop_bounded(propfn, generator, span):
     return bounded
 
 
+@_explain_dsst_conversion
 def propagate(
     generator=None,
     reltimes=None,
