@@ -174,9 +174,18 @@ def _data_info(date):
         fields = absolute.getComponents(utc).getDate()
         return calendar_date(fields.getYear(), fields.getMonth(), fields.getDay())
 
-    eop = FramesFactory.getEOPHistory(IERSConventions.IERS_2010, False)
+    eop = FramesFactory.getEOPHistory(IERSConventions.IERS_2010, True)
+    # getEndDate includes blank rows that Orekit loads as zero corrections.
+    eop_end = next(
+        (
+            day_of(entry.getDate())
+            for entry in reversed(eop.getEntries())
+            if entry.getUT1MinusUTC() or entry.getX() or entry.getY()
+        ),
+        None,
+    )
     ends = {
-        "eop": day_of(eop.getEndDate()) if not eop.getEntries().isEmpty() else None,
+        "eop": eop_end,
         "space_weather": _observed_weather_end(ork._DATA_PATH),
         "leap_seconds": day_of(utc.getLastKnownLeapSecond()),
     }

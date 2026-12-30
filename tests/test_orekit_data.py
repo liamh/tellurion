@@ -116,7 +116,10 @@ print(json.dumps(reports, default=str))
 
 def _snapshot_ends(bundled):
     eop = bundled / "Earth-Orientation-Parameters/IAU-2000/finals2000A.all"
-    last_mjd = int(float(eop.read_text().splitlines()[-1][7:15]))
+    last_row = next(
+        line for line in reversed(eop.read_text().splitlines()) if line[58:68].strip()
+    )
+    last_mjd = int(float(last_row[7:15]))
     weather = bundled / "CSSI-Space-Weather-Data/SpaceWeather-All-v1.2.txt"
     observed = (
         weather.read_text()
@@ -206,6 +209,30 @@ def test_missing_data_keeps_advice(tmp_path):
         assert report[name]["end"] is None
         assert report[name]["past_end"] is None
         assert report[name]["action"]
+
+
+def test_blank_eop_rows_are_not_coverage(tmp_path):
+    bundled = od.bundled_data_path()
+    assert bundled is not None
+    shutil.copy(bundled / "tai-utc.dat", tmp_path)
+    eop = bundled / "Earth-Orientation-Parameters/IAU-2000/finals2000A.all"
+    blank = eop.read_text().splitlines()[-1]
+    assert not blank[58:68].strip()
+    (tmp_path / eop.name).write_text(blank + "\n")
+    env = {**os.environ, od.ENV_VAR: str(tmp_path)}
+    result = subprocess.run(
+        [sys.executable, "-c", _INFO_SCRIPT, json.dumps(["2020-01-01"])],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    )
+    report = json.loads(result.stdout)[0]["eop"]
+    assert report["end"] is None
+    assert report["past_end"] is None
+    assert report["action"]
 
 
 def test_weather_missing_or_incomplete(tmp_path):

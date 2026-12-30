@@ -131,7 +131,10 @@ past the end or when data is missing, and is ``None`` otherwise.
 Past the EOP end, Orekit does not raise an error or hold the last values:
 the tabulated corrections fall to zero, though modeled tidal corrections
 remain when they are enabled. Earth-fixed frames and ground positions can
-therefore be less accurate. Update the data to extend its coverage.
+therefore be less accurate. For example, in the bundled snapshot at commit
+``fb5f027``, UT1 - UTC is -0.274 s on 2027-12-03. Dropping that correction
+to zero amounts to about 130 m of Earth rotation at the equator
+(``0.274 s × 465 m/s``). Update the data to extend its coverage.
 
 To download current data into Tellurion's cache, run the following with
 network access:
