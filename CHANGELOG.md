@@ -18,6 +18,9 @@ that heading to the version and date and start a new empty
   from ground stations. Values and uncertainties are structured quantities;
   sets can be selected from, joined, split into passes with `passes()`, and
   made into a time series with `ephemeris()` (#264).
+- `od.simulate`: the measurements that ground stations would make of an orbit,
+  with light time and random errors, to learn or test orbit determination with
+  (#265).
 - Documentation: a "How do I…?" page of short recipes from a goal to a call; a
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
   a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,

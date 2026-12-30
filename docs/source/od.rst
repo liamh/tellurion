@@ -123,8 +123,73 @@ without a sighting from that station, or another ``gap`` you choose:
     for one_pass in tracking.passes():
         print(*one_pass.stations, len(one_pass), one_pass.time[0])
 
+.. _od-simulate:
+
+Simulated Tracking
+------------------
+
+:func:`tellurion.od.simulate` makes measurements of an orbit you already
+know. That is how to learn orbit determination, and to test it: you can
+compare the orbit you find with the true one.
+
+Give it the orbit, the stations and how long to track. ``sigma`` says what
+the stations measure and how well. Here two stations measure angles and range
+rate for 12 hours:
+
+.. jupyter-execute::
+
+    truth = tell.sample_orbit("leo2")
+    diego = tell.Station(tell.lla(-7.3*u.deg, 72.4*u.deg, 0*u.km), "Diego Garcia")
+
+    tracking = od.simulate(
+        truth, [maui, diego], 12*u.hour, step=30*u.s, seed=1,
+        sigma={"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s},
+    )
+    tracking
+
+Each station measures the satellite every ``step`` while it is above the
+station's ``minimum_elevation``. The result is the same kind of object as
+real measurements would be, so you can select from it and split it into
+passes:
+
+.. jupyter-execute::
+
+    first = tracking.passes()[0]
+    print(len(tracking.passes()), "passes; the first has", len(first), "sightings")
+
+The errors are random, with the uncertainties you give. ``seed`` makes them
+the same each time, so that everyone in a class gets the same numbers.
+
+The satellite moves under two-body gravity unless you give a ``forceenv``,
+such as ``tell.setgravity(8, 8)``, as in :func:`tellurion.propagate`.
+
+What the measurements include
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A signal takes a few milliseconds to come down from a low satellite, which
+moves tens of meters in that time. A station therefore sees the satellite
+where it was when the signal left it. Simulated measurements include this
+*light time*, and :func:`tellurion.state_to_observation` doesn't. Here is the
+difference in elevation, using uncertainties too small to matter:
+
+.. jupyter-execute::
+
+    exact = od.simulate(truth, maui, 1*u.hour,
+                        sigma={"angles": 1e-6*u.arcsec, "range": 1*u.um})
+    states = tell.propagate(truth, exact.time, include_init=False,
+                            output="pvt").pvt()
+    geometric = tell.state_to_observation(states, maui).obs
+    difference = exact.obs["elev"] - geometric["elev"]
+    print(np.abs(difference).max().to(u.arcsec))
+
+The atmosphere also bends and delays real signals. That isn't included, and
+nor are biases, which are errors that stay the same from one measurement to
+the next.
+
 API Reference
 -------------
+
+.. autofunction:: tellurion.od.simulate
 
 .. autoclass:: tellurion.od.Measurements
    :members:

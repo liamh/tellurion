@@ -1,0 +1,240 @@
+"""Measurements with Orekit: what a station would measure of an orbit.
+
+This converts `tellurion.od.Measurements` to and from Orekit's measurement
+objects. None of it is public; `tellurion.od` has the functions to use.
+"""
+
+import astropy.units as u
+import numpy as np
+
+from tellurion.core.geog import Station, _require_station
+from tellurion.core.measurements import (
+    Measurements,
+    _fields,
+    _mask,
+    _merge_stations,
+    _sigma_by_quantity,
+)
+from tellurion.ork import convert, ensure_orekit_initialized, force, frame, geog, prop
+
+ensure_orekit_initialized()
+
+from org.hipparchus.geometry.euclidean.threed import Vector3D
+from org.orekit.estimation.measurements import (
+    AngularAzEl,
+    GroundStation,
+    ObservableSatellite,
+    Range,
+    RangeRate,
+)
+
+# Orekit's measurement objects, by the quantities of Measurements each one has
+_KINDS = (("azim", "elev"), ("range",), ("rangerate",))
+_UNITS = {"azim": u.rad, "elev": u.rad, "range": u.m, "rangerate": u.m / u.s}
+
+
+def _ground_station(station, forceenv, date):
+    """Orekit's estimation station for a `~tellurion.Station`.
+
+    Its Earth-orientation parameters are zero corrections, but Orekit needs a
+    reference date for them to compute any measurement.
+    """
+    ground = GroundStation(geog._topoframe(station, forceenv))
+    for driver in (
+        ground.getPrimeMeridianOffsetDriver(),
+        ground.getPrimeMeridianDriftDriver(),
+        ground.getPolarOffsetXDriver(),
+        ground.getPolarDriftXDriver(),
+        ground.getPolarOffsetYDriver(),
+        ground.getPolarDriftYDriver(),
+    ):
+        driver.setReferenceDate(date)
+    return ground
+
+
+def _orekit_measurement(kind, ground, date, value, sigma, satellite):
+    """One Orekit measurement, one-way and dated when the station receives it.
+
+    ``kind`` is one of `_KINDS`; ``value`` and ``sigma`` have a number for each
+    of its quantities, in SI units.
+    """
+    if kind == ("azim", "elev"):
+        return AngularAzEl(ground, date, value, sigma, [1.0, 1.0], satellite)
+    if kind == ("range",):
+        return Range(ground, False, date, value[0], sigma[0], 1.0, satellite)
+    return RangeRate(ground, date, value[0], sigma[0], 1.0, False, satellite)
+
+
+def _to_orekit(measurements, forceenv):
+    """Orekit's measurements, each with its row and quantities.
+
+    Returns a list of ``(row, kind, measurement)``, in time order. A sighting
+    gives up to three: its angles, range and range rate. An uncertainty that
+    isn't given is 1 SI unit.
+    """
+    if not len(measurements):
+        return []
+    dates = convert._abstime_to_okad(measurements.time)
+    grounds = {
+        name: _ground_station(station, forceenv, dates[0])
+        for name, station in measurements.stations.items()
+    }
+    satellite = ObservableSatellite(0)
+    obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
+    values, sigmas, present = {}, {}, {}
+    for name, column in obs.items():
+        unit = _UNITS[name]
+        values[name] = getattr(column, "unmasked", column).to_value(unit)
+        present[name] = ~_mask(column)
+        sigmas[name] = np.ones(len(measurements))
+        if name in sigma:
+            known = ~_mask(sigma[name])
+            given = getattr(sigma[name], "unmasked", sigma[name]).to_value(unit)
+            sigmas[name][known] = given[known]
+    return [
+        (
+            row,
+            kind,
+            _orekit_measurement(
+                kind,
+                grounds[station],
+                dates[row],
+                [float(values[name][row]) for name in kind],
+                [float(sigmas[name][row]) for name in kind],
+                satellite,
+            ),
+        )
+        for row, station in enumerate(measurements.station)
+        for kind in _KINDS
+        if kind[0] in values and present[kind[0]][row]
+    ]
+
+
+def _computed(measurements, states, forceenv):
+    """What the stations would measure without noise, by quantity.
+
+    ``states`` has the satellite's state at each measurement's time, when the
+    station receives the signal. Orekit finds the earlier time the signal left
+    the satellite. Values are NaN where there is no measurement.
+    """
+    result = {
+        name: np.full(len(measurements), np.nan) * _UNITS[name]
+        for name in _fields(measurements.obs)
+    }
+    spacecraft = {}
+    for row, kind, measurement in _to_orekit(measurements, forceenv):
+        if row not in spacecraft:
+            spacecraft[row] = prop._to_spacecraft_state(states[row], forceenv)
+        value = measurement.estimateWithoutDerivatives(
+            [spacecraft[row]]
+        ).getEstimatedValue()
+        for name, number in zip(kind, value, strict=True):
+            result[name][row] = float(number) * _UNITS[name]
+    return result
+
+
+def _add_noise(measurements, rng):
+    """The same measurements, each with a Gaussian error of its uncertainty."""
+    obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
+    noisy = {
+        name: column + rng.standard_normal(len(measurements)) * sigma[name]
+        for name, column in obs.items()
+    }
+    if "elev" in noisy:
+        # An error that carries the direction past the zenith comes down on
+        # the other side of the sky
+        over = noisy["elev"] > 90 * u.deg
+        noisy["elev"][over] = 180 * u.deg - noisy["elev"][over]
+        noisy["azim"][over] += 180 * u.deg
+    return noisy
+
+
+def _elevations(states, dates, station, forceenv):
+    """The geometric elevation of each state from a station.
+
+    Only that, for speed: most states are below the horizon.
+    """
+    topocentric = geog._topoframe(station, forceenv)
+    inertial = frame.resolve_orekit_frame(states.frame)
+    positions = states.position_vector.to_value(u.m).tolist()
+    return (
+        np.array(
+            [
+                topocentric.getElevation(Vector3D(*position), inertial, date)
+                for position, date in zip(positions, dates, strict=True)
+            ],
+            dtype=float,
+        )
+        * u.rad
+    )
+
+
+def simulate(orbit, stations, duration, *, sigma, step, forceenv, seed):
+    """See `tellurion.od.simulate`."""
+    stations = [stations] if isinstance(stations, Station) else list(stations)
+    if not stations:
+        raise ValueError("at least one station is required")
+    for station in stations:
+        _require_station(station)
+    if len(_merge_stations(stations)) != len(stations):
+        raise ValueError("the same station is given twice")
+    kinds = {} if sigma is None else _sigma_by_quantity(sigma)
+    if not kinds:
+        raise ValueError(
+            "sigma must name what the stations measure, such as "
+            '{"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s}'
+        )
+    if any(np.ndim(value) for value in kinds.values()):
+        raise ValueError("each sigma must be a single value, for every sighting")
+    duration, step = _seconds("duration", duration), _seconds("step", step)
+    if step > duration:
+        raise ValueError("step must not be longer than duration")
+    forceenv = force.deffe if forceenv is None else forceenv
+    if getattr(forceenv, "point_mass_bodies", None) is not None:
+        raise ValueError(
+            "orbit determination doesn't support point_mass_bodies; use a force "
+            "environment from tell.setgravity"
+        )
+    rng = np.random.default_rng(seed)
+
+    # A tolerance, so that rounding doesn't lose a last sample at the end
+    steps = int(np.floor(duration / step * (1 + 1e-12)))
+    states = prop.propagate(
+        orbit, np.arange(steps + 1) * step * u.s, forceenv=forceenv, output="pvt"
+    ).pvt()
+    rows, seen = [], []
+    dates = convert._abstime_to_okad(states.time)
+    for station in stations:
+        elev = _elevations(states, dates, station, forceenv)
+        above = np.flatnonzero(elev >= station.minimum_elevation)
+        rows += above.tolist()
+        seen += [station] * len(above)
+    if not rows:
+        raise ValueError(
+            "the satellite is never above a station's minimum elevation at the "
+            "times sampled; try a longer duration, a shorter step or other stations"
+        )
+    order = np.argsort(rows, kind="stable")
+    rows = np.asarray(rows)[order]
+    seen = [seen[i] for i in order]
+    states = states[rows]
+
+    # Placeholders for the values say what each station measures
+    blank = Measurements(states.time, seen, **dict.fromkeys(kinds, 1.0))
+    exact = Measurements(
+        states.time, seen, **_computed(blank, states, forceenv), sigma=sigma
+    )
+    return Measurements(states.time, seen, **_add_noise(exact, rng), sigma=sigma)
+
+
+def _seconds(name, value):
+    """A positive time interval, in seconds."""
+    try:
+        seconds = u.Quantity(value, u.s)
+    except (TypeError, u.UnitConversionError) as exc:
+        raise ValueError(
+            f"{name} must be a length of time, such as 30*u.s or 12*u.hour"
+        ) from exc
+    if not seconds.isscalar or not np.isfinite(seconds) or seconds <= 0 * u.s:
+        raise ValueError(f"{name} must be a single positive time")
+    return seconds.value
