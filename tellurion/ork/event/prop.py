@@ -27,7 +27,8 @@ def _event_options(events, default_altitude=None):
         events = {}
     if not isinstance(events, dict):
         raise TypeError(
-            "events must be a dictionary; for example, use events={'altitude': None}"
+            "events must be a dictionary; "
+            "for example, use events={'eclipse': [True, True]}"
         )
     for key in events:
         if key not in ("altitude", "eclipse", "visibility", "stm"):
@@ -42,19 +43,22 @@ def _event_options(events, default_altitude=None):
         if not isinstance(altitude, u.Quantity) or not altitude.isscalar:
             raise ValueError(
                 "altitude must be a scalar length quantity; "
-                "use events={'altitude': 125 * u.km} or set altitude to None"
+                "use events={'altitude': 125 * u.km} or set altitude to None "
+                "to turn off the limit"
             )
         try:
             value = altitude.to_value(u.m)
         except u.UnitConversionError as exc:
             raise ValueError(
                 "altitude must be a scalar length quantity; "
-                "use events={'altitude': 125 * u.km} or set altitude to None"
+                "use events={'altitude': 125 * u.km} or set altitude to None "
+                "to turn off the limit"
             ) from exc
         if not np.isfinite(value) or value < 0:
             raise ValueError(
                 "altitude must be finite and nonnegative; "
-                "use events={'altitude': 125 * u.km} or set altitude to None"
+                "use events={'altitude': 125 * u.km} or set altitude to None "
+                "to turn off the limit"
             )
     eclipse_flags = events.get("eclipse", [])
     if eclipse_flags is None or eclipse_flags is False:

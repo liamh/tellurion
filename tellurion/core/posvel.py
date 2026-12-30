@@ -300,8 +300,9 @@ class PositionBase(abc.ABC):
         self.time = time
         if frame is not None and not isinstance(frame, FrameDescriptor):
             raise TypeError(
-                "frame must be a FrameDescriptor or None; "
-                "use tell.FrameDescriptor('Earth', 'EME2000')"
+                "frame must be a FrameDescriptor or None; give the frame the "
+                "coordinates are in, for example "
+                "tell.FrameDescriptor('Earth', 'EME2000')"
             )
         self.frame = frame
 

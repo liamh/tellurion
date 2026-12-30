@@ -338,6 +338,22 @@ def _check_environment(propagator, forceenv):
         )
 
 
+def _propagation_times(values, reference):
+    try:
+        return atime.abstime(values, reference)
+    except TypeError as exc:
+        candidates = values if isinstance(values, (list, tuple)) else (values,)
+        if str(exc).startswith("Unsupported operand type(s) for ufunc add:") and any(
+            isinstance(value, u.Quantity) and not value.unit.is_equivalent(u.s)
+            for value in candidates
+        ):
+            raise TypeError(
+                "times must have time units, not length or other units; "
+                "for example, use [1, 2] * u.min"
+            ) from exc
+        raise
+
+
 def _proptime_end(proptime, reference):
     """The absolute end time ``proptime`` gives, relative to ``reference``.
 
@@ -393,7 +409,8 @@ def _check_derivatives(propagator, events, forceenv):
     ):
         raise ValueError(
             f"derivatives are not supported for the {propagator} propagator; "
-            "disable derivatives or choose a supported propagator"
+            "STM is supported for keplerian, numerical, brouwer-lyddane, "
+            "and multibody propagation; drag parameter derivatives need numerical"
         )
     if propagator in ("keplerian", "brouwer-lyddane") and force.compute_drag_pjac(
         forceenv
@@ -1194,7 +1211,7 @@ def _propagate_one_step(
         reltimes, "size", 1
     ) == 0:
         raise ValueError("reltimes must not be empty; give at least one requested time")
-    requested = atime.abstime(reltimes, reference)
+    requested = _propagation_times(reltimes, reference)
     if requested.ndim > 1:
         raise ValueError(
             "reltimes must be scalar or one-dimensional; give a single time "
@@ -1216,7 +1233,8 @@ def _propagate_one_step(
     if not (forward or backward):
         raise ValueError(
             f"{mode} mode requires times that are monotonic and on one side of "
-            "the initial epoch; order the times forward or backward from the epoch"
+            "the initial epoch; order each sequence and propagate forward and "
+            "backward in separate calls"
         )
     if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
@@ -1463,7 +1481,7 @@ def _generate_ephemeris(
             times, "size", 1
         ) == 0:
             raise ValueError("times must not be empty")
-        query = atime.abstime(times, epoch)
+        query = _propagation_times(times, epoch)
         if query.ndim > 1:
             raise ValueError("times must be scalar or one-dimensional")
         is_scalar = query.isscalar
@@ -1569,7 +1587,7 @@ def _propagate_prepared(
         reft = convert._abstime_from_okad(generator.get("mindate"))
     else:
         reft = atime.abstime(reftime)
-    atimes = atime.abstime(reltimes, reft)
+    atimes = _propagation_times(reltimes, reft)
     if include_init:
         atimes = atime.time_concat(reft, atimes)
 

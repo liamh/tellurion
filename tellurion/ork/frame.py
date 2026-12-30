@@ -149,6 +149,13 @@ def resolve_orekit_frame(descriptor):
         return _moon_icrf()
     if origin == "sun" and axes == "icrf":
         return _sun_icrf()
+    if origin in _EARTH and (axes in {"itrf", "itrs"} or _ITRF_VERSION.fullmatch(axes)):
+        raise ValueError(
+            "Unsupported inertial frame descriptor "
+            f"(origin={descriptor.origin!r}, axes={descriptor.axes!r}); "
+            "for Earth-fixed ITRF use "
+            "tell.FrameDescriptor('Earth', 'ITRF', tell.FrameKind.BODY_FIXED)"
+        )
     raise ValueError(
         "Unsupported inertial frame descriptor "
         f"(origin={descriptor.origin!r}, axes={descriptor.axes!r}); "
@@ -225,8 +232,9 @@ def transform_state(state, target_frame):
         raise TypeError("state must be a PositionT or PositionVelocityT")
     if state.frame is None:
         raise ValueError(
-            "state must have a frame descriptor; supply frame="
-            "tell.FrameDescriptor('Earth', 'EME2000') when constructing the state"
+            "state must have a frame descriptor; give the frame the coordinates "
+            "are in when constructing the state, for example "
+            "tell.FrameDescriptor('Earth', 'EME2000')"
         )
     if state.time is None:
         raise ValueError(
@@ -235,8 +243,9 @@ def transform_state(state, target_frame):
         )
     if not isinstance(target_frame, FrameDescriptor):
         raise TypeError(
-            "target_frame must be a FrameDescriptor; "
-            "use tell.FrameDescriptor('Earth', 'EME2000')"
+            "target_frame must be a FrameDescriptor; give the frame to convert to, "
+            "for example tell.FrameDescriptor('Earth', 'ITRF', "
+            "tell.FrameKind.BODY_FIXED)"
         )
     return _transform_between(
         state,

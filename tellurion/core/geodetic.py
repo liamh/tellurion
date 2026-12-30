@@ -52,9 +52,20 @@ def lla(latitude, longitude, altitude):
     ``lat`` and ``lon`` of an Earth-fixed state's ``.spherical`` are
     geocentric and differ from these; see `~tellurion.spherical_angle_names`.
     """
-    lat = u.Quantity(latitude).to(u.deg)
-    lon = u.Quantity(longitude).to(u.deg)
-    alt = u.Quantity(altitude).to(u.m)
+    converted = []
+    for name, value, unit, example in (
+        ("latitude", latitude, u.deg, "38 * u.deg"),
+        ("longitude", longitude, u.deg, "-77 * u.deg"),
+        ("altitude", altitude, u.m, "10 * u.m"),
+    ):
+        try:
+            converted.append(u.Quantity(value).to(unit))
+        except u.UnitConversionError as exc:
+            raise type(exc)(
+                f"{name} must have units compatible with {unit}; "
+                f"for example, use {example}"
+            ) from exc
+    lat, lon, alt = converted
     lat_values, lon_values, alt_values = np.broadcast_arrays(
         lat.value, lon.value, alt.value
     )

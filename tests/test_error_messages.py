@@ -91,3 +91,91 @@ def test_station_messages():
         tell.Station(location, "Station", minimum_elevation=1 * u.km)
     with pytest.raises(ValueError, match=r"latitude.*-90 and 90 degrees"):
         tell.lla(100 * u.deg, 0 * u.deg, 0 * u.m)
+
+
+def test_itrf_frame_suggestion(leo1):
+    wrong = tell.FrameDescriptor("Earth", "ITRF")
+    example = "tell.FrameDescriptor('Earth', 'ITRF', tell.FrameKind.BODY_FIXED)"
+    with pytest.raises(ValueError, match=re.escape(example)):
+        leo1["pvt"].transform_to(wrong)
+    target = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    assert leo1["pvt"].transform_to(target).frame == target
+
+
+def test_frame_messages_describe_source_and_target(leo1):
+    state = leo1["pvt"]
+    target = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    with pytest.raises(TypeError, match="frame the coordinates are in"):
+        tell.pvtcart([7000, 0, 0], state.time, frame="bad")
+    untagged = tell.pvtcart([7000, 0, 0], state.time)
+    with pytest.raises(ValueError, match="frame the coordinates are in"):
+        untagged.transform_to(target)
+    with pytest.raises(TypeError, match="frame to convert to.*ITRF.*BODY_FIXED"):
+        state.transform_to("ITRF")
+
+
+def test_events_safe_example_and_altitude_limit(leo1):
+    orbit = leo1["kep"]
+    with pytest.raises(TypeError, match=re.escape("events={'eclipse': [True, True]}")):
+        tell.propagate(orbit, 1 * u.min, events=[])
+    for altitude in (125, 125 * u.s, -1 * u.m):
+        with pytest.raises(ValueError, match="None to turn off the limit"):
+            tell.propagate(orbit, 1 * u.min, events={"altitude": altitude})
+    tell.propagate(orbit, 1 * u.min, events={"eclipse": [True, True]})
+
+
+def test_times_on_both_sides_need_separate_calls(leo1):
+    orbit = leo1["kep"]
+    with pytest.raises(ValueError, match="forward and backward in separate calls"):
+        tell.propagate(orbit, [-1, 1] * u.min)
+    tell.propagate(orbit, -1 * u.min)
+    tell.propagate(orbit, 1 * u.min)
+
+
+@pytest.mark.parametrize(
+    "values, name, example",
+    [
+        ((38, -77, 10), "latitude", "38 * u.deg"),
+        ((38 * u.deg, -77, 10 * u.m), "longitude", "-77 * u.deg"),
+        ((38 * u.deg, -77 * u.deg, 10), "altitude", "10 * u.m"),
+        ((38 * u.m, -77 * u.deg, 10 * u.m), "latitude", "38 * u.deg"),
+        ((38 * u.deg, -77 * u.m, 10 * u.m), "longitude", "-77 * u.deg"),
+        ((38 * u.deg, -77 * u.deg, 10 * u.s), "altitude", "10 * u.m"),
+    ],
+)
+def test_lla_unit_message(values, name, example):
+    with pytest.raises(u.UnitConversionError, match=rf"{name}.*{re.escape(example)}"):
+        tell.lla(*values)
+    tell.lla(38 * u.deg, -77 * u.deg, 10 * u.m)
+
+
+@pytest.mark.parametrize("times", [[1, 2] * u.km, [1 * u.km, 2 * u.km]])
+def test_propagation_time_units(leo1, times):
+    orbit = leo1["kep"]
+    prepared = tell.prepare(orbit, 10 * u.min, propagator="keplerian")
+    for initial in (orbit, prepared):
+        with pytest.raises(TypeError, match=r"times must have time units.*u.min"):
+            tell.propagate(initial, times)
+    tell.propagate(orbit, [1, 2] * u.min)
+
+
+def test_unrelated_time_type_error_is_unchanged(leo1):
+    with pytest.raises(TypeError, match="Cannot interpret object as a relative"):
+        tell.propagate(leo1["kep"], [object(), 1 * u.km])
+
+
+def test_multibody_and_derivative_suggestions(leo1):
+    state = leo1["pvt"]
+    example = (
+        "forceenv=tell.ForceEnvironment(point_mass_bodies=('Sun', 'Earth', 'Moon'))"
+    )
+    with pytest.raises(ValueError, match=re.escape(example)):
+        tell.propagate(state, 1 * u.min, propagator="multibody")
+    env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
+    tell.propagate(state, 1 * u.min, forceenv=env)
+    prepared = tell.prepare(state, 10 * u.min, forceenv=env)
+    for initial, options in ((state, {"forceenv": env}), (prepared, {})):
+        with pytest.raises(TypeError, match=r"times must have time units.*u.min"):
+            tell.propagate(initial, [1, 2] * u.km, **options)
+    with pytest.raises(ValueError, match=r"STM.*keplerian.*numerical.*multibody"):
+        tell.propagate(state, 1 * u.min, propagator="dsst", events={"stm": True})
