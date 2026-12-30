@@ -1,10 +1,13 @@
 """Locate Orekit data: bundled snapshot first, cached download as fallback."""
 
 import os
+import re
+import shlex
 import shutil
 import tempfile
 import urllib.request
 import zipfile
+from datetime import UTC, date as calendar_date, datetime
 from importlib import resources
 from pathlib import Path
 
@@ -111,3 +114,108 @@ def orekit_data_path():
     if _valid(cached):
         return cached
     return download_orekit_data(cached)
+
+
+def _data_selection():
+    path = orekit_data_path().resolve()
+    if os.environ.get(ENV_VAR):
+        source = ENV_VAR
+    elif (bundled := bundled_data_path()) is not None and path == bundled.resolve():
+        source = "installed snapshot"
+    else:
+        source = "cache"
+    commit = path / "SNAPSHOT_COMMIT"
+    return path, source, commit.read_text().strip() if commit.is_file() else None
+
+
+def _observed_weather_end(path):
+    # This is the filename used by Tellurion's drag models in force.py.
+    files = sorted(path.rglob("SpaceWeather-All-v1.2.txt"))
+    if not files:
+        return None
+    observed = False
+    last = None
+    with files[0].open(encoding="utf-8") as data:
+        for line in data:
+            if line.strip() == "BEGIN OBSERVED":
+                observed = True
+            elif line.strip() == "END OBSERVED":
+                return last
+            elif observed and re.match(r"^\d{4}\s+\d{1,2}\s+\d{1,2}\s", line):
+                last = calendar_date(*map(int, line.split()[:3]))
+    return None
+
+
+def _data_info(date):
+    from astropy.time import Time  # noqa: PLC0415
+
+    import tellurion.ork as ork  # noqa: PLC0415
+
+    ork.ensure_orekit_initialized()
+    from org.orekit.frames import FramesFactory  # noqa: PLC0415
+    from org.orekit.time import TimeScalesFactory  # noqa: PLC0415
+    from org.orekit.utils import IERSConventions  # noqa: PLC0415
+
+    if date is None:
+        day = datetime.now(UTC).date()
+    elif isinstance(date, calendar_date) and not isinstance(date, datetime):
+        day = date
+    else:
+        time = Time(date).utc
+        if not time.isscalar:
+            raise ValueError("date must be a scalar")
+        day = calendar_date.fromisoformat(time.isot[:10])
+
+    utc = TimeScalesFactory.getUTC()
+
+    def day_of(absolute):
+        if absolute.isInfinite():
+            return None
+        fields = absolute.getComponents(utc).getDate()
+        return calendar_date(fields.getYear(), fields.getMonth(), fields.getDay())
+
+    eop = FramesFactory.getEOPHistory(IERSConventions.IERS_2010, False)
+    ends = {
+        "eop": day_of(eop.getEndDate()),
+        "space_weather": _observed_weather_end(ork._DATA_PATH),
+        "leap_seconds": day_of(utc.getLastKnownLeapSecond()),
+    }
+    actions = {
+        "eop": "Update the Orekit data and start a new session.",
+        "space_weather": "Update the Orekit data for newer observed space weather.",
+        "leap_seconds": (
+            "Check for newly announced leap seconds and update the data if needed; "
+            "the last leap date is not an expiration date."
+        ),
+    }
+    return {
+        "source": ork._DATA_SOURCE,
+        "path": ork._DATA_PATH,
+        "snapshot_commit": ork._DATA_SNAPSHOT,
+        "date": day,
+        **{
+            name: {
+                "end": end,
+                "past_end": day > end if end is not None else None,
+                "action": actions[name],
+            }
+            for name, end in ends.items()
+        },
+    }
+
+
+def _update_data(path):
+    import tellurion.ork as ork  # noqa: PLC0415
+
+    dest = Path(path).expanduser() if path is not None else cache_dir() / "orekit-data"
+    dest = dest.resolve()
+    if ork._DATA_PATH is not None and (
+        dest.is_relative_to(ork._DATA_PATH) or ork._DATA_PATH.is_relative_to(dest)
+    ):
+        raise OrekitDataError(
+            "Cannot overwrite the Orekit data in use; choose another destination "
+            "and start a new Python session."
+        )
+    result = download_orekit_data(dest)
+    print(f"Set {ENV_VAR}={shlex.quote(str(result))} and start a new Python session.")
+    return result

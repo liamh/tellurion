@@ -1,8 +1,10 @@
 """Tests for Orekit data location helper."""
 
+import json
 import os
 import subprocess
 import sys
+from datetime import date
 
 import pytest
 
@@ -95,3 +97,96 @@ def test_invalid_data_directory_message(tmp_path):
         assert "is not an Orekit data directory" in message
         assert str(tmp_path) in message
         assert "Java" not in message
+
+
+_INFO_SCRIPT = """
+import json
+import os
+import tellurion as tell
+
+first = tell.orekit_data_info("2026-12-01")
+os.environ["TELLURION_OREKIT_DATA"] = "/not/the/loaded/data"
+later = tell.orekit_data_info("2028-01-23")
+print(json.dumps([first, later], default=str))
+"""
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_data_info_snapshot_and_loaded_path(override):
+    bundled = od.bundled_data_path()
+    assert bundled is not None
+    env = os.environ.copy()
+    env.pop(od.ENV_VAR, None)
+    if override:
+        env[od.ENV_VAR] = str(bundled)
+    result = subprocess.run(
+        [sys.executable, "-c", _INFO_SCRIPT],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    )
+    first, later = json.loads(result.stdout)
+    assert first["source"] == (od.ENV_VAR if override else "installed snapshot")
+    assert first["path"] == str(bundled.resolve()) == later["path"]
+    assert first["source"] == later["source"]
+    assert first["snapshot_commit"] == (bundled / "SNAPSHOT_COMMIT").read_text().strip()
+    assert first["eop"]["end"] == "2028-01-22"
+    assert first["space_weather"]["end"] == "2026-12-01"
+    assert first["leap_seconds"]["end"] == "2016-12-31"
+    assert first["space_weather"]["past_end"] is False
+    assert first["eop"]["past_end"] is False
+    assert first["leap_seconds"]["past_end"] is True
+    assert later["eop"]["past_end"] is True
+    assert later["space_weather"]["past_end"] is True
+    assert "not an expiration" in later["leap_seconds"]["action"]
+
+
+def test_weather_missing_or_incomplete(tmp_path):
+    assert od._observed_weather_end(tmp_path) is None
+    weather = tmp_path / "SpaceWeather-All-v1.2.txt"
+    weather.write_text("BEGIN OBSERVED\n2026 12 01 1\n")
+    assert od._observed_weather_end(tmp_path) is None
+    weather.write_text("BEGIN OBSERVED\n2026 12 01 1\nEND OBSERVED\n")
+    assert od._observed_weather_end(tmp_path) == date(2026, 12, 1)
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_update_downloads_without_network(monkeypatch, tmp_path, capsys, custom):
+    monkeypatch.setenv("TELLURION_CACHE", str(tmp_path / "cache"))
+    calls = []
+    monkeypatch.setattr(
+        od, "download_orekit_data", lambda dest: calls.append(dest) or dest
+    )
+    dest = tmp_path / "new data" if custom else tmp_path / "cache" / "orekit-data"
+    result = tell.update_orekit_data(dest if custom else None)
+    assert result == dest
+    assert calls == [dest]
+    output = capsys.readouterr().out
+    assert od.ENV_VAR in output
+    assert str(dest) in output
+    assert "new Python session" in output
+
+
+def test_update_refuses_to_replace_active_data(monkeypatch, tmp_path):
+    import tellurion.ork as ork
+
+    active = tmp_path / "active"
+    monkeypatch.setattr(ork, "_DATA_PATH", active)
+    for dest in (active, tmp_path, active / "nested"):
+        with pytest.raises(od.OrekitDataError, match="data in use"):
+            tell.update_orekit_data(dest)
+
+
+def test_update_does_not_start_java(tmp_path):
+    script = f"""
+import jpype
+import tellurion as tell
+from pathlib import Path
+from tellurion.ork import orekit_data as od
+od.download_orekit_data = lambda dest: dest
+tell.update_orekit_data(Path({str(tmp_path)!r}))
+assert not jpype.isJVMStarted()
+"""
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=300)

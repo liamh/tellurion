@@ -206,6 +206,14 @@ def orekit_available():
         return bool(_importlib_util.find_spec("orekit_jpype") is not None)
 
 
+def orekit_data_info(date=None):
+    return _ork_attr("orekit_data_info")(date)
+
+
+def update_orekit_data(path=None):
+    return _ork_attr("update_orekit_data")(path)
+
+
 def prepare(*args, **kwargs):
     """Prepare an Orekit-backed propagation."""
     return _ork_attr("prepare")(*args, **kwargs)
@@ -441,6 +449,7 @@ __all__ = [
     "observation_to_position",
     "oempvt",
     "orekit_available",
+    "orekit_data_info",
     "orkunits",
     "plane_names",
     "prefnumabstime",
@@ -482,6 +491,7 @@ __all__ = [
     "transform_pvt",
     "transform_state",
     "tselements",
+    "update_orekit_data",
     "ut1_utc",
     "vstack",
     "with_ut1",
