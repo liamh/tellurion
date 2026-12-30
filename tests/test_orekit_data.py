@@ -160,6 +160,7 @@ def test_data_info_snapshot_and_loaded_path(override, tmp_path):
         selected = bundled
     result = subprocess.run(
         [sys.executable, "-c", _INFO_SCRIPT, json.dumps(dates)],
+        cwd=tmp_path,
         env=env,
         capture_output=True,
         text=True,
@@ -193,6 +194,7 @@ def test_missing_data_keeps_advice(tmp_path):
     env = {**os.environ, od.ENV_VAR: str(tmp_path)}
     result = subprocess.run(
         [sys.executable, "-c", _INFO_SCRIPT, json.dumps(["2020-01-01"])],
+        cwd=tmp_path,
         env=env,
         capture_output=True,
         text=True,
@@ -252,4 +254,6 @@ od.download_orekit_data = lambda dest: dest
 tell.update_orekit_data(Path({str(tmp_path)!r}))
 assert not jpype.isJVMStarted()
 """
-    subprocess.run([sys.executable, "-c", script], check=True, timeout=300)
+    subprocess.run(
+        [sys.executable, "-c", script], cwd=tmp_path, check=True, timeout=300
+    )
