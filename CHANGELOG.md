@@ -13,6 +13,9 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tell.orekit_data_info()` reports the data in use and its Earth orientation,
+  observed space-weather and leap-second dates; `tell.update_orekit_data()`
+  downloads a current copy for a new session (#132).
 - Run non-tutorial tests in GitHub Actions with Python 3.11 and 3.13; include
   OEM support in the development extra for the tests.
 - `AGENTS.md`: rules for AI coding agents working on Tellurion, on claiming

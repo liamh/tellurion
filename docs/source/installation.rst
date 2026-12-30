@@ -109,22 +109,40 @@ Some of the data goes stale. The Earth orientation parameters include
 predictions for about a year after the snapshot, and the space weather
 used by the ``'msis'`` and ``'dtm'`` atmosphere models has observed values
 only up to the snapshot. For dates well after a release, or when those
-models matter, use newer data: download it into a directory of your own,
-and point ``TELLURION_OREKIT_DATA`` at it before Tellurion first uses
-Orekit:
+models matter, check the data in use:
+
+.. jupyter-execute::
+
+   import tellurion as tell
+
+   info = tell.orekit_data_info()
+   print(info["source"], info["path"])
+   for name in ("eop", "space_weather", "leap_seconds"):
+       print(name, info[name])
+
+Pass a date such as ``"2028-01-01"`` to check another day. The report
+gives the EOP end, the last *observed* space-weather day (later predictions
+are available), and the last known leap second. The latter is not an
+expiration date: a later date does not mean a leap second is missing.
+Each ``past_end`` compares calendar dates, and ``action`` says what to do.
+``snapshot_commit`` identifies the snapshot when one is present.
+
+To download current data into Tellurion's cache, run the following with
+network access:
 
 .. not run: downloads the Orekit data, which needs network access
 
 .. code-block:: python
 
-   from pathlib import Path
-   from tellurion.ork.orekit_data import download_orekit_data
+   import tellurion as tell
+   tell.update_orekit_data()
 
-   download_orekit_data(Path.home() / "orekit-data")
-
-.. code-block:: bash
-
-   export TELLURION_OREKIT_DATA=~/orekit-data
+The function prints the ``TELLURION_OREKIT_DATA`` setting to use. Set it
+before starting a new Python session: Orekit loads data once per session,
+and the installed snapshot otherwise takes precedence over the cache. Pass
+an alternate directory as ``path`` to download elsewhere. If the destination
+is already in use by this session, choose another directory rather than
+overwriting it.
 
 The directory can also be a clone of the Orekit data repository, updated
 with ``git pull``. Tellurion checks that it contains Orekit's leap-second
