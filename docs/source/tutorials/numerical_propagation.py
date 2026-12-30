@@ -122,7 +122,7 @@ assert largest["numerical"] < 1 * u.mm
 
 # %% [markdown]
 # Ignoring the Earth's shape puts the spacecraft over 600 km from where it
-# really is after a day. DSST is within a few hundred meters, and the
+# really is after a day. DSST is within about 150 m, and the
 # numerical propagator with its default tolerances within a millimeter.
 
 # %% [markdown]

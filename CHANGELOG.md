@@ -136,6 +136,13 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- DSST includes Orekit's second-order J2² secular terms (the Zeis model)
+  whenever the gravity field has zonal terms. Without them, leo2's orbit
+  plane drifted 14 km from numerical propagation's in 30 days, and its
+  position 140 km along-track with a 2 × 0 field (44 km now). With tesseral
+  terms the along-track drift had partly cancelled: for leo2 with 8 × 8 it
+  is now +57 km after 30 days instead of −39 km, the error left from
+  converting the osculating state to mean elements (#253).
 - The documentation's front page shows what Tellurion does: a first orbit
   with its code and ground track, and a card for each main capability,
   linked to its tutorial (#165).
