@@ -27,7 +27,7 @@ class IntegratorOptions:
         lie between ``min_step`` and ``max_step``.
     position_tolerance : `~astropy.units.Quantity`
         Positive scalar length used to derive numerical and DSST integrator
-        tolerances; default 0.001 m.
+        tolerances; default 1e-6 m (1 µm).
     mean_conversion_tolerance : float or None, default None
         Dimensionless convergence threshold for Brouwer-Lyddane conversion.
         With `None`, the conversion is tried at 1e-10, which reproduces the
@@ -55,7 +55,7 @@ class IntegratorOptions:
     min_step: u.Quantity = field(default_factory=lambda: 0.001 * u.s)
     max_step: u.Quantity = field(default_factory=lambda: 1000.0 * u.s)
     initial_step: u.Quantity = field(default_factory=lambda: 60.0 * u.s)
-    position_tolerance: u.Quantity = field(default_factory=lambda: 1e-3 * u.m)
+    position_tolerance: u.Quantity = field(default_factory=lambda: 1e-6 * u.m)
     mean_conversion_tolerance: float | None = None
     mean_conversion_max_iterations: int = 500
     mean_conversion_damping: float | None = None

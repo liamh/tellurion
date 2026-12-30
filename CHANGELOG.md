@@ -125,6 +125,12 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- `IntegratorOptions.position_tolerance` now defaults to 1 µm, not 1 mm.
+  For numerical propagation over 30 days with an 8 × 8 field, 1 mm left
+  110 m in low Earth orbit and 1.7 km for an orbit of 160 km by 20,250 km,
+  compared with a 1 nm tolerance; 1 µm leaves 5 cm and 1.5 m, in 1.3 to
+  1.7 times the run time. DSST, which uses the same option, is barely
+  affected with its default steps (#72).
 - The Brouwer-Lyddane mean conversion's default tolerance is now 1e-10, not
   1e-5. Across 282 orbits it reproduces the initial state to a median
   0.5 mm (8.7 mm at most), where 1e-5 left a median 36 m (637 m at most), at
