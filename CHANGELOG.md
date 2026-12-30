@@ -17,6 +17,8 @@ that heading to the version and date and start a new empty
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
   a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
   generated with the docs (#137).
+- `tools/assistant_eval`: twelve goals with known answers, and a script that
+  scores the Tellurion code an AI assistant writes for them (#142).
 
 ### Changed
 
