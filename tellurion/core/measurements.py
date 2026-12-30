@@ -65,7 +65,7 @@ class Measurements:
     >>> import tellurion as tell
     >>> from tellurion import od
     >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
-    >>> times = tell.abstime([0 * u.s, 30 * u.s], "2026-01-01T09:38:30")
+    >>> times = tell.abstime("2026-01-01T09:38:30") + [0, 30] * u.s
     >>> tracking = od.Measurements(
     ...     times,
     ...     maui,
@@ -428,10 +428,8 @@ def _check_values(columns):
         )
 
 
-def _sigma_columns(sigma, columns, rows):
-    """The uncertainty columns, masked where the measurement is missing."""
-    if sigma is None:
-        return {}
+def _sigma_by_quantity(sigma):
+    """``sigma`` with ``"angles"`` given as ``"azim"`` and ``"elev"``."""
     if not isinstance(sigma, Mapping):
         raise TypeError(
             'sigma must be a dictionary, such as {"angles": 20*u.arcsec, '
@@ -448,6 +446,14 @@ def _sigma_columns(sigma, columns, rows):
         if "azim" in given or "elev" in given:
             raise ValueError("give sigma for 'angles', or for 'azim' and 'elev'")
         given["azim"] = given["elev"] = given.pop("angles")
+    return given
+
+
+def _sigma_columns(sigma, columns, rows):
+    """The uncertainty columns, masked where the measurement is missing."""
+    if sigma is None:
+        return {}
+    given = _sigma_by_quantity(sigma)
     result = {}
     for name, value in given.items():
         if name not in columns:

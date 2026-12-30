@@ -64,6 +64,7 @@ Orbit Determination
 Import :mod:`tellurion.od` separately (see :doc:`od`).
 
 * :class:`tellurion.od.Measurements`
+* :func:`tellurion.od.simulate`
 
 Online Data and Credentials
 ===========================
