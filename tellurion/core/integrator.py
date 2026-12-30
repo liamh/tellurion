@@ -28,8 +28,12 @@ class IntegratorOptions:
     position_tolerance : `~astropy.units.Quantity`
         Positive scalar length used to derive numerical and DSST integrator
         tolerances; default 0.001 m.
-    mean_conversion_tolerance : float, default 1e-5
+    mean_conversion_tolerance : float or None, default None
         Dimensionless convergence threshold for Brouwer-Lyddane conversion.
+        With `None`, the conversion is tried at 1e-10, which reproduces the
+        initial state to about a millimeter, and, if it does not converge,
+        again at 1e-5 with a warning giving how far the result is from the
+        initial state. A number is used alone.
     mean_conversion_max_iterations : int, default 500
         Maximum iterations for each Brouwer-Lyddane mean conversion.
     mean_conversion_damping : float or None, default None
@@ -52,7 +56,7 @@ class IntegratorOptions:
     max_step: u.Quantity = field(default_factory=lambda: 1000.0 * u.s)
     initial_step: u.Quantity = field(default_factory=lambda: 60.0 * u.s)
     position_tolerance: u.Quantity = field(default_factory=lambda: 1e-3 * u.m)
-    mean_conversion_tolerance: float = 1e-5
+    mean_conversion_tolerance: float | None = None
     mean_conversion_max_iterations: int = 500
     mean_conversion_damping: float | None = None
 
@@ -81,14 +85,17 @@ class IntegratorOptions:
         if not self.min_step <= self.initial_step <= self.max_step:
             raise ValueError("min_step <= initial_step <= max_step is required")
         tolerance = self.mean_conversion_tolerance
-        if (
-            isinstance(tolerance, bool)
-            or not isinstance(tolerance, numbers.Real)
-            or not math.isfinite(tolerance)
-            or tolerance <= 0
-        ):
-            raise ValueError("mean_conversion_tolerance must be finite and positive")
-        object.__setattr__(self, "mean_conversion_tolerance", float(tolerance))
+        if tolerance is not None:
+            if (
+                isinstance(tolerance, bool)
+                or not isinstance(tolerance, numbers.Real)
+                or not math.isfinite(tolerance)
+                or tolerance <= 0
+            ):
+                raise ValueError(
+                    "mean_conversion_tolerance must be finite and positive, or None"
+                )
+            object.__setattr__(self, "mean_conversion_tolerance", float(tolerance))
         iterations = self.mean_conversion_max_iterations
         if (
             isinstance(iterations, bool)

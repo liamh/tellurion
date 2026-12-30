@@ -55,6 +55,7 @@ Adding new event detectors requires defining three support functions:
 """
 
 import numbers
+import warnings
 
 import astropy.units as u
 import numpy as np
@@ -458,7 +459,11 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
             converter,
         )
 
-    propagator = _with_mean_conversion(options, build)
+    def offset(propagator):
+        at_epoch = propagator.propagate(ork0.getDate()).getPosition()
+        return at_epoch.subtract(ork0.getPosition()).getNorm()
+
+    propagator = _with_mean_conversion(options, build, offset)
     return ork0, propagator
 
 
@@ -470,42 +475,88 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
 # that converts back to the osculating one.
 _FALLBACK_DAMPING = 0.5
 
+# The default mean-conversion tolerance, and the looser one tried when it
+# fails. Across 282 orbits (#72), 1e-10 reproduced the initial state to a
+# median 0.5 mm (8.7 mm at most), and 1e-5 to a median 36 m (637 m at
+# most), at the same run time; but about 3% of them converge only at 1e-5,
+# where the iteration stops before it starts to cycle.
+_DEFAULT_MEAN_TOLERANCE = 1e-10
+_FALLBACK_MEAN_TOLERANCE = 1e-5
 
-def _with_mean_conversion(options, build):
+
+def _with_mean_conversion(options, build, offset=None):
     """Call ``build(converter)`` with the Brouwer-Lyddane mean converter(s)
-    the options select, retrying with damping if an undamped conversion
-    fails and the damping was not chosen.
+    the options select.
+
+    When the damping was not chosen, an undamped conversion that fails is
+    retried with damping; when the tolerance was not chosen, one that fails
+    at the default is retried at the fallback tolerance, with a warning.
+    ``offset(result)``, if given, measures how far the result is from the
+    initial state, in meters, for that warning.
     """
     dampings = (
         (1.0, _FALLBACK_DAMPING)
         if options.mean_conversion_damping is None
         else (options.mean_conversion_damping,)
     )
-    for attempt, damping in enumerate(dampings, 1):
-        converter = FixedPointConverter(
-            options.mean_conversion_tolerance,
-            options.mean_conversion_max_iterations,
-            damping,
+    tolerances = (
+        (_DEFAULT_MEAN_TOLERANCE, _FALLBACK_MEAN_TOLERANCE)
+        if options.mean_conversion_tolerance is None
+        else (options.mean_conversion_tolerance,)
+    )
+    for tolerance in tolerances:
+        for damping in dampings:
+            converter = FixedPointConverter(
+                tolerance, options.mean_conversion_max_iterations, damping
+            )
+            try:
+                result = build(converter)
+            except OrekitException as exc:
+                if not exc.getSpecifier().equals(
+                    OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
+                ):
+                    raise
+                failure = exc
+                continue
+            if tolerance != tolerances[0]:
+                _warn_loose_mean_conversion(result, offset)
+            return result
+    tried = " and ".join(f"{value:g}" for value in dampings)
+    at = " and ".join(f"{value:g}" for value in tolerances)
+    raise ValueError(
+        "the Brouwer-Lyddane osculating-to-mean conversion did not converge "
+        f"with damping {tried} at tolerance {at} in "
+        f"{options.mean_conversion_max_iterations} iterations. This happens "
+        "for some near-circular orbits. Try raising "
+        "IntegratorOptions.mean_conversion_max_iterations (e.g. to 2000), then "
+        "a smaller mean_conversion_damping such as 0.25; otherwise use the "
+        "numerical or DSST propagator"
+    ) from failure
+
+
+def _warn_loose_mean_conversion(result, offset):
+    """Warn that the mean conversion converged only at the fallback
+    tolerance.
+    """
+    from tellurion.ork.geog import _outside_stacklevel  # noqa: PLC0415
+
+    measured = ""
+    if offset is not None:
+        measured = (
+            f", and the result is {offset(result):.3g} m from the initial "
+            "state at its epoch"
         )
-        try:
-            return build(converter)
-        except OrekitException as exc:
-            if not exc.getSpecifier().equals(
-                OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
-            ):
-                raise
-            if attempt == len(dampings):
-                tried = " and ".join(f"{value:g}" for value in dampings)
-                raise ValueError(
-                    "the Brouwer-Lyddane osculating-to-mean conversion did not "
-                    f"converge with damping {tried} in "
-                    f"{options.mean_conversion_max_iterations} iterations. This "
-                    "happens for some near-circular orbits. Try raising "
-                    "IntegratorOptions.mean_conversion_max_iterations (e.g. to "
-                    "2000), then a smaller mean_conversion_damping such as 0.25 "
-                    "with a tighter mean_conversion_tolerance; otherwise use the "
-                    "numerical or DSST propagator"
-                ) from exc
+    warnings.warn(
+        "the Brouwer-Lyddane osculating-to-mean conversion did not converge at "
+        f"the default tolerance, {_DEFAULT_MEAN_TOLERANCE:g}; it converged at "
+        f"{_FALLBACK_MEAN_TOLERANCE:g}{measured}. This happens for some "
+        "near-circular orbits. For a closer result, try raising "
+        "IntegratorOptions.mean_conversion_max_iterations (e.g. to 2000) or a "
+        "smaller mean_conversion_damping such as 0.25, or use the numerical or "
+        "DSST propagator. Setting mean_conversion_tolerance uses that value "
+        "alone, without this warning.",
+        stacklevel=_outside_stacklevel(),
+    )
 
 
 def _check_bl_stm_conversion(propagator, forceenv):

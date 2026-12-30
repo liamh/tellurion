@@ -433,18 +433,20 @@ class TestBrouwerLyddanePropagator:
         initial = tell.propagate(
             gens["osculating"], 0 * u.s, include_init=False, output="pvt"
         )
+        # The default conversion tolerance, 1e-10, reproduces the initial
+        # state to about a millimeter (#72)
         assert (
             np.linalg.norm(
                 (initial.position_vector - ell2["pvt"].position_vector).to_value(u.m)
             )
-            < 10
+            < 0.01
         )
 
         date = gens["mean"]["epoch"].shiftedBy(600.0)
         physical = gens["mean"]["osculating propfn"](date)
         provider = forceenv["gravity-unnorm"]
         expected = BrouwerLyddanePropagator.computeMeanOrbit(
-            physical.getOrbit(), provider, provider.onDate(date), 0.0, 1e-5, 500
+            physical.getOrbit(), provider, provider.onDate(date), 0.0, 1e-10, 500
         )
         actual = gens["mean"]["propfn"](date)
         assert (

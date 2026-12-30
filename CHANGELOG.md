@@ -123,6 +123,17 @@ that heading to the version and date and start a new empty
   tests that unpickle in a fresh interpreter without starting Java and that
   propagate in a pool of spawned processes (#30).
 
+### Changed
+
+- The Brouwer-Lyddane mean conversion's default tolerance is now 1e-10, not
+  1e-5. Across 282 orbits it reproduces the initial state to a median
+  0.5 mm (8.7 mm at most), where 1e-5 left a median 36 m (637 m at most), at
+  the same run time. `IntegratorOptions.mean_conversion_tolerance` now
+  defaults to `None`: try 1e-10, then, for the few orbits that converge only
+  there, 1e-5 with a warning giving the offset from the initial state. A
+  number is used alone, so `mean_conversion_tolerance=1e-5` gives the old
+  behaviour (#72).
+
 ### Deprecated
 
 - An `stclient` defined in `__main__` for Space-Track, and setting
