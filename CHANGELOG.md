@@ -13,6 +13,9 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tell.orekit_data_info()` reports the data in use and its Earth orientation,
+  observed space-weather and leap-second dates; `tell.update_orekit_data()`
+  downloads a current copy for a new session (#132).
 - `tell.element_type(x)`: whether an element set is `"keplerian"`,
   `"equinoctial"` or `"circular"`, or None for anything else. It replaces
   `iskepels`, `isequels` and `iscircels` (#140).

@@ -61,6 +61,8 @@ Ground Stations and Observations
 Online Data and Credentials
 ===========================
 
+* :func:`tellurion.orekit_data_info`
+* :func:`tellurion.update_orekit_data`
 * :func:`tellurion.spacetrack_latest`
 * :func:`tellurion.spacetrack_history`
 * :func:`tellurion.spacetrack_query`

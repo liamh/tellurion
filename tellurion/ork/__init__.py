@@ -9,6 +9,9 @@ __all__ = ["ensure_orekit_initialized", "init_orekit", "orekit_available"]
 _INIT_LOCK = Lock()
 _VM_INITIALIZED = False
 _INIT_ERROR = None
+_DATA_PATH = None
+_DATA_SOURCE = None
+_DATA_SNAPSHOT = None
 
 _OREKIT_TOPLEVEL_SUBMODULES = (
     "convert",
@@ -58,7 +61,7 @@ _EXPORTS = {
 
 def init_orekit():
     """Initialize JVM + Orekit data once, explicitly or on first Orekit use."""
-    global _VM_INITIALIZED, _INIT_ERROR
+    global _VM_INITIALIZED, _INIT_ERROR, _DATA_PATH, _DATA_SOURCE, _DATA_SNAPSHOT
     if _VM_INITIALIZED:
         return
     with _INIT_LOCK:
@@ -81,10 +84,12 @@ def init_orekit():
             from java.io import File
             from org.orekit.data import DataContext, DirectoryCrawler
 
-            from tellurion.ork.orekit_data import orekit_data_path
+            from tellurion.ork.orekit_data import _data_selection
 
+            path, source, snapshot = _data_selection()
             manager = DataContext.getDefault().getDataProvidersManager()
-            manager.addProvider(DirectoryCrawler(File(str(orekit_data_path()))))
+            manager.addProvider(DirectoryCrawler(File(str(path))))
+            _DATA_PATH, _DATA_SOURCE, _DATA_SNAPSHOT = path, source, snapshot
             _VM_INITIALIZED = True
         except Exception as exc:
             _INIT_ERROR = exc
@@ -176,6 +181,49 @@ def ensure_orekit_initialized():
 def orekit_available():
     """Return True if orekit-jpype bridge module is importable."""
     return importlib_util.find_spec("orekit_jpype") is not None
+
+
+def orekit_data_info(date=None):
+    """Report the Orekit data in use and its coverage.
+
+    Parameters
+    ----------
+    date : str, datetime.date, datetime.datetime or astropy.time.Time, optional
+        UTC date to compare with the data dates; defaults to today in UTC.
+
+    Returns
+    -------
+    dict
+        ``source`` (``TELLURION_OREKIT_DATA``, ``installed snapshot`` or
+        ``cache``), ``path``, ``snapshot_commit``, and ``date``. The ``eop``,
+        ``space_weather`` and ``leap_seconds`` entries each have ``end``,
+        ``past_end`` and ``action``. Dates are datetime.date objects. Action
+        is None when not past the end. Missing data has an end and past_end
+        of None, with advice in action. The leap-second date is the last known
+        leap, not an expiration date: a later date alone does not mean that
+        the table is stale.
+    """
+    from tellurion.ork.orekit_data import _data_info
+
+    return _data_info(date)
+
+
+def update_orekit_data(path=None):
+    """Download current Orekit data and print the setting needed to use it.
+
+    The default destination is the Tellurion cache. Set the printed
+    environment variable and start a new Python session to use the download;
+    data already loaded in this session does not change. An active data
+    directory cannot be overwritten: choose another path instead.
+
+    Returns
+    -------
+    pathlib.Path
+        The downloaded data directory.
+    """
+    from tellurion.ork.orekit_data import _update_data
+
+    return _update_data(path)
 
 
 def _import_ork_submodule(name):
