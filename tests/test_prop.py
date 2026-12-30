@@ -1501,3 +1501,30 @@ class TestDSSTPropagator:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_default_position_tolerance_converges():
+    """The default position tolerance, 1 µm, leaves well under a millimeter
+    after a day in low Earth orbit; the old default, 1 mm, left centimeters
+    (#72).
+    """
+    assert tell.IntegratorOptions().position_tolerance == 1 * u.um
+    state = tell.sample_orbit("leo2")
+    forceenv = tell.setgravity(8, 8)
+
+    def final(options=None):
+        return tell.propagate(
+            state,
+            1 * u.day,
+            propagator="numerical",
+            forceenv=forceenv,
+            integrator_options=options,
+            output="pvt",
+        ).final_state.position_vector
+
+    reference = final(tell.IntegratorOptions(position_tolerance=1 * u.nm))
+    gap = np.linalg.norm((final() - reference).to_value(u.m))
+    old = tell.IntegratorOptions(position_tolerance=1 * u.mm)
+    old_gap = np.linalg.norm((final(old) - reference).to_value(u.m))
+    assert gap < 1e-4
+    assert old_gap > 1e-2

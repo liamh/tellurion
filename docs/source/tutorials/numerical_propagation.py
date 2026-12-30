@@ -90,7 +90,7 @@ with_drag
 leo = tell.sample_orbit("leo1")
 zonal = tell.setgravity(5, 0)
 day = np.arange(1, 1441) * u.min
-tight = tell.IntegratorOptions(position_tolerance=0.01 * u.mm)
+tight = tell.IntegratorOptions(position_tolerance=1 * u.nm)
 
 reference = tell.propagate(
     leo, day, forceenv=zonal, propagator="numerical", integrator_options=tight,
@@ -324,7 +324,8 @@ np.testing.assert_allclose(offset[-1, 0], radial, rtol=0.05)
 # `position_tolerance`, along with the minimum, maximum and initial steps.
 # The tolerance is a per-step setting, not a bound on the final error, so
 # check what a choice gives: tighten it until the result stops changing.
-# Here is one day of `leo1` with drag, compared with a tolerance of 1 µm:
+# Here is one day of `leo1` with drag, compared with the default tolerance,
+# 1 µm:
 
 # %%
 def one_day(tolerance):
@@ -353,14 +354,15 @@ assert errors[-1] < 1 * u.cm
 
 # %% [markdown]
 # The error falls steadily as the tolerance tightens, at a little cost in
-# run time. Here the default, 1 mm, leaves a few centimeters after a day,
-# but how much it leaves depends on the orbit, the forces and the time
-# span: with a 20 × 20 field instead, it leaves about a meter. So set the
-# tolerance explicitly when the accuracy matters, and check it this way;
-# the defaults are under review in
-# [#72](https://github.com/liamh/tellurion/issues/72). A
-# tighter tolerance reduces only the integration error: the force model,
-# here the atmosphere's density, is usually far less certain.
+# run time. How much a tolerance leaves depends on the orbit, the forces and
+# the time span: here 1 mm, the default before Tellurion 0.2.3, leaves a few
+# centimeters after a day, and with a 20 × 20 field instead about a meter,
+# where 1 µm leaves less than a tenth of a millimeter. With drag, though,
+# tightening below about 0.1 mm stops helping: the results then differ by a
+# few millimeters however tight the tolerance. So set the tolerance
+# explicitly when the accuracy matters, and check it this way. A tighter
+# tolerance reduces only the integration error: the force model, here the
+# atmosphere's density, is usually far less certain.
 #
 # ## Next
 #

@@ -442,7 +442,7 @@ change the defaults for other runs.
      - Numerical, DSST
      - Starting step size; subsequent steps are adapted by the integrator.
    * - ``position_tolerance``
-     - 0.001 m
+     - 1e-6 m (1 µm)
      - Numerical, DSST
      - Position-error scale from which Orekit derives absolute and relative
        integration tolerances for the initial orbit.
@@ -489,7 +489,7 @@ compatible units are accepted:
         min_step=0.01*u.s,
         max_step=300*u.s,
         initial_step=30*u.s,
-        position_tolerance=1*u.mm,
+        position_tolerance=0.1*u.um,
     )
 
     # Mean-conversion options, for Brouwer-Lyddane
@@ -500,7 +500,7 @@ compatible units are accepted:
 
     # Derive a variant by copying an existing object
     import dataclasses
-    looser = dataclasses.replace(tight, position_tolerance=1*u.cm)
+    looser = dataclasses.replace(tight, position_tolerance=1*u.mm)
 
     print(tight.max_step)   # stored in seconds
 
@@ -538,6 +538,15 @@ Start with the defaults and vary one control at a time:
   work harder; a larger one may be faster but less precise. Orekit derives
   tolerances for the state components from this scale and the initial orbit.
   These are local error estimates, not a guarantee of final position error.
+  For numerical propagation with an 8 × 8 field over 30 days, compared with
+  a tolerance of 1 nm, the default of 1 µm left 5 cm in low Earth orbit,
+  0.2 m for a geostationary transfer orbit, and 1.5 m for an elliptical
+  orbit of 160 km by 20,250 km; 1 mm, the default before 0.2.3, left about
+  13 times as much for each factor of ten, 110 m to 1.7 km, in 60 to 80%
+  of the run time. With drag, results stop converging at a few millimeters
+  to centimeters, however tight the tolerance. DSST barely responds to the
+  tolerance with the default steps, whose 1000 s cap limits it instead
+  (`#119 <https://github.com/liamh/tellurion/issues/119>`_).
 * **Maximum step:** Reduce it if a convergence comparison suggests that
   limiting step size matters for the trajectory or quantities of interest.
   A smaller cap generally costs more time and, for stored numerical/DSST
