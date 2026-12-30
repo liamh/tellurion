@@ -44,6 +44,27 @@ one satellite. Give it the times, the station, and any of these quantities:
 There is one row for each *sighting*, one station at one time, and rows are
 in time order. The numbers above are made up, to show the layout.
 
+The values
+~~~~~~~~~~
+
+``obs`` is the measured values, as a :doc:`structured quantity
+<structured_quantities>`. Its fields are the quantities that were measured:
+
+.. jupyter-execute::
+
+    print(angles.obs)
+    print(angles.obs["elev"].to(u.rad))
+
+``time`` has the times and ``station`` the name of each sighting's station.
+
+:meth:`~tellurion.od.Measurements.ephemeris` puts them all in an Astropy
+:class:`~astropy.timeseries.TimeSeries`, as a state's ``ephemeris`` method
+does:
+
+.. jupyter-execute::
+
+    angles.ephemeris()
+
 Uncertainty
 ~~~~~~~~~~~
 
@@ -59,15 +80,18 @@ a small change of direction is a large change of azimuth. The
 ``azim_sigma`` column above shows it growing as the satellite climbs. To
 set the two yourself, use ``"azim"`` and ``"elev"`` instead.
 
+``angles.sigma`` is the uncertainties, as a structured quantity with the
+same field names as ``angles.obs``.
+
 Selecting and joining
 ~~~~~~~~~~~~~~~~~~~~~
 
-A column's name gives that column. An integer, a slice or a condition gives
-the sightings it selects, as another :class:`~tellurion.od.Measurements`:
+An integer, a slice or a condition gives the sightings it selects, as
+another :class:`~tellurion.od.Measurements`:
 
 .. jupyter-execute::
 
-    angles[angles["elev"] > 25*u.deg]
+    angles[angles.obs["elev"] > 25*u.deg]
 
 Adding two sets joins them in time order. Stations need not measure the same
 things: a dash marks what a sighting doesn't have. Here a second station
@@ -81,13 +105,11 @@ measures only range rate, one revolution later:
         rangerate=[-6.1, -5.8, -5.2, -4.1]*u.km/u.s,
         sigma={"rangerate": 5*u.cm/u.s},
     )
-    obs = angles + doppler
-    obs
+    tracking = angles + doppler
+    tracking
 
-``obs.stations`` is a dictionary of the stations by name, so two different
-stations can't share a name. ``obs.table`` is a copy of the whole table, an
-Astropy :class:`~astropy.table.QTable`, for anything else you want to do
-with it.
+``tracking.stations`` is a dictionary of the stations by name, so two
+different stations can't share a name.
 
 Passes
 ~~~~~~
@@ -98,7 +120,7 @@ without a sighting from that station, or another ``gap`` you choose:
 
 .. jupyter-execute::
 
-    for one_pass in obs.passes():
+    for one_pass in tracking.passes():
         print(*one_pass.stations, len(one_pass), one_pass.time[0])
 
 API Reference

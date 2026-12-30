@@ -14,9 +14,10 @@ that heading to the version and date and start a new empty
 ### Added
 
 - `tellurion.od`, a module for orbit determination, with its first class:
-  `od.Measurements`, a table of azimuth and elevation, range and range rate
-  from ground stations, with units, uncertainties, selection, joining and
-  `passes()` (#264).
+  `od.Measurements`, a set of azimuth and elevation, range and range rate
+  from ground stations. Values and uncertainties are structured quantities;
+  sets can be selected from, joined, split into passes with `passes()`, and
+  made into a time series with `ephemeris()` (#264).
 
 ## [0.2.3] - 2026-12-30
 

@@ -7,8 +7,8 @@ import sys
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.table import QTable
 from astropy.time import Time
+from astropy.timeseries import TimeSeries
 from astropy.utils.masked import Masked
 
 import tellurion as tell
@@ -60,11 +60,55 @@ def test_import_does_not_start_the_jvm(tmp_path):
     subprocess.run([sys.executable, "-c", code], check=True, cwd=tmp_path)
 
 
-def test_one_row_per_sighting_with_units(radar):
-    table = radar.table
-    assert isinstance(table, QTable)
-    assert table.colnames == [
+def test_the_values_are_a_structured_quantity(radar):
+    assert isinstance(radar.obs, u.Quantity)
+    assert radar.obs.dtype.names == ("azim", "elev", "range")
+    assert radar.obs.unit == u.StructuredUnit("deg, deg, km")
+    assert radar.obs[1]["range"] == 700 * u.km
+    assert radar.sigma.dtype.names == ("azim", "elev", "range")
+    assert radar.sigma.unit == u.StructuredUnit("arcsec, arcsec, m")
+    assert len(radar) == len(radar.obs) == len(radar.sigma) == 3
+    assert list(radar.station) == ["Maui"] * 3
+    assert radar.stations == {"Maui": MAUI}
+    assert np.all(radar.time == _times(0, 1, 2))
+    assert od.Measurements(EPOCH, MAUI, range=1 * u.km).sigma is None
+
+
+def test_the_values_match_an_earth_observation():
+    state = tell.sample_orbit("leo2").pvt()
+    seen = tell.state_to_observation(state, MAUI)
+    values = {name: seen.obs[name] for name in seen.obs.dtype.names}
+    obs = od.Measurements(seen.time, MAUI, **values).obs
+    assert obs.dtype.names == seen.obs.dtype.names
+    for name in obs.dtype.names:
+        assert u.isclose(obs[name][0], seen.obs[name])
+
+
+def test_structured_quantity_functions_work_with_gaps(radar, doppler):
+    both = radar + doppler
+    si = tell.change_units(both.obs, tell.siunits)
+    assert si["range"][0] == 1.5e6 * u.m
+    np.testing.assert_array_equal(si["range"].mask, both.obs["range"].mask)
+
+
+def test_the_values_are_copies(radar):
+    radar.obs["range"][0] = 1 * u.km
+    radar.sigma["range"][0] = 1 * u.km
+    radar.station[0] = "Elsewhere"
+    radar.stations.clear()
+    assert radar.obs["range"][0] == 1500 * u.km
+    assert radar.sigma["range"][0] == 10 * u.m
+    assert radar.station[0] == "Maui"
+    assert radar.stations
+
+
+def test_ephemeris(radar, doppler):
+    ts = radar.ephemeris()
+    assert isinstance(ts, TimeSeries)
+    assert ts.colnames == [
         "time",
+        "from epoch",
+        "elapsed",
         "station",
         "azim",
         "azim_sigma",
@@ -73,26 +117,31 @@ def test_one_row_per_sighting_with_units(radar):
         "range",
         "range_sigma",
     ]
-    assert len(radar) == 3
-    assert list(table["station"]) == ["Maui"] * 3
-    assert radar.stations == {"Maui": MAUI}
-    assert table["range"].unit == u.km
-    assert table["range_sigma"].unit == u.m
-    assert np.all(radar.time == _times(0, 1, 2))
+    assert ts.meta["stations"] == {"Maui": MAUI}
+    assert np.all(ts.time == radar.time)
+    np.testing.assert_array_equal(ts["range"], radar.obs["range"])
+    # The time columns are those of a state's ephemeris
+    states = tell.propagate(
+        tell.sample_orbit("leo2"), radar.time, include_init=False, output="pvt"
+    ).pvt()
+    expected = states.ephemeris()
+    for name in ("from epoch", "elapsed"):
+        assert list(ts[name]) == list(expected[name])
+    plain = radar.ephemeris(elapsed=False, reftime=None)
+    assert plain.colnames == [*ts.colnames[:1], *ts.colnames[3:]]
+    joined = (radar + doppler).ephemeris()
+    np.testing.assert_array_equal(joined["range"].mask, [0, 1, 0, 0, 1])
 
 
-def test_the_table_is_a_copy(radar):
-    radar.table["range"][0] = 1 * u.km
-    radar["range"][0] = 1 * u.km
-    radar.stations.clear()
-    assert radar["range"][0] == 1500 * u.km
-    assert radar.stations
+def test_ephemeris_of_one_sighting_and_of_none(radar):
+    assert list(radar[0].ephemeris()["elapsed"]) == [""]
+    assert len(radar[:0].ephemeris()) == 0
 
 
 def test_pointing_error_widens_azimuth_toward_the_zenith(radar):
     # cos(60 deg) = 1/2, so 20 arcsec on the sky is 40 arcsec of azimuth
-    assert u.isclose(radar["azim_sigma"][1], 40 * u.arcsec)
-    np.testing.assert_allclose(radar["elev_sigma"].to_value(u.arcsec), 20)
+    assert u.isclose(radar.sigma["azim"][1], 40 * u.arcsec)
+    np.testing.assert_allclose(radar.sigma["elev"].to_value(u.arcsec), 20)
 
 
 def test_separate_angle_sigmas_are_kept_as_given():
@@ -103,16 +152,16 @@ def test_separate_angle_sigmas_are_kept_as_given():
         elev=60 * u.deg,
         sigma={"azim": 1 * u.arcmin, "elev": 2 * u.arcmin},
     )
-    assert obs["azim_sigma"][0] == 1 * u.arcmin
-    assert obs["elev_sigma"][0] == 2 * u.arcmin
+    assert obs.sigma["azim"][0] == 1 * u.arcmin
+    assert obs.sigma["elev"][0] == 2 * u.arcmin
 
 
 def test_numbers_are_in_preferred_units_and_azimuth_wraps():
     obs = od.Measurements(EPOCH, MAUI, azim=-10, elev=20, range=1500, rangerate=-5)
-    assert u.isclose(obs["azim"][0], 350 * u.deg)
-    assert obs["elev"][0] == 20 * u.deg
-    assert obs["range"][0] == 1500 * u.km
-    assert obs["rangerate"][0] == -5 * u.km / u.s
+    assert u.isclose(obs.obs["azim"][0], 350 * u.deg)
+    assert obs.obs["elev"][0] == 20 * u.deg
+    assert obs.obs["range"][0] == 1500 * u.km
+    assert obs.obs["rangerate"][0] == -5 * u.km / u.s
 
 
 @pytest.mark.parametrize(
@@ -132,13 +181,14 @@ def test_a_gap_is_masked_with_its_sigma(gap):
         rangerate=[1, 2] * u.km / u.s,
         sigma={"range": 10 * u.m},
     )
-    for name in ("range", "range_sigma"):
-        np.testing.assert_array_equal(obs[name].mask, [False, True])
-    assert not isinstance(obs["rangerate"], Masked)
+    for column in (obs.obs["range"], obs.sigma["range"]):
+        np.testing.assert_array_equal(column.mask, [False, True])
+    np.testing.assert_array_equal(obs.obs["rangerate"].mask, [False, False])
     # With only the complete sighting, there is no gap left to mask
-    assert not isinstance(obs[0]["range"], Masked)
+    assert not isinstance(obs[0].obs, Masked)
     # With only the other, range was never measured
-    assert obs[1].table.colnames == ["time", "station", "rangerate"]
+    assert obs[1].obs.dtype.names == ("rangerate",)
+    assert obs[1].sigma is None
 
 
 def test_rows_are_put_in_time_order():
@@ -146,8 +196,8 @@ def test_rows_are_put_in_time_order():
         _times(2, 0, 1), [MAUI, DIEGO, MAUI], range=[2, 0.5, 1] * u.km
     )
     assert np.all(np.diff(obs.time.mjd) > 0)
-    np.testing.assert_array_equal(obs["range"].to_value(u.km), [0.5, 1, 2])
-    assert list(obs["station"]) == ["Diego Garcia", "Maui", "Maui"]
+    np.testing.assert_array_equal(obs.obs["range"].to_value(u.km), [0.5, 1, 2])
+    assert list(obs.station) == ["Diego Garcia", "Maui", "Maui"]
 
 
 def test_selection(radar):
@@ -159,19 +209,19 @@ def test_selection(radar):
     ]:
         chosen = radar[item]
         assert isinstance(chosen, od.Measurements)
-        np.testing.assert_array_equal(chosen["range"].to_value(u.km), expected)
-    assert len(radar[radar["elev"] > 30 * u.deg]) == 2
+        np.testing.assert_array_equal(chosen.obs["range"].to_value(u.km), expected)
+    assert len(radar[radar.obs["elev"] > 30 * u.deg]) == 2
     assert [len(each) for each in radar] == [1, 1, 1]
 
 
 def test_selection_leaves_out_stations_and_unanswered_comparisons(radar, doppler):
     both = radar + doppler
-    assert set(both[both["station"] == "Maui"].stations) == {"Maui"}
-    assert len(both[both["elev"] > 0 * u.deg]) == 3
+    assert set(both[both.station == "Maui"].stations) == {"Maui"}
+    assert len(both[both.obs["elev"] > 0 * u.deg]) == 3
 
 
 def test_an_empty_selection(radar):
-    for none in (radar[radar["elev"] > 80 * u.deg], radar[[]], radar[:0]):
+    for none in (radar[radar.obs["elev"] > 80 * u.deg], radar[[]], radar[:0]):
         assert len(none) == 0
         assert none.stations == {}
         assert none.passes() == []
@@ -184,7 +234,7 @@ def test_selection_out_of_range(radar, item):
         radar[item]
 
 
-@pytest.mark.parametrize("item", [1.0, [[0, 1]], None, [0.5]])
+@pytest.mark.parametrize("item", [1.0, [[0, 1]], None, [0.5], "elev"])
 def test_selection_of_the_wrong_kind(radar, item):
     with pytest.raises(TypeError, match="select sightings with"):
         radar[item]
@@ -193,17 +243,17 @@ def test_selection_of_the_wrong_kind(radar, item):
 def test_addition_joins_in_time_order_and_masks(radar, doppler):
     both = radar + doppler
     assert both == doppler + radar
-    assert list(both["station"]) == [
+    assert list(both.station) == [
         "Maui",
         "Diego Garcia",
         "Maui",
         "Maui",
         "Diego Garcia",
     ]
-    np.testing.assert_array_equal(both["range"].mask, [0, 1, 0, 0, 1])
-    np.testing.assert_array_equal(both["rangerate"].mask, [1, 0, 1, 1, 0])
-    assert both[both["station"] == "Maui"] == radar
-    assert both[both["station"] == "Diego Garcia"] == doppler
+    np.testing.assert_array_equal(both.obs["range"].mask, [0, 1, 0, 0, 1])
+    np.testing.assert_array_equal(both.obs["rangerate"].mask, [1, 0, 1, 1, 0])
+    assert both[both.station == "Maui"] == radar
+    assert both[both.station == "Diego Garcia"] == doppler
 
 
 def test_addition_converts_time_scale_and_sigma_units(radar):
@@ -213,7 +263,7 @@ def test_addition_converts_time_scale_and_sigma_units(radar):
     both = radar + later
     assert both.time.scale == "utc"
     assert abs(both.time[-1] - _times(3)[0]) < 1 * u.ns
-    assert u.isclose(both["range_sigma"][-1], 20 * u.m)
+    assert u.isclose(both.sigma["range"][-1], 20 * u.m)
     with pytest.raises(TypeError):
         radar + 1
 
@@ -256,7 +306,7 @@ def test_passes_of_a_low_orbit_match_the_visibility_events():
     states = result.pvt()
     seen = tell.state_to_observation(states, station).obs
     obs = od.Measurements(states.time, station, azim=seen["azim"], elev=seen["elev"])
-    passes = obs[obs["elev"] >= station.minimum_elevation].passes()
+    passes = obs[obs.obs["elev"] >= station.minimum_elevation].passes()
     transitions = result.events["visibility"]["Maui"].time
     assert len(passes) > 3
     assert len(transitions) == 2 * len(passes)

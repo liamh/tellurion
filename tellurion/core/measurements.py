@@ -4,11 +4,11 @@ from collections.abc import Mapping
 
 import astropy.units as u
 import numpy as np
-from astropy.table import QTable
 from astropy.time import Time
+from astropy.timeseries import TimeSeries
 from astropy.utils.masked import Masked
 
-from tellurion.astro import units
+from tellurion.astro import time as atime, units
 from tellurion.core.geog import Station, _require_station
 
 # Each quantity a station can measure, with its kind of unit
@@ -18,7 +18,6 @@ _QUANTITIES = {
     "range": "length",
     "rangerate": "speed",
 }
-_SIGMAS = {f"{name}_sigma": name for name in _QUANTITIES}
 
 # How each is shown: angles to 0.4 arcsec, range to 0.1 m, rates to 1 mm/s
 _FORMATS = {"azim": ".4f", "elev": ".4f", "range": ".4f", "rangerate": ".6f"}
@@ -67,15 +66,15 @@ class Measurements:
     >>> from tellurion import od
     >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
     >>> times = tell.abstime([0 * u.s, 30 * u.s], "2026-01-01T09:38:30")
-    >>> obs = od.Measurements(
+    >>> tracking = od.Measurements(
     ...     times,
     ...     maui,
     ...     azim=[231, 228] * u.deg,
     ...     elev=[15, 20] * u.deg,
     ...     sigma={"angles": 20 * u.arcsec},
     ... )
-    >>> len(obs)
-    2
+    >>> tracking.obs["elev"]
+    <Quantity [15., 20.] deg>
     """
 
     __hash__ = None
@@ -106,45 +105,45 @@ class Measurements:
                 "rangerate"
             )
         _check_values(columns)
-        columns.update(_sigma_columns(sigma, columns, rows))
-        table = QTable({"time": time, "station": names, **columns})
-        self._set(table, stations)
+        self._set(time, names, columns, _sigma_columns(sigma, columns, rows), stations)
 
-    def _set(self, table, stations):
-        """Hold a valid table, in time order and without empty columns."""
-        table = table[table["time"].argsort(kind="stable")]
-        for name in (*_QUANTITIES, *_SIGMAS):
-            if name in table.colnames and isinstance(table[name], Masked):
-                mask = table[name].mask
-                if len(table) and np.all(mask):
-                    del table[name]
-                elif not np.any(mask):
-                    table[name] = table[name].unmasked
-        order = ["time", "station"]
-        for name in _QUANTITIES:
-            order += [c for c in (name, f"{name}_sigma") if c in table.colnames]
-        self._table = table[order]
-        for name in order[2:]:
-            self._table[name].info.format = _FORMATS.get(name, ".4g")
-        present = set(table["station"])
+    def _set(self, time, names, obs, sigma, stations):
+        """Hold valid columns, by name, in time order.
+
+        A quantity that no sighting has is left out.
+        """
+        names = np.asarray(names, dtype=str)
+        order = time.argsort(kind="stable")
+        self._time = time[order]
+        self._names = names[order]
+        obs, sigma = (
+            {
+                name: columns[name][order]
+                for name in _QUANTITIES
+                if name in columns and not (len(names) and np.all(_mask(columns[name])))
+            }
+            for columns in (obs, sigma)
+        )
+        self._obs = _structured(obs)
+        self._sigma = _structured(sigma) if sigma else None
+        present = set(self._names.tolist())
         self._stations = {k: v for k, v in stations.items() if k in present}
 
     @classmethod
-    def _from_table(cls, table, stations):
+    def _from_columns(cls, *args):
         new = cls.__new__(cls)
-        new._set(table, stations)
+        new._set(*args)
         return new
 
     @property
-    def table(self):
-        """A copy of the measurements, as an Astropy `~astropy.table.QTable`.
+    def time(self):
+        """The `~astropy.time.Time` of each sighting."""
+        return self._time.copy()
 
-        Its columns are ``time``, ``station`` (the station's name), each
-        quantity that was measured (``azim``, ``elev``, ``range``,
-        ``rangerate``) and its uncertainty if given, such as ``range_sigma``.
-        A column is masked where a sighting lacks that measurement.
-        """
-        return self._table.copy()
+    @property
+    def station(self):
+        """The name of each sighting's station, as an array."""
+        return self._names.copy()
 
     @property
     def stations(self):
@@ -152,23 +151,34 @@ class Measurements:
         return dict(self._stations)
 
     @property
-    def time(self):
-        """The time of each sighting."""
-        return self._table["time"].copy()
+    def obs(self):
+        """The measured values, as a structured `~astropy.units.Quantity`.
+
+        Its fields are the quantities that were measured, of ``azim``,
+        ``elev``, ``range`` and ``rangerate``, so ``obs["elev"]`` is the
+        elevation of each sighting. If a sighting lacks a measurement that
+        others have, the quantity is masked there.
+        """
+        return self._obs.copy()
+
+    @property
+    def sigma(self):
+        """The 1-sigma uncertainties, as a structured Quantity, or None.
+
+        The fields have the same names as those of `obs`.
+        """
+        return None if self._sigma is None else self._sigma.copy()
 
     def __len__(self):
-        return len(self._table)
+        return len(self._names)
 
     def __getitem__(self, item):
-        """A column, for a name; otherwise a selection of the sightings.
+        """The selected sightings, as `Measurements`.
 
-        ``obs["elev"]`` is a column of the table. An integer, slice, list of
-        integers or array of booleans gives `Measurements` with those
-        sightings, such as ``obs[obs["elev"] > 30*u.deg]``. A sighting for
-        which a masked comparison has no answer is left out.
+        Select with an integer, a slice, a list of integers or an array of
+        booleans, such as ``tracking[tracking.obs["elev"] > 30*u.deg]``. A
+        sighting for which a masked comparison has no answer is left out.
         """
-        if isinstance(item, str):
-            return self._table[item].copy()
         if isinstance(item, (int, np.integer)) and not isinstance(item, bool):
             if not -len(self) <= item < len(self):
                 raise IndexError(
@@ -184,62 +194,56 @@ class Measurements:
             if item.ndim != 1 or item.dtype.kind not in "biu":
                 raise TypeError(
                     "select sightings with an integer, a slice, a list of "
-                    "integers or an array of booleans, or a column with its name"
+                    "integers or an array of booleans"
                 )
             if item.dtype.kind == "b" and len(item) != len(self):
                 raise IndexError(
                     f"{len(item)} booleans were given for {len(self)} sightings"
                 )
-        return self._from_table(self._table[item], self._stations)
+        return self._from_columns(
+            self._time[item],
+            self._names[item],
+            {name: column[item] for name, column in _fields(self._obs).items()},
+            {name: column[item] for name, column in _fields(self._sigma).items()},
+            self._stations,
+        )
 
     def __add__(self, other):
         """Both sets of measurements, in time order."""
         if not isinstance(other, Measurements):
             return NotImplemented
-        stations = _merge_stations([*self._stations.values(), *other.stations.values()])
-        first, second = self._table, other._table
-        columns = {
-            "time": np.concatenate([first["time"], second["time"]]),
-            "station": [*first["station"], *second["station"]],
-        }
-        for name in (*_QUANTITIES, *_SIGMAS):
-            parts = [t[name] for t in (first, second) if name in t.colnames]
-            if parts:
-                unit = parts[0].unit
-                columns[name] = _join(
-                    [
-                        t[name].to(unit) if name in t.colnames else _missing(t, unit)
-                        for t in (first, second)
-                    ]
-                )
-        return self._from_table(QTable(columns), stations)
+        sizes = (len(self), len(other))
+        return self._from_columns(
+            np.concatenate([self._time, other._time]),
+            np.concatenate([self._names, other._names]),
+            _join(_fields(self._obs), _fields(other._obs), sizes),
+            _join(_fields(self._sigma), _fields(other._sigma), sizes),
+            _merge_stations([*self._stations.values(), *other._stations.values()]),
+        )
 
     def __eq__(self, other):
         if not isinstance(other, Measurements):
             return NotImplemented
-        if (
-            len(self) != len(other)
-            or self._table.colnames != other._table.colnames
-            or self._stations.keys() != other._stations.keys()
-            or not all(
+        return (
+            len(self) == len(other)
+            and self._stations.keys() == other._stations.keys()
+            and all(
                 _same_station(station, other._stations[name])
                 for name, station in self._stations.items()
             )
-            or not np.all(self._table["time"] == other._table["time"])
-            or list(self._table["station"]) != list(other._table["station"])
-        ):
-            return False
-        return all(
-            _equal(self._table[name], other._table[name])
-            for name in self._table.colnames[2:]
+            and bool(np.all(self._time == other._time))
+            and np.array_equal(self._names, other._names)
+            and _equal(_fields(self._obs), _fields(other._obs))
+            and _equal(_fields(self._sigma), _fields(other._sigma))
         )
 
     def __repr__(self):
-        rows = self._table.pformat(max_lines=25, max_width=-1)
-        return "\n".join([self._title(), *rows])
+        table = self.ephemeris(elapsed=False, reftime=None)
+        return "\n".join([self._title(), *table.pformat(max_lines=25, max_width=-1)])
 
     def _repr_html_(self):
-        return f"<p>{self._title()}</p>{self._table._repr_html_()}"
+        table = self.ephemeris(elapsed=False, reftime=None)
+        return f"<p>{self._title()}</p>{table._repr_html_()}"
 
     def _title(self):
         def count(number, noun):
@@ -249,6 +253,44 @@ class Measurements:
             f"Measurements: {count(len(self), 'sighting')} from "
             f"{count(len(self._stations), 'station')}"
         )
+
+    def ephemeris(self, elapsed=True, reftime="epoch"):
+        """Create an Astropy time series, as `PositionVelocityT.ephemeris` does.
+
+        Parameters
+        ----------
+        elapsed : bool, optional
+            If True (default), add a column with the time since the previous
+            sighting.
+        reftime : str or `~astropy.time.Time`, optional
+            ``"epoch"`` (default) adds a column with the time since the first
+            sighting. A time adds one with the time since then, and leaves out
+            earlier sightings. None adds no column.
+
+        Returns
+        -------
+        `~astropy.timeseries.TimeSeries`
+            One row for each sighting, with its ``time``, the name of its
+            ``station``, each measured quantity, and its uncertainty if given,
+            such as ``range_sigma``. Its ``meta["stations"]`` is the
+            dictionary of stations.
+        """
+        ts = TimeSeries(time=self.time)
+        ts.meta["stations"] = self.stations
+        ts["station"] = self.station
+        obs, sigma = _fields(self._obs), _fields(self._sigma)
+        for name, column in obs.items():
+            ts[name] = column
+            ts[name].info.format = _FORMATS[name]
+            if name in sigma:
+                ts[f"{name}_sigma"] = sigma[name]
+                ts[f"{name}_sigma"].info.format = ".4g"
+        if elapsed:
+            steps = [step.quantity_str for step in np.diff(self._time)]
+            ts.add_column(["", *steps][: len(self)], index=1, name="elapsed")
+        if reftime is not None and len(self):
+            atime.fromtime(ts, reftime=reftime, copy=False)
+        return ts
 
     def passes(self, gap=30 * u.min):
         """Split the measurements into passes over each station.
@@ -269,10 +311,9 @@ class Measurements:
         if not gap.isscalar or not gap > 0 * u.s:
             raise ValueError("gap must be a single positive time")
         found = []
-        names = np.asarray(self._table["station"])
         for name in self._stations:
-            rows = np.flatnonzero(names == name)
-            times = self._table["time"][rows]
+            rows = np.flatnonzero(self._names == name)
+            times = self._time[rows]
             breaks = np.flatnonzero((times[1:] - times[:-1]).to(u.s) > gap) + 1
             found += np.split(rows, breaks)
         return [self[rows] for rows in sorted(found, key=lambda rows: rows[0])]
@@ -420,22 +461,53 @@ def _sigma_columns(sigma, columns, rows):
         if name == "azim" and "angles" in sigma:
             elev = columns["elev"]
             column = column / np.cos(getattr(elev, "unmasked", elev)).value
-        result[f"{name}_sigma"] = Masked(column, mask=mask) if np.any(mask) else column
+        result[name] = Masked(column, mask=mask) if np.any(mask) else column
     return result
 
 
-def _missing(table, unit):
-    return Masked(np.zeros(len(table)) * unit, mask=np.ones(len(table), bool))
+def _structured(columns):
+    """One structured quantity from the columns, masked only if one is."""
+    rows = len(next(iter(columns.values())))
+    values = np.empty(rows, dtype=[(name, float) for name in columns])
+    mask = np.empty(rows, dtype=[(name, bool) for name in columns])
+    for name, column in columns.items():
+        values[name] = getattr(column, "unmasked", column).value
+        mask[name] = _mask(column)
+    unit = u.StructuredUnit(
+        tuple(column.unit for column in columns.values()), names=tuple(columns)
+    )
+    quantity = u.Quantity(values, unit)
+    if any(np.any(mask[name]) for name in columns):
+        return Masked(quantity, mask=mask)
+    return quantity
 
 
-def _join(parts):
-    if any(isinstance(part, Masked) for part in parts):
-        parts = [Masked(part) for part in parts]
-    return np.concatenate(parts)
+def _fields(quantity):
+    """The fields of a structured quantity, by name; none for None."""
+    if quantity is None:
+        return {}
+    return {name: quantity[name] for name in quantity.dtype.names}
+
+
+def _join(first, second, sizes):
+    """Join two sets of columns, masked where one set lacks the column."""
+    joined = {}
+    for name in first | second:
+        unit = (first.get(name, second.get(name))).unit
+        joined[name] = np.concatenate(
+            [
+                Masked(columns[name].to(unit))
+                if name in columns
+                else Masked(np.full(size, np.nan) * unit, mask=True)
+                for columns, size in zip((first, second), sizes, strict=True)
+            ]
+        )
+    return joined
 
 
 def _equal(first, second):
-    return bool(
-        np.array_equal(_mask(first), _mask(second))
-        and np.all(_present(first) == _present(second))
+    return first.keys() == second.keys() and all(
+        np.array_equal(_mask(column), _mask(second[name]))
+        and np.all(_present(column) == _present(second[name]))
+        for name, column in first.items()
     )
