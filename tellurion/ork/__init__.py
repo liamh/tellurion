@@ -197,10 +197,11 @@ def orekit_data_info(date=None):
         ``source`` (``TELLURION_OREKIT_DATA``, ``installed snapshot`` or
         ``cache``), ``path``, ``snapshot_commit``, and ``date``. The ``eop``,
         ``space_weather`` and ``leap_seconds`` entries each have ``end``,
-        ``past_end`` and ``action``. Dates are datetime.date objects. Missing
-        data has an end and past_end of None. The leap-second date is the last
-        known leap, not an expiration date: a later date alone does not mean
-        that the table is stale.
+        ``past_end`` and ``action``. Dates are datetime.date objects. Action
+        is None when not past the end. Missing data has an end and past_end
+        of None, with advice in action. The leap-second date is the last known
+        leap, not an expiration date: a later date alone does not mean that
+        the table is stale.
     """
     from tellurion.ork.orekit_data import _data_info
 

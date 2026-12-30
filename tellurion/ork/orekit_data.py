@@ -176,7 +176,7 @@ def _data_info(date):
 
     eop = FramesFactory.getEOPHistory(IERSConventions.IERS_2010, False)
     ends = {
-        "eop": day_of(eop.getEndDate()),
+        "eop": day_of(eop.getEndDate()) if not eop.getEntries().isEmpty() else None,
         "space_weather": _observed_weather_end(ork._DATA_PATH),
         "leap_seconds": day_of(utc.getLastKnownLeapSecond()),
     }
@@ -197,7 +197,7 @@ def _data_info(date):
             name: {
                 "end": end,
                 "past_end": day > end if end is not None else None,
-                "action": actions[name],
+                "action": actions[name] if end is None or day > end else None,
             }
             for name, end in ends.items()
         },

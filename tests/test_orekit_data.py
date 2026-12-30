@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -103,19 +103,50 @@ def test_invalid_data_directory_message(tmp_path):
 _INFO_SCRIPT = """
 import json
 import os
+import sys
 import tellurion as tell
 
-first = tell.orekit_data_info("2026-12-01")
+dates = json.loads(sys.argv[1])
+first = tell.orekit_data_info(dates[0])
 os.environ["TELLURION_OREKIT_DATA"] = "/not/the/loaded/data"
-later = tell.orekit_data_info("2028-01-23")
-print(json.dumps([first, later], default=str))
+reports = [first] + [tell.orekit_data_info(day) for day in dates[1:]]
+print(json.dumps(reports, default=str))
 """
+
+
+def _snapshot_ends(bundled):
+    eop = bundled / "Earth-Orientation-Parameters/IAU-2000/finals2000A.all"
+    last_mjd = int(float(eop.read_text().splitlines()[-1][7:15]))
+    weather = bundled / "CSSI-Space-Weather-Data/SpaceWeather-All-v1.2.txt"
+    observed = (
+        weather.read_text()
+        .split("BEGIN OBSERVED\n", 1)[1]
+        .split("\nEND OBSERVED", 1)[0]
+    )
+    weather_end = date(*map(int, observed.splitlines()[-1].split()[:3]))
+    leap = (bundled / "tai-utc.dat").read_text().splitlines()[-1]
+    leap_effective = (
+        datetime.strptime(" ".join(leap.split()[:3]), "%Y %b %d")
+        .replace(tzinfo=UTC)
+        .date()
+    )
+    return {
+        "eop": date(1858, 11, 17) + timedelta(days=last_mjd),
+        "space_weather": weather_end,
+        "leap_seconds": leap_effective - timedelta(days=1),
+    }
 
 
 @pytest.mark.parametrize("override", [False, True])
 def test_data_info_snapshot_and_loaded_path(override, tmp_path):
     bundled = od.bundled_data_path()
     assert bundled is not None
+    ends = _snapshot_ends(bundled)
+    dates = [
+        day.isoformat()
+        for end in ends.values()
+        for day in (end, end + timedelta(days=1))
+    ]
     env = os.environ.copy()
     env.pop(od.ENV_VAR, None)
     if override:
@@ -128,30 +159,51 @@ def test_data_info_snapshot_and_loaded_path(override, tmp_path):
     else:
         selected = bundled
     result = subprocess.run(
-        [sys.executable, "-c", _INFO_SCRIPT],
+        [sys.executable, "-c", _INFO_SCRIPT, json.dumps(dates)],
         env=env,
         capture_output=True,
         text=True,
         check=True,
         timeout=300,
     )
-    first, later = json.loads(result.stdout)
+    reports = json.loads(result.stdout)
+    first = reports[0]
     assert first["source"] == (od.ENV_VAR if override else "installed snapshot")
-    assert first["path"] == str(selected.resolve()) == later["path"]
-    assert first["source"] == later["source"]
+    assert all(report["path"] == str(selected.resolve()) for report in reports)
+    assert all(report["source"] == first["source"] for report in reports)
     expected_commit = (
         None if override else (bundled / "SNAPSHOT_COMMIT").read_text().strip()
     )
     assert first["snapshot_commit"] == expected_commit
-    assert first["eop"]["end"] == "2028-01-22"
-    assert first["space_weather"]["end"] == "2026-12-01"
-    assert first["leap_seconds"]["end"] == "2016-12-31"
-    assert first["space_weather"]["past_end"] is False
-    assert first["eop"]["past_end"] is False
-    assert first["leap_seconds"]["past_end"] is True
-    assert later["eop"]["past_end"] is True
-    assert later["space_weather"]["past_end"] is True
-    assert "not an expiration" in later["leap_seconds"]["action"]
+    for index, (name, end) in enumerate(ends.items()):
+        on_end = reports[2 * index][name]
+        after = reports[2 * index + 1][name]
+        assert on_end["end"] == after["end"] == end.isoformat()
+        assert on_end["past_end"] is False
+        assert on_end["action"] is None
+        assert after["past_end"] is True
+        assert after["action"]
+    assert "not an expiration" in reports[-1]["leap_seconds"]["action"]
+
+
+def test_missing_data_keeps_advice(tmp_path):
+    bundled = od.bundled_data_path()
+    assert bundled is not None
+    shutil.copy(bundled / "tai-utc.dat", tmp_path)
+    env = {**os.environ, od.ENV_VAR: str(tmp_path)}
+    result = subprocess.run(
+        [sys.executable, "-c", _INFO_SCRIPT, json.dumps(["2020-01-01"])],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    )
+    report = json.loads(result.stdout)[0]
+    for name in ("eop", "space_weather"):
+        assert report[name]["end"] is None
+        assert report[name]["past_end"] is None
+        assert report[name]["action"]
 
 
 def test_weather_missing_or_incomplete(tmp_path):

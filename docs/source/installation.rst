@@ -124,8 +124,14 @@ Pass a date such as ``"2028-01-01"`` to check another day. The report
 gives the EOP end, the last *observed* space-weather day (later predictions
 are available), and the last known leap second. The latter is not an
 expiration date: a later date does not mean a leap second is missing.
-Each ``past_end`` compares calendar dates, and ``action`` says what to do.
+Each ``past_end`` compares calendar dates. ``action`` says what to do when
+past the end or when data is missing, and is ``None`` otherwise.
 ``snapshot_commit`` identifies the snapshot when one is present.
+
+Past the EOP end, Orekit does not raise an error or hold the last values:
+the tabulated corrections fall to zero, though modeled tidal corrections
+remain when they are enabled. Earth-fixed frames and ground positions can
+therefore be less accurate. Update the data to extend its coverage.
 
 To download current data into Tellurion's cache, run the following with
 network access:
