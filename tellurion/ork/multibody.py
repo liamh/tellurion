@@ -51,7 +51,9 @@ def _validate(env, events, state_type, options):
 
     if not isinstance(env, ForceEnvironment) or env.point_mass_bodies is None:
         raise ValueError(
-            "multibody propagation requires point_mass_bodies in ForceEnvironment"
+            "multibody propagation requires point_mass_bodies in ForceEnvironment; "
+            "use forceenv=tell.ForceEnvironment("
+            "point_mass_bodies=('Sun', 'Earth', 'Moon'))"
         )
     if state_type not in (None, "osculating"):
         raise ValueError("multibody supports only osculating states")
@@ -159,7 +161,9 @@ def _times(values, reference):
         values, "size", 1
     ) == 0:
         raise ValueError("times must not be empty")
-    times = atime.abstime(values, reference)
+    from tellurion.ork.prop import _propagation_times  # noqa: PLC0415
+
+    times = _propagation_times(values, reference)
     if times.ndim > 1:
         raise ValueError("times must be scalar or one-dimensional")
     scalar = times.isscalar and not isinstance(values, (list, tuple))
@@ -325,7 +329,8 @@ def _one_step(
     backward = np.all(offsets <= 1e-6) and np.all(np.diff(offsets) <= 0)
     if not (forward or backward):
         raise ValueError(
-            "multibody times must be monotonic and on one side of the epoch"
+            "multibody times must be monotonic and on one side of the epoch; "
+            "order each sequence and propagate forward and backward in separate calls"
         )
     if include_init is None:
         include_init = not scalar

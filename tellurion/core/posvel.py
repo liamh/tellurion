@@ -299,7 +299,11 @@ class PositionBase(abc.ABC):
         """
         self.time = time
         if frame is not None and not isinstance(frame, FrameDescriptor):
-            raise TypeError("frame must be a FrameDescriptor or None")
+            raise TypeError(
+                "frame must be a FrameDescriptor or None; give the frame the "
+                "coordinates are in, for example "
+                "tell.FrameDescriptor('Earth', 'EME2000')"
+            )
         self.frame = frame
 
         # Handle legacy pv parameter
@@ -308,9 +312,15 @@ class PositionBase(abc.ABC):
 
         # Ensure only one coordinate system is provided
         if cartesian is not None and spherical is not None:
-            raise ValueError("Cannot specify both cartesian and spherical coordinates")
+            raise ValueError(
+                "Cannot specify both cartesian and spherical coordinates; "
+                "supply only one coordinate representation"
+            )
         if cartesian is None and spherical is None:
-            raise ValueError("Must specify either cartesian or spherical coordinates")
+            raise ValueError(
+                "Must specify either cartesian or spherical coordinates; "
+                "supply one coordinate representation"
+            )
 
         if spherical is not None:
             self._check_spherical(spherical)

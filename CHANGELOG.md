@@ -18,6 +18,11 @@ that heading to the version and date and start a new empty
   a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
   generated with the docs (#137).
 
+### Changed
+
+- Main-path argument errors explain the expected input and how to correct
+  the call, including units where validated (#139).
+
 ## [0.2.3] - 2026-12-30
 
 Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.
