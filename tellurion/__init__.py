@@ -568,7 +568,12 @@ def _signature_from_source(function, constants):
         )
     if arguments.kwarg is not None:
         parameters.append(parameter(arguments.kwarg, Parameter.VAR_KEYWORD))
-    return inspect.Signature(parameters)
+    return_annotation = (
+        inspect.Signature.empty
+        if function.returns is None
+        else _SourceDefault(ast.unparse(function.returns))
+    )
+    return inspect.Signature(parameters, return_annotation=return_annotation)
 
 
 def _compiled_docstring(doc):

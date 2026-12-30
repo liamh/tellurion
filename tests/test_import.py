@@ -1,5 +1,6 @@
 """``import tellurion`` must not start the JVM (issue #27)."""
 
+import ast
 import inspect
 import subprocess
 import sys
@@ -27,6 +28,19 @@ def test_astropy_only_work_does_not_start_the_jvm():
         "state = tellurion.pvtcart([7000, 0, 0, 0, 7.5, 0], time)\n"
         "state = pickle.loads(pickle.dumps(state))\n"
         "assert not jpype.isJVMStarted()\n"
+    )
+
+
+def test_source_signature_preserves_return_annotation():
+    function = ast.parse("def f(value: Thing) -> Thing | None: pass").body[0]
+    signature = tellurion._signature_from_source(function, {})
+    assert repr(signature.parameters["value"].annotation) == "Thing"
+    assert repr(signature.return_annotation) == "Thing | None"
+    assert str(signature) == "(value: Thing) -> Thing | None"
+    function = ast.parse("def f(): pass").body[0]
+    assert (
+        tellurion._signature_from_source(function, {}).return_annotation
+        is inspect.Signature.empty
     )
 
 
