@@ -216,8 +216,8 @@ def test_blank_eop_rows_are_not_coverage(tmp_path):
     assert bundled is not None
     shutil.copy(bundled / "tai-utc.dat", tmp_path)
     eop = bundled / "Earth-Orientation-Parameters/IAU-2000/finals2000A.all"
-    blank = eop.read_text().splitlines()[-1]
-    assert not blank[58:68].strip()
+    row = eop.read_text().splitlines()[0]
+    blank = row[:15].ljust(len(row))
     (tmp_path / eop.name).write_text(blank + "\n")
     env = {**os.environ, od.ENV_VAR: str(tmp_path)}
     result = subprocess.run(
