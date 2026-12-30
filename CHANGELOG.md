@@ -23,6 +23,11 @@ that heading to the version and date and start a new empty
 - Main-path argument errors explain the expected input and how to correct
   the call, including units where validated (#139).
 
+### Fixed
+
+- `pvtcart` rejects position and velocity Quantities with incompatible units
+  instead of carrying the incorrect units into the state (#273).
+
 ## [0.2.3] - 2026-12-30
 
 Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.
