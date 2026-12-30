@@ -19,8 +19,8 @@ in the units-aware style of AstroPy. Tellurion is in early development
   between them, in Earth-centered, Earth-fixed and other frames.
 - **Propagation:** Keplerian, numerical, Brouwer-Lyddane, DSST, SGP4 and
   multibody propagators. Earth orbits use the Earth's gravity field and
-  atmospheric drag, with solar radiation pressure in DSST; multibody
-  propagation treats the Sun, Moon and planets as point masses, for
+  atmospheric drag, in numerical and DSST propagation; multibody propagation
+  treats the Sun, Moon and planets as point masses, for
   trajectories such as lunar transfers. Events such as eclipses, altitude
   limits and station visibility; results as states or tables, and in
   Earth-fixed coordinates for ground tracks.
@@ -33,6 +33,8 @@ in the units-aware style of AstroPy. Tellurion is in early development
 - **Data sources and files:** TLEs and mean element sets from
   space-track.org, state vectors from JPL Horizons, CCSDS OEM ephemeris
   files, and saving and loading results in HDF5.
+- **Plots and 3D views:** ground tracks on maps, sky tracks and passes over a
+  station, orbits in 3D, animations, and orbits on a Cesium globe in Jupyter.
 
 ## Install
 

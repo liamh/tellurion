@@ -5,6 +5,9 @@ its state to mean elements again each time, which was slow and, with
 one-day steps and the 1 µm tolerance, failed to converge (#119).
 """
 
+import subprocess
+import sys
+
 import astropy.units as u
 import numpy as np
 import pytest
@@ -35,6 +38,42 @@ def test_direct_matches_ephemeris(sign):
     assert direct.termination_reason == "completed"
     assert len(direct.pvt()) == 25
     assert np.max(np.abs(_positions(direct) - _positions(ephemeris))) < 0.1
+
+
+_AFTER_EARTH_FIXED_TRANSFORM = """
+import astropy.units as u
+import numpy as np
+
+import tellurion as tell
+from tellurion.ork import ensure_orekit_initialized
+
+ensure_orekit_initialized()
+from org.orekit.frames import FramesFactory
+from org.orekit.time import AbsoluteDate, TimeScalesFactory
+from org.orekit.utils import IERSConventions
+
+date = AbsoluteDate(2026, 1, 1, 5, 55, 0.0, TimeScalesFactory.getUTC())
+itrf = FramesFactory.getITRF(IERSConventions.IERS_2010, True)
+itrf.getTransformTo(FramesFactory.getEME2000(), date)
+
+result = tell.propagate(
+    tell.sample_orbit("leo2"),
+    np.linspace(0, 60, 241) * u.day,
+    propagator="dsst",
+    forceenv=tell.setgravity(5, 0),
+    state_type="mean",
+    output="pvt",
+)
+assert len(result.pvt()) == 241
+"""
+
+
+def test_propagates_after_an_earth_fixed_transform():
+    """An Earth-fixed transform at leo1's epoch, made first, left Orekit's
+    Earth orientation cache in a state where this propagation failed to
+    convert to mean elements (#169). The cache depends on everything the
+    process did before, so this runs in a fresh one."""
+    subprocess.run([sys.executable, "-c", _AFTER_EARTH_FIXED_TRANSFORM], check=True)
 
 
 def test_callback_receives_every_sample():

@@ -125,6 +125,9 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- The documentation's front page shows what Tellurion does: a first orbit
+  with its code and ground track, and a card for each main capability,
+  linked to its tutorial (#165).
 - DSST's direct and callback modes integrate once and take each requested
   time from the step that contains it, instead of restarting at each time.
   Each restart converted the osculating state to mean elements again: over
@@ -169,6 +172,13 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- DSST propagation no longer fails with "unable to compute DSST mean
+  parameters after 201 iterations" depending on which Earth-fixed
+  transforms the process made before (#169). A test covers the case that
+  failed in 0.2.2, and the Plotting page's examples are tested in the same
+  process as the others again.
+- The README no longer says that DSST includes solar radiation pressure:
+  no public function sets it (#74).
 - The documentation now warns that Orekit's Brouwer-Lyddane propagator,
   from Orekit 12.2 through at least 13.1.10, puts osculating states
   kilometers from numerical propagation within an orbit, because of five
