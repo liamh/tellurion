@@ -972,12 +972,18 @@ In low Earth orbit, DSST's osculating states still drift along-track from
 numerical propagation's: after 30 days with an 8 × 8 field, by 57 km for
 ``leo2``, and after a year by 690 km. DSST derives its mean elements from
 the initial osculating state through its short-period model, and an error
-of a metre in the mean semimajor axis gives 140 m of drift a day in low
-orbit. With drag, the decay rates also differ, and after a year the two are
-on opposite sides of the orbit
-(`#253 <https://github.com/liamh/tellurion/issues/253>`__,
-`#256 <https://github.com/liamh/tellurion/issues/256>`__). For ``gps1`` they
-agree within 0.4 km after a year. See `Run Time`_ for how long each takes.
+of a meter in the mean semimajor axis gives 140 m of drift a day in low
+orbit (`#253 <https://github.com/liamh/tellurion/issues/253>`__). For
+``gps1`` they agree within 0.4 km after a year. See `Run Time`_ for how long
+each takes.
+
+With drag in low orbit, the decay rates also differ, and after a year the two
+are on opposite sides of the orbit
+(`#256 <https://github.com/liamh/tellurion/issues/256>`__). The likely cause
+is in Orekit's short-period terms for drag
+(`Orekit issue 2058 <https://gitlab.orekit.org/orekit/orekit/-/issues/2058>`_,
+`Orekit issue 2059 <https://gitlab.orekit.org/orekit/orekit/-/issues/2059>`_),
+so use numerical propagation when drag matters.
 
 **Characteristics:**
 
