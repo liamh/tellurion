@@ -23,8 +23,6 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
-- `make_quantity` rejects existing quantities with incompatible requested
-  units instead of silently ignoring the mismatch (#288).
 - Internal code, except `samples.py` pending #278, no longer relies on
   Tellurion's Astropy unit and method patches; they remain available to
   users (#283).
@@ -33,6 +31,8 @@ that heading to the version and date and start a new empty
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
+- `make_quantity` rejects existing quantities with incompatible requested
+  units instead of silently ignoring the mismatch (#288).
 
 ### Fixed
 
