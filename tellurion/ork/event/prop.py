@@ -38,7 +38,8 @@ def _event_options(events, default_altitude=None):
     options = {
         kind.key: kind.validate(
             events.get(
-                kind.key, default_altitude if kind.key == "altitude" else kind.default
+                kind.key,
+                default_altitude if kind.use_default_altitude else kind.default,
             )
         )
         for kind in _EVENT_TYPES
@@ -159,6 +160,7 @@ _EVENT_TYPES = (
         _nothing,
         stopped=lambda logger: bool(logger and logger.getLoggedEvents()),
         termination_reason="altitude",
+        use_default_altitude=True,
     ),
     eclipse._event_type,
     visibility._event_type,

@@ -31,6 +31,13 @@ _ALTITUDE_NEAR_MARGIN = 100e3
 
 @dataclass(frozen=True)
 class _EventType:
+    """Callbacks for one event option.
+
+    ``add`` returns the detectors/loggers; ``register`` exposes detectors for
+    ``label``; and ``post`` adds any transition result to the generator.
+    ``stopped`` recognizes a logged stop, not merely a logged crossing.
+    """
+
     key: str
     default: object
     validate: Callable
@@ -42,10 +49,11 @@ class _EventType:
     result_key: str | None = None
     stopped: Callable | None = None
     termination_reason: str | None = None
+    use_default_altitude: bool = False
 
 
 def _make_evdet(propagator, detector, continue_prop=True, wrap=None):
-    """Make an event detector and add it to the propagator"""
+    """Set the handler, optionally wrap the detector, and add a logged detector."""
     logger = EventsLogger()
     handler = ContinueOnEvent() if continue_prop else StopOnEvent()
     handled = detector.withHandler(handler)
@@ -65,7 +73,7 @@ def _event_transition_table(
     frame_descriptor=None,
     fixed_label=None,
 ):
-    """Create an ephemeris PVT with the event added to the aux dict"""
+    """Create an event PVT; ``fixed_label`` overrides increasing/decreasing labels."""
 
     def transition_pairs(string):
         """Create a list of successive state transitions of a list of
@@ -115,10 +123,12 @@ def _event_transition_table(
     # transition pair in `state_labels`; drop them before pairing.
     loggers = [lg for lg in (loggers or []) if lg is not None]
     if loggers:
-        trprs = transition_pairs(state_labels)
         pvtlist = []
-        if fixed_label is not None:
-            trprs = [None] * len(loggers)
+        trprs = (
+            [None] * len(loggers)
+            if fixed_label is not None
+            else transition_pairs(state_labels)
+        )
         for lg, idl in zip(loggers, trprs, strict=True):
             pvtl = _pvt_from_logger(lg, column_label, idl)
             if pvtl is not None:

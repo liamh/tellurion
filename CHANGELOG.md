@@ -23,6 +23,8 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- Event handling uses a shared internal event-type path across propagation modes
+  (#296).
 - Internal code, except `samples.py` pending #278, no longer relies on
   Tellurion's Astropy unit and method patches; they remain available to
   users (#283).
@@ -34,6 +36,8 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- Orekit event helpers support stopping handlers, detector wrappers, and fixed
+  labels for filtered transitions (#296).
 - `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples
   and rejects tuple parts with invalid or mismatched shapes (#292).
 - Structured quantity unit conversion and angle normalization handle nested
