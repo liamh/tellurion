@@ -104,7 +104,6 @@ nb_custom_formats = {
     ".py": ["jupytext.reads", {"fmt": "py:percent"}]
 }
 
-nb_kernel_args = ["--transport=ipc"]
 nb_execution_mode = 'auto'
 # Widgets need a kernel, which the built pages don't have: show their HTML
 # instead, such as a Cesium viewer's page in a frame
