@@ -92,6 +92,26 @@ The :doc:`tutorials/gravity_coefficients` tutorial works this through,
 up to the degrees where even the factor is too small for a float, and why
 gravity models are published, and propagators work, in normalized form.
 
+Sidereal Time
+-------------
+
+Sidereal time is the angle from the vernal equinox east to a meridian, so it
+says how far the Earth has turned.
+:func:`~tellurion.teach.siderealtime` gives it at Greenwich, or at a
+longitude, positive to the east:
+
+.. jupyter-execute::
+
+    import astropy.units as u
+
+    time = "2025-03-20 09:00:00"
+    print(teach.siderealtime(time))                   # Greenwich
+    print(teach.siderealtime(time, -76.94 * u.deg))   # College Park, Maryland
+
+The two differ by the longitude. The main API's
+:func:`tellurion.siderealtime` gives the same for a
+:class:`~tellurion.Station`.
+
 Station Geometry
 ----------------
 
@@ -156,6 +176,8 @@ Reference
    :no-members:
 
 .. autofunction:: tellurion.teach.gravity_coefficients
+
+.. autofunction:: tellurion.teach.siderealtime
 
 .. autofunction:: tellurion.teach.station_axes
 

@@ -123,6 +123,7 @@ Optional; import :mod:`tellurion.teach` separately (see :doc:`teach`).
 Functions that show how something works, rather than ones to build on.
 
 * :func:`tellurion.teach.gravity_coefficients`
+* :func:`tellurion.teach.siderealtime`
 * :func:`tellurion.teach.station_axes`
 * :class:`tellurion.teach.StationAxes`
 * :func:`tellurion.teach.look_direction`

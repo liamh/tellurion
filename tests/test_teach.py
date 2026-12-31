@@ -1,5 +1,6 @@
 """The teaching tools in tellurion.teach (#227)."""
 
+import doctest
 import subprocess
 import sys
 
@@ -281,3 +282,56 @@ def test_show_and_the_tickboxes(geometry):
     assert "fix" not in viewer._ids()
     assert "direction" in viewer._ids()
     assert abs(viewer.current_time - start) < 1 * u.ms
+
+
+def test_siderealtime_published_example():
+    # Vallado, Fundamentals of Astrodynamics and Applications, example 3-5:
+    # 1992 August 20, 12:14 UT1, at 104 degrees west. This time is in UTC; UT1
+    # is within a second of it, which is 0.004 degrees.
+    time = "1992-08-20 12:14:00"
+    greenwich = teach.siderealtime(time)
+    local = teach.siderealtime(time, -104 * u.deg)
+    assert greenwich.to_value(u.deg) == pytest.approx(152.578788, abs=0.004)
+    assert local.to_value(u.deg) == pytest.approx(48.578788, abs=0.004)
+
+
+@pytest.mark.parametrize("longitude", [-159.67, 0.0, 76.5, 179.9])
+def test_siderealtime_matches_station(longitude):
+    time = tell.abstime("2025-03-20 09:00:00")
+    station = tell.Station(tell.lla(35 * u.deg, longitude * u.deg, 500 * u.m), "S")
+    expected = tell.siderealtime(time, station)
+    angle = teach.siderealtime(time, longitude * u.deg)
+    assert angle.unit == u.deg
+    assert 0 <= angle.value < 360
+    assert abs((angle - expected).wrap_at(180 * u.deg)) < 1e-9 * u.deg
+
+
+def test_siderealtime_longitude_forms():
+    time = tell.abstime("2025-03-20 09:00:00")
+    expected = teach.siderealtime(time, -76.94 * u.deg).value
+    # A number is in degrees; other angle units convert; 360 degrees more is
+    # the same meridian
+    for longitude in (-76.94, np.radians(-76.94) * u.rad, 283.06 * u.deg):
+        assert teach.siderealtime(time, longitude).value == pytest.approx(expected)
+    assert teach.siderealtime(time) == tell.siderealtime(time)
+    with pytest.raises(u.UnitsError):
+        teach.siderealtime(time, 5 * u.km)
+
+
+def test_siderealtime_many_times():
+    times = tell.abstime("2025-03-20 09:00:00") + [0, 6, 12] * u.hour
+    angles = teach.siderealtime(times, 10 * u.deg)
+    assert angles.shape == (3,)
+    for time, angle in zip(times, angles, strict=True):
+        assert angle.value == pytest.approx(teach.siderealtime(time, 10).value)
+    # The Earth turns 15.041 degrees an hour relative to the equinox
+    assert (angles[1] - angles[0]).to_value(u.deg) % 360 == pytest.approx(
+        6 * 15.04107, abs=1e-3
+    )
+
+
+def test_siderealtime_docstring_example():
+    examples = doctest.DocTestFinder().find(teach.siderealtime, "siderealtime")
+    results = [doctest.DocTestRunner().run(example) for example in examples]
+    assert sum(result.attempted for result in results) > 0
+    assert sum(result.failed for result in results) == 0
