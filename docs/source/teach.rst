@@ -112,6 +112,36 @@ The two differ by the longitude. The main API's
 :func:`tellurion.siderealtime` gives the same for a
 :class:`~tellurion.Station`.
 
+Positions of the Sun, Moon and Planets
+--------------------------------------
+
+:func:`~tellurion.teach.body_position` gives where the Sun, the Moon or a
+planet is from the Earth's center, from JPL's DE440 ephemeris. Its direction
+is the line of sight that eclipses and phase angles start from:
+
+.. jupyter-execute::
+
+    sun = teach.body_position("sun", time)
+    print(sun.spherical)   # right ascension, declination, distance
+    print(sun.position_vector / sun.spherical["distance"])   # unit vector
+
+The position is in the GCRF by default. Use ``frame=`` for another frame,
+such as TEME for a satellite position that comes from a TLE, or a station's
+frame for azimuth and elevation:
+
+.. jupyter-execute::
+
+    import tellurion as tell
+
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m),
+                           "College Park")
+    print(teach.body_position("sun", time, frame="TEME").spherical)
+    print(teach.body_position("moon", time, frame=station.frame).spherical)
+
+These are geometric positions: where the body is, not where it is seen.
+:func:`tellurion.teach.astropy_way.body_position` is Astropy's version, which
+gives the apparent position by default; :doc:`astropy_way` compares the two.
+
 Station Geometry
 ----------------
 
@@ -178,6 +208,8 @@ Reference
 .. autofunction:: tellurion.teach.gravity_coefficients
 
 .. autofunction:: tellurion.teach.siderealtime
+
+.. autofunction:: tellurion.teach.body_position
 
 .. autofunction:: tellurion.teach.station_axes
 
