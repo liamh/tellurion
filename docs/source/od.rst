@@ -186,6 +186,77 @@ The atmosphere also bends and delays real signals. That isn't included, and
 nor are biases, which are errors that stay the same from one measurement to
 the next.
 
+.. _od-gauss:
+
+An Initial Orbit from Angles
+----------------------------
+
+A telescope measures the direction to a satellite, but not its distance.
+Three directions at known times are still enough to find an orbit, because
+only certain distances let the satellite move from one to the next under
+gravity. Gauss used this in 1801 to find the lost asteroid Ceres.
+
+:func:`tellurion.od.gauss` applies his method. Give it one pass, and it uses
+the first and last sightings and the one nearest the middle:
+
+.. jupyter-execute::
+
+    start = od.gauss(first)
+    print(start)
+
+The result is the state at the middle sighting, an ordinary
+:class:`~tellurion.PositionVelocityT`. Since the tracking was simulated, it
+can be compared with the true orbit:
+
+.. jupyter-execute::
+
+    def position_error(state):
+        true = tell.propagate(truth, state.time, output="pvt").pvt()
+        return np.linalg.norm(state.position_vector - true.position_vector)
+
+    print(position_error(start).to(u.km))
+    print(tell.elementval(start, ["sma", "ecc", "inc"]))
+    print(tell.elementval(truth, ["sma", "ecc", "inc"]))
+
+The position is close, but the semimajor axis is off by more than 200 km. After
+one more orbit, that puts the satellite thousands of kilometers from where it
+is predicted to be. So this is only a first estimate, to be improved with more
+measurements.
+
+Choosing the sightings
+~~~~~~~~~~~~~~~~~~~~~~
+
+Two things limit the accuracy. The method approximates the motion between
+sightings, and the approximation gets worse as they get farther apart. But
+when they are close together, the direction hardly changes, and small errors
+in the angles matter more. To see both, choose three sightings around the
+middle of the pass, at different spacings, with perfect angles and with
+errors of 20 arcseconds:
+
+.. jupyter-execute::
+
+    print("spacing   perfect   20 arcsec")
+    for apart in [30, 60, 120, 210] * u.s:
+        errors = []
+        for sigma in [1e-6, 20] * u.arcsec:
+            tries = []
+            for seed in range(5):
+                one_pass = od.simulate(truth, maui, 20*u.min, step=15*u.s,
+                                       sigma={"angles": sigma}, seed=seed)
+                middle = len(one_pass) // 2
+                n = int(apart / (15*u.s))
+                chosen = one_pass[[middle - n, middle, middle + n]]
+                tries.append(position_error(od.gauss(chosen)).to_value(u.km))
+            errors.append(np.median(tries))
+        print(f"{apart:5.0f} {errors[0]:7.2f} km {errors[1]:8.2f} km")
+
+With perfect angles, doubling the spacing makes the error about four times
+larger. With real ones, the best spacing is in between.
+
+If the sightings are badly placed, the method may find no orbit at all, which
+is an error, or one that passes below the Earth's surface, which gives a
+warning. Other sightings may do better.
+
 API Reference
 -------------
 
@@ -194,3 +265,5 @@ API Reference
 .. autoclass:: tellurion.od.Measurements
    :members:
    :special-members: __getitem__, __add__
+
+.. autofunction:: tellurion.od.gauss
