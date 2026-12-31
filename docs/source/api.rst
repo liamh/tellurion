@@ -54,7 +54,6 @@ Ground Stations and Observations
 * :func:`tellurion.siderealtime`
 * :func:`tellurion.ut1_utc`
 * :func:`tellurion.with_ut1`
-* :func:`tellurion.azelrange`
 * :func:`tellurion.state_to_observation`
 * :func:`tellurion.observation_to_position`
 

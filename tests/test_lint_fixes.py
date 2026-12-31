@@ -1,6 +1,5 @@
 """Behavior changed by the ruff clean-up (#53)."""
 
-import pickle
 from unittest import mock
 
 import astropy.units as u
@@ -53,10 +52,3 @@ def test_mean_element_sets_are_unhashable():
     elset = spacetrack.MeanElementSetT({}, None, ["1", "2"], "SGP4", {})
     with pytest.raises(TypeError, match="unhashable"):
         hash(elset)
-
-
-def test_earth_observation_is_a_named_tuple():
-    observation = tell.EarthObservationT("station", 1 * u.deg, None)
-    assert observation._fields == ("station", "obs", "time")
-    assert pickle.loads(pickle.dumps(observation)) == observation
-    assert "Station" in tell.EarthObservationT.__doc__

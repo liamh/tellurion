@@ -214,7 +214,7 @@ viewer
 # %%
 when = viewer.current_time
 state = passes.trajectory.at(when).states
-seen = tell.state_to_observation(state, college_park).obs
+seen = tell.state_to_observation(state, college_park).obs[0]
 print(when.isot, f"azimuth {seen['azim']:.1f}, elevation {seen['elev']:.1f}, "
       f"range {seen['range'].to(u.km):.0f}")
 assert seen["elev"] > college_park.minimum_elevation

@@ -68,6 +68,7 @@ def test_perfect_measurements_give_the_true_orbit():
     np.testing.assert_allclose(_error(fit.state)[3:], 0, atol=1e-6)
 
 
+@pytest.mark.slow
 def test_errors_agree_with_the_covariance():
     """Over many sets of random errors, the state's error has the covariance
     the fit gives.

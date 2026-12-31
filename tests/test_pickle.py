@@ -165,9 +165,6 @@ _OBJECTS = {
     "MeanElementSetT": _sentinel,
     "Station": lambda: _KICKAPOO,
     "LLA position": lambda: tell.lla(33.5 * u.deg, -97 * u.deg, 0 * u.m),
-    "EarthObservationT": lambda: tell.azelrange(
-        10 * u.deg, 20 * u.deg, 1000 * u.km, _KICKAPOO, _EPOCH
-    ),
     "Measurements": lambda: od.Measurements(
         _EPOCH + TIMES[:2],
         _KICKAPOO,

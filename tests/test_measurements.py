@@ -74,16 +74,6 @@ def test_the_values_are_a_structured_quantity(radar):
     assert od.Measurements(EPOCH, MAUI, range=1 * u.km).sigma is None
 
 
-def test_the_values_match_an_earth_observation():
-    state = tell.sample_orbit("leo2").pvt()
-    seen = tell.state_to_observation(state, MAUI)
-    values = {name: seen.obs[name] for name in seen.obs.dtype.names}
-    obs = od.Measurements(seen.time, MAUI, **values).obs
-    assert obs.dtype.names == seen.obs.dtype.names
-    for name in obs.dtype.names:
-        assert u.isclose(obs[name][0], seen.obs[name])
-
-
 def test_structured_quantity_functions_work_with_gaps(radar, doppler):
     both = radar + doppler
     si = tell.change_units(both.obs, tell.siunits)

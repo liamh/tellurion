@@ -60,7 +60,7 @@ def look_angles():
         [-4400, -4100, 3250, 5.6, -4.9, 1.4], tell.abstime(EPOCH), frame=EME2000
     )
     station = tell.Station(tell.lla(26 * u.deg, -132 * u.deg, 10 * u.m), "site")
-    obs = tell.state_to_observation(state, station).obs
+    obs = tell.state_to_observation(state, station).obs[0]
     return {
         "azimuth": obs["azim"].to_value(u.deg),
         "elevation": obs["elev"].to_value(u.deg),

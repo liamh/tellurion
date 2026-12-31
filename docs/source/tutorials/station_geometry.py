@@ -78,14 +78,15 @@ rise = rises[0]
 
 # %% [markdown]
 # Take a moment two minutes after the satellite first rises, low in the
-# sky, and observe it from the station, as the station would measure it:
+# sky, and observe it from the station, as the station would measure it. The
+# result has a row for each time, here only one, `[0]`:
 
 # %%
 when = rise + 2 * u.min
 state = result.trajectory.at(when).states
 observation = tell.state_to_observation(state, kokee)
 azimuth, elevation, distance = (
-    observation.obs[name] for name in ("azim", "elev", "range")
+    observation.obs[name][0] for name in ("azim", "elev", "range")
 )
 print(f"azimuth {azimuth:.2f}, elevation {elevation:.2f}, "
       f"range {distance.to(u.km):.1f}")
@@ -134,7 +135,7 @@ local = state.transform_to(kokee.frame)
 print(local.position_vector.to(u.km))
 print(local.spherical)
 for name in ("azim", "elev", "range"):
-    assert abs(local.spherical[name] - observation.obs[name]) < 1e-9 * observation.obs[name].unit
+    assert abs(local.spherical[name] - observation.obs[name][0]) < 1e-9 * observation.obs[name].unit
 
 # %% [markdown]
 # Because the Earth is flattened, up isn't quite away from the Earth's

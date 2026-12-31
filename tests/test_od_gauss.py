@@ -41,7 +41,9 @@ def _around(measurements, spacing):
 @pytest.mark.parametrize(
     "name, span, position, velocity",
     [
-        ("leo1", 2 * u.min, 2 * u.km, 20 * u.m / u.s),
+        pytest.param(
+            "leo1", 2 * u.min, 2 * u.km, 20 * u.m / u.s, marks=pytest.mark.slow
+        ),
         ("leo2", 2 * u.min, 2 * u.km, 20 * u.m / u.s),
         ("leo3", 2 * u.min, 2 * u.km, 20 * u.m / u.s),
         ("vang1", 5 * u.min, 20 * u.km, 20 * u.m / u.s),
