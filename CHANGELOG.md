@@ -22,6 +22,8 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- Document all current Astropy extensions and correct the astro contributor
+  note (#282).
 - Main-path argument errors explain the expected input and how to correct
   the call, including units where validated (#139).
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
