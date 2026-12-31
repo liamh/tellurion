@@ -46,7 +46,15 @@ def statefnval(orbstate, quantname, sfdict, constants=None):
             orkval = getter(orbstate)
         orkunit = lookup["orkunit"]
         value = u.Quantity(orkval, orkunit).to(tunits.prefunits[lookup["phystype"]])
-        if lookup["phystype"] == "angle" and quantname not in _UNWRAPPED_ANGLES:
+        hyperbolic_ma = quantname == "ma" and (
+            sfdict["ecc"]["getter"](orbstate) > 1
+            or sfdict["sma"]["getter"](orbstate) < 0
+        )
+        if (
+            lookup["phystype"] == "angle"
+            and quantname not in _UNWRAPPED_ANGLES
+            and not hyperbolic_ma
+        ):
             value = _wrap_angle(value)
         return value
 
@@ -498,9 +506,10 @@ def kepler(
     -------
     `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
         An element set if ``time`` is given, and otherwise only the elements.
-        ``raan``, ``argper`` and the anomaly are in [0°, 360°); ``inc`` is not
-        wrapped. A hyperbolic orbit has a negative ``sma`` and infinite
-        ``radapo``, ``altapo`` and ``period``.
+        ``raan``, ``argper``, ``ta`` and elliptical ``ma`` are in [0°, 360°);
+        ``inc`` and hyperbolic ``ma`` are not wrapped. Hyperbolic mean anomaly
+        is negative before perigee. A hyperbolic orbit has a negative ``sma``
+        and infinite ``radapo``, ``altapo`` and ``period``.
 
     Raises
     ------
@@ -583,7 +592,12 @@ def kepler(
     kepsq = quant.make_quantity(
         values, {name: _keppt[name] for name in values}, isscalar, unitlookup
     )
-    kepsqn = tunits.normalizeangle(kepsq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES))
+    kepsqn = tunits.normalizeangle(
+        kepsq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES | {"ma"})
+    )
+    if "ma" in names:
+        hyperbolic = (kepsq["ecc"] > 1) | (kepsq["sma"] < 0 * u.km)
+        kepsqn["ma"] = np.where(hyperbolic, kepsq["ma"], _wrap_angle(kepsq["ma"]))
     if time is None:
         return kepsqn
     else:

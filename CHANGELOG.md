@@ -73,6 +73,8 @@ that heading to the version and date and start a new empty
   instead of carrying the incorrect units into the state (#273).
 - `abstime` accepts UTC date strings as reference times; time utility
   docstrings now include runnable examples and describe array precision (#281).
+- Hyperbolic mean anomalies retain their sign and are no longer wrapped,
+  preserving approaching orbits in element and state conversions (#314).
 
 ## [0.2.3] - 2026-12-30
 
