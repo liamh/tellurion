@@ -28,6 +28,7 @@ that heading to the version and date and start a new empty
   residuals (#267).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
+- A PEP 561 typing marker and type annotations for selected public APIs (#141).
 - Documentation: a "How do I…?" page of short recipes from a goal to a call; a
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
   a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
@@ -37,6 +38,9 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- Internal code, except `samples.py` pending #278, no longer relies on
+  Tellurion's Astropy unit and method patches; they remain available to
+  users (#283).
 - Main-path argument errors explain the expected input and how to correct
   the call, including units where validated (#139).
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
@@ -45,6 +49,11 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples
+  and rejects tuple parts with invalid or mismatched shapes (#292).
+- Structured quantity unit conversion and angle normalization handle nested
+  fields; empty stacking inputs and empty value dictionaries give clear errors
+  (#280).
 - `pvtcart` rejects position and velocity Quantities with incompatible units
   instead of carrying the incorrect units into the state (#273).
 

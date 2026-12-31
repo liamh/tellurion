@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import warnings
+from typing import Any
 
 import astropy.units as u
 import numpy as np
@@ -32,11 +35,11 @@ from org.orekit.estimation.iod import IodGauss, IodLambert
 
 
 def lambert(
-    p1: posvel.PositionT,
-    p2: posvel.PositionT,
+    p1: posvel.PositionT | posvel.PositionVelocityT,
+    p2: posvel.PositionT | posvel.PositionVelocityT,
     shortway: bool = True,
     n_rev: int = 0,
-    forceenv=force.deffe,
+    forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
 ) -> posvel.PositionVelocityT:
     """Solve Lambert's problem to determine the orbital transfer between two points.
 

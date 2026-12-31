@@ -2,10 +2,14 @@
 and conversions between states and azimuth/elevation/range observations.
 """
 
+from __future__ import annotations
+
 import sys
 import warnings
+from collections.abc import Mapping
 from functools import cache, lru_cache
 from pathlib import Path
+from typing import Any
 
 import astropy.coordinates as coord
 import astropy.units as u
@@ -20,8 +24,8 @@ from tellurion.core.geodetic import (
     EARTH_MODELS,
     normalize_earth_model,
 )
-from tellurion.core.geog import _require_station
-from tellurion.core.posvel import PositionT
+from tellurion.core.geog import Station, _require_station
+from tellurion.core.posvel import PositionBase, PositionT
 from tellurion.ork import convert, ensure_orekit_initialized, force, frame
 
 ensure_orekit_initialized()
@@ -330,8 +334,10 @@ def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe)
 
 
 def observation_to_position(
-    observation, unitlookup=units.prefunits, forceenv=force.deffe
-):
+    observation: obs.EarthObservationT,
+    unitlookup: Mapping[str, Any] = units.prefunits,
+    forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
+) -> PositionT:
     """Find a satellite's position from its azimuth, elevation and range.
 
     Parameters
@@ -427,7 +433,11 @@ def observation_to_position(
     return result
 
 
-def state_to_observation(state, station, forceenv=force.deffe):
+def state_to_observation(
+    state: PositionBase,
+    station: Station,
+    forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
+) -> obs.EarthObservationT:
     """Find a satellite's azimuth, elevation, range and range rate from a station.
 
     Parameters

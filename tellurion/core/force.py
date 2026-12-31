@@ -2,7 +2,7 @@
 
 import math
 import numbers
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -66,8 +66,8 @@ class DragOptions:
     """
 
     model: str = "hp"
-    coefficient: float = 1.0
-    area: float = 1.0
+    coefficient: float | u.Quantity = 1.0
+    area: float | u.Quantity = 1.0
     coefficient_selected: bool = False
     area_selected: bool = False
 
@@ -147,9 +147,9 @@ class ForceEnvironment(Mapping):
 
     gravity_degree: int | None = 0
     gravity_order: int | None = 0
-    mass: float = 100.0
+    mass: float | u.Quantity = 100.0
     drag: DragOptions | None = None
-    point_mass_bodies: tuple[str, ...] | None = None
+    point_mass_bodies: Iterable[str] | None = None
     earth_model: str = DEFAULT_EARTH_MODEL
     central_body: str = "Earth"
     gravity_model: str | None = None

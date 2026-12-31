@@ -636,7 +636,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
     if isinstance(input, u.Quantity):
         quant = u.Quantity(input)
     else:
-        quant = input * 1.0 * u.rev / u.sday
+        quant = input * 1.0 * units.rev / u.sday
     pdim = u.get_physical_type(quant)
     if pdim == "angular speed":
         s1 = np.cbrt(mu / quant**2)
@@ -646,7 +646,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
         else:
             return s
     elif pdim == "time":
-        return sma(u.rev / quant, altitude, forceenv, unitlookup)
+        return sma(units.rev / quant, altitude, forceenv, unitlookup)
     elif pdim == "specific energy":
         return (-mu / (2 * quant)).to(unitlookup["length"])
     elif pdim == "length":

@@ -305,7 +305,7 @@ def _transform_between(state, source, target, target_frame):
     if len(state) == 1:
         result = PositionVelocityT(
             time=state.time,
-            cartesian=result.cartesian.tovector(),
+            cartesian=np.atleast_1d(result.cartesian),
             frame=target_frame,
             aux=state.aux.copy(),
         )
