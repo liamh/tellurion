@@ -10,8 +10,14 @@ from . import eclipse, util, visibility
 
 ensure_orekit_initialized()
 
+from org.hipparchus.ode.events import Action
 from org.orekit.propagation import SpacecraftState
-from org.orekit.propagation.events import AltitudeDetector, EventsLogger
+from org.orekit.propagation.events import (
+    AltitudeDetector,
+    ApsideDetector,
+    EventsLogger,
+    NodeDetector,
+)
 from org.orekit.propagation.events.handlers import StopOnIncreasing
 
 
@@ -27,7 +33,7 @@ def _event_options(events, default_altitude=None):
             "events must be a dictionary; "
             "for example, use events={'eclipse': [True, True]}"
         )
-    names = (*[kind.key for kind in _EVENT_TYPES], "stm")
+    names = (*[kind.key for kind in _event_types()], "stm")
     for key in events:
         if key not in names:
             raise ValueError(
@@ -47,7 +53,7 @@ def _event_options(events, default_altitude=None):
                 default_altitude if kind.use_default_altitude else kind.default,
             )
         )
-        for kind in _EVENT_TYPES
+        for kind in _event_types()
     }
     options["stm"] = bool(events.get("stm"))
     return options
@@ -100,6 +106,127 @@ def _validate_crossing(options):
         raise ValueError(message)
     direction, stop = util._crossing_options(options, "altitude")
     return {"at": at, "direction": direction, "stop": stop}
+
+
+def _validate_orbit_event(value, key):
+    if value is None or value is False:
+        return None
+    if value is True:
+        value = {}
+    option = "which" if key == "apsis" else "direction"
+    if not isinstance(value, dict) or value.keys() - {option, "stop"}:
+        raise ValueError(f"{key} valid options: '{option}', 'stop'")
+    if key == "apsis":
+        which = value.get("which", "both")
+        if not isinstance(which, str) or which not in ("perigee", "apogee", "both"):
+            raise ValueError("apsis which must be 'perigee', 'apogee', or 'both'")
+        direction = {"perigee": "up", "apogee": "down", "both": "both"}[which]
+        options = {"direction": direction, "stop": value.get("stop", False)}
+    else:
+        options = value
+    direction, stop = util._crossing_options(options, key)
+    return {"direction": direction, "stop": stop}
+
+
+@JImplements("org.orekit.propagation.events.handlers.EventHandler")
+class _ApsisHandler:
+    def __init__(self, direction, stop):
+        self.direction = direction
+        self.stop = stop
+
+    @JOverride
+    def init(self, state, target, detector):
+        pass
+
+    @JOverride
+    def finish(self, state, detector):
+        pass
+
+    @JOverride
+    def resetState(self, detector, state):
+        return state
+
+    @JOverride
+    def eventOccurred(self, state, detector, increasing):
+        selected = self.direction == "both" or increasing == (self.direction == "up")
+        if self.stop and selected and state.getOrbit().getE() >= 1e-10:
+            return Action.STOP
+        return Action.CONTINUE
+
+
+def _add_orbit_event(key, events, propagator, forceenv):
+    options = events[key]
+    if options is None:
+        return None
+    if key == "apsis":
+        detector = ApsideDetector(propagator.getInitialState().getOrbit())
+        handler = _ApsisHandler(options["direction"], options["stop"])
+    else:
+        detector = NodeDetector(forceenv.earth.getBodyFrame())
+        handler = util._crossing_handler(options["direction"], options["stop"])
+    detector = detector.withMaxCheck(util._ORBIT_EVENT_MAX_CHECK).withHandler(handler)
+    logger = EventsLogger()
+    propagator.addEventDetector(logger.monitorDetector(detector))
+    return detector, logger, options
+
+
+def _orbit_event_matches(event, key, options):
+    return util._matches_direction(event, options["direction"]) and (
+        key != "apsis" or event.getState().getOrbit().getE() >= 1e-10
+    )
+
+
+def _post_orbit_event(key, detlogs, generator, reftime, output):
+    if detlogs:
+        table = util._event_transition_table(
+            [detlogs[1]],
+            key,
+            "sn" if key == "node" else "ba",
+            reftime,
+            generator.get("event output frame"),
+            generator.get("event frame descriptor"),
+            event_filter=lambda ev: _orbit_event_matches(ev, key, detlogs[2]),
+        )
+        if table is not None and key == "apsis":
+            table.aux[key] = np.where(table.aux[key] == "ba", "perigee", "apogee")
+        generator[key] = (
+            table if output == "pvt" or table is None else table.ephemeris()
+        )
+
+
+def _orbit_event_type(key):
+    return util._EventType(
+        key,
+        None,
+        lambda value: _validate_orbit_event(value, key),
+        lambda value: value is not None,
+        lambda events, prop, env, log, backward: _add_orbit_event(
+            key, events, prop, env
+        ),
+        lambda logs, events, generator: (
+            generator["event detectors"].update({key: logs[0]})
+            if logs and key == "node"
+            else None
+        ),
+        lambda logs, events, generator, reftime, output: _post_orbit_event(
+            key, logs, generator, reftime, output
+        ),
+        lambda detector, state: (
+            ("node", "n" if detector.g(state) > 0 else "s")
+            if key == "node" and detector is not None
+            else ()
+        ),
+        result_key=key,
+        stopped=lambda logs: bool(
+            logs
+            and logs[2]["stop"]
+            and any(
+                _orbit_event_matches(ev, key, logs[2])
+                for ev in logs[1].getLoggedEvents()
+            )
+        ),
+        termination_reason=key,
+    )
 
 
 def _check_initial_altitude(events, state, earth):
@@ -270,43 +397,49 @@ _EVENT_TYPES = (
         stopped=_crossing_stopped,
         termination_reason="altitude",
     ),
+    _orbit_event_type("apsis"),
+    _orbit_event_type("node"),
     eclipse._event_type,
     visibility._event_type,
 )
+
+
+def _event_types():
+    return tuple({kind.key: kind for kind in _EVENT_TYPES}.values())
 
 
 def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     """Add detectors and loggers for all events."""
     return {
         kind.key: kind.add(events, propagator, forceenv, log_altitude, backward)
-        for kind in _EVENT_TYPES
+        for kind in _event_types()
     }
 
 
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
-    for kind in _EVENT_TYPES:
+    for kind in _event_types():
         kind.post(detlogs[kind.key], events, generator, reftime, output)
     return generator
 
 
 def _register_detectors(detlogs, events, generator):
     """Make detectors available for labeling states before propagation ends."""
-    for kind in _EVENT_TYPES:
+    for kind in _event_types():
         kind.register(detlogs[kind.key], events, generator)
 
 
 def _event_results(generator):
     return {
         kind.result_key: generator[kind.result_key]
-        for kind in _EVENT_TYPES
+        for kind in _event_types()
         if kind.result_key is not None and kind.result_key in generator
     }
 
 
 def _termination_reason(detlogs):
     if detlogs is not None:
-        for kind in _EVENT_TYPES:
+        for kind in _event_types():
             if kind.stopped is not None and kind.stopped(detlogs[kind.key]):
                 return kind.termination_reason
     return None
@@ -331,7 +464,7 @@ def _evstates(generator, spacecraft_states):
     per_state = []
     for ss in spacecraft_states:
         state = {}
-        for kind in _EVENT_TYPES:
+        for kind in _event_types():
             state.update(labels(kind.label(ed.get(kind.key), ss)))
         per_state.append(state)
     keys = dict.fromkeys(key for state in per_state for key in state)

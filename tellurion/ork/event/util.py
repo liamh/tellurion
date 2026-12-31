@@ -30,6 +30,7 @@ from org.orekit.utils import TimeStampedPVCoordinates
 _VISIBILITY_MAX_CHECK = 10.0
 _ECLIPSE_MAX_CHECK = 60.0
 _ALTITUDE_MAX_CHECK = 60.0
+_ORBIT_EVENT_MAX_CHECK = 300.0
 # The altitude limit is checked every _ALTITUDE_MAX_CHECK only while the
 # osculating perigee is within this margin of the limit, and otherwise about
 # once an orbit (see event.prop._AltitudeInterval).
