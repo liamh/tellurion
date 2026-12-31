@@ -8,6 +8,7 @@ convert between unit systems, and stack quantities.
 
 from collections.abc import Mapping
 from typing import Any, Dict, Optional, Sequence, Union
+import warnings
 
 import astropy.coordinates as coord
 import astropy.units as u
@@ -674,7 +675,8 @@ def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     .. note::
 
         Importing :mod:`tellurion` monkey-patches this functionality directly onto
-        :class:`astropy.units.Quantity` as :meth:`~astropy.units.Quantity.to_array`.
+        :class:`astropy.units.Quantity` as the deprecated method
+        :meth:`~astropy.units.Quantity.to_array`.
 
     Parameters
     ----------
@@ -716,4 +718,11 @@ def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     else:
         return quantity.value
 
-u.Quantity.to_array = quantity_to_array
+def _quantity_to_array_method(self):
+    warnings.warn(
+        "Quantity.to_array is deprecated; use tell.quantity_to_array(q) instead.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return quantity_to_array(self)
+
+u.Quantity.to_array = _quantity_to_array_method

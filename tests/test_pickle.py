@@ -135,7 +135,7 @@ def _sentinel():
         "raan": 312.3456 * u.deg,
         "argper": 90.1234 * u.deg,
         "ma": 270.0123 * u.deg,
-        "memo": 14.26734567 * u.rev / u.day,
+        "memo": 14.26734567 * tell.rev / u.day,
         "B": 0.000456 * u.m**2 / u.kg,
     }
     return tell.MeanElementSetT(

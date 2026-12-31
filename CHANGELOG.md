@@ -41,6 +41,12 @@ that heading to the version and date and start a new empty
 - `make_quantity` rejects existing quantities with incompatible requested
   units instead of silently ignoring the mismatch (#288).
 
+### Deprecated
+
+- Six Astropy additions: `Quantity.to_array`, `Quantity.tovector`,
+  `Time.to_array`, `TimeSeries.fromtime`, `TimeSeries.components` and `u.rev`;
+  see the Astropy extensions guide for replacements (#300).
+
 ### Fixed
 
 - Orekit event helpers support stopping handlers, detector wrappers, and fixed

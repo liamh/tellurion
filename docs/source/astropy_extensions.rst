@@ -26,63 +26,23 @@ key and its value; the equivalent function is ``tell.quantity_to_dict``.
    quantity = tell.make_quantity({"x": 5, "y": 10}, u.m)
    quantity.to_dict()
 
-``Quantity.to_array()`` extracts numeric values without units, converting
-structured values to an unstructured array; the equivalent function is
-``tell.quantity_to_array``.
-
-.. jupyter-execute::
-
-   quantity.to_array()
-
-``Quantity.tovector()`` wraps a scalar quantity in a one-element quantity
-array and leaves a non-scalar unchanged; there is no Tellurion function,
-but ``numpy.atleast_1d`` gives the same result.
-
-.. jupyter-execute::
-
-   (5 * u.m).tovector()
-
 Time
 ====
 
-``Time.to_array()`` converts times to a NumPy array in a chosen time format
-(MJD by default); the equivalent function is ``tell.to_array``.
-This differs from ``Quantity.to_array()``, which extracts quantity values
-and discards their units.
-
-.. jupyter-execute::
-
-   times = Time(["2025-01-01T00:00:00", "2025-01-01T00:00:02"])
-   times.to_array(format="mjd")
+``tell.to_array`` converts times to a NumPy array in a chosen time format
+(MJD by default).
 
 .. autofunction:: tellurion.to_array
 
 TimeSeries and Row
 ==================
 
-``TimeSeries.fromtime(offset)`` returns a series starting at an offset from
-the start when positive, or from the end when zero or negative, with an
-elapsed-time column; ``tell.fromtime`` instead takes an absolute reference
-time.
-
 .. jupyter-execute::
 
+   times = Time(["2025-01-01T00:00:00", "2025-01-01T00:00:02"])
    series = TimeSeries(time=times)
    series["position"] = np.array([[1, 2, 3], [4, 5, 6]]) * u.km
    series["velocity"] = np.array([[0, 1, 0], [0, 1, 0]]) * u.km / u.s
-   series.fromtime(1 * u.s)
-
-``TimeSeries.components(column)`` splits a three-vector column into scalar
-columns named using the original name's first three characters followed by
-``x``, ``y``, or ``z`` (for example, ``pos x``, ``pos y``, and ``pos z`` for
-``position``), removing the original by default; it modifies the table in
-place and has no equivalent function.
-
-.. jupyter-execute::
-
-   split_series = series.copy()
-   split_series.components("position")
-   split_series.colnames
 
 ``TimeSeries.pvt()`` and ``Row.pvt()`` create a Tellurion position/time object
 or, when velocity is present, a position/velocity/time object from the
@@ -98,11 +58,40 @@ equivalent function.
 Revolution unit
 ===============
 
-Tellurion defines a revolution as one full circle and adds ``u.rev`` to
-``astropy.units``; ``tell.rev`` and ``tell.revolution`` are aliases for the
+Tellurion defines a revolution as one full circle; ``tell.rev`` and
+``tell.revolution`` are aliases for the
 same unit, and both ``"rev"`` and ``"revolution"`` can be parsed as unit
 names, but Tellurion does not add a ``u.revolution`` attribute.
 
 .. jupyter-execute::
 
-   (1 * u.rev).to(u.deg), u.Unit("revolution") == tell.revolution
+   (1 * tell.rev).to(u.deg), u.Unit("revolution") == tell.revolution
+
+Deprecated additions
+====================
+
+These additions remain available but issue a ``DeprecationWarning``. The
+standalone Tellurion functions are not deprecated.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Deprecated
+     - Use instead
+   * - ``Quantity.to_array()``
+     - ``tell.quantity_to_array(q)``
+   * - ``Quantity.tovector()``
+     - ``np.atleast_1d(q)``
+   * - ``Time.to_array()``
+     - ``t.to_value(format)`` or ``t.mjd`` for the default
+   * - ``TimeSeries.fromtime()``
+     - ``ts[ts.time >= start]``; use ``tell.fromtime`` to keep the elapsed-time column
+   * - ``TimeSeries.components()``
+     - Index the column, e.g. ``ts["position"][:, 0]``
+   * - ``u.rev``
+     - ``tell.rev``
+
+The old ``TimeSeries.fromtime(offset)`` selects relative to the start for
+positive offsets and the end otherwise. ``tell.fromtime`` takes an absolute
+reference time. ``TimeSeries.components`` modifies the series in place;
+indexing a column does not.
