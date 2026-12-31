@@ -37,7 +37,8 @@ def solar_illumination(state, station=None):
         less than the Earth's equatorial radius. With a station,
         ``phase_angle`` is the angle in degrees between the satellite-to-Sun
         and satellite-to-station directions, 0° for the fully lit side. It
-        is NaN if the satellite and station coincide.
+        is NaN if the satellite and station coincide within frame-conversion
+        floating-point precision.
 
     Examples
     --------
@@ -68,10 +69,18 @@ def solar_illumination(state, station=None):
     )
     if station is not None:
         site = tell.site_state(station, time).transform_to(gcrf)
-        toward_station = np.atleast_2d(site.position_vector.to_value(u.km)) - position
+        site_position = np.atleast_2d(site.position_vector.to_value(u.km))
+        toward_station = site_position - position
         dot = np.sum(sun_hat * toward_station, axis=1)
         cross = np.linalg.norm(np.cross(sun_hat, toward_station), axis=1)
         angle = np.arctan2(cross, dot)
-        angle = np.where(np.linalg.norm(toward_station, axis=1) == 0, np.nan, angle)
+        # Allow for roundoff from transforming both positions to the GCRF.
+        scale = np.maximum(
+            np.linalg.norm(position, axis=1), np.linalg.norm(site_position, axis=1)
+        )
+        tolerance = 32 * np.finfo(float).eps * scale
+        angle = np.where(
+            np.linalg.norm(toward_station, axis=1) <= tolerance, np.nan, angle
+        )
         table["phase_angle"] = (angle * u.rad).to(u.deg)
     return table

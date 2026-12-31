@@ -501,6 +501,23 @@ def test_solar_illumination_phase_known_angles(monkeypatch):
     assert u.allclose(angles, [0, 90, 180] * u.deg, atol=1e-10 * u.deg)
 
 
+def test_solar_illumination_phase_coincident_station():
+    time = Time("2025-03-20")
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "UMD")
+    gcrf = tell.FrameDescriptor("Earth", "GCRF")
+    site = tell.site_state(station, time).transform_to(gcrf)
+    position = site.position_vector
+    for state in (
+        site,
+        tell.PositionT(time=time, cartesian=np.zeros(3) * u.km, frame=station.frame),
+    ):
+        assert np.isnan(teach.solar_illumination(state, station)["phase_angle"][0])
+    nearby = tell.PositionT(
+        time=time, cartesian=position + [0.001, 0, 0] * u.m, frame=gcrf
+    )
+    assert np.isfinite(teach.solar_illumination(nearby, station)["phase_angle"][0])
+
+
 def test_solar_illumination_docstring_example():
     examples = doctest.DocTestFinder().find(
         teach.solar_illumination, "solar_illumination"
