@@ -1,6 +1,10 @@
 """Orbital elements user interface."""
 
+from __future__ import annotations
+
 import importlib
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, overload
 
 import astropy.units as u
 import numpy as np
@@ -10,6 +14,9 @@ from astropy.time import Time
 from tellurion.astro import quantity_utils as quant, units as tunits
 from tellurion.core.force import ForceEnvironment
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
+
+if TYPE_CHECKING:
+    from tellurion.core.posvel import PositionVelocityT
 
 # ----------------------------
 # State function values
@@ -87,7 +94,7 @@ class ElementSetT:
         The epoch associated with the element set.
     """
 
-    def __init__(self, elements, time):
+    def __init__(self, elements: u.Quantity, time: Time) -> None:
         if not isinstance(time, Time):
             raise TypeError(
                 f"time must be an astropy Time, got {type(time)}; "
@@ -138,7 +145,9 @@ class ElementSetT:
     def __getitem__(self, idx):
         return (self.elements, self.time)[idx]
 
-    def pvt(self, forceenv=None):
+    def pvt(
+        self, forceenv: ForceEnvironment | Mapping[str, Any] | None = None
+    ) -> PositionVelocityT:
         """
         Convert this element set to a Cartesian state.
 
@@ -413,7 +422,43 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     return values, shape == ()
 
 
-def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> u.Quantity: ...
+
+
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT: ...
+
+
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT | u.Quantity: ...
+
+
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT | u.Quantity:
     """Make a Keplerian element set.
 
     Give the elements as a dictionary. The result has the six elements, and the
@@ -592,7 +637,35 @@ _circpt = {
 }
 
 
-def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> u.Quantity: ...
+
+
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT: ...
+
+
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity: ...
+
+
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity:
     """Make an equinoctial element set, for near-circular or equatorial orbits.
 
     Parameters
@@ -678,7 +751,35 @@ def isequels(obj, est=True):
     )
 
 
-def circular(oes, time=None, unitlookup=tunits.prefunits):
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> u.Quantity: ...
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT: ...
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity: ...
+
+
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity:
     """Make a circular element set, for near-circular orbits.
 
     Unlike `equinoctial` elements, these keep the inclination and node, so they
