@@ -43,6 +43,8 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'reentry'``: Stop at a low-altitude limit, 125 km by default for Earth.
 - ``'altitude'``: Record crossings of a height, optionally stopping there.
   A length or None is the legacy way to set or disable the reentry limit.
+- ``'apsis'``: Record or stop at osculating perigees and apogees.
+- ``'node'``: Record or stop at Earth-fixed equator crossings.
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 
@@ -206,7 +208,14 @@ def prepare(
         Earth and off for multibody. ``"altitude"`` accepts a dictionary with
         a required length ``"at"``, optional ``"direction"`` (``"up"``,
         ``"down"`` or ``"both"``), and ``"stop"`` (default False).
-        Other defaults are no eclipse or visibility events, and no STM.
+        ``"apsis"`` selects ``"which"`` (``"perigee"``, ``"apogee"`` or
+        ``"both"``), and ``"node"`` selects ``"direction"`` (``"up"``,
+        ``"down"`` or ``"both"``); each accepts ``"stop"`` (default False)
+        or True for both kinds without stopping. Both are off by default.
+        Apsides are osculating and unsupported for multibody propagation;
+        perturbations can make a nearly circular orbit have more or fewer than
+        two apsides per orbit. Other defaults are no eclipse or visibility
+        events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -250,7 +259,8 @@ def prepare(
     -------
     dict
         The generator: the trajectory, to pass to `propagate` with the times
-        wanted, and its records. ``"altitude"``, ``"reentry"``,
+        wanted, and its records. ``"altitude"``, ``"reentry"``, ``"apsis"``,
+        ``"node"``,
         ``"sun transition"`` and ``"visibility"`` have event transitions
         when applicable, and ``"final"`` the final state transition matrix
         and Jacobian, if requested. Queries past a stop raise ValueError.
@@ -1161,6 +1171,16 @@ def propagate(
           default ``"both"``), and ``"stop"`` (bool, default False). Direction
           is in forward time, even in a backward run. A length, None or False
           is the legacy form for ``"reentry"`` and cannot be supplied with it.
+        * ``"apsis"``: True or a dictionary with ``"which"`` (``"perigee"``,
+          ``"apogee"`` or ``"both"``, the default) and ``"stop"`` (bool,
+          default False). Apsides are osculating; perturbations can move them
+          around on nearly circular orbits, with more or fewer than two per
+          orbit. Unsupported for multibody propagation.
+        * ``"node"``: True or a dictionary with ``"direction"`` (``"up"``,
+          ``"down"`` or ``"both"``, the default) and ``"stop"`` (bool,
+          default False). Nodes cross the Earth-fixed equator. Both options
+          are off by default; None or False disables them. Direction is in
+          forward time, even in a backward run.
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
         * ``"visibility"``: a list of `~tellurion.Station` objects.
@@ -1194,11 +1214,13 @@ def propagate(
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
-          low-altitude stop, or ``"altitude"`` for a stopping crossing;
+          low-altitude stop, or ``"altitude"``, ``"apsis"`` or ``"node"``
+          for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
-          crossings (None if absent), and ``"reentry"`` when it stopped;
+          crossings, ``"apsis"`` and ``"node"`` when requested (None if no
+          events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 

@@ -1402,10 +1402,10 @@ An *event* is a transition of some *discrete state* from one value to another. F
 To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
-The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'eclipse'``,
-``'visibility'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
+``'node'``, ``'eclipse'``, ``'visibility'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude crossings, eclipse or visibility events, and no STM. Multibody
+no altitude crossings, apsis, node, eclipse or visibility events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
@@ -1414,7 +1414,8 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility and every 60 s for eclipse and altitude crossings. A state that
+visibility, every 60 s for eclipse and altitude crossings, and every 300 s
+for apsides and nodes. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
 of the limit, or the orbit is open, and otherwise about once an orbit: the
@@ -1464,6 +1465,37 @@ The transitions take the same form as the samples: a table with
 :class:`~tellurion.PositionVelocityT` with ``output='pvt'``, whose
 ``ephemeris()`` method makes a table. Visibility transitions follow the same
 rule.
+
+Apsides and Nodes
+-----------------
+
+Request osculating perigees and apogees and Earth-fixed equator crossings:
+
+.. jupyter-execute::
+
+    orbit_events = tell.propagate(
+        tell.sample_orbit("ell1"), [0, 24]*u.hour, propagator="keplerian",
+        events={"apsis": {"which": "both"}, "node": {"direction": "up"}},
+        output="pvt")
+    print(orbit_events.events["apsis"].aux["apsis"])
+    print(orbit_events.events["node"].aux["node"])
+
+For ``apsis``, ``which`` is ``"perigee"``, ``"apogee"`` or ``"both"``
+(the default). For ``node``, ``direction`` is ``"up"``, ``"down"`` or
+``"both"`` (the default), in forward time even when propagating backward.
+Each accepts ``'stop': True`` to stop at the first selected event; the default is
+``False``. ``True`` alone requests both kinds without stopping, while
+``None`` or ``False`` disables the event. An event result is ``None`` if
+none occurred. A stop has termination reason ``"apsis"`` or ``"node"``;
+reentry takes precedence at the same time.
+
+Apsis labels are ``"perigee"`` and ``"apogee"``; node labels are ``"sn"``
+going north and ``"ns"`` going south. Samples carry ``aux["node"]`` as
+``"n"`` or ``"s"`` regardless of the selected direction. Apsides are of the
+osculating Earth orbit: perturbations move them around on nearly circular
+orbits, which may have more or fewer than two per orbit. Apsides with
+osculating eccentricity below 1e-10 are ignored, including for stopping.
+Multibody propagation supports nodes but not apsides.
 
 Altitude Crossings and Reentry
 ------------------------------
@@ -1886,7 +1918,7 @@ How it works
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
-* Reentry, altitude crossings, Earth eclipse and Earth-station visibility events are
+* Reentry, altitude crossings, Earth-fixed nodes, Earth eclipse and Earth-station visibility events are
   supported. Omitting events requests none for multibody propagation; the
   Earth-orbit default still enables the reentry detector.
 
@@ -1991,7 +2023,7 @@ listed in ``result.unreached_times``. The stop state is not a requested sample
 unless its epoch was requested. In callback mode, only reached requested
 samples are delivered.
 
-Samples and bounded ephemeris queries carry requested altitude crossing,
+Samples and bounded ephemeris queries carry requested node, altitude crossing,
 eclipse and visibility labels.
 Transition positions use the selected output frame (SSB/ICRF by
 default). In two-step propagation, transitions are in the prepared

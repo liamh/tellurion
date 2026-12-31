@@ -33,6 +33,8 @@ that heading to the version and date and start a new empty
   in the frame you choose (#302).
 - `tellurion.teach.solar_illumination(state, station=None)` shows the
   cylindrical shadow test and, with a station, the solar phase angle (#303).
+- `events["apsis"]` and `events["node"]` record or stop at osculating
+  perigees and apogees and Earth-fixed equator crossings (#310).
 
 ### Changed
 

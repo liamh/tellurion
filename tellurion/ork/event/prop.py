@@ -10,8 +10,15 @@ from . import eclipse, util, visibility
 
 ensure_orekit_initialized()
 
+from org.hipparchus.ode.events import Action
 from org.orekit.propagation import SpacecraftState
-from org.orekit.propagation.events import AltitudeDetector, EventsLogger
+from org.orekit.propagation.events import (
+    AltitudeDetector,
+    ApsideDetector,
+    EventDetectionSettings,
+    EventsLogger,
+    NodeDetector,
+)
 from org.orekit.propagation.events.handlers import StopOnIncreasing
 
 
@@ -100,6 +107,136 @@ def _validate_crossing(options):
         raise ValueError(message)
     direction, stop = util._crossing_options(options, "altitude")
     return {"at": at, "direction": direction, "stop": stop}
+
+
+def _validate_orbit_event(value, key):
+    if value is None or value is False:
+        return None
+    if value is True:
+        value = {}
+    option = "which" if key == "apsis" else "direction"
+    if not isinstance(value, dict) or value.keys() - {option, "stop"}:
+        raise ValueError(f"{key} valid options: '{option}', 'stop'")
+    if key == "apsis":
+        which = value.get("which", "both")
+        if not isinstance(which, str) or which not in ("perigee", "apogee", "both"):
+            raise ValueError("apsis which must be 'perigee', 'apogee', or 'both'")
+        direction = {"perigee": "up", "apogee": "down", "both": "both"}[which]
+        options = {"direction": direction, "stop": value.get("stop", False)}
+    else:
+        options = value
+    direction, stop = util._crossing_options(options, key)
+    return {"direction": direction, "stop": stop}
+
+
+@JImplements("org.orekit.propagation.events.handlers.EventHandler")
+class _ApsisHandler:
+    def __init__(self, direction, stop):
+        self.direction = direction
+        self.stop = stop
+
+    @JOverride
+    def init(self, state, target, detector):
+        pass
+
+    @JOverride
+    def finish(self, state, detector):
+        pass
+
+    @JOverride
+    def resetState(self, detector, state):
+        return state
+
+    @JOverride
+    def eventOccurred(self, state, detector, increasing):
+        selected = util._matches_direction(increasing, self.direction)
+        if self.stop and selected and util._has_nonsingular_apsis(state):
+            return Action.STOP
+        return Action.CONTINUE
+
+
+def _add_orbit_event(key, events, propagator, forceenv):
+    options = events[key]
+    if options is None:
+        return None
+    if key == "apsis":
+        handler = _ApsisHandler(options["direction"], options["stop"])
+        settings = EventDetectionSettings(
+            util._ORBIT_EVENT_MAX_CHECK,
+            util._ORBIT_EVENT_THRESHOLD,
+            100,
+        )
+        detector = ApsideDetector(settings, handler)
+    else:
+        detector = NodeDetector(forceenv.earth.getBodyFrame())
+        handler = util._crossing_handler(options["direction"], options["stop"])
+    detector = (
+        detector.withMaxCheck(util._ORBIT_EVENT_MAX_CHECK)
+        .withThreshold(util._ORBIT_EVENT_THRESHOLD)
+        .withHandler(handler)
+    )
+    logger = EventsLogger()
+    propagator.addEventDetector(logger.monitorDetector(detector))
+    return detector, logger, options
+
+
+def _orbit_event_matches(event, key, options):
+    return util._matches_direction(event.isIncreasing(), options["direction"]) and (
+        key != "apsis" or util._has_nonsingular_apsis(event.getState())
+    )
+
+
+def _post_orbit_event(key, detlogs, generator, reftime, output):
+    if detlogs:
+        table = util._event_transition_table(
+            [detlogs[1]],
+            key,
+            "sn" if key == "node" else "ba",
+            reftime,
+            generator.get("event output frame"),
+            generator.get("event frame descriptor"),
+            event_filter=lambda ev: _orbit_event_matches(ev, key, detlogs[2]),
+        )
+        if table is not None and key == "apsis":
+            table.aux[key] = np.where(table.aux[key] == "ba", "perigee", "apogee")
+        generator[key] = (
+            table if output == "pvt" or table is None else table.ephemeris()
+        )
+
+
+def _orbit_event_type(key):
+    return util._EventType(
+        key,
+        None,
+        lambda value: _validate_orbit_event(value, key),
+        lambda value: value is not None,
+        lambda events, prop, env, log, backward: _add_orbit_event(
+            key, events, prop, env
+        ),
+        lambda logs, events, generator: (
+            generator["event detectors"].update({key: logs[0]})
+            if logs and key == "node"
+            else None
+        ),
+        lambda logs, events, generator, reftime, output: _post_orbit_event(
+            key, logs, generator, reftime, output
+        ),
+        lambda detector, state: (
+            ("node", "n" if detector.g(state) > 0 else "s")
+            if key == "node" and detector is not None
+            else ()
+        ),
+        result_key=key,
+        stopped=lambda logs: bool(
+            logs
+            and logs[2]["stop"]
+            and any(
+                _orbit_event_matches(ev, key, logs[2])
+                for ev in logs[1].getLoggedEvents()
+            )
+        ),
+        termination_reason=key,
+    )
 
 
 def _check_initial_altitude(events, state, earth):
@@ -200,7 +337,7 @@ def _crossing_stopped(detlogs):
     if not detlogs or not detlogs[2]["stop"]:
         return False
     return any(
-        util._matches_direction(event, detlogs[2]["direction"])
+        util._matches_direction(event.isIncreasing(), detlogs[2]["direction"])
         for event in detlogs[1].getLoggedEvents()
     )
 
@@ -227,7 +364,7 @@ def _post_crossing(detlogs, events, generator, reftime, output):
             generator,
             reftime,
             output,
-            lambda ev: util._matches_direction(ev, direction),
+            lambda ev: util._matches_direction(ev.isIncreasing(), direction),
         )
 
 
@@ -270,6 +407,8 @@ _EVENT_TYPES = (
         stopped=_crossing_stopped,
         termination_reason="altitude",
     ),
+    _orbit_event_type("apsis"),
+    _orbit_event_type("node"),
     eclipse._event_type,
     visibility._event_type,
 )
