@@ -76,12 +76,13 @@ def test_same_as_space_track():
     satellite = tell.MeanElementSetT(tle=recorded.tle)
     assert abs(satellite.time - recorded.time) < 1 * u.us
     assert set(satellite.els) == set(recorded.els)
-    # Half of the last digit of each: Space-Track rounds these, and gives one
-    # more digit of the eccentricity than a TLE has
+    # Space-Track rounds these, gives one more digit of the eccentricity than a
+    # TLE has, and seems to use a mu other than SGP4's, which moves the
+    # semimajor axis by 2 m
     tolerance = {
-        "sma": 0.0005 * u.km,
-        "peralt": 0.001 * u.km,
-        "apoalt": 0.001 * u.km,
+        "sma": 0.003 * u.km,
+        "peralt": 0.003 * u.km,
+        "apoalt": 0.003 * u.km,
         "period": 0.0005 * u.min,
         "ecc": 0.5e-7,
         "B": 1e-8 * u.m**2 / u.kg,
@@ -141,6 +142,20 @@ def test_agrees_with_orekit(fields):
         np.testing.assert_allclose(
             satellite.els[name].value, value.to_value(unit), rtol=1e-9, err_msg=name
         )
+
+
+def test_computed_elements_use_the_constants_of_sgp4():
+    els = tell.MeanElementSetT(tle=[LINE1, LINE2]).els
+    tell.init_orekit()
+    from org.orekit.propagation.analytical.tle import TLEConstants
+
+    radius = TLEConstants.EARTH_RADIUS * u.km
+    motion = els["memo"].to_value(u.rad / u.s, u.dimensionless_angles())
+    sma = np.cbrt(TLEConstants.MU / motion**2) * u.m
+    assert abs(els["sma"] - sma) < 1 * u.mm
+    assert abs(els["peralt"] - (sma * (1 - els["ecc"]) - radius)) < 1 * u.mm
+    assert abs(els["apoalt"] - (sma * (1 + els["ecc"]) - radius)) < 1 * u.mm
+    assert abs(els["period"] * els["memo"] - 1 * u.cycle) < 1e-12 * u.cycle
 
 
 def test_propagates_like_the_full_form():

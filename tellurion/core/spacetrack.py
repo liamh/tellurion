@@ -100,8 +100,9 @@ class MeanElementSetT:
 
     A TLE has no semimajor axis, period or altitudes. ``sma``, ``period``,
     ``peralt`` and ``apoalt`` are computed from its mean motion and
-    eccentricity by two-body formulas, and agree with space-track.org's
-    values.
+    eccentricity by two-body formulas, with the WGS 72 constants of SGP4, as
+    Orekit's ``TLE`` does: mu = 398600.8 km³/s² and a radius of 6378.135 km.
+    Space-track.org's own values can differ from them by a few meters.
 
     ``els["memod"]`` and ``els["memodd"]`` are the TLE fields as
     space-track gives them: ṅ/2 and n̈/6, not the derivatives of mean
@@ -237,11 +238,10 @@ def stscdata(stdata):
 
 _ABSENT = object()
 
-# The constants that space-track.org's SEMIMAJOR_AXIS, PERIAPSIS and APOAPSIS
-# follow, found from the record in docs/source/tutorials/data/sentinel3a.h5, to
-# its 1 m precision. SGP4 itself uses WGS 72, with 398600.8 km3/s2.
-_GP_MU = 398600.4418  # km3/s2
-_GP_RADIUS = 6378.135  # km
+# SGP4's constants, from WGS 72, as in Orekit's TLEConstants (MU, EARTH_RADIUS),
+# with which its TLE class also computes a semimajor axis from the mean motion.
+_SGP4_MU = 398600.8  # km3/s2
+_SGP4_RADIUS = 6378.135  # km
 
 _TLE_EXAMPLE = (
     "Give the two lines of the TLE, with or without its name line before them, as "
@@ -331,7 +331,7 @@ def _tle_record(name, line1, line2):
         epoch.precision = 6  # exact, as 1e-8 day is 864 microseconds
         ecc = float("0." + line2[26:33].replace(" ", "0"))
         motion = float(line2[52:63])  # rev/day
-        sma = (_GP_MU * (86400 / (2 * np.pi * motion)) ** 2) ** (1 / 3)
+        sma = (_SGP4_MU * (86400 / (2 * np.pi * motion)) ** 2) ** (1 / 3)
         launch = line1[9:17].strip()
         return {
             "EPOCH": epoch.isot,
@@ -346,8 +346,8 @@ def _tle_record(name, line1, line2):
             "MEAN_MOTION_DDOT": _tle_exponential(line1[44:52]),
             "BSTAR": _tle_exponential(line1[53:61]),
             "PERIOD": 1440 / motion,
-            "PERIAPSIS": sma * (1 - ecc) - _GP_RADIUS,
-            "APOAPSIS": sma * (1 + ecc) - _GP_RADIUS,
+            "PERIAPSIS": sma * (1 - ecc) - _SGP4_RADIUS,
+            "APOAPSIS": sma * (1 + ecc) - _SGP4_RADIUS,
             "OBJECT_NAME": _ABSENT if name is None else name,
             "OBJECT_TYPE": _ABSENT,
             "NORAD_CAT_ID": _tle_catid(line1[2:7]),

@@ -257,7 +257,8 @@ A TLE has less than a Space-Track record: no object type, a name only if there
 is a name line, and fewer digits of the eccentricity. Add catalog data with
 ``scdata``, such as ``scdata={"name": "SENTINEL 3A", "type": "PAYLOAD"}``. ``sma``,
 ``period``, ``peralt`` and ``apoalt`` are computed from the mean motion and
-eccentricity.
+eccentricity with SGP4's WGS 72 constants, so they can differ by a few meters
+from Space-Track's.
 
 Saving and loading
 ==================
