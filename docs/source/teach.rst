@@ -26,6 +26,45 @@ A function belongs here when:
 Teaching tools may change as course material does. Changes are listed in
 the changelog, but without the deprecation period the main namespace gives.
 
+Orbit Transfers and Propellant
+-----------------------------
+
+The two-body :func:`~tellurion.teach.hohmann` and
+:func:`~tellurion.teach.bielliptic` formulas transfer between circular orbits.
+All radii are measured from the body's center, **not** from its surface.
+Earth's gravitational parameter is the default; pass ``mu=`` for another
+body. These formulas do not propagate an orbit or start Java.
+
+.. jupyter-execute::
+
+    import astropy.units as u
+
+    h = teach.hohmann(7000 * u.km, 42000 * u.km)
+    print("Burns:", [v.to(u.km / u.s) for v in h.burns])
+    print("Total:", h.total.to(u.km / u.s), "time:", h.time.to(u.hour))
+    b = teach.bielliptic(7000 * u.km, 140000 * u.km, 7000000 * u.km)
+    print("Bi-elliptic total:", b.total.to(u.km / u.s),
+          "time:", b.time.to(u.day))
+
+The burns are nonnegative magnitudes, in order. A bi-elliptic transfer
+visits the specified intermediate apoapsis even when the initial and final
+radii are equal; its time covers both half-orbits. If that apoapsis equals
+the final radius, the total delta-v equals Hohmann's but the second
+half-orbit still takes time.
+
+:func:`~tellurion.teach.plane_change` gives the burn to turn a velocity,
+with an optional second speed for a combined change. The ideal rocket
+equation :func:`~tellurion.teach.propellant` uses the initial mass,
+including propellant, and a specific impulse in time units:
+
+.. jupyter-execute::
+
+    turn = teach.plane_change(7 * u.km / u.s, 20 * u.deg)
+    combined = teach.plane_change(7 * u.km / u.s, 20 * u.deg, 8 * u.km / u.s)
+    print("Plane change:", turn.to(u.km / u.s))
+    print("Combined:", combined.to(u.km / u.s))
+    print("Propellant:", teach.propellant(h.total, 1000 * u.kg, 300 * u.s))
+
 Gravity Coefficients
 --------------------
 
