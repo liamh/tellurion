@@ -129,9 +129,6 @@ lint.unfixable = [
     "RUF015",  # Prefer next({iterable}) over single element slice
 ]
 
-# The duplicate test name is part of the astro/ review (#24).
-"tests/test_quantity_utils.py" = ["F811"]
-
 [lint.flake8-import-conventions.aliases]
 # xml is hardly ever used thus the alias should not be mandated
 # There is no way to remove from the default list, only to override

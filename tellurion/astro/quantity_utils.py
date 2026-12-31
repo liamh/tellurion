@@ -77,7 +77,8 @@ def make_quantity(
     TypeError
         If unable to assign units to the value.
     ValueError
-        If `value` and `unit` are both dicts with mismatched keys.
+        If `value` is an empty dict, or `value` and `unit` are both dicts
+        with mismatched keys.
 
     Examples
     --------
@@ -98,7 +99,7 @@ def make_quantity(
     >>> values = {'x': 1.0, 'y': 2.0}
     >>> units = {'x': 'm', 'y': 'm'}
     >>> tell.make_quantity(values, units)
-    <Quantity (1., 2.) m>
+    <Quantity (1., 2.) (m, m)>
 
     Create a structured quantity with different units:
 
@@ -111,13 +112,13 @@ def make_quantity(
 
     >>> values = {'position': [1, 2, 3]}
     >>> tell.make_quantity(values, 'm', is_scalar=True)
-    <Quantity ([1, 2, 3],) m>
+    <Quantity ([1., 2., 3.],) (m,)>
 
     Wrap an existing Quantity into a structured format:
 
     >>> existing_q = 5.0 * u.m
     >>> tell.make_quantity({'distance': existing_q.value}, existing_q.unit)
-    <Quantity (5.,) m>
+    <Quantity (5.,) (m,)>
 
     Notes
     -----
@@ -166,6 +167,8 @@ def make_quantity(
 
     # Handle dict input - create structured quantity
     if isinstance(value, dict):
+        if not value:
+            raise ValueError("Expected a non-empty value dict.")
         if isinstance(unit, Mapping):
             # Both value and unit are mappings
             # Check that all value keys have corresponding units
@@ -252,13 +255,15 @@ def change_units(
     -----
     This function uses `astropy.units.get_physical_type()` to determine the
     physical type of each unit. All physical types present in the Quantity
-    must have corresponding entries in `unit_lookup`.
+    must have corresponding entries in `unit_lookup`. If multiple names for
+    a physical type are in the mapping, the first in Astropy's physical type
+    iteration order is used.
 
     """
     def _get_target_unit(unit: u.Unit) -> Optional[u.Unit]:
         """Get the target unit for a given unit based on its physical type."""
         # Get all physical types for this unit
-        physical_types = u.get_physical_type(unit)._physical_type
+        physical_types = u.get_physical_type(unit)
 
         # Try to find a match in unit_lookup
         for phys_type in physical_types:
@@ -268,35 +273,26 @@ def change_units(
 
         return None
 
-    # Handle structured units
-    if isinstance(quantity.unit, u.StructuredUnit):
-        target_units = [_get_target_unit(unit) for unit in quantity.unit.values()]
+    missing_types = []
 
-        if all(tu is not None for tu in target_units):
-            target_structured_unit = u.StructuredUnit(tuple(target_units))
-            return quantity.to(target_structured_unit)
-        else:
-            # Find which physical type is missing
-            missing_types = []
-            for unit in quantity.unit.values():
-                if _get_target_unit(unit) is None:
-                    phys_types = u.get_physical_type(unit)._physical_type
-                    missing_types.extend(phys_types)
-            raise ValueError(
-                f"Physical types {set(missing_types)} not found in unit_lookup. "
-                f"Available types: {set(unit_lookup.keys())}"
-            )
+    def _target_units(unit):
+        if isinstance(unit, u.StructuredUnit):
+            units = tuple(_target_units(field) for field in unit.values())
+            if any(field is None for field in units):
+                return None
+            return u.StructuredUnit(units, names=tuple(unit.keys()))
+        target = _get_target_unit(unit)
+        if target is None:
+            missing_types.extend(u.get_physical_type(unit))
+        return target
 
-    # Handle regular units
-    target_unit = _get_target_unit(quantity.unit)
-    if target_unit is not None:
-        return quantity.to(target_unit)
-    else:
-        phys_types = u.get_physical_type(quantity.unit)._physical_type
+    target_unit = _target_units(quantity.unit)
+    if missing_types:
         raise ValueError(
-            f"Physical types {phys_types} not found in unit_lookup. "
+            f"Physical types {set(missing_types)} not found in unit_lookup. "
             f"Available types: {set(unit_lookup.keys())}"
         )
+    return quantity.to(target_unit)
 
 
 ####################################################################
@@ -386,7 +382,7 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Parameters
     ----------
     quantities : sequence of Quantity
-        Structured Quantities to concatenate. Must all have the same length
+        Non-empty sequence of structured Quantities to concatenate. Must all have the same length
         (if arrays) or all be scalar.
 
     Returns
@@ -398,7 +394,7 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Raises
     ------
     ValueError
-        If quantities have inconsistent lengths (mixing scalars with arrays
+        If the input is empty, or quantities have inconsistent lengths (mixing scalars with arrays
         of different lengths).
 
     Examples
@@ -409,14 +405,14 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     >>> q1 = tell.make_quantity({'x': 5}, 'm')
     >>> q2 = tell.make_quantity({'y': 10}, 'm')
     >>> tell.hstack([q1, q2])
-    <Quantity (5., 10.) m>
+    <Quantity (5., 10.) (m, m)>
 
     Stack two array structured quantities:
 
     >>> q1 = tell.make_quantity({'x': [1, 2, 3]}, 'm')
     >>> q2 = tell.make_quantity({'y': [4, 5, 6]}, 'm')
     >>> tell.hstack([q1, q2])
-    <Quantity [(1., 4.), (2., 5.), (3., 6.)] m>
+    <Quantity [(1., 4.), (2., 5.), (3., 6.)] (m, m)>
 
     Stack quantities with different units:
 
@@ -436,6 +432,9 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     the structured arrays while preserving all field information and units.
 
     """
+    if len(quantities) == 0:
+        raise ValueError("Expected a non-empty sequence of quantities.")
+
     # Check if all are scalar or all have the same length
     is_scalar_list = [q.isscalar for q in quantities]
 
@@ -480,7 +479,7 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Parameters
     ----------
     quantities : sequence of Quantity
-        Structured Quantities to stack. Must all have the same StructuredUnit
+        Non-empty sequence of structured Quantities to stack. Must all have the same StructuredUnit
         (same field names and units for each field).
 
     Returns
@@ -492,7 +491,7 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Raises
     ------
     ValueError
-        If quantities have different field names, or different units for a
+        If the input is empty, or quantities have different field names or units for a
         field. The fields may be in different orders: they're matched by
         name, and the result has the first quantity's order.
 
@@ -504,14 +503,14 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     >>> q1 = tell.make_quantity({'x': [1, 2]}, 'm')
     >>> q2 = tell.make_quantity({'x': [3, 4]}, 'm')
     >>> tell.vstack([q1, q2])
-    <Quantity [(1.,), (2.,), (3.,), (4.,)] m>
+    <Quantity [(1.,), (2.,), (3.,), (4.,)] (m,)>
 
     Stack scalar quantities:
 
     >>> q1 = tell.make_quantity({'x': 5}, 'm')
     >>> q2 = tell.make_quantity({'x': 10}, 'm')
     >>> tell.vstack([q1, q2])
-    <Quantity [(5.,), (10.,)] m>
+    <Quantity [( 5.,), (10.,)] (m,)>
 
     Stack multi-field structured quantities:
 
@@ -532,6 +531,9 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     converted to 1-element arrays before stacking.
 
     """
+    if len(quantities) == 0:
+        raise ValueError("Expected a non-empty sequence of quantities.")
+
     # Check that all have the same fields, in any order (#163): StructuredUnits
     # compare equal when only their field names differ, and stack_arrays then
     # merges the fields, failing inside Astropy
@@ -616,8 +618,8 @@ def quantity_to_dict(quantity: u.Quantity) -> Dict[str, Any]:
     Convert a regular quantity:
 
     >>> q = 5 * u.m
-    >>> tell.quantity_to_dict(q)
-    {'': 5.0}
+    >>> float(tell.quantity_to_dict(q)[''])
+    5.0
 
     """
     if isinstance(quantity.unit, u.StructuredUnit):
@@ -630,7 +632,9 @@ u.Quantity.to_dict = quantity_to_dict
 def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     """Extract numerical values from a Quantity as a numpy array.
 
-    Converts a Quantity to a pure numpy array, discarding unit information.
+    Converts a Quantity to a pure numpy array, discarding units without
+    converting values. Fields in meters and kilometers retain their
+    respective numerical values.
     For structured Quantities, converts to an unstructured array using
     numpy's structured_to_unstructured function.
 
