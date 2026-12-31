@@ -1,6 +1,7 @@
 """``import tellurion`` must not start the JVM (issue #27)."""
 
 import ast
+import importlib.resources
 import inspect
 import subprocess
 import sys
@@ -10,6 +11,10 @@ import tellurion
 
 def _run(code):
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_typing_marker_is_installed():
+    assert importlib.resources.files("tellurion").joinpath("py.typed").is_file()
 
 
 def test_import_does_not_start_the_jvm():

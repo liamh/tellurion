@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any
+
 from tellurion.astro import quantity_utils as qu
 from tellurion.core import posvel
 from tellurion.core.frame import FrameKind
@@ -23,11 +27,11 @@ from org.orekit.estimation.iod import IodLambert
 
 
 def lambert(
-    p1: posvel.PositionT,
-    p2: posvel.PositionT,
+    p1: posvel.PositionT | posvel.PositionVelocityT,
+    p2: posvel.PositionT | posvel.PositionVelocityT,
     shortway: bool = True,
     n_rev: int = 0,
-    forceenv=force.deffe,
+    forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
 ) -> posvel.PositionVelocityT:
     """Solve Lambert's problem to determine the orbital transfer between two points.
 

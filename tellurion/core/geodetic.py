@@ -1,5 +1,7 @@
 """Frame-independent geodetic coordinate quantities."""
 
+from collections.abc import Sequence
+
 import astropy.units as u
 import erfa
 import numpy as np
@@ -39,7 +41,9 @@ def earth_model_parameters(earth_model):
 
 
 def lla(
-    latitude: u.Quantity, longitude: u.Quantity, altitude: u.Quantity
+    latitude: u.Quantity | Sequence[u.Quantity] | str,
+    longitude: u.Quantity | Sequence[u.Quantity] | str,
+    altitude: u.Quantity | Sequence[u.Quantity] | str,
 ) -> u.Quantity:
     """Make geodetic coordinates from latitude, longitude and altitude.
 
@@ -193,7 +197,9 @@ def _is_earth_fixed(descriptor):
 
 
 def earth_fixed_to_geodetic(
-    position: PositionBase | u.Quantity, *, earth_model: str = DEFAULT_EARTH_MODEL
+    position: PositionBase | u.Quantity | Sequence[u.Quantity],
+    *,
+    earth_model: str = DEFAULT_EARTH_MODEL,
 ) -> u.Quantity:
     """Convert positions to geodetic latitude, longitude and altitude.
 

@@ -43,6 +43,8 @@ extensions = [
     'IPython.sphinxext.ipython_console_highlighting',  # For better syntax highlighting
 ]
 
+autodoc_typehints = "none"
+
 suppress_warnings = [
     'app.add_directive',
     'app.add_node',
