@@ -5,7 +5,9 @@ Orbit Determination
 
 Orbit determination finds a satellite's orbit from measurements of it. The
 tools are in a separate module, :mod:`tellurion.od`. ``import tellurion``
-doesn't import it; import it when you want it:
+doesn't import it; import it when you want it. To work through an example
+from start to finish, see the tutorial
+:doc:`tutorials/orbit_determination`.
 
 .. jupyter-execute::
 
@@ -234,6 +236,11 @@ middle of the pass, at different spacings, with perfect angles and with
 errors of 20 arcseconds:
 
 .. jupyter-execute::
+
+    import warnings
+
+    # Some orbits from close sightings are poor enough to give a warning
+    warnings.filterwarnings("ignore", message="the orbit from Gauss's method")
 
     print("spacing   perfect   20 arcsec")
     for apart in [30, 60, 120, 210] * u.s:

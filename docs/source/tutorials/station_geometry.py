@@ -289,6 +289,8 @@ np.testing.assert_allclose(shift.to_value(u.km), expected.value, rtol=1e-4)
 #
 # ## Next
 #
+# - {doc}`Finding an orbit from tracking <orbit_determination>`: from a
+#   station's measurements to an orbit.
 # - {doc}`Orbits on a 3D globe <visualizing_orbits>`: more of the viewer.
 # - {doc}`Normalized gravity coefficients <gravity_coefficients>`: another
 #   tutorial built on `tellurion.teach`.
