@@ -473,6 +473,32 @@ def test_solar_illumination_phase_and_frames():
     assert len(one) == 1
     assert one["time"][0] == times[0]
     assert u.allclose(one["phase_angle"], result["phase_angle"][:1])
+    assert len(teach.solar_illumination(state[0])) == 1
+    topocentric = teach.solar_illumination(state.transform_to(station.frame), station)
+    assert u.allclose(topocentric["along_sun"], result["along_sun"], atol=1e-8 * u.km)
+    assert u.allclose(
+        topocentric["phase_angle"], result["phase_angle"], atol=1e-8 * u.deg
+    )
+
+
+def test_solar_illumination_phase_known_angles(monkeypatch):
+    from tellurion.teach import illumination
+
+    times = Time(["2025-03-20", "2025-03-21", "2025-03-22"])
+    station = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Origin")
+    frame = tell.FrameDescriptor("Earth", "GCRF")
+    site = tell.site_state(station, times).transform_to(frame).position_vector
+    offsets = np.array([[-1000, 0, 0], [0, -1000, 0], [1000, 0, 0]]) * u.km
+    state = tell.PositionT(time=times, cartesian=site + offsets, frame=frame)
+    monkeypatch.setattr(
+        illumination,
+        "body_position",
+        lambda body, time: tell.PositionT(
+            time=time, cartesian=np.tile([1, 0, 0], (len(time), 1)) * u.km, frame=frame
+        ),
+    )
+    angles = teach.solar_illumination(state, station)["phase_angle"]
+    assert u.allclose(angles, [0, 90, 180] * u.deg, atol=1e-10 * u.deg)
 
 
 def test_solar_illumination_docstring_example():

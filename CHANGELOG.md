@@ -31,6 +31,8 @@ that heading to the version and date and start a new empty
 - `tellurion.teach.body_position(body, time, frame="GCRF")` gives the
   geometric position of the Sun, the Moon or a planet from the Earth's center,
   in the frame you choose (#302).
+- `tellurion.teach.solar_illumination(state, station=None)` shows the
+  cylindrical shadow test and, with a station, the solar phase angle (#303).
 
 ### Changed
 
