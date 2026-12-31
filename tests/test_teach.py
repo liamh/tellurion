@@ -415,3 +415,70 @@ def test_body_position_docstring_example():
     results = [doctest.DocTestRunner().run(example) for example in examples]
     assert sum(result.attempted for result in results) > 0
     assert sum(result.failed for result in results) == 0
+
+
+def test_solar_illumination_shadow_cylinder(monkeypatch):
+    from tellurion.teach import illumination
+
+    times = Time(["2025-03-20", "2025-03-21", "2025-03-22", "2025-03-23"])
+    frame = tell.FrameDescriptor("Earth", "GCRF")
+    radius = 6378.1366  # IERS 2010 equatorial radius, in km
+    positions = np.array(
+        [[7000, 0, 0], [-7000, 0, 0], [-7000, radius + 1, 0], [-7000, radius, 0]]
+    )
+    state = tell.PositionT(time=times, cartesian=positions * u.km, frame=frame)
+    monkeypatch.setattr(
+        illumination,
+        "body_position",
+        lambda body, time: tell.PositionT(
+            time=time, cartesian=np.tile([1, 0, 0], (len(time), 1)) * u.km, frame=frame
+        ),
+    )
+    result = teach.solar_illumination(state)
+    assert result.colnames == ["time", "along_sun", "cross_sun", "sunlit"]
+    assert np.all(result["time"] == times)
+    assert u.allclose(result["along_sun"], positions[:, 0] * u.km)
+    assert u.allclose(result["cross_sun"], positions[:, 1] * u.km)
+    assert result["sunlit"].tolist() == [True, False, True, True]
+
+
+def test_solar_illumination_phase_and_frames():
+    times = Time(["2025-03-20 09:00:00", "2025-03-21 09:00:00"])
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "UMD")
+    gcrf = tell.FrameDescriptor("Earth", "GCRF")
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    state = tell.PositionT(
+        time=times,
+        cartesian=np.array([[7000, 1000, 2000], [-5000, 4000, 3000]]) * u.km,
+        frame=gcrf,
+    )
+    result = teach.solar_illumination(state, station)
+    station_position = (
+        tell.site_state(station, times).transform_to(gcrf).position_vector
+    )
+    to_station = (station_position - state.position_vector).to_value(u.km)
+    sun = teach.body_position("sun", times).position_vector.to_value(u.km)
+    cos_angle = np.sum(sun * to_station, axis=1) / (
+        np.linalg.norm(sun, axis=1) * np.linalg.norm(to_station, axis=1)
+    )
+    expected = np.degrees(np.arccos(np.clip(cos_angle, -1, 1))) * u.deg
+    assert u.allclose(result["phase_angle"], expected, atol=1e-10 * u.deg)
+    transformed = teach.solar_illumination(state.transform_to(itrf), station)
+    for column in ("along_sun", "cross_sun", "phase_angle"):
+        assert u.allclose(
+            transformed[column], result[column], rtol=0, atol=1e-8 * result[column].unit
+        )
+    assert np.array_equal(transformed["sunlit"], result["sunlit"])
+    one = teach.solar_illumination(state[0], station)
+    assert len(one) == 1
+    assert one["time"][0] == times[0]
+    assert u.allclose(one["phase_angle"], result["phase_angle"][:1])
+
+
+def test_solar_illumination_docstring_example():
+    examples = doctest.DocTestFinder().find(
+        teach.solar_illumination, "solar_illumination"
+    )
+    results = [doctest.DocTestRunner().run(example) for example in examples]
+    assert sum(result.attempted for result in results) > 0
+    assert sum(result.failed for result in results) == 0
