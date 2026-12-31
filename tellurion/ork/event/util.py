@@ -64,6 +64,17 @@ def _make_evdet(propagator, detector, continue_prop=True, wrap=None):
     return logger
 
 
+def _crossing_options(options, name):
+    """Validate the common direction and stopping options for a crossing."""
+    direction = options.get("direction", "both")
+    stop = options.get("stop", False)
+    if not isinstance(direction, str) or direction not in ("up", "down", "both"):
+        raise ValueError(f"{name} direction must be 'up', 'down', or 'both'")
+    if not isinstance(stop, bool):
+        raise ValueError(f"{name} stop must be True or False")
+    return direction, stop
+
+
 def _event_transition_table(
     loggers,
     column_label,
@@ -72,6 +83,7 @@ def _event_transition_table(
     output_frame=None,
     frame_descriptor=None,
     fixed_label=None,
+    event_filter=None,
 ):
     """Create an event PVT; ``fixed_label`` overrides increasing/decreasing labels."""
 
@@ -91,6 +103,8 @@ def _event_transition_table(
         transition label made from two one-character state labels
         """
         loggedevents = logger.getLoggedEvents()
+        if event_filter is not None:
+            loggedevents = [ev for ev in loggedevents if event_filter(ev)]
         if loggedevents:
             states = [ev.getState() for ev in loggedevents]
             if output_frame is not None:

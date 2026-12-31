@@ -4,6 +4,7 @@ import astropy.units as u
 import numpy as np
 from jpype import JImplements, JOverride
 
+from tellurion.core.propagation import _as_series
 from tellurion.ork import ensure_orekit_initialized
 
 from . import eclipse, util, visibility
@@ -12,15 +13,18 @@ ensure_orekit_initialized()
 
 from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import AltitudeDetector, EventsLogger
-from org.orekit.propagation.events.handlers import StopOnIncreasing
+from org.orekit.propagation.events.handlers import (
+    ContinueOnEvent,
+    StopOnDecreasing,
+    StopOnEvent,
+    StopOnIncreasing,
+)
 
 
 def _event_options(events, default_altitude=None):
     """Validate an ``events`` dict and fill in missing entries.
 
-    A missing ``"altitude"`` takes ``default_altitude``; ``None`` or
-    ``False`` turns the altitude limit off. Missing ``"eclipse"`` and
-    ``"visibility"`` mean none, and a missing ``"stm"`` means False.
+    Legacy scalar ``"altitude"`` values configure the reentry limit.
     """
     if events is None:
         events = {}
@@ -29,12 +33,19 @@ def _event_options(events, default_altitude=None):
             "events must be a dictionary; "
             "for example, use events={'eclipse': [True, True]}"
         )
+    names = (*[kind.key for kind in _EVENT_TYPES], "stm")
     for key in events:
-        if key not in (*[kind.key for kind in _EVENT_TYPES], "stm"):
+        if key not in names:
             raise ValueError(
-                f"unsupported event option {key!r}; use 'altitude', 'eclipse', "
-                "'visibility', or 'stm'"
+                f"unsupported event option {key!r}; use "
+                + ", ".join(repr(name) for name in names[:-1])
+                + f", or {names[-1]!r}"
             )
+    events = events.copy()
+    if "altitude" in events and not isinstance(events["altitude"], dict):
+        if "reentry" in events:
+            raise ValueError("use only 'reentry' for the low-altitude stop")
+        events["reentry"] = events.pop("altitude")
     options = {
         kind.key: kind.validate(
             events.get(
@@ -48,31 +59,53 @@ def _event_options(events, default_altitude=None):
     return options
 
 
-def _validate_altitude(altitude):
+def _validate_reentry(altitude):
     if altitude is False:
         altitude = None
     if altitude is not None:
         if not isinstance(altitude, u.Quantity) or not altitude.isscalar:
             raise ValueError(
-                "altitude must be a scalar length quantity; "
-                "use events={'altitude': 125 * u.km} or set altitude to None "
+                "reentry must be a scalar length quantity; "
+                "use events={'reentry': 125 * u.km} or set reentry to None "
                 "to turn off the limit"
             )
         try:
             value = altitude.to_value(u.m)
         except u.UnitConversionError as exc:
             raise ValueError(
-                "altitude must be a scalar length quantity; "
-                "use events={'altitude': 125 * u.km} or set altitude to None "
+                "reentry must be a scalar length quantity; "
+                "use events={'reentry': 125 * u.km} or set reentry to None "
                 "to turn off the limit"
             ) from exc
         if not np.isfinite(value) or value < 0:
             raise ValueError(
-                "altitude must be finite and nonnegative; "
-                "use events={'altitude': 125 * u.km} or set altitude to None "
+                "reentry must be finite and nonnegative; "
+                "use events={'reentry': 125 * u.km} or set reentry to None "
                 "to turn off the limit"
             )
     return altitude
+
+
+def _validate_crossing(options):
+    if options is None:
+        return None
+    valid = {"at", "direction", "stop"}
+    if not isinstance(options, dict) or "at" not in options or options.keys() - valid:
+        raise ValueError(
+            "altitude crossing requires 'at'; valid options: 'at', 'direction', 'stop'"
+        )
+    at = options["at"]
+    message = "altitude 'at' must be a finite scalar length"
+    if not isinstance(at, u.Quantity) or not at.isscalar:
+        raise ValueError(message)
+    try:
+        value = at.to_value(u.m)
+    except (ValueError, u.UnitConversionError, TypeError) as exc:
+        raise ValueError(message) from exc
+    if not np.isfinite(value):
+        raise ValueError(message)
+    direction, stop = util._crossing_options(options, "altitude")
+    return {"at": at, "direction": direction, "stop": stop}
 
 
 def _check_initial_altitude(events, state, earth):
@@ -81,13 +114,13 @@ def _check_initial_altitude(events, state, earth):
     The limit stops propagation on crossing it; a run that starts below it
     would not stop, so it is refused instead.
     """
-    if events["altitude"] is None:
+    if events["reentry"] is None:
         return
-    detector = AltitudeDetector(float(events["altitude"].to_value(u.m)), earth)
+    detector = AltitudeDetector(float(events["reentry"].to_value(u.m)), earth)
     if detector.g(state) < 0:
         raise ValueError(
-            f"initial state is below the altitude threshold of {events['altitude']}; "
-            "set events['altitude'] to None to propagate without a limit"
+            f"initial state is below the reentry threshold of {events['reentry']}; "
+            "use events={'reentry': 125 * u.km} or set reentry to None"
         )
 
 
@@ -127,10 +160,10 @@ class _AltitudeInterval:
         return max(util._ALTITUDE_MAX_CHECK, orbit.getKeplerianPeriod())
 
 
-def _add_altitude(events, propagator, forceenv, log_altitude, backward):
+def _add_reentry(events, propagator, forceenv, log_altitude, backward):
     altitude_logger = None
-    if events["altitude"] is not None:
-        limit = float(events["altitude"].si.value)
+    if events["reentry"] is not None:
+        limit = float(events["reentry"].si.value)
         altitude = AltitudeDetector(limit, forceenv.earth)
         altitude = altitude.withMaxCheck(
             _AltitudeInterval(limit, forceenv.earth.getEquatorialRadius())
@@ -144,23 +177,140 @@ def _add_altitude(events, propagator, forceenv, log_altitude, backward):
     return altitude_logger
 
 
+def _add_crossing(events, propagator, forceenv, log_altitude, backward):
+    options = events["altitude"]
+    if options is None:
+        return None
+    detector = AltitudeDetector(float(options["at"].to_value(u.m)), forceenv.earth)
+    detector = detector.withMaxCheck(util._ALTITUDE_MAX_CHECK)
+    direction, stop = options["direction"], options["stop"]
+    handler = (
+        ContinueOnEvent()
+        if not stop
+        else StopOnIncreasing()
+        if direction == "up"
+        else StopOnDecreasing()
+        if direction == "down"
+        else StopOnEvent()
+    )
+    detector = detector.withHandler(handler)
+    logger = EventsLogger()
+    propagator.addEventDetector(logger.monitorDetector(detector))
+    return detector, logger, options
+
+
+def _register_crossing(detlogs, events, generator):
+    if detlogs:
+        generator["event detectors"]["altitude"] = detlogs[0]
+
+
+def _crossing_label(detector, state):
+    if detector is not None:
+        return "altitude", "a" if detector.g(state) > 0 else "b"
+    return ()
+
+
+def _matches_direction(event, direction):
+    return direction == "both" or event.isIncreasing() == (direction == "up")
+
+
+def _crossing_stopped(detlogs):
+    if not detlogs or not detlogs[2]["stop"]:
+        return False
+    return any(
+        _matches_direction(event, detlogs[2]["direction"])
+        for event in detlogs[1].getLoggedEvents()
+    )
+
+
+def _post_table(loggers, key, generator, reftime, output, event_filter=None):
+    pvt = util._event_transition_table(
+        loggers,
+        key,
+        "ba",
+        reftime,
+        generator.get("event output frame"),
+        generator.get("event frame descriptor"),
+        event_filter=event_filter,
+    )
+    return pvt if output == "pvt" or pvt is None else pvt.ephemeris()
+
+
+def _post_crossing(detlogs, events, generator, reftime, output, reentry_logger=None):
+    if detlogs:
+        direction = detlogs[2]["direction"]
+        event_filter = lambda ev: _matches_direction(ev, direction)
+        pvt = _post_table(
+            [detlogs[1]], "altitude", generator, reftime, "pvt", event_filter
+        )
+        if (
+            reentry_logger
+            and reentry_logger.getLoggedEvents()
+            and events["reentry"] == detlogs[2]["at"]
+        ):
+            stop = reentry_logger.getLoggedEvents()[-1]
+            if not any(
+                abs(ev.getState().getDate().durationFrom(stop.getState().getDate()))
+                < 1e-6
+                for ev in detlogs[1].getLoggedEvents()
+            ):
+                simultaneous = _post_table(
+                    [reentry_logger],
+                    "altitude",
+                    generator,
+                    reftime,
+                    "pvt",
+                    event_filter,
+                )
+                if simultaneous is not None:
+                    pvt = (
+                        simultaneous
+                        if pvt is None
+                        else _as_series(pvt.merge([simultaneous]))
+                    )
+        generator["altitude"] = (
+            pvt if output == "pvt" or pvt is None else pvt.ephemeris()
+        )
+
+
+def _post_reentry(logger, events, generator, reftime, output):
+    if logger and logger.getLoggedEvents():
+        generator["reentry"] = _post_table(
+            [logger], "reentry", generator, reftime, output
+        )
+
+
 def _nothing(*args):
     return None
 
 
 _EVENT_TYPES = (
     util._EventType(
+        "reentry",
+        None,
+        _validate_reentry,
+        lambda value: value is not None,
+        _add_reentry,
+        _nothing,
+        _post_reentry,
+        _nothing,
+        result_key="reentry",
+        stopped=lambda logger: bool(logger and logger.getLoggedEvents()),
+        termination_reason="reentry",
+        use_default_altitude=True,
+    ),
+    util._EventType(
         "altitude",
         None,
-        _validate_altitude,
+        _validate_crossing,
         lambda value: value is not None,
-        _add_altitude,
-        _nothing,
-        _nothing,
-        _nothing,
-        stopped=lambda logger: bool(logger and logger.getLoggedEvents()),
+        _add_crossing,
+        _register_crossing,
+        _post_crossing,
+        _crossing_label,
+        result_key="altitude",
+        stopped=_crossing_stopped,
         termination_reason="altitude",
-        use_default_altitude=True,
     ),
     eclipse._event_type,
     visibility._event_type,
@@ -178,7 +328,17 @@ def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
     for kind in _EVENT_TYPES:
-        kind.post(detlogs[kind.key], events, generator, reftime, output)
+        if kind.key == "altitude":
+            kind.post(
+                detlogs[kind.key],
+                events,
+                generator,
+                reftime,
+                output,
+                detlogs["reentry"],
+            )
+        else:
+            kind.post(detlogs[kind.key], events, generator, reftime, output)
     return generator
 
 

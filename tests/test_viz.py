@@ -415,7 +415,7 @@ def test_czml_of_a_result_that_stopped_early():
         propagator="keplerian",
         output="pvt",
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     (packet,) = viz.czml(result)
     stop = result.final_state.time
     assert packet.availability.end == viz.czml.__globals__["_iso"](stop, "end")

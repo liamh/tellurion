@@ -331,6 +331,12 @@ def prepare(
             initstate, proptime, events, forceenv, reftime, output
         )
     generator["state_type"] = selected_type
+    generator["propfn"] = _stop_bounded(
+        generator["propfn"],
+        generator,
+        _proptime_seconds(proptime, generator["epoch"]),
+        generator.get("termination_reason"),
+    )
     if integrator_options is not None:
         generator["integrator_options"] = integrator_options
     return generator
@@ -878,6 +884,7 @@ def _execute_propagation(
             "propagator stopped before the requested time without an altitude event"
         )
     generator["final"] = {"state": ss, "pvt": convert._pvt(ss)}
+    generator["termination_reason"] = event._termination_reason(detlogs)
 
     event._add_post(detlogs, events, generator, reftime, output)
     if events.get("stm"):
@@ -939,10 +946,10 @@ def _additional(
         )
 
 
-def _stop_bounded(propfn, generator, span, reason="altitude"):
-    """Wrap ``propfn`` to refuse dates past an altitude stop of the prepared run."""
+def _stop_bounded(propfn, generator, span, reason=None):
+    """Wrap ``propfn`` to refuse dates past an event stop."""
     stop = generator["final"]["state"].getDate()
-    if abs(stop.durationFrom(generator["epoch"].shiftedBy(span))) <= 1e-6:
+    if reason is None:
         return propfn
     direction = 1.0 if span >= 0 else -1.0
     stop_time = convert._abstime_from_okad(stop).isot
@@ -950,11 +957,8 @@ def _stop_bounded(propfn, generator, span, reason="altitude"):
 
     def bounded(date):
         if direction * date.durationFrom(stop) > 1e-6:
-            cause = (
-                "the altitude limit" if reason == "altitude" else f"event {reason!r}"
-            )
             raise ValueError(
-                f"the prepared propagation stopped at {cause} at "
+                f"the prepared propagation stopped at event {reason!r} at "
                 f"{stop_time}; no states are available {side} it"
             )
         return propfn(date)

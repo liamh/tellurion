@@ -420,7 +420,7 @@ def test_multibody_stm_altitude_stop(mode):
         frame=EARTH_EME2000,
         **kwargs,
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.states is result.derivatives is None
     assert result.final_derivatives.time == result.final_state.time
     fixed_time = tell.propagate(
@@ -571,7 +571,7 @@ def test_multibody_altitude_stop_and_bounds(direction, mode):
         frame=EARTH_EME2000,
         **kwargs,
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert len(result.unreached_times) > 0
     stop_time = (result.final_state.time - EPOCH).to_value(u.s)
     assert 0 < direction * stop_time < 8 * 60
@@ -644,7 +644,7 @@ def test_altitude_stop_uses_selected_ellipsoid(model, propagator):
         output="pvt",
         **kwargs,
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     stop = convert._tspvc(result.final_state)
     position = stop.getPosition()
     point = earth.transform(position, FramesFactory.getEME2000(), stop.getDate())
@@ -742,7 +742,7 @@ def test_multibody_disabled_events_and_no_reached_samples(leo_eci):
         )
         assert result.states is None
         assert len(result.unreached_times) == 2
-        assert result.termination_reason == "altitude"
+        assert result.termination_reason == "reentry"
         assert samples == []
         if mode == "ephemeris":
             assert (

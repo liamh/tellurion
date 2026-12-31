@@ -338,7 +338,7 @@ def test_mean_output_stops_at_physical_altitude(kind, mode):
         include_init=False,
         output="pvt",
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.unreached_times.size == 2
     assert result.final_state.time < result.unreached_times[0]
     assert (len(received) if mode == "callback" else result.pvt().time.size) == 1

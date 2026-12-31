@@ -49,7 +49,7 @@ def reentry():
         tell.setgravity(2, 0, mass=300 * u.kg), "hp", dragcoef=2.2, dragarea=3 * u.m**2
     )
     result = run(orbit(240, 270, 45), 60 * u.day, forces)
-    if result.termination_reason != "altitude":
+    if result.termination_reason != "reentry":
         raise RuntimeError("the orbit outlasted the run")
     span = result.final_state.time - tell.abstime(EPOCH)
     return {"days": span.to_value(u.day)}
