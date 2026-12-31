@@ -30,6 +30,9 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- Structured quantity unit conversion and angle normalization handle nested
+  fields; empty stacking inputs and empty value dictionaries give clear errors
+  (#280).
 - `pvtcart` rejects position and velocity Quantities with incompatible units
   instead of carrying the incorrect units into the state (#273).
 

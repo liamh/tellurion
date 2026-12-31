@@ -260,8 +260,8 @@ class TestChangeUnits:
         result = change_units(q, tell.siunits)
         assert result.dtype.names == ("state", "time")
         assert result["state"].dtype.names == ("position", "velocity")
-        assert result.unit.names == ("state", "time")
-        assert result.unit["state"].names == ("position", "velocity")
+        assert tuple(result.unit.keys()) == ("state", "time")
+        assert tuple(result.unit["state"].keys()) == ("position", "velocity")
         assert_array_equal(result["state"]["position"].to_value(u.m), [1000, 4000])
         assert_array_equal(
             result["state"]["velocity"].to_value(u.m / u.s), [2000, 5000]
