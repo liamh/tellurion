@@ -478,6 +478,7 @@ def _reentry_tie(detlogs):
         slope = (
             detector.g(state.shiftedBy(0.01)) - detector.g(state.shiftedBy(-0.01))
         ) / 0.02
+        # Orekit can resolve coincident roots a few microseconds apart.
         if slope != 0 and (slope > 0) == backward and abs(height / slope) <= 1e-5:
             return logs[1], backward
     return None

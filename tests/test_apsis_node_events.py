@@ -331,6 +331,12 @@ def test_coincident_node_and_reentry_stop_prefers_reentry():
     prepared = tell.prepare(initial, 3 * u.hour, options, propagator="keplerian")
     with pytest.raises(ValueError, match="reentry"):
         tell.propagate(prepared, 3 * u.hour)
+    options["reentry"] = height - 20 * u.m
+    result = tell.propagate(
+        initial, 3 * u.hour, propagator="keplerian", events=options, output="pvt"
+    )
+    assert result.termination_reason == "node"
+    assert "reentry" not in result.events
 
 
 @pytest.mark.parametrize("key", ["apsis", "node"])
