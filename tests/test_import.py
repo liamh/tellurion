@@ -1,14 +1,21 @@
 """``import tellurion`` must not start the JVM (issue #27)."""
 
+import ast
+import importlib.resources
 import inspect
 import subprocess
 import sys
+import typing
 
 import tellurion
 
 
 def _run(code):
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_typing_marker_is_installed():
+    assert importlib.resources.files("tellurion").joinpath("py.typed").is_file()
 
 
 def test_import_does_not_start_the_jvm():
@@ -28,6 +35,26 @@ def test_astropy_only_work_does_not_start_the_jvm():
         "state = pickle.loads(pickle.dumps(state))\n"
         "assert not jpype.isJVMStarted()\n"
     )
+
+
+def test_source_signature_preserves_return_annotation():
+    function = ast.parse("def f(value: Thing) -> Thing | None: pass").body[0]
+    signature = tellurion._signature_from_source(function, {})
+    assert repr(signature.parameters["value"].annotation) == "Thing"
+    assert repr(signature.return_annotation) == "Thing | None"
+    assert str(signature) == "(value: Thing) -> Thing | None"
+    function = ast.parse("def f(): pass").body[0]
+    assert (
+        tellurion._signature_from_source(function, {}).return_annotation
+        is inspect.Signature.empty
+    )
+
+
+def test_propagation_annotations_resolve():
+    from tellurion.ork.prop import prepare, propagate
+
+    assert typing.get_type_hints(prepare)["return"] == dict[str, typing.Any]
+    assert "return" in typing.get_type_hints(propagate)
 
 
 def test_first_orekit_call_starts_the_jvm():

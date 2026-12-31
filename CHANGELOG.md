@@ -13,6 +13,7 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- A PEP 561 typing marker and type annotations for selected public APIs (#141).
 - Documentation: a "How do I…?" page of short recipes from a goal to a call; a
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
   a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,

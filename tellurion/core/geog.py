@@ -1,6 +1,9 @@
 """Ground stations: fixed observing sites on the Earth's surface."""
 
+from __future__ import annotations
+
 import dataclasses
+from typing import TYPE_CHECKING
 
 import astropy.coordinates as coord
 import astropy.units as u
@@ -9,6 +12,9 @@ import numpy as np
 from tellurion.astro import units
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, lla
+
+if TYPE_CHECKING:
+    from tellurion.core.force import ForceEnvironment
 
 HEIGHTS = ("orthometric", "ellipsoidal")
 
@@ -66,9 +72,9 @@ class Station:
     Washington orthometric
     """
 
-    location: object
+    location: u.Quantity | coord.EarthLocation
     name: str = "Unnamed"
-    minimum_elevation: coord.Angle = dataclasses.field(
+    minimum_elevation: u.Quantity | float = dataclasses.field(
         default_factory=lambda: coord.Angle(10.0, u.deg)
     )
     height: str | None = None
@@ -113,7 +119,7 @@ class Station:
         object.__setattr__(self, "minimum_elevation", elevation)
 
     @property
-    def frame(self):
+    def frame(self) -> FrameDescriptor:
         """The station's topocentric frame: east, north and zenith axes.
 
         A state transformed to it, with ``state.transform_to(station.frame)``,
@@ -133,7 +139,7 @@ class Station:
         """
         return self.frame_on(DEFAULT_EARTH_MODEL)
 
-    def frame_on(self, earth_model):
+    def frame_on(self, earth_model: str | ForceEnvironment) -> FrameDescriptor:
         """The station's topocentric frame, on a given Earth model.
 
         A station given by latitude, longitude and altitude has a position

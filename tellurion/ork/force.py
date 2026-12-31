@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
+from typing import Any, overload
 
 import astropy.units as u
 
@@ -127,7 +129,13 @@ class _ResolvedEnvironment:
         raise KeyError(name)
 
 
-def setgravity(degree, order, mass=100.0, *, earth_model=DEFAULT_EARTH_MODEL):
+def setgravity(
+    degree: int,
+    order: int,
+    mass: float | u.Quantity = 100.0,
+    *,
+    earth_model: str = DEFAULT_EARTH_MODEL,
+) -> ForceEnvironment:
     """Make a force environment with the Earth's gravity field.
 
     Pass it to `propagate` as ``forceenv``, or to `dragforce` to add drag.
@@ -259,7 +267,30 @@ _swdata = CssiSpaceWeatherData("SpaceWeather-All-v1.2.txt")
 default_atmdens = "hp"  # Harris-Priester
 
 
-def dragforce(force, atmdensname=default_atmdens, dragcoef=1.0, dragarea=1.0):
+@overload
+def dragforce(
+    force: ForceEnvironment,
+    atmdensname: str = default_atmdens,
+    dragcoef: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+    dragarea: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+) -> ForceEnvironment: ...
+
+
+@overload
+def dragforce(
+    force: dict[str, Any],
+    atmdensname: str = default_atmdens,
+    dragcoef: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+    dragarea: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+) -> dict[str, Any]: ...
+
+
+def dragforce(
+    force: ForceEnvironment | dict[str, Any],
+    atmdensname: str = default_atmdens,
+    dragcoef: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+    dragarea: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+) -> ForceEnvironment | dict[str, Any]:
     """Add atmospheric drag to a force environment.
 
     Parameters

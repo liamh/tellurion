@@ -6,8 +6,13 @@ position, velocity, and time information. It supports lazy conversion between
 Cartesian and spherical coordinate systems.
 """
 
+from __future__ import annotations
+
 import abc
 import importlib
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Self
 
 import astropy.table.row
 import astropy.time
@@ -26,6 +31,11 @@ import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
 from tellurion.core import pvhelper
 from tellurion.core.frame import FrameDescriptor, FrameKind
+
+if TYPE_CHECKING:
+    from tellurion.core.element import ElementSetT
+    from tellurion.core.force import ForceEnvironment
+    from tellurion.core.plotaccess import PlotAccessor
 
 # Quantity.tovector is defined in tellurion.astro.units, imported above
 
@@ -465,7 +475,7 @@ class PositionBase(abc.ABC):
             raise TypeError(f"object of type '{type(self).__name__}' has no len()")
         return self._rows()
 
-    def __getitem__(self, index):
+    def __getitem__(self, index: object) -> Self:
         """
         Get a single time step or slice.
 
@@ -501,8 +511,12 @@ class PositionBase(abc.ABC):
             aux={key: value[index] for key, value in self.aux.items()},
         )
 
+    if TYPE_CHECKING:
+
+        def __iter__(self) -> Iterator[Self]: ...
+
     @property
-    def cartesian(self):
+    def cartesian(self) -> u.Quantity:
         """
         Cartesian coordinates (lazily evaluated from spherical if needed).
 
@@ -516,7 +530,7 @@ class PositionBase(abc.ABC):
         return self._cartesian
 
     @cartesian.setter
-    def cartesian(self, value):
+    def cartesian(self, value: u.Quantity) -> None:
         """
         Set Cartesian coordinates and clear cached spherical.
 
@@ -529,7 +543,7 @@ class PositionBase(abc.ABC):
         self._spherical = None
 
     @property
-    def spherical(self):
+    def spherical(self) -> u.Quantity:
         """
         Spherical coordinates (lazily evaluated from Cartesian if needed).
 
@@ -560,7 +574,7 @@ class PositionBase(abc.ABC):
         return self._spherical
 
     @spherical.setter
-    def spherical(self, value):
+    def spherical(self, value: u.Quantity) -> None:
         """
         Set spherical coordinates and clear cached Cartesian.
 
@@ -575,7 +589,7 @@ class PositionBase(abc.ABC):
         self._cartesian = None
 
     @property
-    def position_vector(self):
+    def position_vector(self) -> u.Quantity:
         """
         Get just the position 3-vector, regardless of whether velocity is present.
 
@@ -603,7 +617,7 @@ class PositionBase(abc.ABC):
             return cart
 
     @property
-    def has_velocity(self):
+    def has_velocity(self) -> bool:
         """
         Check if velocity information is present.
 
@@ -631,7 +645,7 @@ class PositionBase(abc.ABC):
         return False
 
     @property
-    def velocity_vector(self):
+    def velocity_vector(self) -> u.Quantity | None:
         """
         Get the velocity 3-vector if present, otherwise None.
 
@@ -644,7 +658,7 @@ class PositionBase(abc.ABC):
             return self.cartesian[pvhelper._eph_vel]
         return None
 
-    def transform_to(self, target_frame):
+    def transform_to(self, target_frame: FrameDescriptor) -> Self:
         """Transform this position or state to a supported frame at its epoch."""
         # Imported here: starts the JVM: only on use (#27)
         from tellurion.ork.frame import transform_state  # noqa: PLC0415
@@ -700,7 +714,7 @@ class PositionBase(abc.ABC):
             A new independent copy
         """
 
-    def timeorder(self):
+    def timeorder(self) -> Self:
         """
         Sort in increasing time order.
 
@@ -719,7 +733,7 @@ class PositionBase(abc.ABC):
         # A stable sort keeps states with equal times in their order
         return self[self.time.argsort(kind="stable")]
 
-    def concatenate(self, other):
+    def concatenate(self, other: Self | list[Self]) -> Self:
         """
         Concatenate rows from other objects onto the end of this object.
 
@@ -804,7 +818,7 @@ class PositionBase(abc.ABC):
         self.aux = aux
         return self
 
-    def merge(self, other):
+    def merge(self, other: Self | list[Self]) -> Self:
         """
         Merge with another object and put in time order.
 
@@ -826,11 +840,11 @@ class PositionBase(abc.ABC):
 
     def to_array(
         self,
-        time_format=atime.prefnumabstime,
+        time_format: str = atime.prefnumabstime,
         *,
-        specunits=units.prefunits,
-        time_scale="utc",
-    ):
+        specunits: Mapping[str, Any] = units.prefunits,
+        time_scale: str = "utc",
+    ) -> np.ndarray:
         """Convert to a NumPy array. The resulting array can be read back
         with `pvtcart()`, whose defaults match these.
 
@@ -896,13 +910,13 @@ class PositionBase(abc.ABC):
 
     def ephemeris(
         self,
-        elapsed=True,
-        reftime="epoch",
-        coordinate_type="cartesian",
-        columnnames=None,
-        components=None,
-        pvformats=(pvhelper._pos_format, pvhelper._vel_format),
-    ):
+        elapsed: bool = True,
+        reftime: str | astropy.time.Time | None = "epoch",
+        coordinate_type: str = "cartesian",
+        columnnames: Sequence[str] | None = None,
+        components: bool | None = None,
+        pvformats: Sequence[str] = (pvhelper._pos_format, pvhelper._vel_format),
+    ) -> TimeSeries:
         """
         Create an AstroPy time series.
 
@@ -1153,8 +1167,14 @@ class PositionT(PositionBase):
     """
 
     def __init__(
-        self, time, aux=None, cartesian=None, spherical=None, pv=None, frame=None
-    ):
+        self,
+        time: astropy.time.Time | None,
+        aux: dict[str, Any] | None = None,
+        cartesian: u.Quantity | None = None,
+        spherical: u.Quantity | None = None,
+        pv: u.Quantity | None = None,
+        frame: FrameDescriptor | None = None,
+    ) -> None:
         """Initialize PositionT, passing pv parameter to parent."""
         super().__init__(time, aux, cartesian, spherical, pv, frame)
 
@@ -1209,7 +1229,7 @@ class PositionT(PositionBase):
         )
         return sph.to_cartesian().get_xyz(xyz_axis=-1).to(units.prefunits["length"])
 
-    def copy(self):
+    def copy(self) -> PositionT:
         """
         Create a copy of this PositionT.
 
@@ -1334,13 +1354,24 @@ class PositionVelocityT(PositionBase):
     """
 
     def __init__(
-        self, time, aux=None, cartesian=None, spherical=None, pv=None, frame=None
-    ):
+        self,
+        time: astropy.time.Time | None,
+        aux: dict[str, Any] | None = None,
+        cartesian: u.Quantity | None = None,
+        spherical: u.Quantity | None = None,
+        pv: u.Quantity | None = None,
+        frame: FrameDescriptor | None = None,
+    ) -> None:
         """Initialize PositionVelocityT, passing pv parameter to parent."""
         super().__init__(time, aux, cartesian, spherical, pv, frame)
 
+    if TYPE_CHECKING:
+
+        @property
+        def velocity_vector(self) -> u.Quantity: ...
+
     @property
-    def pv(self):
+    def pv(self) -> u.Quantity:
         """
         Legacy property name for cartesian coordinates.
 
@@ -1352,7 +1383,7 @@ class PositionVelocityT(PositionBase):
         return self.cartesian
 
     @pv.setter
-    def pv(self, value):
+    def pv(self, value: u.Quantity) -> None:
         """
         Legacy setter for cartesian coordinates.
 
@@ -1364,7 +1395,7 @@ class PositionVelocityT(PositionBase):
         self.cartesian = value
 
     @property
-    def position(self):
+    def position(self) -> PositionT:
         """
         Extract position-only as a PositionT object.
 
@@ -1459,7 +1490,7 @@ class PositionVelocityT(PositionBase):
         )
         return pvhelper._cartesianpv((position, velocity), None)
 
-    def copy(self):
+    def copy(self) -> PositionVelocityT:
         """
         Create a copy of this PositionVelocityT.
 
@@ -1493,7 +1524,7 @@ class PositionVelocityT(PositionBase):
             )
 
     @property
-    def plot(self):
+    def plot(self) -> PlotAccessor:
         """Plots of this series: see `~tellurion.core.plotaccess.PlotAccessor`.
 
         For example, ``states.plot.groundtrack()`` or
@@ -1503,7 +1534,7 @@ class PositionVelocityT(PositionBase):
 
         return PlotAccessor(self)
 
-    def pvt(self):
+    def pvt(self) -> PositionVelocityT:
         """
         Return self (for API consistency).
 
@@ -1519,7 +1550,11 @@ class PositionVelocityT(PositionBase):
         """
         return self
 
-    def kepler(self, forceenv=None, mean_time_element=True):
+    def kepler(
+        self,
+        forceenv: ForceEnvironment | dict[str, Any] | None = None,
+        mean_time_element: bool = True,
+    ) -> ElementSetT:
         """Convert this Cartesian state to a Keplerian element set.
 
         Parameters
@@ -1543,7 +1578,11 @@ class PositionVelocityT(PositionBase):
             kwargs["forceenv"] = forceenv
         return ork_element._kepler(self, **kwargs)
 
-    def equinoctial(self, forceenv=None, mean_time_element=True):
+    def equinoctial(
+        self,
+        forceenv: ForceEnvironment | dict[str, Any] | None = None,
+        mean_time_element: bool = True,
+    ) -> ElementSetT:
         """Convert this Cartesian state to an equinoctial element set.
 
         Parameters
@@ -1567,7 +1606,11 @@ class PositionVelocityT(PositionBase):
             kwargs["forceenv"] = forceenv
         return ork_element._equinoctial(self, **kwargs)
 
-    def circular(self, forceenv=None, mean_time_element=True):
+    def circular(
+        self,
+        forceenv: ForceEnvironment | dict[str, Any] | None = None,
+        mean_time_element: bool = True,
+    ) -> ElementSetT:
         """Convert this Cartesian state to a circular element set.
 
         Parameters
@@ -1599,15 +1642,23 @@ class PositionVelocityT(PositionBase):
 ##################################################
 
 
+# The data shape determines the return class, which static types cannot express.
 def pvtcart(
-    pv,
-    time,
-    specunits=units.prefunits,
-    frame=None,
+    pv: np.typing.ArrayLike | u.Quantity | Sequence[Any],
+    time: astropy.time.Time
+    | u.Quantity
+    | str
+    | float
+    | datetime
+    | np.datetime64
+    | Iterable[Any]
+    | None,
+    specunits: Mapping[str, Any] = units.prefunits,
+    frame: FrameDescriptor | None = None,
     *,
-    time_format=atime.prefnumabstime,
-    time_scale="utc",
-):
+    time_format: str = atime.prefnumabstime,
+    time_scale: str = "utc",
+) -> PositionVelocityT | Any:  # noqa: ANN401
     """Make a state or position from its Cartesian components.
 
     Parameters

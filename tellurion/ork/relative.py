@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import collections.abc
+from typing import Any
 
 from tellurion.astro import units
 from tellurion.core.frame import FrameDescriptor, FrameKind
@@ -13,7 +16,15 @@ from org.orekit.orbits import CartesianOrbit
 from org.orekit.propagation import SpacecraftState
 
 
-def ntw(relsc, refsc, unitlookup=units.prefunits):
+def ntw(
+    relsc: PositionVelocityT
+    | SpacecraftState
+    | collections.abc.Sequence[SpacecraftState],
+    refsc: PositionVelocityT
+    | SpacecraftState
+    | collections.abc.Sequence[SpacecraftState],
+    unitlookup: collections.abc.Mapping[str, Any] = units.prefunits,
+) -> PositionVelocityT:
     """Relative state of a secondary spacecraft in the NTW frame.
 
     The NTW local orbital frame is centered on the reference spacecraft
@@ -73,7 +84,15 @@ def ntw(relsc, refsc, unitlookup=units.prefunits):
     return rf
 
 
-def lvlh(relsc, refsc, unitlookup=units.prefunits):
+def lvlh(
+    relsc: PositionVelocityT
+    | SpacecraftState
+    | collections.abc.Sequence[SpacecraftState],
+    refsc: PositionVelocityT
+    | SpacecraftState
+    | collections.abc.Sequence[SpacecraftState],
+    unitlookup: collections.abc.Mapping[str, Any] = units.prefunits,
+) -> PositionVelocityT:
     """Relative state of a secondary spacecraft in the LVLH (RSW) frame.
 
     The local-vertical/local-horizontal frame is centered on the
