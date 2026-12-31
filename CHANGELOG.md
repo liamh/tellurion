@@ -23,6 +23,8 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- Document all current Astropy extensions and correct the astro contributor
+  note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
   Tellurion's Astropy unit and method patches; they remain available to
   users (#283).
