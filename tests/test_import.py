@@ -27,6 +27,15 @@ def test_import_does_not_start_the_jvm():
     )
 
 
+def test_import_teach_does_not_start_the_jvm():
+    _run(
+        "import sys, jpype, tellurion.teach\n"
+        "assert not jpype.isJVMStarted()\n"
+        "loaded = [m for m in sys.modules if m.startswith('tellurion.ork.')]\n"
+        "assert not loaded, loaded\n"
+    )
+
+
 def test_astropy_only_work_does_not_start_the_jvm():
     _run(
         "import pickle, jpype, tellurion\n"

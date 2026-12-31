@@ -142,6 +142,51 @@ These are geometric positions: where the body is, not where it is seen.
 :func:`tellurion.teach.astropy_way.body_position` is Astropy's version, which
 gives the apparent position by default; :doc:`astropy_way` compares the two.
 
+Solar Illumination
+------------------
+
+:func:`~tellurion.teach.solar_illumination` shows the cylindrical shadow
+test. It transforms the satellite to the GCRF and takes the unit vector
+:math:`\hat{s}` from the Earth's center to the Sun. If the projection
+:math:`\mathbf{r}\cdot\hat{s}` is negative and the perpendicular distance
+:math:`|\mathbf{r}\times\hat{s}|` is less than the Earth's equatorial
+radius, the satellite is in shadow. Otherwise it is sunlit:
+
+.. jupyter-execute::
+
+    state = tell.sample_orbit("leo1").pvt()
+    teach.solar_illumination(state, station)
+
+With a station, the table also gives the phase angle at the satellite:
+0 degrees means the observer faces its fully lit side. Without one, the
+angle column is omitted. Both calculations treat the Sun as infinitely far
+away, so the direction from the satellite is the same as from the Earth.
+The table does not predict brightness or whether the satellite is visible.
+
+The cylinder has no penumbra. Propagation's :ref:`eclipse events <event>`
+instead use the finite Sun and Earth's ellipsoid, and distinguish full
+sunlight (``s``), penumbra (``p``) and umbra (``u``). Compare two points
+within the first penumbra of this orbit, a quarter and three quarters of
+the way from its sunlight-to-penumbra to its penumbra-to-umbra transition:
+
+.. jupyter-execute::
+
+    result = tell.propagate(state, 100 * u.min, propagator="keplerian",
+                            events={"eclipse": [True, True]}, mode="ephemeris",
+                            output="pvt")
+    transitions = result.events["sun transition"]
+    i = np.where(transitions.aux["eclipse"] == "sp")[0][0]
+    start, end = transitions.time[i], transitions.time[i + 1]
+    times = start + (end - start) * np.array([0.25, 0.75])
+    samples = result.trajectory.at(times, output="pvt").states
+    comparison = teach.solar_illumination(samples)
+    comparison["eclipse"] = samples.aux["eclipse"]
+    comparison
+
+Both samples are in penumbra, but the cylindrical test calls one sunlit
+and the other shadowed. Near a boundary the ellipsoid and cylinder can also
+differ because of the Earth's shape.
+
 Station Geometry
 ----------------
 
@@ -210,6 +255,8 @@ Reference
 .. autofunction:: tellurion.teach.siderealtime
 
 .. autofunction:: tellurion.teach.body_position
+
+.. autofunction:: tellurion.teach.solar_illumination
 
 .. autofunction:: tellurion.teach.station_axes
 

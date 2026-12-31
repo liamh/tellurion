@@ -22,6 +22,7 @@ gives.
 from . import astropy_way
 from .bodies import body_position
 from .gravity import gravity_coefficients
+from .illumination import solar_illumination
 from .sidereal import siderealtime
 from .station import (
     StationAxes,
@@ -41,6 +42,7 @@ __all__ = [
     "gravity_coefficients",
     "look_direction",
     "siderealtime",
+    "solar_illumination",
     "station_axes",
     "station_geometry",
 ]
