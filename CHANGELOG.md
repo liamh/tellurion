@@ -34,13 +34,15 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
-- `abstime` accepts UTC date strings as reference times; time utility
-  docstrings now include runnable examples and describe array precision (#281).
+- `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples
+  and rejects tuple parts with invalid or mismatched shapes (#292).
 - Structured quantity unit conversion and angle normalization handle nested
   fields; empty stacking inputs and empty value dictionaries give clear errors
   (#280).
 - `pvtcart` rejects position and velocity Quantities with incompatible units
   instead of carrying the incorrect units into the state (#273).
+- `abstime` accepts UTC date strings as reference times; time utility
+  docstrings now include runnable examples and describe array precision (#281).
 
 ## [0.2.3] - 2026-12-30
 
