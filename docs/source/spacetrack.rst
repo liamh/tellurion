@@ -20,6 +20,9 @@ answer, such as a script or a web app, set ``SPACETRACK_IDENTITY`` and
 :doc:`credentials`. You can also pass a client explicitly with the
 ``stclient`` argument of any function below.
 
+If you already have a TLE, you need neither an account nor the package: see
+:ref:`from-tle`.
+
 Three functions are provided:
 
 * :func:`~tellurion.spacetrack_latest` -- latest element set by NORAD ID
@@ -225,6 +228,35 @@ A series supports ``len()``, indexing and iteration, like a numpy array:
 A single set is not subscriptable.
 
 Missing or null numeric fields in the space-track record become NaN.
+
+.. _from-tle:
+
+An element set from a TLE
+=========================
+
+Give a TLE you already have, such as one from a file, to
+:class:`~tellurion.MeanElementSetT` as a string or a list of lines. The name
+line is optional:
+
+.. jupyter-execute::
+
+    import tellurion as tell
+
+    sentinel = tell.MeanElementSetT(tle="""
+    SENTINEL 3A
+    1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998
+    2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815
+    """)
+    print(sentinel.time.iso, sentinel.els["inc"], sentinel.scdata)
+
+Several TLEs of one object give a time series, in order of epoch. TLEs of
+different objects raise an error, so make an element set for each. So does a
+line with a wrong checksum, which means that it wasn't copied exactly.
+
+A TLE has less than a Space-Track record: no object type, a name only if there
+is a name line, and fewer digits of the eccentricity. ``sma``,
+``period``, ``peralt`` and ``apoalt`` are computed from the mean motion and
+eccentricity.
 
 Saving and loading
 ==================
