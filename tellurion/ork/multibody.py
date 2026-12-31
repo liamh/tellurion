@@ -289,7 +289,12 @@ def _prepared(generator, times, include_init, reftime, output, frame):
             direction * convert._abstime_to_okad(when).durationFrom(final) > 1e-6
             for when in requested
         ):
-            raise ValueError(f"the prepared propagation stopped at event {reason!r}")
+            side = "later" if direction > 0 else "earlier"
+            time = convert._abstime_from_okad(final).isot
+            raise ValueError(
+                f"the prepared propagation stopped at event {reason!r} at {time}; "
+                f"{side} times are outside its bounds"
+            )
     sample, _ = _evaluate(
         generator["ephemeris"],
         generator["initial_state"],

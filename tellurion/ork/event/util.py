@@ -4,13 +4,20 @@ import itertools
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import numpy as np
+
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert, ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EventsLogger
-from org.orekit.propagation.events.handlers import ContinueOnEvent, StopOnEvent
+from org.orekit.propagation.events.handlers import (
+    ContinueOnEvent,
+    StopOnDecreasing,
+    StopOnEvent,
+    StopOnIncreasing,
+)
 from org.orekit.utils import TimeStampedPVCoordinates
 
 # Largest intervals (s) between checks of an event's switching function.
@@ -70,9 +77,23 @@ def _crossing_options(options, name):
     stop = options.get("stop", False)
     if not isinstance(direction, str) or direction not in ("up", "down", "both"):
         raise ValueError(f"{name} direction must be 'up', 'down', or 'both'")
-    if not isinstance(stop, bool):
+    if not isinstance(stop, (bool, np.bool_)):
         raise ValueError(f"{name} stop must be True or False")
-    return direction, stop
+    return direction, bool(stop)
+
+
+def _matches_direction(event, direction):
+    return direction == "both" or event.isIncreasing() == (direction == "up")
+
+
+def _crossing_handler(direction, stop):
+    if not stop:
+        return ContinueOnEvent()
+    if direction == "up":
+        return StopOnIncreasing()
+    if direction == "down":
+        return StopOnDecreasing()
+    return StopOnEvent()
 
 
 def _event_transition_table(

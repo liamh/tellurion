@@ -4,7 +4,6 @@ import astropy.units as u
 import numpy as np
 from jpype import JImplements, JOverride
 
-from tellurion.core.propagation import _as_series
 from tellurion.ork import ensure_orekit_initialized
 
 from . import eclipse, util, visibility
@@ -13,12 +12,7 @@ ensure_orekit_initialized()
 
 from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import AltitudeDetector, EventsLogger
-from org.orekit.propagation.events.handlers import (
-    ContinueOnEvent,
-    StopOnDecreasing,
-    StopOnEvent,
-    StopOnIncreasing,
-)
+from org.orekit.propagation.events.handlers import StopOnIncreasing
 
 
 def _event_options(events, default_altitude=None):
@@ -120,7 +114,7 @@ def _check_initial_altitude(events, state, earth):
     if detector.g(state) < 0:
         raise ValueError(
             f"initial state is below the reentry threshold of {events['reentry']}; "
-            "use events={'reentry': 125 * u.km} or set reentry to None"
+            "choose a lower limit or use events={'reentry': None}"
         )
 
 
@@ -183,17 +177,9 @@ def _add_crossing(events, propagator, forceenv, log_altitude, backward):
         return None
     detector = AltitudeDetector(float(options["at"].to_value(u.m)), forceenv.earth)
     detector = detector.withMaxCheck(util._ALTITUDE_MAX_CHECK)
-    direction, stop = options["direction"], options["stop"]
-    handler = (
-        ContinueOnEvent()
-        if not stop
-        else StopOnIncreasing()
-        if direction == "up"
-        else StopOnDecreasing()
-        if direction == "down"
-        else StopOnEvent()
+    detector = detector.withHandler(
+        util._crossing_handler(options["direction"], options["stop"])
     )
-    detector = detector.withHandler(handler)
     logger = EventsLogger()
     propagator.addEventDetector(logger.monitorDetector(detector))
     return detector, logger, options
@@ -210,15 +196,11 @@ def _crossing_label(detector, state):
     return ()
 
 
-def _matches_direction(event, direction):
-    return direction == "both" or event.isIncreasing() == (direction == "up")
-
-
 def _crossing_stopped(detlogs):
     if not detlogs or not detlogs[2]["stop"]:
         return False
     return any(
-        _matches_direction(event, detlogs[2]["direction"])
+        util._matches_direction(event, detlogs[2]["direction"])
         for event in detlogs[1].getLoggedEvents()
     )
 
@@ -236,40 +218,16 @@ def _post_table(loggers, key, generator, reftime, output, event_filter=None):
     return pvt if output == "pvt" or pvt is None else pvt.ephemeris()
 
 
-def _post_crossing(detlogs, events, generator, reftime, output, reentry_logger=None):
+def _post_crossing(detlogs, events, generator, reftime, output):
     if detlogs:
         direction = detlogs[2]["direction"]
-        event_filter = lambda ev: _matches_direction(ev, direction)
-        pvt = _post_table(
-            [detlogs[1]], "altitude", generator, reftime, "pvt", event_filter
-        )
-        if (
-            reentry_logger
-            and reentry_logger.getLoggedEvents()
-            and events["reentry"] == detlogs[2]["at"]
-        ):
-            stop = reentry_logger.getLoggedEvents()[-1]
-            if not any(
-                abs(ev.getState().getDate().durationFrom(stop.getState().getDate()))
-                < 1e-6
-                for ev in detlogs[1].getLoggedEvents()
-            ):
-                simultaneous = _post_table(
-                    [reentry_logger],
-                    "altitude",
-                    generator,
-                    reftime,
-                    "pvt",
-                    event_filter,
-                )
-                if simultaneous is not None:
-                    pvt = (
-                        simultaneous
-                        if pvt is None
-                        else _as_series(pvt.merge([simultaneous]))
-                    )
-        generator["altitude"] = (
-            pvt if output == "pvt" or pvt is None else pvt.ephemeris()
+        generator["altitude"] = _post_table(
+            [detlogs[1]],
+            "altitude",
+            generator,
+            reftime,
+            output,
+            lambda ev: util._matches_direction(ev, direction),
         )
 
 
@@ -328,17 +286,7 @@ def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
     for kind in _EVENT_TYPES:
-        if kind.key == "altitude":
-            kind.post(
-                detlogs[kind.key],
-                events,
-                generator,
-                reftime,
-                output,
-                detlogs["reentry"],
-            )
-        else:
-            kind.post(detlogs[kind.key], events, generator, reftime, output)
+        kind.post(detlogs[kind.key], events, generator, reftime, output)
     return generator
 
 

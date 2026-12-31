@@ -941,9 +941,7 @@ def _additional(
             def query(source):
                 return source.propagate
 
-        generator["propfn"] = _stop_bounded(
-            query(view), generator, span, event._termination_reason(configuration[0])
-        )
+        generator["propfn"] = query(view)
 
 
 def _stop_bounded(propfn, generator, span, reason=None):
