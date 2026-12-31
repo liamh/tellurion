@@ -22,6 +22,9 @@ that heading to the version and date and start a new empty
 
 ### Changed
 
+- Internal code, except `samples.py` pending #278, no longer relies on
+  Tellurion's Astropy unit and method patches; they remain available to
+  users (#283).
 - Main-path argument errors explain the expected input and how to correct
   the call, including units where validated (#139).
 - The docstrings of the core functions, such as `help(tell.propagate)`, give

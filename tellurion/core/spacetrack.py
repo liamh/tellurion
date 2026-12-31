@@ -9,6 +9,7 @@ import numpy as np
 from astropy.time import Time
 
 import tellurion.astro.time as atime
+from tellurion.astro.units import rev as _rev
 from tellurion.core import _credentials
 
 # Example with Sentinel 3A
@@ -123,10 +124,10 @@ def satdata(stdict):
         "raan": _num(stdict, "RA_OF_ASC_NODE", u.deg),
         "argper": _num(stdict, "ARG_OF_PERICENTER", u.deg),
         "ma": _num(stdict, "MEAN_ANOMALY", u.deg),
-        "memo": _num(stdict, "MEAN_MOTION", u.rev / u.day),
+        "memo": _num(stdict, "MEAN_MOTION", _rev / u.day),
         # The TLE fields: ṅ/2 and n̈/6, not the derivatives themselves
-        "memod": _num(stdict, "MEAN_MOTION_DOT", u.rev / (u.day * u.day)),
-        "memodd": _num(stdict, "MEAN_MOTION_DDOT", u.rev / (u.day * u.day * u.day)),
+        "memod": _num(stdict, "MEAN_MOTION_DOT", _rev / (u.day * u.day)),
+        "memodd": _num(stdict, "MEAN_MOTION_DDOT", _rev / (u.day * u.day * u.day)),
         "period": _num(stdict, "PERIOD", u.min),
         "peralt": _num(stdict, "PERIAPSIS", u.km),  # was PERIGEE in tle_latest
         "apoalt": _num(stdict, "APOAPSIS", u.km),  # was APOGEE in tle_latest
