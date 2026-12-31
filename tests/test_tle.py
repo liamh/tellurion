@@ -170,10 +170,18 @@ def test_several_tles_give_a_series_in_order():
 
 def test_model_and_scdata_can_be_given():
     satellite = tell.MeanElementSetT(
-        tle=[LINE1, LINE2], model="SGP4-XP", scdata={"name": "mine"}
+        tle=[NAME, LINE1, LINE2],
+        model="SGP4-XP",
+        scdata={"name": "mine", "type": "PAYLOAD"},
     )
     assert satellite.model == "SGP4-XP"
-    assert satellite.scdata == {"name": "mine"}
+    # Added to what the TLE gives, and used instead of its name
+    assert satellite.scdata == {
+        "catid": 41335,
+        "intldes": "2016-011A",
+        "name": "mine",
+        "type": "PAYLOAD",
+    }
 
 
 def test_full_form_is_kept_as_given():

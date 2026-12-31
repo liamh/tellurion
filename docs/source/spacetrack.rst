@@ -254,7 +254,8 @@ different objects raise an error, so make an element set for each. So does a
 line with a wrong checksum, which means that it wasn't copied exactly.
 
 A TLE has less than a Space-Track record: no object type, a name only if there
-is a name line, and fewer digits of the eccentricity. ``sma``,
+is a name line, and fewer digits of the eccentricity. Add catalog data with
+``scdata``, such as ``scdata={"name": "SENTINEL 3A", "type": "PAYLOAD"}``. ``sma``,
 ``period``, ``peralt`` and ``apoalt`` are computed from the mean motion and
 eccentricity.
 

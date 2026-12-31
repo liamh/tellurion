@@ -72,9 +72,11 @@ class MeanElementSetT:
     model : str, optional
         The theory the elements belong to, by default ``"SGP4"``.
     scdata : dict, optional
-        Catalog data about the object. By default, it has what the TLE gives:
-        ``catid``, its catalog number; ``intldes``, its international
-        designator; and ``name``, if there is a name line.
+        Catalog data about the object. A TLE gives ``catid``, its catalog
+        number; ``intldes``, its international designator; and ``name``, if
+        there is a name line. Give others here, such as
+        ``{"name": "SENTINEL 3A", "type": "PAYLOAD"}``: they are added to the
+        TLE's, and used instead of them where both have a value.
 
     Raises
     ------
@@ -137,7 +139,7 @@ class MeanElementSetT:
                 )
             parsed = _meanelset(_tle_records(tle), scalar=True)
             els, time, tle = parsed.els, parsed.time, parsed.tle
-            scdata = parsed.scdata if scdata is None else scdata
+            scdata = {**parsed.scdata, **(scdata or {})}
         self.els = els
         self.time = time
         self.tle = tle
