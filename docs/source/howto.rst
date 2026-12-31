@@ -279,7 +279,7 @@ Find when an orbit decays
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 An Earth propagation stops when the altitude falls to 125 km, or to the
-``"altitude"`` given in ``events``. Propagate for longer than the orbit should
+``"reentry"`` given in ``events``. Propagate for longer than the orbit should
 last, and see when it stopped:
 
 .. jupyter-execute::
@@ -291,7 +291,7 @@ last, and see when it stopped:
     print(decay.termination_reason)
     print((decay.final_state.time - decay.initial_state.time).to(u.day))
 
-If ``termination_reason`` isn't ``"altitude"``, the orbit outlasted the run.
+If ``termination_reason`` isn't ``"reentry"``, the orbit outlasted the run.
 More: :doc:`tutorials/events_lifetime`.
 
 Transfers and relative motion

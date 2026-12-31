@@ -40,7 +40,9 @@ Notes
 
 Events are configured in the ``events`` dictionary using the following keys:
 
-- ``'altitude'``: Terminate propagation when altitude drops below threshold.
+- ``'reentry'``: Stop at a low-altitude limit, 125 km by default for Earth.
+- ``'altitude'``: Record crossings of a height, optionally stopping there.
+  A length or None is the legacy way to set or disable the reentry limit.
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 
@@ -200,8 +202,11 @@ def prepare(
         DSST propagation need a nonzero span.
     events : dict, optional
         Definitions for discrete state transitions. See :ref:`event` for
-        details. Missing entries take their defaults: an altitude limit of
-        125 km, no eclipse or visibility events, and no STM.
+        details. ``"reentry"`` is a low-altitude stop, 125 km by default for
+        Earth and off for multibody. ``"altitude"`` accepts a dictionary with
+        a required length ``"at"``, optional ``"direction"`` (``"up"``,
+        ``"down"`` or ``"both"``), and ``"stop"`` (default False).
+        Other defaults are no eclipse or visibility events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -245,9 +250,10 @@ def prepare(
     -------
     dict
         The generator: the trajectory, to pass to `propagate` with the times
-        wanted, and its records. ``"sun transition"`` and ``"visibility"`` have
-        the event transitions, and ``"final"`` the final state transition matrix
-        and Jacobian, if requested.
+        wanted, and its records. ``"altitude"``, ``"reentry"``,
+        ``"sun transition"`` and ``"visibility"`` have event transitions
+        when applicable, and ``"final"`` the final state transition matrix
+        and Jacobian, if requested. Queries past a stop raise ValueError.
 
     Raises
     ------
@@ -1145,8 +1151,14 @@ def propagate(
     events : dict, optional
         Events to find and derivatives to compute:
 
-        * ``"altitude"``: a length; propagation stops there. The default is
-          125 km for Earth orbits, and None is no limit.
+        * ``"reentry"``: a nonnegative finite scalar length for the low-altitude
+          stop. The default is 125 km for Earth propagation and no stop for
+          multibody; None or False disables it.
+        * ``"altitude"``: a dictionary with required finite scalar length
+          ``"at"``, ``"direction"`` (``"up"``, ``"down"`` or ``"both"``,
+          default ``"both"``), and ``"stop"`` (bool, default False). Direction
+          is in forward time, even in a backward run. A length, None or False
+          is the legacy form for ``"reentry"`` and cannot be supplied with it.
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
         * ``"visibility"``: a list of `~tellurion.Station` objects.
@@ -1179,11 +1191,12 @@ def propagate(
 
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
-        * ``termination_reason``: ``"completed"``, or ``"altitude"`` if it
-          stopped at the altitude limit; ``unreached_times`` has the times after
-          the stop;
+        * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
+          low-altitude stop, or ``"altitude"`` for a stopping crossing;
+          ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
-          and ``"visibility"``, by station name;
+          and ``"visibility"``, by station name, ``"altitude"`` for requested
+          crossings (None if absent), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 

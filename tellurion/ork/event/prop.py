@@ -71,7 +71,7 @@ def _validate_reentry(altitude):
                 "use events={'reentry': 125 * u.km} or set reentry to None "
                 "to turn off the limit"
             ) from exc
-        if not np.isfinite(value) or value < 0:
+        if not np.isrealobj(value) or not np.isfinite(value) or value < 0:
             raise ValueError(
                 "reentry must be finite and nonnegative; "
                 "use events={'reentry': 125 * u.km} or set reentry to None "
@@ -96,7 +96,7 @@ def _validate_crossing(options):
         value = at.to_value(u.m)
     except (ValueError, u.UnitConversionError, TypeError) as exc:
         raise ValueError(message) from exc
-    if not np.isfinite(value):
+    if not np.isrealobj(value) or not np.isfinite(value):
         raise ValueError(message)
     direction, stop = util._crossing_options(options, "altitude")
     return {"at": at, "direction": direction, "stop": stop}

@@ -257,6 +257,7 @@ def test_legacy_reentry_forms(low_orbit, legacy):
         {"at": 4},
         {"at": [1, 2] * u.km},
         {"at": np.nan * u.km},
+        {"at": 1j * u.km},
         {"at": 2 * u.s},
         {"at": 1 * u.km, "direction": "bad"},
         {"at": 1 * u.km, "stop": 1},
@@ -270,7 +271,7 @@ def test_invalid_crossing(options):
 
 
 @pytest.mark.parametrize(
-    "value", [True, -1 * u.km, np.inf * u.km, [1, 2] * u.km, 1 * u.s]
+    "value", [True, -1 * u.km, np.inf * u.km, 1j * u.km, [1, 2] * u.km, 1 * u.s]
 )
 def test_invalid_reentry(value):
     with pytest.raises(ValueError, match="reentry"):
@@ -286,6 +287,23 @@ def test_numpy_boolean_and_no_crossings():
     )
     assert result.events["altitude"] is None
     assert result.termination_reason == "completed"
+
+
+def test_sample_labels_include_both_sides_even_with_direction_filter():
+    result = tell.propagate(
+        tell.sample_orbit("ell1"),
+        np.arange(0, 25, 2) * u.hour,
+        propagator="keplerian",
+        output="pvt",
+        events={"altitude": {"at": 5000 * u.km, "direction": "up"}},
+    )
+    earth_fixed = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    height = tell.earth_fixed_to_geodetic(result.states.transform_to(earth_fixed))[
+        "altitude"
+    ]
+    expected = np.where(height > 5000 * u.km, "a", "b")
+    np.testing.assert_array_equal(result.states.aux["altitude"], expected)
+    assert set(expected) == {"a", "b"}
 
 
 def test_prepared_stop_names_crossing():
