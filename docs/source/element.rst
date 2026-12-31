@@ -133,8 +133,9 @@ tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
     print(leo["sma"])
 
 A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
-``altapo`` and ``period``. See also :func:`~tellurion.sma`, which converts
-mean motion, period, specific energy or altitude to a semimajor axis.
+``altapo`` and ``period``. Its mean anomaly is not wrapped and is negative
+before perigee. See also :func:`~tellurion.sma`, which converts mean motion,
+period, specific energy or altitude to a semimajor axis.
 
 Mean motion and period use Earth's gravitational parameter,
 ``tell.DEFAULT_EARTH_MU`` (the value in Orekit's gravity field), so
@@ -397,13 +398,15 @@ Validation, Angle Ranges and Series
 * a value of the wrong physical type, such as an inclination in meters;
 * an inclination outside [0°, 180°].
 
-**Angle ranges.** Every angle except the inclination is returned in
-[0°, 360°): ``raan``, ``argper``, the anomalies, the longitudes and the
-latitude arguments. This holds whether the set is built directly or
-converted from a state, and for :func:`~tellurion.elementval`. (Orekit itself has no single range: its
-Cartesian-to-Keplerian conversion gives (−180°, 180°], and its circular and
-equinoctial conversions don't wrap at all.) The range matches TLEs and CCSDS
-OMM messages.
+**Angle ranges.** Angles are returned in [0°, 360°): ``raan``, ``argper``,
+the true anomaly, elliptical mean anomaly, longitudes and latitude arguments.
+The inclination and hyperbolic mean anomaly are not wrapped; hyperbolic mean
+anomaly is negative before perigee. This holds whether the set is built
+directly or converted from a state, and for :func:`~tellurion.elementval`.
+(Orekit itself has no single range: its Cartesian-to-Keplerian conversion
+gives (−180°, 180°] on an ellipse, and its circular and equinoctial
+conversions don't wrap at all.) The wrapped range matches TLEs and CCSDS OMM
+messages.
 
 **Series.** Element values may be one-dimensional arrays, and scalars are
 broadcast against them. With a time series, there must be one value (or a

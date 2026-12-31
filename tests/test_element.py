@@ -290,7 +290,7 @@ def test_hyperbolic_mean_anomaly_distance_and_direction(anomaly):
     assert np.sign(np.dot(position, velocity)) == np.sign(anomaly)
 
 
-@pytest.mark.parametrize("anomaly", [-60, 60, 200, 300])
+@pytest.mark.parametrize("anomaly", [-420, -60, 60, 200, 300, 420])
 def test_hyperbolic_mean_anomaly_round_trip(anomaly):
     orbit = _hyperbolic_orbit(anomaly)
     assert orbit.elements["ma"].to_value(u.deg) == pytest.approx(anomaly)
@@ -322,6 +322,7 @@ def test_mixed_orbits_wrap_only_closed_mean_anomaly():
     times = tell.abstime(["2025-01-01", "2025-01-01"])
     orbit = tell.kepler(values, times)
     np.testing.assert_allclose(orbit.elements["ma"].to_value(u.deg), [300, -60])
+    np.testing.assert_allclose(tell.kepler(values)["ma"].to_value(u.deg), [300, -60])
     np.testing.assert_allclose(orbit.elements["raan"].to_value(u.deg), [350, 350])
     np.testing.assert_allclose(orbit.elements["argper"].to_value(u.deg), [330, 330])
     np.testing.assert_allclose(
@@ -329,6 +330,11 @@ def test_mixed_orbits_wrap_only_closed_mean_anomaly():
     )
     np.testing.assert_allclose(
         tell.elementval(orbit.pvt(), "ma").to_value(u.deg), [300, -60], atol=1e-10
+    )
+    np.testing.assert_allclose(
+        tell.elementval(orbit.pvt(), ["ma", "ta"])["ma"].to_value(u.deg),
+        [300, -60],
+        atol=1e-10,
     )
 
 
