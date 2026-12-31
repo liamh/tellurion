@@ -335,3 +335,83 @@ def test_siderealtime_docstring_example():
     results = [doctest.DocTestRunner().run(example) for example in examples]
     assert sum(result.attempted for result in results) > 0
     assert sum(result.failed for result in results) == 0
+
+
+@pytest.mark.parametrize("body", ["sun", "moon", "mars"])
+def test_body_position_default_is_orekits(body):
+    time = tell.abstime("2025-03-20 09:00:00")
+    position = teach.body_position(body, time)
+    expected = teach.astropy_way.orekit_body_position(body, time)
+    assert isinstance(position, tell.PositionT)
+    assert position.frame == tell.FrameDescriptor("Earth", "GCRF")
+    assert np.all(position.position_vector == expected.position_vector)
+
+
+@pytest.mark.parametrize(
+    ("name", "descriptor"),
+    [
+        ("TEME", tell.FrameDescriptor("Earth", "TEME")),
+        ("eme2000", tell.FrameDescriptor("Earth", "EME2000")),
+        ("ITRF", tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)),
+    ],
+)
+def test_body_position_frame(name, descriptor):
+    time = tell.abstime("2025-03-20 09:00:00")
+    expected = teach.body_position("sun", time).transform_to(descriptor)
+    for frame in (name, descriptor):
+        position = teach.body_position("sun", time, frame=frame)
+        assert position.frame == descriptor
+        assert np.all(position.position_vector == expected.position_vector)
+
+
+def test_body_position_from_a_station():
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "UMD")
+    time = tell.abstime("2025-03-20 17:00:00")
+    sun = teach.body_position("sun", time, frame=station.frame)
+    expected = teach.body_position("sun", time).transform_to(station.frame)
+    assert np.all(sun.position_vector == expected.position_vector)
+    # Near noon at an equinox, the Sun's elevation is about 90 - latitude
+    assert sun.spherical["elev"].to_value(u.deg) == pytest.approx(51, abs=0.3)
+
+
+def test_body_position_published_example():
+    # Vallado, Fundamentals of Astrodynamics and Applications, example 5-1: the
+    # Sun on 2006 April 2, 00:00 UTC, in the mean-of-date frame, from a formula
+    # good to 0.01 degrees and for the apparent Sun, 0.006 degrees away
+    sun = teach.body_position("sun", "2006-04-02 00:00:00", frame="MOD")
+    ra, dec = sun.spherical["rtasc"], sun.spherical["decl"]
+    assert ra.to_value(u.deg) == pytest.approx(11.140899, abs=0.02)
+    assert dec.to_value(u.deg) == pytest.approx(4.788425, abs=0.02)
+
+
+def test_body_position_times():
+    text = ["2025-03-20 09:00:00", "2025-03-21 09:00:00"]
+    times = Time(text, scale="utc")
+    for frame in ("GCRF", "TEME"):
+        moon = teach.body_position("Moon", times, frame=frame)
+        assert moon.position_vector.shape == (2, 3)
+        same = teach.body_position("moon", text, frame=frame)
+        assert np.all(same.position_vector == moon.position_vector)
+        for i in range(2):
+            one = teach.body_position("moon", text[i], frame=frame)
+            assert u.allclose(
+                one.position_vector, moon.position_vector[i], atol=1 * u.mm, rtol=0
+            )
+
+
+@pytest.mark.parametrize("body", ["earth", "vulcan", "", None])
+def test_body_position_unknown_body(body):
+    with pytest.raises(ValueError, match="sun, moon, mercury.*neptune"):
+        teach.body_position(body, "2025-03-20 09:00:00")
+
+
+def test_body_position_unknown_frame():
+    with pytest.raises(ValueError, match="NOPE"):
+        teach.body_position("sun", "2025-03-20 09:00:00", frame="nope")
+
+
+def test_body_position_docstring_example():
+    examples = doctest.DocTestFinder().find(teach.body_position, "body_position")
+    results = [doctest.DocTestRunner().run(example) for example in examples]
+    assert sum(result.attempted for result in results) > 0
+    assert sum(result.failed for result in results) == 0

@@ -20,6 +20,7 @@ gives.
 """
 
 from . import astropy_way
+from .bodies import body_position
 from .gravity import gravity_coefficients
 from .sidereal import siderealtime
 from .station import (
@@ -36,6 +37,7 @@ __all__ = [
     "StationGeometry",
     "StationGlobe",
     "astropy_way",
+    "body_position",
     "gravity_coefficients",
     "look_direction",
     "siderealtime",

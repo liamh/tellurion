@@ -28,6 +28,9 @@ that heading to the version and date and start a new empty
 - `events["altitude"]` accepts a crossing height, direction and optional stop;
   `events["reentry"]` independently sets or disables the low-altitude stop
   (#305).
+- `tellurion.teach.body_position(body, time, frame="GCRF")` gives the
+  geometric position of the Sun, the Moon or a planet from the Earth's center,
+  in the frame you choose (#302).
 
 ### Changed
 
