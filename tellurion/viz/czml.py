@@ -11,6 +11,7 @@ import numpy as np
 from astropy.time import Time
 
 import tellurion as tell
+from tellurion.astro.units import rev as _rev
 from tellurion.core.geog import Station
 from tellurion.core.posvel import PositionVelocityT
 from tellurion.core.propagation import PropagationEphemeris, PropagationResult
@@ -666,7 +667,7 @@ def _trajectory(source, step=None, duration=None):
     if isinstance(source, MeanElementSetT):
         if not source.time.isscalar:
             raise ValueError("a series of element sets: pass one, such as elsets[-1]")
-        period = (1 * u.rev / _mean_motion(source)).to(u.s)
+        period = (1 * _rev / _mean_motion(source)).to(u.s)
         span = period if duration is None else u.Quantity(duration).to(u.s)
         offsets = _offsets(span, period, step)
         result = tell.propagate(source, offsets, output="pvt")
@@ -713,8 +714,8 @@ def _mean_motion(elset):
     """An element set's mean motion: from its elements, or its TLE."""
     memo = elset.els.get("memo") if elset.els else None
     if memo is not None and np.isfinite(u.Quantity(memo).value):
-        return u.Quantity(memo).to(u.rev / u.day)
-    return float(elset.tle[1][52:63]) * u.rev / u.day
+        return u.Quantity(memo).to(_rev / u.day)
+    return float(elset.tle[1][52:63]) * _rev / u.day
 
 
 def _offsets(span, period, step):

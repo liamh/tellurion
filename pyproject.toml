@@ -122,6 +122,7 @@ where = ["."]
 include = ["tellurion*"]
 
 [tool.setuptools.package-data]
+"tellurion" = ["py.typed"]
 "tellurion.ork" = ["_orekit_data/**/*"]
 "tellurion.plot" = ["data/*.csv", "data/*.LICENSE"]
 "tellurion.viz" = ["static/*"]

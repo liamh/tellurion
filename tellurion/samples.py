@@ -21,7 +21,7 @@ from typing import NamedTuple
 import astropy.units as u
 
 from tellurion.astro import abstime
-from tellurion.core import kepler
+from tellurion.core import ElementSetT, kepler
 
 __all__ = ["SAMPLE_ORBITS", "sample_orbit"]
 
@@ -147,7 +147,7 @@ SAMPLE_ORBITS = MappingProxyType(
 )
 
 
-def sample_orbit(name):
+def sample_orbit(name: str) -> ElementSetT:
     """Return a sample orbit as a Keplerian element set.
 
     Parameters

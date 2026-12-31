@@ -1,5 +1,7 @@
 """Frame-independent geodetic coordinate quantities."""
 
+from collections.abc import Sequence
+
 import astropy.units as u
 import erfa
 import numpy as np
@@ -38,7 +40,11 @@ def earth_model_parameters(earth_model):
     return EARTH_MODELS[normalize_earth_model(earth_model)]
 
 
-def lla(latitude, longitude, altitude):
+def lla(
+    latitude: u.Quantity | Sequence[u.Quantity] | str,
+    longitude: u.Quantity | Sequence[u.Quantity] | str,
+    altitude: u.Quantity | Sequence[u.Quantity] | str,
+) -> u.Quantity:
     """Make geodetic coordinates from latitude, longitude and altitude.
 
     Parameters
@@ -122,7 +128,9 @@ def lla(latitude, longitude, altitude):
     return u.Quantity(values, unit=u.StructuredUnit((u.deg, u.deg, u.m), names=names))
 
 
-def geodetic_to_earth_fixed(coordinates, *, earth_model=DEFAULT_EARTH_MODEL):
+def geodetic_to_earth_fixed(
+    coordinates: u.Quantity, *, earth_model: str = DEFAULT_EARTH_MODEL
+) -> u.Quantity:
     """Convert geodetic coordinates to Earth-fixed Cartesian positions.
 
     Parameters
@@ -188,7 +196,11 @@ def _is_earth_fixed(descriptor):
     )
 
 
-def earth_fixed_to_geodetic(position, *, earth_model=DEFAULT_EARTH_MODEL):
+def earth_fixed_to_geodetic(
+    position: PositionBase | u.Quantity | Sequence[u.Quantity],
+    *,
+    earth_model: str = DEFAULT_EARTH_MODEL,
+) -> u.Quantity:
     """Convert positions to geodetic latitude, longitude and altitude.
 
     Give it propagated states as they are, for a ground track: they are

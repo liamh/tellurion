@@ -53,19 +53,29 @@ Adding new event detectors requires defining three support functions:
 ``_mkdetlog()``, ``_gentrans()``, and ``_statechar()``.
 """
 
+from __future__ import annotations
+
 import functools
 import numbers
 import warnings
+from collections.abc import Callable, Iterable
+from datetime import datetime
+from typing import Any, ParamSpec, TypeVar, overload
 
 import astropy.units as u
 import numpy as np
 from astropy.time import Time
+from astropy.timeseries import TimeSeries
 from jpype import JImplements, JOverride
 
 import tellurion.astro.time as atime
 from tellurion.core import (
+    ElementSetT,
+    ForceEnvironment,
+    FrameDescriptor,
     IntegratorOptions,
     MeanElementSetT,
+    MultibodyIntegratorOptions,
     PositionVelocityT,
     PropagationDerivatives,
     PropagationEphemeris,
@@ -84,6 +94,10 @@ from tellurion.ork.element import (
 from . import convert, force, jacobian, multibody
 from .event import prop as event
 from .frame import _validate_pvt_frame, describe_orekit_frame, resolve_orekit_frame
+
+_TimeInput = Time | u.Quantity | str | float | datetime | np.datetime64 | Iterable[Any]
+_InitialState = PositionVelocityT | ElementSetT | MeanElementSetT
+_Environment = ForceEnvironment | dict[str, Any]
 
 ensure_orekit_initialized()
 
@@ -108,6 +122,8 @@ from org.orekit.utils import (
 )
 
 defev = {"altitude": 125.0 * u.km, "eclipse": [], "visibility": [], "stm": False}
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
 def _dsst_unconverged(exc):
@@ -125,13 +141,13 @@ def _dsst_unconverged(exc):
     return None
 
 
-def _explain_dsst_conversion(func):
+def _explain_dsst_conversion(func: Callable[_P, _R]) -> Callable[_P, _R]:
     """Raise Orekit's DSST mean-conversion failure from ``func`` as a
     `ValueError` that says what to try, as for Brouwer-Lyddane.
     """
 
     @functools.wraps(func)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         try:
             return func(*args, **kwargs)
         except OrekitException as exc:
@@ -154,16 +170,16 @@ def _explain_dsst_conversion(func):
 
 @_explain_dsst_conversion
 def prepare(
-    initstate,
-    proptime,
-    events=None,
-    forceenv=force.deffe,
-    reftime="epoch",
-    output="et",
-    propagator="auto",
-    state_type=None,
-    integrator_options=None,
-):
+    initstate: _InitialState,
+    proptime: _TimeInput,
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment = force.deffe,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    propagator: str = "auto",
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+) -> dict[str, Any]:
     """Prepare a trajectory, to sample later with `propagate`.
 
     This is the first step of two-step propagation. Most uses don't need it:
@@ -932,25 +948,124 @@ def _stop_bounded(propfn, generator, span):
     return bounded
 
 
+@overload
+def propagate(
+    generator: _InitialState,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: None = None,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PropagationResult: ...
+
+
+@overload
+def propagate(
+    generator: dict[str, Any],
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: None = None,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PositionVelocityT | TimeSeries: ...
+
+
+@overload
+def propagate(
+    generator: None = None,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: _InitialState,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PropagationResult: ...
+
+
+@overload
+def propagate(
+    generator: None = None,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: dict[str, Any],
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PositionVelocityT | TimeSeries: ...
+
+
 @_explain_dsst_conversion
 def propagate(
-    generator=None,
-    reltimes=None,
-    include_init=None,
-    reftime="epoch",
-    output="et",
+    generator: _InitialState | dict[str, Any] | None = None,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
     *,
-    mode=None,
-    propagator="auto",
-    events=None,
-    forceenv=None,
-    state_type=None,
-    integrator_options=None,
-    initial=None,
-    times=None,
-    callback=None,
-    frame=None,
-):
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: _InitialState | dict[str, Any] | None = None,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PropagationResult | PositionVelocityT | TimeSeries:
     """Propagate an orbit to the times requested.
 
     Give an initial state or element set and the times, and name the propagator

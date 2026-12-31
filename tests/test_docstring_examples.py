@@ -59,6 +59,18 @@ def test_docstring_covers_the_signature(name):
 
 
 @pytest.mark.parametrize("name", NAMES)
+def test_public_signature_is_annotated(name):
+    function = getattr(tell, name)
+    signature = inspect.signature(function)
+    assert all(
+        parameter.annotation is not inspect.Parameter.empty
+        for parameter in signature.parameters.values()
+    )
+    if not inspect.isclass(function):
+        assert signature.return_annotation is not inspect.Signature.empty
+
+
+@pytest.mark.parametrize("name", NAMES)
 def test_docstring_examples_run(name):
     doc = inspect.getdoc(getattr(tell, name))
     test = doctest.DocTestParser().get_doctest(doc, {}, name, None, None)
