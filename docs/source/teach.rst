@@ -40,9 +40,19 @@ body. These formulas do not propagate an orbit or start Java.
     import astropy.units as u
 
     h = teach.hohmann(7000 * u.km, 42000 * u.km)
-    print("Burns:", [v.to(u.km / u.s) for v in h.burns])
+    print("Burns:", h.burns.to(u.km / u.s))
     print("Total:", h.total.to(u.km / u.s), "time:", h.time.to(u.hour))
+
+In the next example the final radius is 20 times the initial radius. The
+bi-elliptic transfer needs less delta-v than a Hohmann transfer between the
+same orbits, at the cost of a much longer time:
+
+.. jupyter-execute::
+
+    comparison = teach.hohmann(7000 * u.km, 140000 * u.km)
     b = teach.bielliptic(7000 * u.km, 140000 * u.km, 7000000 * u.km)
+    print("Hohmann total:", comparison.total.to(u.km / u.s),
+          "time:", comparison.time.to(u.day))
     print("Bi-elliptic total:", b.total.to(u.km / u.s),
           "time:", b.time.to(u.day))
 
@@ -288,6 +298,14 @@ Reference
 
 .. automodule:: tellurion.teach
    :no-members:
+
+.. autofunction:: tellurion.teach.hohmann
+
+.. autofunction:: tellurion.teach.bielliptic
+
+.. autofunction:: tellurion.teach.plane_change
+
+.. autofunction:: tellurion.teach.propellant
 
 .. autofunction:: tellurion.teach.gravity_coefficients
 

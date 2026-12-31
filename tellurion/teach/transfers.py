@@ -70,21 +70,33 @@ def hohmann(r1, r2, mu=DEFAULT_EARTH_MU):
         Initial and final orbit radii, measured from the body's center, not
         altitudes. Each must be positive and have units of length.
     mu : `~astropy.units.Quantity`, optional
-        Positive gravitational parameter; defaults to Earth's.
+        Positive gravitational parameter in length cubed per time squared;
+        defaults to Earth's.
 
     Returns
     -------
-    TransferResult
-        ``burns`` is a tuple of two nonnegative delta-v magnitudes, ``total``
-        their sum, and ``time`` the transfer duration.
+    result
+        ``burns`` is a speed quantity containing two nonnegative delta-v
+        magnitudes along its first axis, ``total`` their sum along that axis,
+        and ``time`` the transfer duration as a time quantity. Scalar inputs
+        give a scalar ``total``.
+
+    Raises
+    ------
+    TypeError
+        If an input is not a quantity.
+    astropy.units.UnitConversionError
+        If an input has incompatible units.
+    ValueError
+        If a radius or ``mu`` is nonpositive or not finite.
 
     Examples
     --------
     >>> import astropy.units as u
     >>> import tellurion.teach as teach
     >>> result = teach.hohmann(7000 * u.km, 42000 * u.km)
-    >>> len(result.burns)
-    2
+    >>> result.burns.to(u.km / u.s).shape
+    (2,)
     """
     r1, r2, mu = _radius(r1, "r1"), _radius(r2, "r2"), _mu(mu)
     burns = (
@@ -104,22 +116,35 @@ def bielliptic(r1, r2, rb, mu=DEFAULT_EARTH_MU):
         body's center, not altitudes. Each must be positive, with units of
         length, and ``rb`` must be at least as large as both ``r1`` and ``r2``.
     mu : `~astropy.units.Quantity`, optional
-        Positive gravitational parameter; defaults to Earth's.
+        Positive gravitational parameter in length cubed per time squared;
+        defaults to Earth's.
 
     Returns
     -------
-    TransferResult
-        ``burns`` is a tuple of three nonnegative delta-v magnitudes, ``total``
-        their sum, and ``time`` the duration of both half-orbits. Even when
-        ``r1 == r2``, the transfer travels through ``rb``.
+    result
+        ``burns`` is a speed quantity containing three nonnegative delta-v
+        magnitudes along its first axis, ``total`` their sum along that axis,
+        and ``time`` the duration of both half-orbits as a time quantity.
+        Scalar inputs give a scalar ``total``. Even when ``r1 == r2``, the
+        transfer travels through ``rb``.
+
+    Raises
+    ------
+    TypeError
+        If an input is not a quantity.
+    astropy.units.UnitConversionError
+        If an input has incompatible units.
+    ValueError
+        If a radius or ``mu`` is nonpositive or not finite, or ``rb`` is
+        smaller than ``r1`` or ``r2``.
 
     Examples
     --------
     >>> import astropy.units as u
     >>> import tellurion.teach as teach
     >>> result = teach.bielliptic(7000 * u.km, 140000 * u.km, 7000000 * u.km)
-    >>> len(result.burns)
-    3
+    >>> result.burns.to(u.km / u.s).shape
+    (3,)
     """
     r1, r2, rb, mu = (
         _radius(r1, "r1"),
@@ -143,9 +168,28 @@ def bielliptic(r1, r2, rb, mu=DEFAULT_EARTH_MU):
 def plane_change(speed, angle, speed2=None):
     """Delta-v magnitude to rotate a velocity, optionally changing its speed.
 
-    ``speed`` and optional ``speed2`` are nonnegative speed quantities;
-    ``angle`` is the finite angle between the velocities. If ``speed2`` is
-    omitted, the speed stays the same.
+    Parameters
+    ----------
+    speed : `~astropy.units.Quantity`
+        Nonnegative initial speed.
+    angle : `~astropy.units.Quantity`
+        Finite angle between the velocities.
+    speed2 : `~astropy.units.Quantity`, optional
+        Nonnegative final speed; defaults to ``speed``.
+
+    Returns
+    -------
+    `~astropy.units.Quantity`
+        Nonnegative delta-v magnitude in meters per second.
+
+    Raises
+    ------
+    TypeError
+        If an input is not a quantity.
+    astropy.units.UnitConversionError
+        If an input has incompatible units.
+    ValueError
+        If a speed is negative or an input is not finite.
 
     Examples
     --------
@@ -167,9 +211,31 @@ def plane_change(speed, angle, speed2=None):
 def propellant(dv, mass, isp):
     """Ideal propellant consumed for delta-v, starting mass, and specific impulse.
 
-    ``dv`` is a nonnegative speed, ``mass`` the positive initial mass including
-    propellant, and ``isp`` the positive specific impulse in time units. The
-    standard gravity used is exactly 9.80665 m/s².
+    The standard gravity used is exactly 9.80665 m/s².
+
+    Parameters
+    ----------
+    dv : `~astropy.units.Quantity`
+        Nonnegative delta-v magnitude in speed units.
+    mass : `~astropy.units.Quantity`
+        Positive initial mass, including propellant.
+    isp : `~astropy.units.Quantity`
+        Positive specific impulse in time units.
+
+    Returns
+    -------
+    `~astropy.units.Quantity`
+        Propellant consumed in kilograms.
+
+    Raises
+    ------
+    TypeError
+        If an input is not a quantity.
+    astropy.units.UnitConversionError
+        If an input has incompatible units.
+    ValueError
+        If ``dv`` is negative, ``mass`` or ``isp`` is nonpositive, or an
+        input is not finite.
 
     Examples
     --------

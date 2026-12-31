@@ -122,6 +122,10 @@ Teaching Tools
 Optional; import :mod:`tellurion.teach` separately (see :doc:`teach`).
 Functions that show how something works, rather than ones to build on.
 
+* :func:`tellurion.teach.hohmann`
+* :func:`tellurion.teach.bielliptic`
+* :func:`tellurion.teach.plane_change`
+* :func:`tellurion.teach.propellant`
 * :func:`tellurion.teach.gravity_coefficients`
 * :func:`tellurion.teach.siderealtime`
 * :func:`tellurion.teach.body_position`
