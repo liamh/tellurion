@@ -115,6 +115,15 @@ def test_selection_and_stop(span, stop, key, option, choice, labels):
     if stop:
         assert len(table.time) == 1
         assert abs((table.time[0] - result.final_state.time).to_value(u.s)) < 0.01
+        continuing = tell.propagate(
+            initial,
+            span * u.hour,
+            propagator="keplerian",
+            events={key: {option: choice}},
+            output="pvt",
+        ).events[key]
+        first = 0 if span > 0 else -1
+        assert abs((table.time[0] - continuing.time[first]).to_value(u.s)) < 0.01
         prepared = tell.prepare(initial, span * u.hour, options, propagator="keplerian")
         with pytest.raises(ValueError, match=key):
             tell.propagate(prepared, span * u.hour)
@@ -333,3 +342,38 @@ def test_requested_event_without_crossings_is_none(key):
         events={key: True},
     )
     assert result.events[key] is None
+
+
+@pytest.mark.parametrize("span", [24, -24])
+@pytest.mark.parametrize("mode", ["direct", "ephemeris", "callback"])
+@pytest.mark.parametrize("multibody", [False, True])
+def test_stopping_node_modes_and_multibody_prepare(span, mode, multibody):
+    initial = tell.sample_orbit("ell1")
+    kwargs = {"propagator": "keplerian"}
+    if multibody:
+        initial = initial.pvt()
+        kwargs = {
+            "forceenv": tell.ForceEnvironment(
+                point_mass_bodies=("Sun", "Earth", "Moon")
+            )
+        }
+    options = {"node": {"direction": "down", "stop": True}}
+    times = np.linspace(0, span, 13) * u.hour
+    samples = []
+    result = tell.propagate(
+        initial,
+        times,
+        events=options,
+        mode=mode,
+        output="pvt",
+        callback=(lambda state, _: samples.append(state))
+        if mode == "callback"
+        else None,
+        **kwargs,
+    )
+    assert result.termination_reason == "node"
+    assert list(result.events["node"].aux["node"]) == ["ns"]
+    assert len(result.unreached_times) > 0
+    prepared = tell.prepare(initial, span * u.hour, options, output="pvt", **kwargs)
+    with pytest.raises(ValueError, match="node"):
+        tell.propagate(prepared, span * u.hour)
