@@ -21,6 +21,7 @@ def test_state_protocol_is_unchanged_at_runtime():
 @pytest.mark.skipif(
     importlib.util.find_spec("mypy") is None, reason="mypy is not installed"
 )
+@pytest.mark.slow
 def test_public_types_accept_documented_calls(tmp_path):
     astropy = tmp_path / "astropy"
     astropy.mkdir()
