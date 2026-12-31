@@ -1,7 +1,5 @@
 """Apsides and Earth-fixed node crossings."""
 
-import math
-
 import astropy.units as u
 import numpy as np
 import pytest
@@ -203,30 +201,26 @@ def test_circular_and_perturbed_apsides():
 
 
 def test_open_orbit_records_and_stops_at_perigee():
-    initial = tell.kepler(
-        {
-            "sma": -20000 * u.km,
-            "ecc": 1.4,
-            "inc": 40 * u.deg,
-            "raan": 0 * u.deg,
-            "argper": 0 * u.deg,
-            "ma": -60 * u.deg,
-        },
-        tell.abstime("2025-01-01"),
+    epoch = tell.abstime("2025-01-01")
+    initial = tell.pvtcart(
+        (
+            [6926.979603, -25779.885491, -21631.892407] * u.km,
+            [1.27335, 4.935542, 4.141411] * u.km / u.s,
+        ),
+        epoch,
     )
-    mean_anomaly = math.radians(-60)
-    eccentricity = 1.4
-    hyperbolic_anomaly = mean_anomaly / eccentricity
-    for _ in range(20):
-        hyperbolic_anomaly -= (
-            eccentricity * math.sinh(hyperbolic_anomaly)
-            - hyperbolic_anomaly
-            - mean_anomaly
-        ) / (eccentricity * math.cosh(hyperbolic_anomaly) - 1)
-    mu = 398600.4418e9
-    sma = 20e6
-    mean_motion = math.sqrt(mu / sma**3)
-    expected = -mean_anomaly / mean_motion
+    times = np.arange(0, 12 * 3600 + 1, 10) * u.s
+    reference = tell.propagate(
+        initial, times, propagator="keplerian", events={"reentry": None}, output="pvt"
+    )
+    radii = np.linalg.norm(reference.states.position_vector.to_value(u.km), axis=1)
+    index = int(np.argmin(radii))
+    assert 0 < index < len(times) - 1
+    before, at, after = radii[index - 1 : index + 2]
+    expected = times[index].to_value(u.s) + 5 * (before - after) / (
+        before - 2 * at + after
+    )
+    assert expected == pytest.approx(4691.42, abs=0.01)
 
     continuing = tell.propagate(
         initial,
