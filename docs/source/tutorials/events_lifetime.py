@@ -66,6 +66,7 @@ import tellurion as tell
 # | `"node"` | Earth-fixed equator crossings | none |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
 # | `"visibility"` | ground stations whose passes to find | none |
+# | `"max elevation"` | ground stations whose elevation maxima to find | none |
 # | `"stm"` | whether to compute the state transition matrix | `False` |
 #
 # A missing key takes its default, so `{"eclipse": [True, True]}` adds
@@ -290,7 +291,7 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # ## In practice
 #
-# - Crossings and eclipses are checked at least every 60 seconds, and
+# - Crossings, eclipses and maximum elevations are checked at least every 60 seconds, and
 #   visibility every 10 seconds, and apsides and nodes every 300 seconds.
 #   The reentry check adapts to perigee.
 #   A state lasting less than the check interval can be missed.

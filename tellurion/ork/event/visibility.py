@@ -16,7 +16,7 @@ from . import util
 ensure_orekit_initialized()
 
 from org.orekit.frames import TopocentricFrame
-from org.orekit.propagation.events import ElevationDetector
+from org.orekit.propagation.events import ElevationDetector, ElevationExtremumDetector
 
 ############################################
 ### Required by the propagator (prop.py) ###
@@ -116,24 +116,23 @@ _column_label = "visibility"
 _states = "ny"  # no/yes
 
 
-def _validate(value):
+def _validate(value, key="visibility"):
     if value is None or value is False:
         value = []
     if not isinstance(value, (list, tuple)):
         raise ValueError(
-            "visibility must be a sequence of tell.Station objects; "
-            "use events={'visibility': [station]}"
+            f"{key} must be a sequence of tell.Station objects; "
+            f"use events={{'{key}': [station]}}"
         )
     if any(not isinstance(station, Station) for station in value):
         raise ValueError(
-            "visibility entries must be tell.Station objects; "
-            "use events={'visibility': [station]}"
+            f"{key} entries must be tell.Station objects; "
+            f"use events={{'{key}': [station]}}"
         )
     names = [station.name for station in value]
     if len(set(names)) != len(names):
         raise ValueError(
-            "visibility observer names must be unique; "
-            "give each station a different name"
+            f"{key} observer names must be unique; give each station a different name"
         )
     return list(value)
 
@@ -159,4 +158,63 @@ _event_type = util._EventType(
     _gentrans,
     _statechar,
     result_key="visibility",
+)
+
+
+_max_key = "max elevation"
+
+
+def _add_max(events, propagator, forceenv, log_altitude, backward):
+    detlogs = []
+    for station in events[_max_key] or []:
+        earth = forceenv.body("earth")
+        frame = TopocentricFrame(
+            earth, geog._geodetic_point(station, earth), station.name
+        )
+        detector = (
+            ElevationExtremumDetector(frame)
+            .withMaxCheck(60.0)
+            .withThreshold(util._ORBIT_EVENT_THRESHOLD)
+        )
+        detlogs.append((detector, util._make_evdet(propagator, detector)))
+    return detlogs
+
+
+def _post_max(detlogs, events, generator, reftime, output):
+    if events[_max_key] is None:
+        return
+    results = {}
+    for station, (detector, logger) in zip(events[_max_key], detlogs, strict=True):
+        table = util._event_transition_table(
+            [logger],
+            f"{station.name} {_max_key}",
+            None,
+            reftime,
+            generator.get("event output frame"),
+            generator.get("event frame descriptor"),
+            fixed_label="max",
+            event_filter=lambda ev: (
+                not ev.isIncreasing()
+                and detector.getElevation(ev.getState())
+                >= station.minimum_elevation.radian
+            ),
+        )
+        results[station.name] = (
+            table if output == "pvt" or table is None else table.ephemeris()
+        )
+    generator[_max_key] = results
+
+
+_max_event_type = util._EventType(
+    _max_key,
+    None,
+    lambda value: (
+        None if value is None or value is False else _validate(value, _max_key)
+    ),
+    bool,
+    _add_max,
+    lambda *args: None,
+    _post_max,
+    lambda *args: None,
+    result_key=_max_key,
 )

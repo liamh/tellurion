@@ -769,7 +769,8 @@ Numerical and DSST ``prepare`` need a nonzero span; one-step
 The generator records the results under these keys:
 
 * ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
-  visibility transitions, when requested.
+  visibility transitions, when requested. ``gen['max elevation'][name]``
+  contains requested maxima, or ``None`` if there were none.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
@@ -1403,9 +1404,9 @@ To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
-``'node'``, ``'eclipse'``, ``'visibility'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude crossings, apsis, node, eclipse or visibility events, and no STM. Multibody
+no altitude crossings, apsis, node, eclipse, visibility or maximum-elevation events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
@@ -1414,7 +1415,7 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility, every 60 s for eclipse and altitude crossings, and every 300 s
+visibility, every 60 s for eclipse, altitude crossings and maximum elevation, and every 300 s
 for apsides and nodes. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
@@ -1580,6 +1581,32 @@ Station names must be unique. Transition results are indexed by station
 name, for example ``result.events["visibility"]["McDonald"]``, and samples
 carry a ``"McDonald visibility"`` label. See :ref:`station-visibility` for
 details.
+
+Maximum Elevation
+-----------------
+
+Request maxima above each station's minimum elevation independently of
+visibility transitions:
+
+.. jupyter-execute::
+
+    peaks = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"max elevation": [stations[0]]}, output="pvt")
+    maxima = peaks.events["max elevation"]["McDonald"]
+    if maxima is not None:
+        observation = tell.state_to_observation(maxima.position, stations[0])
+        print(observation.obs["elev"], observation.obs["azim"],
+              observation.obs["range"])
+
+Each station's result is a table of states (or a PVT with ``output="pvt"``),
+or ``None`` if none occurred. Its ``"<station name> max elevation"`` label is
+``"max"``, so it can be merged with samples. The observation contains the
+elevation, azimuth and range; ``tell.azelrange`` constructs observations from
+those quantities. Samples have no maximum-elevation label, and the event
+never stops propagation. A pass still rising at the end has no recorded
+maximum. A long pass can have more than one maximum. Maximum elevation is
+not necessarily culmination, which is the crossing of the local meridian.
 
 State Transition Matrix (STM)
 -----------------------------
@@ -1918,7 +1945,7 @@ How it works
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
-* Reentry, altitude crossings, Earth-fixed nodes, Earth eclipse and Earth-station visibility events are
+* Reentry, altitude crossings, Earth-fixed nodes, Earth eclipse, Earth-station visibility and maximum-elevation events are
   supported. Omitting events requests none for multibody propagation; the
   Earth-orbit default still enables the reentry detector.
 
