@@ -29,7 +29,8 @@ These pickle, and come back equal to the original:
   :class:`~tellurion.MeanElementSetT`;
 - ground stations and observations: :class:`~tellurion.Station`, positions
   from :func:`~tellurion.lla`, :class:`~tellurion.EarthObservationT` and
-  :class:`tellurion.od.Measurements`;
+  :class:`tellurion.od.Measurements`, and orbits fitted to them
+  (:class:`tellurion.od.Fit`);
 - configuration: :class:`~tellurion.ForceEnvironment`,
   :class:`~tellurion.DragOptions`, :class:`~tellurion.IntegratorOptions` and
   :class:`~tellurion.MultibodyIntegratorOptions`;

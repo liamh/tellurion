@@ -15,9 +15,81 @@ with Orekit does.
 
 import astropy.units as u
 
+from tellurion.core.fit import Fit
 from tellurion.core.measurements import Measurements
 
-__all__ = ["Measurements", "gauss", "simulate"]
+__all__ = ["Fit", "Measurements", "fit", "gauss", "simulate"]
+
+
+def fit(measurements, start, *, forceenv=None):
+    """Fit an orbit to measurements, by batch least squares.
+
+    It adjusts the starting state until the measurements computed from the
+    orbit are as close as possible to the real ones, each weighted by its
+    uncertainty.
+
+    Parameters
+    ----------
+    measurements : `Measurements`
+        The measurements, from any stations and passes. Each needs an
+        uncertainty, its ``sigma``.
+    start : `~tellurion.PositionVelocityT` or `~tellurion.ElementSetT`
+        A first estimate of the orbit, such as `gauss` gives, or the
+        ``state`` of an earlier fit. The fitted state is at the same time.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        The forces on the satellite, as for `tellurion.propagate`. The
+        default is two-body motion. Point-mass bodies are not supported.
+
+    Returns
+    -------
+    `Fit`
+        The fitted state, its covariance, and the residuals.
+
+    Raises
+    ------
+    ValueError
+        If the measurements lack uncertainties or are too few to determine an
+        orbit, or if the fit doesn't converge.
+
+    Notes
+    -----
+    Only the orbit is estimated. The forces, including drag, are taken as
+    given, and so are the stations' locations.
+
+    A start that is too far from the real orbit may not converge, or may
+    converge to a wrong orbit, with a large `Fit.rms`. It is best to fit one
+    pass first, and then start from the result to fit them all.
+
+    The covariance follows from the uncertainties of the measurements. It
+    doesn't include errors in the forces, so when `Fit.rms` is much more than
+    1 the real errors are larger.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
+    >>> tracking = od.simulate(
+    ...     orbit,
+    ...     maui,
+    ...     6 * u.hour,
+    ...     sigma={"angles": 20 * u.arcsec, "range": 10 * u.m},
+    ...     seed=1,
+    ... )
+    >>> one_pass = tracking.passes()[0]
+    >>> first = od.fit(one_pass, od.gauss(one_pass))
+    >>> final = od.fit(tracking, first.state)
+    >>> print(tell.elementval(final.state, "inc").round(3))
+    28.5 deg
+    >>> final.rms < 1.2
+    True
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import leastsquares  # noqa: PLC0415
+
+    return leastsquares.fit(measurements, start, forceenv)
 
 
 def gauss(measurements):

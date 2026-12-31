@@ -257,6 +257,145 @@ If the sightings are badly placed, the method may find no orbit at all, which
 is an error, or one that passes below the Earth's surface, which gives a
 warning. Other sightings may do better.
 
+.. _od-fit:
+
+Fitting an Orbit to the Measurements
+------------------------------------
+
+Gauss's method uses three sightings and ignores the rest. A *least-squares
+fit* uses every measurement. It adjusts the starting state until the
+measurements computed from the orbit are as close as possible to the real
+ones. "Close" is relative to each measurement's uncertainty, so precise
+measurements count for more.
+
+Here the satellite moves in a gravity field that includes the Earth's shape,
+to degree and order 8, and three stations track it for 12 hours:
+
+.. jupyter-execute::
+
+    gravity = tell.setgravity(8, 8)
+    canaveral = tell.Station(tell.lla(28.5*u.deg, -80.6*u.deg, 0*u.km), "Canaveral")
+    tracking = od.simulate(
+        truth, [maui, diego, canaveral], 12*u.hour, forceenv=gravity, seed=1,
+        sigma={"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s},
+    )
+
+Start with one pass. :func:`tellurion.od.fit` takes the measurements and a
+first estimate of the orbit:
+
+.. jupyter-execute::
+
+    one_pass = tracking.passes()[0]
+    start = od.gauss(one_pass)
+    fit1 = od.fit(one_pass, start)
+    fit1
+
+The result is an :class:`od.Fit <tellurion.od.Fit>`. Its ``state`` is an
+ordinary state, at the time of the starting one, and ``rms`` says how well the
+orbit agrees with the measurements. It is the root-mean-square *residual*,
+where a residual is a measured value minus the computed one, divided by the
+measurement's uncertainty. Near 1, the orbit agrees as well as the errors
+allow. Here it is about 2, so something is missing.
+
+What is missing is the shape of the Earth. The fit assumes two-body motion
+unless you give it a ``forceenv``. Add the gravity field, starting from the
+last result, and then use all the tracking:
+
+.. jupyter-execute::
+
+    fit2 = od.fit(one_pass, fit1.state, forceenv=gravity)
+    fit3 = od.fit(tracking, fit2.state, forceenv=gravity)
+
+    def true_error(state):
+        elapsed = (state.time - truth.time).to(u.s)
+        true = tell.propagate(truth, elapsed, forceenv=gravity, output="pvt").pvt()
+        return np.linalg.norm(state.position_vector - true.position_vector).to(u.m)
+
+    print(f"Gauss                       {true_error(start):8.1f}")
+    for name, fit in [("one pass, two-body", fit1), ("one pass, 8x8 gravity", fit2),
+                      ("12 hours, 8x8 gravity", fit3)]:
+        print(f"{name:27} {true_error(fit.state):8.1f}   rms {fit.rms:.2f}")
+
+The last two are a best case, because the simulated satellite moves under the
+same forces as the fit assumes. A real one doesn't quite.
+
+More data can't fix the wrong forces
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Now fit the 12 hours with two-body motion:
+
+.. jupyter-execute::
+
+    wrong = od.fit(tracking, fit2.state)
+    print(f"{true_error(wrong.state).to(u.km):.1f}, rms {wrong.rms:.0f}")
+
+That is worse than Gauss's method did with three sightings. Over one pass the
+Earth's shape hardly matters, but over 12 hours it moves the orbit a long
+way, and no two-body orbit passes near all the measurements. The ``rms`` shows
+it. With real tracking there is no true orbit to compare with, so the
+residuals are how you tell.
+
+``residuals`` has them as a structured quantity, with the same field names as
+the measurements. :meth:`~tellurion.od.Fit.ephemeris` puts them in a table,
+with the uncertainties:
+
+.. jupyter-execute::
+
+    fit3.ephemeris(elapsed=False)[:5]
+
+Plot them. When the orbit and forces are right, they scatter around zero by
+about their uncertainty. Any pattern means that something is missing:
+
+.. jupyter-execute::
+
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(2, 1, sharex=True, layout="constrained")
+    for ax, fit, title in [(axes[0], wrong, "Two-body"),
+                           (axes[1], fit3, "8x8 gravity")]:
+        hours = (fit.measurements.time - truth.time).to_value(u.hour)
+        ax.plot(hours, fit.residuals["elev"].to_value(u.arcsec), ".")
+        ax.set(title=title, ylabel="Elevation residual (arcsec)")
+    axes[1].set_xlabel("Time (hours)");
+
+How good is the answer?
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The uncertainty of the measurements makes the fitted state uncertain too.
+``sigma`` is the 1-sigma uncertainty of each component of position and
+velocity:
+
+.. jupyter-execute::
+
+    for fit in fit2, fit3:
+        print(fit.sigma["position"].round(1), fit.sigma["velocity"].round(4))
+
+All the tracking gives a better position than one pass, and a much better
+velocity: a small error in velocity grows into a large distance in 12 hours,
+so the later passes show it.
+
+``covariance`` is the whole 6×6 matrix, which also says how the errors of the
+components go together. Both assume that the forces are right. When ``rms``
+is much more than 1, as for the two-body fit above, the real error is much
+larger than ``sigma``:
+
+.. jupyter-execute::
+
+    print(np.linalg.norm(wrong.sigma["position"]).round(1),
+          true_error(wrong.state).round(0))
+
+When a fit fails
+~~~~~~~~~~~~~~~~
+
+A fit starts from the state you give and improves it step by step. If that
+state is too far from the real orbit, the steps may not converge, which is an
+error, or may lead to a wrong orbit, which has a large ``rms``. Fitting one
+pass first, as above, is the usual remedy.
+
+The measurements must also determine the orbit. They need at least six values,
+and enough variety: the same direction measured many times is still one
+direction.
+
 API Reference
 -------------
 
@@ -267,3 +406,8 @@ API Reference
    :special-members: __getitem__, __add__
 
 .. autofunction:: tellurion.od.gauss
+
+.. autofunction:: tellurion.od.fit
+
+.. autoclass:: tellurion.od.Fit
+   :members:
