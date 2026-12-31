@@ -31,6 +31,14 @@ _VISIBILITY_MAX_CHECK = 10.0
 _ECLIPSE_MAX_CHECK = 60.0
 _ALTITUDE_MAX_CHECK = 60.0
 _ORBIT_EVENT_MAX_CHECK = 300.0
+# Orekit's event threshold is a time in seconds.  1e-6 s keeps Earth node
+# crossings near the equator and ApsideDetector roots accurate without
+# making the 300 s maximum check interval materially looser.
+_ORBIT_EVENT_THRESHOLD = 1e-6
+# Keplerian roundoff can report hundreds of apsides for circular orbits,
+# while J2 can produce real osculating eccentricities up to about 1e-3.
+# Below 1e-10 the detector's eccentricity is treated as numerical circularity.
+_CIRCULAR_ECCENTRICITY_LIMIT = 1e-10
 # The altitude limit is checked every _ALTITUDE_MAX_CHECK only while the
 # osculating perigee is within this margin of the limit, and otherwise about
 # once an orbit (see event.prop._AltitudeInterval).
@@ -85,6 +93,13 @@ def _crossing_options(options, name):
 
 def _matches_direction(event, direction):
     return direction == "both" or event.isIncreasing() == (direction == "up")
+
+
+def _has_nonsingular_apsis(state):
+    """Whether an osculating orbit is eccentric enough for a real apsis."""
+    if not state.isOrbitDefined():
+        return False
+    return state.getOrbit().getE() >= _CIRCULAR_ECCENTRICITY_LIMIT
 
 
 def _crossing_handler(direction, stop):

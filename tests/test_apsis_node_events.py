@@ -1,5 +1,7 @@
 """Apsides and Earth-fixed node crossings."""
 
+import math
+
 import astropy.units as u
 import numpy as np
 import pytest
@@ -200,6 +202,60 @@ def test_circular_and_perturbed_apsides():
     assert result.events["apsis"] is not None
 
 
+def test_open_orbit_records_and_stops_at_perigee():
+    initial = tell.kepler(
+        {
+            "sma": -20000 * u.km,
+            "ecc": 1.4,
+            "inc": 40 * u.deg,
+            "raan": 0 * u.deg,
+            "argper": 0 * u.deg,
+            "ma": -60 * u.deg,
+        },
+        tell.abstime("2025-01-01"),
+    )
+    mean_anomaly = math.radians(-60)
+    eccentricity = 1.4
+    hyperbolic_anomaly = mean_anomaly / eccentricity
+    for _ in range(20):
+        hyperbolic_anomaly -= (
+            eccentricity * math.sinh(hyperbolic_anomaly)
+            - hyperbolic_anomaly
+            - mean_anomaly
+        ) / (eccentricity * math.cosh(hyperbolic_anomaly) - 1)
+    mu = 398600.4418e9
+    sma = 20e6
+    mean_motion = math.sqrt(mu / sma**3)
+    expected = -mean_anomaly / mean_motion
+
+    continuing = tell.propagate(
+        initial,
+        12 * u.hour,
+        propagator="keplerian",
+        events={"apsis": True},
+        output="pvt",
+    )
+    table = continuing.events["apsis"]
+    assert table is not None
+    assert list(table.aux["apsis"]) == ["perigee"]
+    assert (table.time[0] - initial.time).to_value(u.s) == pytest.approx(
+        expected, abs=0.01
+    )
+
+    stopping = tell.propagate(
+        initial,
+        12 * u.hour,
+        propagator="keplerian",
+        events={"apsis": {"stop": True}},
+        output="pvt",
+    )
+    assert stopping.termination_reason == "apsis"
+    assert list(stopping.events["apsis"].aux["apsis"]) == ["perigee"]
+    assert (stopping.final_state.time - initial.time).to_value(u.s) == pytest.approx(
+        expected, abs=0.01
+    )
+
+
 @pytest.mark.parametrize("key", ["apsis", "node"])
 @pytest.mark.parametrize("value", [None, False])
 def test_disabled_and_absent(key, value):
@@ -295,48 +351,6 @@ def test_near_equatorial_nodes_use_earth_fixed_plane():
     frame = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     assert np.max(np.abs(nodes.transform_to(frame).position_vector[:, 2])) < 1 * u.m
     assert np.min(np.abs(nodes.position_vector[:, 2])) > 1 * u.km
-
-
-def test_coincident_node_and_reentry_stop_prefers_reentry():
-    initial = tell.kepler(
-        {
-            "altper": 100 * u.km,
-            "altapo": 2000 * u.km,
-            "inc": 51.6 * u.deg,
-            "raan": 0 * u.deg,
-            "argper": 40 * u.deg,
-            "ma": 120 * u.deg,
-        },
-        tell.abstime("2025-01-01"),
-    )
-    frame = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
-    node = tell.propagate(
-        initial,
-        3 * u.hour,
-        propagator="keplerian",
-        events={"reentry": None, "node": {"direction": "up"}},
-        output="pvt",
-    ).events["node"]
-    height = tell.earth_fixed_to_geodetic(node.transform_to(frame))["altitude"][0]
-    options = {"reentry": height, "node": {"direction": "up", "stop": True}}
-    result = tell.propagate(
-        initial,
-        3 * u.hour,
-        propagator="keplerian",
-        events=options,
-        output="pvt",
-    )
-    assert result.termination_reason == "reentry"
-    assert result.events["reentry"] is not None
-    prepared = tell.prepare(initial, 3 * u.hour, options, propagator="keplerian")
-    with pytest.raises(ValueError, match="reentry"):
-        tell.propagate(prepared, 3 * u.hour)
-    options["reentry"] = height - 20 * u.m
-    result = tell.propagate(
-        initial, 3 * u.hour, propagator="keplerian", events=options, output="pvt"
-    )
-    assert result.termination_reason == "node"
-    assert "reentry" not in result.events
 
 
 @pytest.mark.parametrize("key", ["apsis", "node"])

@@ -1483,7 +1483,7 @@ Request osculating perigees and apogees and Earth-fixed equator crossings:
 For ``apsis``, ``which`` is ``"perigee"``, ``"apogee"`` or ``"both"``
 (the default). For ``node``, ``direction`` is ``"up"``, ``"down"`` or
 ``"both"`` (the default), in forward time even when propagating backward.
-Each accepts ``stop=True`` to stop at the first selected event; the default is
+Each accepts ``'stop': True`` to stop at the first selected event; the default is
 ``False``. ``True`` alone requests both kinds without stopping, while
 ``None`` or ``False`` disables the event. An event result is ``None`` if
 none occurred. A stop has termination reason ``"apsis"`` or ``"node"``;

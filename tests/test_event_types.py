@@ -78,37 +78,37 @@ def node_type(monkeypatch):
         return value
 
     def add(events, propagator, env, log_altitude, backward):
-        if not events["node"]:
+        if not events["test node"]:
             return None
         detector = NodeDetector(env.earth.getBodyFrame()).withMaxCheck(60.0)
-        logger = util._make_evdet(propagator, detector, events["node"] != "stop")
-        return detector, logger, events["node"] == "stop"
+        logger = util._make_evdet(propagator, detector, events["test node"] != "stop")
+        return detector, logger, events["test node"] == "stop"
 
     def register(detlogs, events, generator):
         if detlogs:
-            generator["event detectors"]["node"] = detlogs[0]
+            generator["event detectors"]["test node"] = detlogs[0]
 
     def post(detlogs, events, generator, reftime, output):
         if detlogs:
             table = util._event_transition_table(
                 [detlogs[1]],
-                "node",
+                "test node",
                 "sn",
                 reftime,
                 generator.get("event output frame"),
                 generator.get("event frame descriptor"),
             )
-            generator["node transition"] = (
+            generator["test node transition"] = (
                 table if output == "pvt" or table is None else table.ephemeris()
             )
 
     def label(detector, state):
         if detector:
-            return ("node", "n" if detector.g(state) > 0 else "s")
+            return ("test node", "n" if detector.g(state) > 0 else "s")
         return None
 
     node = util._EventType(
-        "node",
+        "test node",
         False,
         validate,
         bool,
@@ -116,9 +116,9 @@ def node_type(monkeypatch):
         register,
         post,
         label,
-        result_key="node transition",
+        result_key="test node transition",
         stopped=lambda logs: bool(logs and logs[2] and logs[1].getLoggedEvents()),
-        termination_reason="node",
+        termination_reason="test node",
     )
     monkeypatch.setattr(event, "_EVENT_TYPES", (*event._EVENT_TYPES, node))
 
@@ -133,7 +133,7 @@ def test_custom_event_modes_and_prepare(node_type, multibody, stop, mode):
         if multibody
         else {"propagator": "keplerian"}
     )
-    options = {"altitude": None, "node": "stop" if stop else True}
+    options = {"altitude": None, "test node": "stop" if stop else True}
     times = np.arange(10, 121, 10) * u.min
     samples = []
     result = tell.propagate(
@@ -148,26 +148,28 @@ def test_custom_event_modes_and_prepare(node_type, multibody, stop, mode):
         output="pvt",
         **kwargs,
     )
-    assert result.termination_reason == ("node" if stop else "completed")
-    assert result.events["node transition"] is not None
+    assert result.termination_reason == ("test node" if stop else "completed")
+    assert result.events["test node transition"] is not None
     assert (len(result.unreached_times) > 0) == stop
     reached = len(times) - len(result.unreached_times)
     np.testing.assert_array_equal(
         result.unreached_times, (initial.time + times)[reached:]
     )
     states = samples if mode == "callback" else [result.states]
-    assert all("node" in state.aux for state in states)
-    assert sum(len(np.atleast_1d(state.aux["node"])) for state in states) == reached
+    assert all("test node" in state.aux for state in states)
+    assert (
+        sum(len(np.atleast_1d(state.aux["test node"])) for state in states) == reached
+    )
     prepared = tell.prepare(
         initial, 120 * u.min, events=options, output="pvt", **kwargs
     )
-    assert prepared["node transition"] is not None
+    assert prepared["test node transition"] is not None
     prepared_states = tell.propagate(
         prepared, times[:reached], include_init=False, output="pvt"
     )
-    assert "node" in prepared_states.aux
-    assert list(prepared_states.aux["node"]) == [
-        label for state in states for label in np.atleast_1d(state.aux["node"])
+    assert "test node" in prepared_states.aux
+    assert list(prepared_states.aux["test node"]) == [
+        label for state in states for label in np.atleast_1d(state.aux["test node"])
     ]
 
 
@@ -182,7 +184,7 @@ def test_unexplained_stop_raises(node_type, monkeypatch, multibody, mode):
         if multibody
         else {"propagator": "keplerian"}
     )
-    kwargs["events"] = {"altitude": None, "node": "stop"}
+    kwargs["events"] = {"altitude": None, "test node": "stop"}
     with pytest.raises(RuntimeError, match="stopped before the requested time"):
         if mode == "prepare":
             tell.prepare(initial, 120 * u.min, **kwargs)

@@ -15,6 +15,7 @@ from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import (
     AltitudeDetector,
     ApsideDetector,
+    EventDetectionSettings,
     EventsLogger,
     NodeDetector,
 )
@@ -33,7 +34,7 @@ def _event_options(events, default_altitude=None):
             "events must be a dictionary; "
             "for example, use events={'eclipse': [True, True]}"
         )
-    names = (*[kind.key for kind in _event_types()], "stm")
+    names = (*[kind.key for kind in _EVENT_TYPES], "stm")
     for key in events:
         if key not in names:
             raise ValueError(
@@ -53,7 +54,7 @@ def _event_options(events, default_altitude=None):
                 default_altitude if kind.use_default_altitude else kind.default,
             )
         )
-        for kind in _event_types()
+        for kind in _EVENT_TYPES
     }
     options["stm"] = bool(events.get("stm"))
     return options
@@ -128,6 +129,14 @@ def _validate_orbit_event(value, key):
     return {"direction": direction, "stop": stop}
 
 
+class _IncreasingEvent:
+    def __init__(self, increasing):
+        self._increasing = increasing
+
+    def isIncreasing(self):
+        return self._increasing
+
+
 @JImplements("org.orekit.propagation.events.handlers.EventHandler")
 class _ApsisHandler:
     def __init__(self, direction, stop):
@@ -148,8 +157,9 @@ class _ApsisHandler:
 
     @JOverride
     def eventOccurred(self, state, detector, increasing):
-        selected = self.direction == "both" or increasing == (self.direction == "up")
-        if self.stop and selected and state.getOrbit().getE() >= 1e-10:
+        event = _IncreasingEvent(increasing)
+        selected = util._matches_direction(event, self.direction)
+        if self.stop and selected and util._has_nonsingular_apsis(state):
             return Action.STOP
         return Action.CONTINUE
 
@@ -159,12 +169,21 @@ def _add_orbit_event(key, events, propagator, forceenv):
     if options is None:
         return None
     if key == "apsis":
-        detector = ApsideDetector(propagator.getInitialState().getOrbit())
         handler = _ApsisHandler(options["direction"], options["stop"])
+        settings = EventDetectionSettings(
+            util._ORBIT_EVENT_MAX_CHECK,
+            util._ORBIT_EVENT_THRESHOLD,
+            100,
+        )
+        detector = ApsideDetector(settings, handler)
     else:
         detector = NodeDetector(forceenv.earth.getBodyFrame())
         handler = util._crossing_handler(options["direction"], options["stop"])
-    detector = detector.withMaxCheck(util._ORBIT_EVENT_MAX_CHECK).withHandler(handler)
+    detector = (
+        detector.withMaxCheck(util._ORBIT_EVENT_MAX_CHECK)
+        .withThreshold(util._ORBIT_EVENT_THRESHOLD)
+        .withHandler(handler)
+    )
     logger = EventsLogger()
     propagator.addEventDetector(logger.monitorDetector(detector))
     return detector, logger, options
@@ -172,7 +191,7 @@ def _add_orbit_event(key, events, propagator, forceenv):
 
 def _orbit_event_matches(event, key, options):
     return util._matches_direction(event, options["direction"]) and (
-        key != "apsis" or event.getState().getOrbit().getE() >= 1e-10
+        key != "apsis" or util._has_nonsingular_apsis(event.getState())
     )
 
 
@@ -295,7 +314,7 @@ def _add_reentry(events, propagator, forceenv, log_altitude, backward):
         propagator.addEventDetector(
             altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
         )
-    return (altitude_logger, altitude, backward) if altitude_logger else None
+    return altitude_logger
 
 
 def _add_crossing(events, propagator, forceenv, log_altitude, backward):
@@ -359,9 +378,9 @@ def _post_crossing(detlogs, events, generator, reftime, output):
 
 
 def _post_reentry(logger, events, generator, reftime, output):
-    if logger and logger[0].getLoggedEvents():
+    if logger and logger.getLoggedEvents():
         generator["reentry"] = _post_table(
-            [logger[0]], "reentry", generator, reftime, output
+            [logger], "reentry", generator, reftime, output
         )
 
 
@@ -380,7 +399,7 @@ _EVENT_TYPES = (
         _post_reentry,
         _nothing,
         result_key="reentry",
-        stopped=lambda logger: bool(logger and logger[0].getLoggedEvents()),
+        stopped=lambda logger: bool(logger and logger.getLoggedEvents()),
         termination_reason="reentry",
         use_default_altitude=True,
     ),
@@ -404,83 +423,40 @@ _EVENT_TYPES = (
 )
 
 
-def _event_types():
-    return tuple({kind.key: kind for kind in _EVENT_TYPES}.values())
-
-
 def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
     """Add detectors and loggers for all events."""
     return {
         kind.key: kind.add(events, propagator, forceenv, log_altitude, backward)
-        for kind in _event_types()
+        for kind in _EVENT_TYPES
     }
 
 
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
-    for kind in _event_types():
+    for kind in _EVENT_TYPES:
         kind.post(detlogs[kind.key], events, generator, reftime, output)
-    tied = _reentry_tie(detlogs)
-    if tied and "reentry" not in generator:
-        logger, backward = tied
-        pvt = util._event_transition_table(
-            [logger],
-            "reentry",
-            None,
-            reftime,
-            generator.get("event output frame"),
-            generator.get("event frame descriptor"),
-            fixed_label="ba" if backward else "ab",
-            event_filter=lambda ev: ev == logger.getLoggedEvents()[-1],
-        )
-        generator["reentry"] = pvt if output == "pvt" else pvt.ephemeris()
     return generator
 
 
 def _register_detectors(detlogs, events, generator):
     """Make detectors available for labeling states before propagation ends."""
-    for kind in _event_types():
+    for kind in _EVENT_TYPES:
         kind.register(detlogs[kind.key], events, generator)
 
 
 def _event_results(generator):
     return {
         kind.result_key: generator[kind.result_key]
-        for kind in _event_types()
+        for kind in _EVENT_TYPES
         if kind.result_key is not None and kind.result_key in generator
     }
 
 
 def _termination_reason(detlogs):
     if detlogs is not None:
-        if _reentry_tie(detlogs):
-            return "reentry"
-        for kind in _event_types():
+        for kind in _EVENT_TYPES:
             if kind.stopped is not None and kind.stopped(detlogs[kind.key]):
                 return kind.termination_reason
-    return None
-
-
-def _reentry_tie(detlogs):
-    reentry = detlogs.get("reentry")
-    if not reentry:
-        return None
-    _, detector, backward = reentry
-    for key in ("apsis", "node"):
-        logs = detlogs.get(key)
-        if not logs or not isinstance(logs[2], dict) or not logs[2]["stop"]:
-            continue
-        recorded = logs[1].getLoggedEvents()
-        if not recorded or not _orbit_event_matches(recorded[-1], key, logs[2]):
-            continue
-        state = recorded[-1].getState()
-        height = detector.g(state)
-        slope = (
-            detector.g(state.shiftedBy(0.01)) - detector.g(state.shiftedBy(-0.01))
-        ) / 0.02
-        # Orekit can resolve coincident roots a few microseconds apart.
-        if slope != 0 and (slope > 0) == backward and abs(height / slope) <= 1e-5:
-            return logs[1], backward
     return None
 
 
@@ -503,7 +479,7 @@ def _evstates(generator, spacecraft_states):
     per_state = []
     for ss in spacecraft_states:
         state = {}
-        for kind in _event_types():
+        for kind in _EVENT_TYPES:
             state.update(labels(kind.label(ed.get(kind.key), ss)))
         per_state.append(state)
     keys = dict.fromkeys(key for state in per_state for key in state)

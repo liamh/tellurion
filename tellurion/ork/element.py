@@ -278,6 +278,10 @@ def _keporb_from_components(oes, epoch, fe=force.deffe):
         anom = float(oessi["ta"])
     else:
         raise ValueError("Time element (ma or ta) required in element set")
+    # Hyperbolic mean anomalies are signed; wrapping  -60 degrees to 300
+    # changes the direction of motion around perigee in Orekit.
+    if float(oessi["sma"]) < 0.0 and pat == PositionAngleType.MEAN and anom > np.pi:
+        anom -= 2.0 * np.pi
     orb = KeplerianOrbit(
         float(oessi["sma"]),
         float(oessi["ecc"]),
