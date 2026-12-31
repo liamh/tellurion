@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 import astropy.units as u
 import numpy as np
@@ -422,6 +422,36 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     return values, shape == ()
 
 
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> u.Quantity: ...
+
+
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT: ...
+
+
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT | u.Quantity: ...
+
+
 def kepler(
     oes: dict[str, Any] | u.Quantity,
     time: Time | None = None,
@@ -607,6 +637,30 @@ _circpt = {
 }
 
 
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> u.Quantity: ...
+
+
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT: ...
+
+
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity: ...
+
+
 def equinoctial(
     oes: dict[str, Any] | u.Quantity,
     time: Time | None = None,
@@ -695,6 +749,30 @@ def isequels(obj, est=True):
             or not set(equeltta_names) - set(obj.dtype.names)
         )
     )
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> u.Quantity: ...
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT: ...
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity: ...
 
 
 def circular(

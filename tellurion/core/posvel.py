@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import abc
 import importlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Self
 
@@ -475,7 +475,7 @@ class PositionBase(abc.ABC):
             raise TypeError(f"object of type '{type(self).__name__}' has no len()")
         return self._rows()
 
-    def __getitem__(self, index):
+    def __getitem__(self, index: object) -> Self:
         """
         Get a single time step or slice.
 
@@ -510,6 +510,10 @@ class PositionBase(abc.ABC):
             frame=self.frame,
             aux={key: value[index] for key, value in self.aux.items()},
         )
+
+    if TYPE_CHECKING:
+
+        def __iter__(self) -> Iterator[Self]: ...
 
     @property
     def cartesian(self) -> u.Quantity:
@@ -1361,6 +1365,11 @@ class PositionVelocityT(PositionBase):
         """Initialize PositionVelocityT, passing pv parameter to parent."""
         super().__init__(time, aux, cartesian, spherical, pv, frame)
 
+    if TYPE_CHECKING:
+
+        @property
+        def velocity_vector(self) -> u.Quantity: ...
+
     @property
     def pv(self) -> u.Quantity:
         """
@@ -1633,6 +1642,7 @@ class PositionVelocityT(PositionBase):
 ##################################################
 
 
+# The data shape determines the return class, which static types cannot express.
 def pvtcart(
     pv: np.typing.ArrayLike | u.Quantity | Sequence[Any],
     time: astropy.time.Time
@@ -1648,7 +1658,7 @@ def pvtcart(
     *,
     time_format: str = atime.prefnumabstime,
     time_scale: str = "utc",
-) -> PositionT | PositionVelocityT:
+) -> PositionVelocityT | Any:  # noqa: ANN401
     """Make a state or position from its Cartesian components.
 
     Parameters

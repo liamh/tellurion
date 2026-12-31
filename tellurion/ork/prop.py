@@ -60,7 +60,7 @@ import numbers
 import warnings
 from collections.abc import Callable, Iterable
 from datetime import datetime
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar, overload
 
 import astropy.units as u
 import numpy as np
@@ -946,6 +946,102 @@ def _stop_bounded(propfn, generator, span):
         return propfn(date)
 
     return bounded
+
+
+@overload
+def propagate(
+    generator: _InitialState,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: None = None,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PropagationResult: ...
+
+
+@overload
+def propagate(
+    generator: dict[str, Any],
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: None = None,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PositionVelocityT | TimeSeries: ...
+
+
+@overload
+def propagate(
+    generator: None = None,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: _InitialState,
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PropagationResult: ...
+
+
+@overload
+def propagate(
+    generator: None = None,
+    reltimes: _TimeInput | None = None,
+    include_init: bool | None = None,
+    reftime: str | Time = "epoch",
+    output: str = "et",
+    *,
+    mode: str | None = None,
+    propagator: str = "auto",
+    events: dict[str, Any] | None = None,
+    forceenv: _Environment | None = None,
+    state_type: str | None = None,
+    integrator_options: IntegratorOptions | MultibodyIntegratorOptions | None = None,
+    initial: dict[str, Any],
+    times: _TimeInput | None = None,
+    callback: Callable[
+        [PositionVelocityT | TimeSeries, PropagationDerivatives | None], Any
+    ]
+    | None = None,
+    frame: FrameDescriptor | None = None,
+) -> PositionVelocityT | TimeSeries: ...
 
 
 @_explain_dsst_conversion
