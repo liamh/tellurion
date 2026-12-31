@@ -43,6 +43,8 @@ that heading to the version and date and start a new empty
   (#280).
 - `pvtcart` rejects position and velocity Quantities with incompatible units
   instead of carrying the incorrect units into the state (#273).
+- `abstime` accepts UTC date strings as reference times; time utility
+  docstrings now include runnable examples and describe array precision (#281).
 
 ## [0.2.3] - 2026-12-30
 
