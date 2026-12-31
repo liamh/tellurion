@@ -26,6 +26,8 @@ that heading to the version and date and start a new empty
 - `od.fit`: fit an orbit to measurements by batch least squares. Its result,
   `od.Fit`, has the state, its covariance and 1-sigma uncertainty, and the
   residuals (#267).
+- Tutorial: "Finding an orbit from tracking", from simulated tracking to a
+  fitted orbit with its uncertainty (#268).
 - Documentation: a "How do I…?" page of short recipes from a goal to a call; a
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
   a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,

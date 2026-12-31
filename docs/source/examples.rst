@@ -148,6 +148,17 @@ Trajectory design
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/lambert1.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/lambert1.ipynb>`__
 
+Orbit determination
+-------------------
+
+:doc:`tutorials/orbit_determination`
+   Find an orbit from simulated tracking: a first estimate from three
+   directions with Gauss's method, then least-squares fits with better
+   forces and more data, each compared with the true orbit, and a check that
+   the stated uncertainty is right.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/orbit_determination.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/orbit_determination.ipynb>`__
+
 Applications
 ------------
 
@@ -238,6 +249,13 @@ which show how something works rather than doing the work.
    :caption: Trajectory design
 
    tutorials/lambert1
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Orbit determination
+
+   tutorials/orbit_determination
 
 .. toctree::
    :maxdepth: 1
