@@ -129,14 +129,6 @@ def _validate_orbit_event(value, key):
     return {"direction": direction, "stop": stop}
 
 
-class _IncreasingEvent:
-    def __init__(self, increasing):
-        self._increasing = increasing
-
-    def isIncreasing(self):
-        return self._increasing
-
-
 @JImplements("org.orekit.propagation.events.handlers.EventHandler")
 class _ApsisHandler:
     def __init__(self, direction, stop):
@@ -157,8 +149,7 @@ class _ApsisHandler:
 
     @JOverride
     def eventOccurred(self, state, detector, increasing):
-        event = _IncreasingEvent(increasing)
-        selected = util._matches_direction(event, self.direction)
+        selected = util._matches_direction(increasing, self.direction)
         if self.stop and selected and util._has_nonsingular_apsis(state):
             return Action.STOP
         return Action.CONTINUE
@@ -190,7 +181,7 @@ def _add_orbit_event(key, events, propagator, forceenv):
 
 
 def _orbit_event_matches(event, key, options):
-    return util._matches_direction(event, options["direction"]) and (
+    return util._matches_direction(event.isIncreasing(), options["direction"]) and (
         key != "apsis" or util._has_nonsingular_apsis(event.getState())
     )
 
@@ -346,7 +337,7 @@ def _crossing_stopped(detlogs):
     if not detlogs or not detlogs[2]["stop"]:
         return False
     return any(
-        util._matches_direction(event, detlogs[2]["direction"])
+        util._matches_direction(event.isIncreasing(), detlogs[2]["direction"])
         for event in detlogs[1].getLoggedEvents()
     )
 
@@ -373,7 +364,7 @@ def _post_crossing(detlogs, events, generator, reftime, output):
             generator,
             reftime,
             output,
-            lambda ev: util._matches_direction(ev, direction),
+            lambda ev: util._matches_direction(ev.isIncreasing(), direction),
         )
 
 

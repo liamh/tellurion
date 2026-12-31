@@ -91,8 +91,8 @@ def _crossing_options(options, name):
     return direction, bool(stop)
 
 
-def _matches_direction(event, direction):
-    return direction == "both" or event.isIncreasing() == (direction == "up")
+def _matches_direction(increasing, direction):
+    return direction == "both" or increasing == (direction == "up")
 
 
 def _has_nonsingular_apsis(state):
