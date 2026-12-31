@@ -13,6 +13,9 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tell.MeanElementSetT(tle=text)` makes an element set from a TLE you already
+  have, with its epoch, elements and catalog data. Several TLEs of one object
+  give a time series (#295).
 - A PEP 561 typing marker and type annotations for selected public APIs (#141).
 - Documentation: a "How do I…?" page of short recipes from a goal to a call; a
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
@@ -25,6 +28,8 @@ that heading to the version and date and start a new empty
 
 - Event handling uses a shared internal event-type path across propagation modes
   (#296).
+- Document all current Astropy extensions and correct the astro contributor
+  note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
   Tellurion's Astropy unit and method patches; they remain available to
   users (#283).
@@ -33,6 +38,8 @@ that heading to the version and date and start a new empty
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
+- `make_quantity` rejects existing quantities with incompatible requested
+  units instead of silently ignoring the mismatch (#288).
 
 ### Fixed
 
@@ -45,6 +52,8 @@ that heading to the version and date and start a new empty
   (#280).
 - `pvtcart` rejects position and velocity Quantities with incompatible units
   instead of carrying the incorrect units into the state (#273).
+- `abstime` accepts UTC date strings as reference times; time utility
+  docstrings now include runnable examples and describe array precision (#281).
 
 ## [0.2.3] - 2026-12-30
 

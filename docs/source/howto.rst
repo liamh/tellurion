@@ -162,21 +162,18 @@ is chosen automatically. From Space-Track, by NORAD catalog number:
     iss = tell.spacetrack_latest(25544)[25544]
     result = tell.propagate(iss, np.arange(0, 91) * u.min, output="pvt")
 
-If you have the two lines already, put them in a
-:class:`~tellurion.MeanElementSetT` with the epoch they give:
+If you have the TLE already, give its text to
+:class:`~tellurion.MeanElementSetT`. The name line is optional:
 
 .. jupyter-execute::
 
-    line1 = "1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998"
-    line2 = "2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815"
-    epoch = tell.abstime("2026-01-01") + (75.29441245 - 1) * u.day
-    satellite = tell.MeanElementSetT(els={}, time=epoch, tle=[line1, line2],
-                                     model="SGP4", scdata={})
+    satellite = tell.MeanElementSetT(tle="""
+    SENTINEL 3A
+    1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998
+    2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815
+    """)
     from_tle = tell.propagate(satellite, np.arange(0, 91) * u.min, output="pvt")
-    print(from_tle.pvt().time[0].iso, from_tle.pvt().position_vector[0])
-
-The epoch in line 1, ``26075.29441245``, is the year (2026) and the day of the
-year, counted from 1.
+    print(satellite.time.iso, from_tle.pvt().position_vector[0])
 
 More: :doc:`spacetrack` and :doc:`tutorials/sgp4`.
 

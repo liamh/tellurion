@@ -85,6 +85,27 @@ class TestAbstime:
         expected = reftime + total_seconds * u.s
         assert_allclose(t.mjd, expected.mjd, rtol=1e-10)
 
+    @pytest.mark.parametrize(
+        "relative, seconds",
+        [
+            (5 * u.min, [300]),
+            (300, [300]),
+            ("5min", [300]),
+            ([5 * u.min, 600, "15min"], [300, 600, 900]),
+        ],
+    )
+    def test_abstime_string_reftime(self, relative, seconds):
+        reference = astropy.time.Time("2025-01-01T00:00:00", scale="utc")
+        result = atime.abstime(relative, "2025-01-01T00:00:00")
+
+        assert result.scale == "utc"
+        assert_allclose(np.atleast_1d((result - reference).sec), seconds, atol=1e-9)
+
+    @pytest.mark.parametrize("reference", ["not a date", "5min", ""])
+    def test_abstime_invalid_string_reftime(self, reference):
+        with pytest.raises(ValueError, match="reftime"):
+            atime.abstime(5 * u.min, reference)
+
     def test_abstime_list_of_strings(self):
         """Test creating from list of ISO strings."""
         t = atime.abstime(["2025-01-01T00:00:00", "2025-01-02T00:00:00"])

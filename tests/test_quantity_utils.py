@@ -14,7 +14,7 @@ import doctest
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.coordinates import Angle, Distance
+from astropy.coordinates import Angle, Distance, Latitude, Longitude
 from numpy.testing import assert_array_equal
 
 import tellurion as tell
@@ -56,6 +56,81 @@ class TestMakeQuantity:
         q = make_quantity(q_input, "m")
         # Should preserve the input quantity
         assert q.unit == u.km  # Unit from input takes precedence
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            5 * u.km,
+            Angle(5, u.deg),
+            Longitude(5, u.deg),
+            Latitude(5, u.deg),
+            Distance(5, u.km),
+        ],
+    )
+    def test_existing_quantity_incompatible_unit(self, value):
+        with pytest.raises(u.UnitConversionError) as exc:
+            make_quantity(value, "s")
+        assert f"Unit {value.unit}" in str(exc.value)
+        assert "requested unit s" in str(exc.value)
+
+    @pytest.mark.parametrize("unit", ["m", u.m, "length"])
+    def test_existing_quantity_compatible_unit_is_not_converted(self, unit):
+        result = make_quantity(5 * u.km, unit, unit_lookup={"length": "m"})
+        assert result.value == 5
+        assert result.unit == u.km
+
+    def test_existing_quantity_lookup_incompatible_unit(self):
+        with pytest.raises(u.UnitConversionError, match=r"s.*km"):
+            make_quantity(5 * u.s, "length", unit_lookup=tell.prefunits)
+
+    @pytest.mark.parametrize("unit", [None, "not_a_unit"])
+    def test_existing_quantity_without_recognized_unit(self, unit):
+        result = make_quantity(5 * u.km, unit)
+        assert result.value == 5
+        assert result.unit == u.km
+
+    @pytest.mark.parametrize("unit", ["s", {"distance": "s"}])
+    def test_dict_existing_quantity_incompatible_unit(self, unit):
+        with pytest.raises(u.UnitConversionError) as exc:
+            make_quantity({"distance": 5 * u.km}, unit)
+        assert "field 'distance'" in str(exc.value)
+        assert "Unit km" in str(exc.value)
+        assert "requested unit s" in str(exc.value)
+
+    def test_dict_existing_quantity_compatible_unit_is_not_converted(self):
+        result = make_quantity({"distance": 5 * u.km}, {"distance": "m"})
+        assert result["distance"].value == 5
+        assert result["distance"].unit == u.km
+
+    def test_dict_lookup_incompatible_unit(self):
+        with pytest.raises(u.UnitConversionError) as exc:
+            make_quantity(
+                {"distance": 5 * u.s},
+                {"distance": "length"},
+                unit_lookup=tell.prefunits,
+            )
+        assert "field 'distance'" in str(exc.value)
+        assert "Unit s" in str(exc.value)
+        assert "unit km" in str(exc.value)
+
+    @pytest.mark.parametrize("unit", [None, "not_a_unit"])
+    def test_dict_existing_quantity_without_recognized_unit(self, unit):
+        result = make_quantity({"distance": 5 * u.km}, unit)
+        assert result["distance"].value == 5
+        assert result["distance"].unit == u.km
+
+    def test_equivalencies_are_not_used(self):
+        with u.set_enabled_equivalencies(u.dimensionless_angles()):
+            with pytest.raises(u.UnitConversionError):
+                make_quantity(5 * u.rad, u.one)
+            with pytest.raises(u.UnitConversionError, match="angle"):
+                make_quantity({"angle": 5 * u.rad}, u.one)
+
+    def test_existing_structured_quantity(self):
+        value = make_quantity({"distance": 5 * u.km}, None)
+        assert make_quantity(value, None).unit == value.unit
+        with pytest.raises(u.UnitConversionError):
+            make_quantity(value, u.s)
 
     def test_from_angle(self):
         """Test creating quantity from Angle."""

@@ -99,8 +99,9 @@ For example, select DSST or Brouwer-Lyddane with an explicit state type:
                         mode='ephemeris', output='pvt')
     mean_state = bl.trajectory.at(7*u.min).states
 
-For SGP4, supply a scalar ``MeanElementSetT`` obtained from
-:func:`~tellurion.spacetrack_latest`; ``propagator='auto'`` selects SGP4:
+For SGP4, supply a scalar ``MeanElementSetT``, made from a TLE (see
+:ref:`from-tle`) or obtained from :func:`~tellurion.spacetrack_latest`;
+``propagator='auto'`` selects SGP4:
 
 .. not run: needs a Space-Track account
 
