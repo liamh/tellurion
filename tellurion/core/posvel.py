@@ -1676,8 +1676,8 @@ def pvtcart(
         - `~astropy.units.Quantity` with length units, of width 3 (N×3),
           or a list of 3 length Quantities, or of 3 length and 3 speed
           Quantities: units are converted
-        - tuple ``(position, velocity)`` or ``(position,)`` of arrays or
-          Quantities, or a list of such tuples, one per state
+        - tuple ``(position, velocity)`` or ``(position,)`` of lists, arrays
+          or Quantities, or a list of such tuples, one per state
 
         A Quantity array can't mix position and velocity units; pass a
         ``(position, velocity)`` tuple instead.
