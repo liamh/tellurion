@@ -28,6 +28,8 @@ that heading to the version and date and start a new empty
 - `events["altitude"]` accepts a crossing height, direction and optional stop;
   `events["reentry"]` independently sets or disables the low-altitude stop
   (#305).
+- `events["apsis"]` and `events["node"]` record or stop at osculating
+  perigees and apogees and Earth-fixed equator crossings (#310).
 
 ### Changed
 

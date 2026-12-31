@@ -62,6 +62,8 @@ import tellurion as tell
 # | --- | --- | --- |
 # | `"altitude"` | crossings of a requested height | none |
 # | `"reentry"` | stop when the altitude falls to this | 125 km |
+# | `"apsis"` | osculating perigees and apogees | none |
+# | `"node"` | Earth-fixed equator crossings | none |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
 # | `"visibility"` | ground stations whose passes to find | none |
 # | `"stm"` | whether to compute the state transition matrix | `False` |
@@ -186,6 +188,25 @@ assert set(crossings.events["altitude"].aux["altitude"]) == {"ab", "ba"}
 crossings.events["altitude"].ephemeris()
 
 # %% [markdown]
+# ## Apsides and nodes
+#
+# Find both osculating apsides and ascending nodes:
+
+# %%
+orbit_events = tell.propagate(
+    tell.sample_orbit("ell1"), [0, 24] * u.hour, propagator="keplerian",
+    events={"apsis": True, "node": {"direction": "up"}}, output="pvt",
+)
+assert set(orbit_events.events["apsis"].aux["apsis"]) == {"perigee", "apogee"}
+assert set(orbit_events.events["node"].aux["node"]) == {"sn"}
+print(orbit_events.events["apsis"].aux["apsis"], orbit_events.events["node"].aux["node"])
+
+# %% [markdown]
+# Apsides are osculating: perturbations move them around on nearly circular
+# orbits, which can have more or fewer than two per orbit. Set `"stop": True`
+# in either event's options to stop at the first selected event.
+
+# %% [markdown]
 # ## Altitude and lifetime
 #
 # The reentry event stops propagation when the spacecraft comes down to the
@@ -270,7 +291,8 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 # ## In practice
 #
 # - Crossings and eclipses are checked at least every 60 seconds, and
-#   visibility every 10 seconds. The reentry check adapts to perigee.
+#   visibility every 10 seconds, and apsides and nodes every 300 seconds.
+#   The reentry check adapts to perigee.
 #   A state lasting less than the check interval can be missed.
 # - The altitude is geodetic, above the force environment's Earth model.
 #   Set `"reentry"` to `None` to propagate without a limit; an initial
