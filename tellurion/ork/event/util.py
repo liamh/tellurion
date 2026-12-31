@@ -1,6 +1,8 @@
 """Common utility functions to be called by various specific events"""
 
 import itertools
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert, ensure_orekit_initialized
@@ -8,7 +10,7 @@ from tellurion.ork import convert, ensure_orekit_initialized
 ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EventsLogger
-from org.orekit.propagation.events.handlers import ContinueOnEvent
+from org.orekit.propagation.events.handlers import ContinueOnEvent, StopOnEvent
 from org.orekit.utils import TimeStampedPVCoordinates
 
 # Largest intervals (s) between checks of an event's switching function.
@@ -27,13 +29,28 @@ _ALTITUDE_MAX_CHECK = 60.0
 _ALTITUDE_NEAR_MARGIN = 100e3
 
 
-def _make_evdet(propagator, detector, continue_prop=True):
+@dataclass(frozen=True)
+class _EventType:
+    key: str
+    default: object
+    validate: Callable
+    enabled: Callable
+    add: Callable
+    register: Callable
+    post: Callable
+    label: Callable
+    result_key: str | None = None
+    stopped: Callable | None = None
+    termination_reason: str | None = None
+
+
+def _make_evdet(propagator, detector, continue_prop=True, wrap=None):
     """Make an event detector and add it to the propagator"""
     logger = EventsLogger()
-    if continue_prop:  # Continue propagating even after first event is detected
-        handled = detector.withHandler(ContinueOnEvent())
-    else:
-        handled = detector.withHandler()
+    handler = ContinueOnEvent() if continue_prop else StopOnEvent()
+    handled = detector.withHandler(handler)
+    if wrap is not None:
+        handled = wrap(handled)
     loggeddet = logger.monitorDetector(handled)
     propagator.addEventDetector(loggeddet)
     return logger
@@ -46,6 +63,7 @@ def _event_transition_table(
     reftime="epoch",
     output_frame=None,
     frame_descriptor=None,
+    fixed_label=None,
 ):
     """Create an ephemeris PVT with the event added to the aux dict"""
 
@@ -83,7 +101,11 @@ def _event_transition_table(
                 pvt.frame = frame_descriptor
             pvt.aux = {
                 column_label: [
-                    inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
+                    fixed_label
+                    if fixed_label is not None
+                    else inc_dec_labels[0]
+                    if ev.isIncreasing()
+                    else inc_dec_labels[1]
                     for ev in loggedevents
                 ]
             }
@@ -95,6 +117,8 @@ def _event_transition_table(
     if loggers:
         trprs = transition_pairs(state_labels)
         pvtlist = []
+        if fixed_label is not None:
+            trprs = [None] * len(loggers)
         for lg, idl in zip(loggers, trprs, strict=True):
             pvtl = _pvt_from_logger(lg, column_label, idl)
             if pvtl is not None:

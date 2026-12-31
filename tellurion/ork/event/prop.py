@@ -4,7 +4,6 @@ import astropy.units as u
 import numpy as np
 from jpype import JImplements, JOverride
 
-from tellurion.core.geog import Station
 from tellurion.ork import ensure_orekit_initialized
 
 from . import eclipse, util, visibility
@@ -31,12 +30,24 @@ def _event_options(events, default_altitude=None):
             "for example, use events={'eclipse': [True, True]}"
         )
     for key in events:
-        if key not in ("altitude", "eclipse", "visibility", "stm"):
+        if key not in (*[kind.key for kind in _EVENT_TYPES], "stm"):
             raise ValueError(
                 f"unsupported event option {key!r}; use 'altitude', 'eclipse', "
                 "'visibility', or 'stm'"
             )
-    altitude = events.get("altitude", default_altitude)
+    options = {
+        kind.key: kind.validate(
+            events.get(
+                kind.key, default_altitude if kind.key == "altitude" else kind.default
+            )
+        )
+        for kind in _EVENT_TYPES
+    }
+    options["stm"] = bool(events.get("stm"))
+    return options
+
+
+def _validate_altitude(altitude):
     if altitude is False:
         altitude = None
     if altitude is not None:
@@ -60,42 +71,7 @@ def _event_options(events, default_altitude=None):
                 "use events={'altitude': 125 * u.km} or set altitude to None "
                 "to turn off the limit"
             )
-    eclipse_flags = events.get("eclipse", [])
-    if eclipse_flags is None or eclipse_flags is False:
-        eclipse_flags = []
-    if not isinstance(eclipse_flags, (list, tuple)) or (
-        len(eclipse_flags) not in (0, 2)
-        or any(not isinstance(value, (bool, np.bool_)) for value in eclipse_flags)
-    ):
-        raise ValueError(
-            "eclipse must be empty or a pair of booleans; "
-            "for example, use events={'eclipse': [True, True]}"
-        )
-    stations = events.get("visibility", [])
-    if stations is None or stations is False:
-        stations = []
-    if not isinstance(stations, (list, tuple)):
-        raise ValueError(
-            "visibility must be a sequence of tell.Station objects; "
-            "use events={'visibility': [station]}"
-        )
-    if any(not isinstance(station, Station) for station in stations):
-        raise ValueError(
-            "visibility entries must be tell.Station objects; "
-            "use events={'visibility': [station]}"
-        )
-    names = [station.name for station in stations]
-    if len(set(names)) != len(names):
-        raise ValueError(
-            "visibility observer names must be unique; "
-            "give each station a different name"
-        )
-    return {
-        "altitude": altitude,
-        "eclipse": list(eclipse_flags),
-        "visibility": list(stations),
-        "stm": bool(events.get("stm")),
-    }
+    return altitude
 
 
 def _check_initial_altitude(events, state, earth):
@@ -150,8 +126,7 @@ class _AltitudeInterval:
         return max(util._ALTITUDE_MAX_CHECK, orbit.getKeplerianPeriod())
 
 
-def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
-    """Add detectors and loggers for all events."""
+def _add_altitude(events, propagator, forceenv, log_altitude, backward):
     altitude_logger = None
     if events["altitude"] is not None:
         limit = float(events["altitude"].si.value)
@@ -165,31 +140,66 @@ def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
         propagator.addEventDetector(
             altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
         )
-    # Make the detectors and loggers
+    return altitude_logger
+
+
+def _nothing(*args):
+    return None
+
+
+_EVENT_TYPES = (
+    util._EventType(
+        "altitude",
+        None,
+        _validate_altitude,
+        lambda value: value is not None,
+        _add_altitude,
+        _nothing,
+        _nothing,
+        _nothing,
+        stopped=lambda logger: bool(logger and logger.getLoggedEvents()),
+        termination_reason="altitude",
+    ),
+    eclipse._event_type,
+    visibility._event_type,
+)
+
+
+def _add_pre(events, propagator, forceenv, log_altitude=False, backward=False):
+    """Add detectors and loggers for all events."""
     return {
-        "eclipse": eclipse._mkdetlog(events, propagator, forceenv),
-        "visibility": visibility._mkdetlog(events, propagator, forceenv),
-        "altitude": altitude_logger,
+        kind.key: kind.add(events, propagator, forceenv, log_altitude, backward)
+        for kind in _EVENT_TYPES
     }
 
 
 def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
-    eclipse._gentrans(detlogs["eclipse"], generator, reftime, output)
-    visibility._gentrans(detlogs["visibility"], events, generator, reftime, output)
+    for kind in _EVENT_TYPES:
+        kind.post(detlogs[kind.key], events, generator, reftime, output)
     return generator
 
 
 def _register_detectors(detlogs, events, generator):
     """Make detectors available for labeling states before propagation ends."""
-    if detlogs["eclipse"]:
-        generator["event detectors"]["eclipse"] = detlogs["eclipse"][0]
-    generator["event detectors"]["visibility"] = {
-        station.name: detector
-        for station, (detector, _) in zip(
-            events["visibility"], detlogs["visibility"], strict=True
-        )
+    for kind in _EVENT_TYPES:
+        kind.register(detlogs[kind.key], events, generator)
+
+
+def _event_results(generator):
+    return {
+        kind.result_key: generator[kind.result_key]
+        for kind in _EVENT_TYPES
+        if kind.result_key is not None and kind.result_key in generator
     }
+
+
+def _termination_reason(detlogs):
+    if detlogs is not None:
+        for kind in _EVENT_TYPES:
+            if kind.stopped is not None and kind.stopped(detlogs[kind.key]):
+                return kind.termination_reason
+    return None
 
 
 # Replaces _ephemeris: generates the event states without converting the pvt
@@ -208,10 +218,11 @@ def _evstates(generator, spacecraft_states):
         return dict(event) if type(event) is list else {event[0]: event[1]}
 
     ed = generator["event detectors"]
-    per_state = [
-        labels(eclipse._statechar(ed.get(eclipse._column_label), ss))
-        | labels(visibility._statechar(ed.get(visibility._column_label), ss))
-        for ss in spacecraft_states
-    ]
+    per_state = []
+    for ss in spacecraft_states:
+        state = {}
+        for kind in _EVENT_TYPES:
+            state.update(labels(kind.label(ed.get(kind.key), ss)))
+        per_state.append(state)
     keys = dict.fromkeys(key for state in per_state for key in state)
     return {key: [state.get(key, "") for state in per_state] for key in keys}

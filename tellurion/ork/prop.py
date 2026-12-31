@@ -49,8 +49,10 @@ transition matrix, which will be stored under ``gen['final']['stm']``.
 
 **Custom Orekit Events**
 
-Adding new event detectors requires defining three support functions:
-``_mkdetlog()``, ``_gentrans()``, and ``_statechar()``.
+Define an event type in its own module using ``event.util._EventType``, then
+add it to ``event.prop._EVENT_TYPES``. Its callbacks validate options, add and
+register detectors, collect transitions, and label samples. Stopping types
+also report their logged stop and termination reason.
 """
 
 from __future__ import annotations
@@ -867,7 +869,14 @@ def _execute_propagation(
     final metadata.
     """
     detlogs, harvester, compute_pjac = configuration
+    event._register_detectors(detlogs, events, generator)
     ss = generator["propfn"](generator["epoch"].shiftedBy(span))
+    if abs(
+        ss.getDate().durationFrom(generator["epoch"].shiftedBy(span))
+    ) > 1e-6 and not event._termination_reason(detlogs):
+        raise RuntimeError(
+            "propagator stopped before the requested time without an altitude event"
+        )
     generator["final"] = {"state": ss, "pvt": convert._pvt(ss)}
 
     event._add_post(detlogs, events, generator, reftime, output)
@@ -913,7 +922,7 @@ def _additional(
         else None
     )
     configuration = _configure_propagation(
-        events, propagator, forceenv, backward=span < 0
+        events, propagator, forceenv, log_altitude=True, backward=span < 0
     )
     _execute_propagation(
         generator, span, events, configuration, reftime, output, forceenv
@@ -925,10 +934,12 @@ def _additional(
             def query(source):
                 return source.propagate
 
-        generator["propfn"] = _stop_bounded(query(view), generator, span)
+        generator["propfn"] = _stop_bounded(
+            query(view), generator, span, event._termination_reason(configuration[0])
+        )
 
 
-def _stop_bounded(propfn, generator, span):
+def _stop_bounded(propfn, generator, span, reason="altitude"):
     """Wrap ``propfn`` to refuse dates past an altitude stop of the prepared run."""
     stop = generator["final"]["state"].getDate()
     if abs(stop.durationFrom(generator["epoch"].shiftedBy(span))) <= 1e-6:
@@ -939,8 +950,11 @@ def _stop_bounded(propfn, generator, span):
 
     def bounded(date):
         if direction * date.durationFrom(stop) > 1e-6:
+            cause = (
+                "the altitude limit" if reason == "altitude" else f"event {reason!r}"
+            )
             raise ValueError(
-                f"the prepared propagation stopped at the altitude limit at "
+                f"the prepared propagation stopped at {cause} at "
                 f"{stop_time}; no states are available {side} it"
             )
         return propfn(date)
@@ -1617,7 +1631,7 @@ def _propagate_one_step(
         collector.at_end(final)
         if collector.error is not None:
             raise collector.error
-        terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
+        terminated = event._termination_reason(detlogs)
         stop_index = collector.count
         if not terminated and stop_index < len(requested):
             raise RuntimeError(
@@ -1629,8 +1643,8 @@ def _propagate_one_step(
         reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
         if reached_target:
             deliver(final)
-        if detlogs["altitude"] and detlogs["altitude"].getLoggedEvents():
-            terminated = True
+        terminated = event._termination_reason(detlogs)
+        if terminated:
             stop_index = index + int(reached_target)
             break
         if not reached_target:
@@ -1657,17 +1671,13 @@ def _propagate_one_step(
         final_state=final_pvt,
         start_time=epoch,
         requested_end_time=requested[-1],
-        termination_reason="altitude" if terminated else "completed",
+        termination_reason=terminated or "completed",
         unreached_times=requested[stop_index:],
         propagator=propagator,
         mode=mode,
         state_type=selected_type,
         frame=frame,
-        events={
-            key: generator[key]
-            for key in ("sun transition", "visibility")
-            if key in generator
-        },
+        events=event._event_results(generator),
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
         _sample_pvt=(pvt[0] if scalar and not pvt.isscalar else pvt)
@@ -1699,7 +1709,7 @@ def _generate_ephemeris(
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
     final = engine.propagate(target)
-    terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
+    terminated = event._termination_reason(detlogs)
     if not terminated and abs(final.getDate().durationFrom(target)) > 1e-6:
         raise RuntimeError(
             "propagator stopped before the requested time without an altitude event"
@@ -1796,17 +1806,13 @@ def _generate_ephemeris(
         final_state=final_pvt,
         start_time=epoch,
         requested_end_time=requested[-1],
-        termination_reason="altitude" if terminated else "completed",
+        termination_reason=terminated or "completed",
         unreached_times=requested[reached_count:],
         propagator=propagator,
         mode="ephemeris",
         state_type=state_type,
         frame=frame,
-        events={
-            key: generator[key]
-            for key in ("sun transition", "visibility")
-            if key in generator
-        },
+        events=event._event_results(generator),
         derivatives=samples.derivatives if samples else None,
         final_derivatives=derivatives([final], end_time, True),
         trajectory=ephemeris,
