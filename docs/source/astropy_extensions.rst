@@ -55,6 +55,8 @@ and discards their units.
    times = Time(["2025-01-01T00:00:00", "2025-01-01T00:00:02"])
    times.to_array(format="mjd")
 
+.. autofunction:: tellurion.to_array
+
 TimeSeries and Row
 ==================
 
@@ -71,9 +73,10 @@ time.
    series.fromtime(1 * u.s)
 
 ``TimeSeries.components(column)`` splits a three-vector column into scalar
-columns named with the first three characters of the original name and
-`` x``, `` y``, and `` z`` suffixes, removing the original by default; it
-modifies the table in place and has no equivalent function.
+columns named using the original name's first three characters followed by
+``x``, ``y``, or ``z`` (for example, ``pos x``, ``pos y``, and ``pos z`` for
+``position``), removing the original by default; it modifies the table in
+place and has no equivalent function.
 
 .. jupyter-execute::
 
