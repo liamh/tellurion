@@ -8,6 +8,7 @@ from functools import wraps
 from importlib import import_module as _import_module, util as _importlib_util
 from importlib.metadata import PackageNotFoundError, version as _version
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from astropy.table import conf as table_conf
@@ -194,24 +195,52 @@ def update_orekit_data(path=None):
     return _ork_attr("update_orekit_data")(path)
 
 
-def prepare(*args, **kwargs):
-    """Prepare an Orekit-backed propagation."""
-    return _ork_attr("prepare")(*args, **kwargs)
+if TYPE_CHECKING:
+    from tellurion.ork.force import dragforce as dragforce, setgravity as setgravity
+    from tellurion.ork.geog import (
+        observation_to_position as observation_to_position,
+        state_to_observation as state_to_observation,
+    )
+    from tellurion.ork.iod import lambert as lambert
+    from tellurion.ork.prop import prepare as prepare, propagate as propagate
+    from tellurion.ork.relative import lvlh as lvlh, ntw as ntw
+else:
 
+    def prepare(*args, **kwargs):
+        """Prepare an Orekit-backed propagation."""
+        return _ork_attr("prepare")(*args, **kwargs)
 
-def propagate(*args, **kwargs):
-    """Propagate an initial state or evaluate a prepared propagation."""
-    return _ork_attr("propagate")(*args, **kwargs)
+    def propagate(*args, **kwargs):
+        """Propagate an initial state or evaluate a prepared propagation."""
+        return _ork_attr("propagate")(*args, **kwargs)
 
+    def setgravity(*args, **kwargs):
+        """Create an Orekit force environment."""
+        return _ork_attr("setgravity")(*args, **kwargs)
 
-def setgravity(*args, **kwargs):
-    """Create an Orekit force environment."""
-    return _ork_attr("setgravity")(*args, **kwargs)
+    def dragforce(*args, **kwargs):
+        """Add atmospheric drag to an Orekit force environment."""
+        return _ork_attr("dragforce")(*args, **kwargs)
 
+    def state_to_observation(*args, **kwargs):
+        """Compute a ground-station observation of a position or state."""
+        return _ork_attr("state_to_observation")(*args, **kwargs)
 
-def dragforce(*args, **kwargs):
-    """Add atmospheric drag to an Orekit force environment."""
-    return _ork_attr("dragforce")(*args, **kwargs)
+    def observation_to_position(*args, **kwargs):
+        """Compute a position from a ground-station observation with range."""
+        return _ork_attr("observation_to_position")(*args, **kwargs)
+
+    def lambert(*args, **kwargs):
+        """Solve Lambert's problem between two positions."""
+        return _ork_attr("lambert")(*args, **kwargs)
+
+    def ntw(*args, **kwargs):
+        """Relative state in the primary's NTW frame."""
+        return _ork_attr("ntw")(*args, **kwargs)
+
+    def lvlh(*args, **kwargs):
+        """Relative state in the primary's LVLH frame."""
+        return _ork_attr("lvlh")(*args, **kwargs)
 
 
 def siderealtime(*args, **kwargs):
@@ -234,11 +263,6 @@ def resolve_orekit_frame(*args, **kwargs):
     return _ork_attr("resolve_orekit_frame")(*args, **kwargs)
 
 
-def state_to_observation(*args, **kwargs):
-    """Compute a ground-station observation of a position or state."""
-    return _ork_attr("state_to_observation")(*args, **kwargs)
-
-
 def geoid_height(*args, **kwargs):
     """Height of the geoid above the Earth-model ellipsoid at LLA points."""
     return _ork_attr("geoid_height")(*args, **kwargs)
@@ -247,11 +271,6 @@ def geoid_height(*args, **kwargs):
 def site_state(*args, **kwargs):
     """Compute a ground station's position and velocity in a celestial frame."""
     return _ork_attr("site_state")(*args, **kwargs)
-
-
-def observation_to_position(*args, **kwargs):
-    """Compute a position from a ground-station observation with range."""
-    return _ork_attr("observation_to_position")(*args, **kwargs)
 
 
 def elementval(*args, **kwargs):
@@ -269,24 +288,9 @@ def timerange(*args, **kwargs):
     return _ork_attr("timerange")(*args, **kwargs)
 
 
-def lambert(*args, **kwargs):
-    """Solve Lambert's problem between two positions."""
-    return _ork_attr("lambert")(*args, **kwargs)
-
-
-def ntw(*args, **kwargs):
-    """Relative state in the primary's NTW frame."""
-    return _ork_attr("ntw")(*args, **kwargs)
-
-
 def inv_ntw(*args, **kwargs):
     """Inverse of `ntw`: a state from a relative NTW state."""
     return _ork_attr("inv_ntw")(*args, **kwargs)
-
-
-def lvlh(*args, **kwargs):
-    """Relative state in the primary's LVLH frame."""
-    return _ork_attr("lvlh")(*args, **kwargs)
 
 
 def inv_lvlh(*args, **kwargs):
@@ -568,7 +572,12 @@ def _signature_from_source(function, constants):
         )
     if arguments.kwarg is not None:
         parameters.append(parameter(arguments.kwarg, Parameter.VAR_KEYWORD))
-    return inspect.Signature(parameters)
+    return_annotation = (
+        inspect.Signature.empty
+        if function.returns is None
+        else _SourceDefault(ast.unparse(function.returns))
+    )
+    return inspect.Signature(parameters, return_annotation=return_annotation)
 
 
 def _compiled_docstring(doc):
@@ -621,7 +630,7 @@ def _sync_wrappers_from_ork():
             function = next(
                 (
                     node
-                    for node in tree.body
+                    for node in reversed(tree.body)
                     if isinstance(node, functions) and node.name == name
                 ),
                 None,

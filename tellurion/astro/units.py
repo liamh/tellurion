@@ -73,15 +73,20 @@ def normalizeangle(angle, wrapat=u.rev/2, exclude=()):
     for [0, 360) degrees, set to u.rev. Parts of structured quantities
     with names listed in `exclude` are not normalized. If
     exclude==True, no values are changed. Default is to exclude
-    nothing.
+    nothing. Excluding a structured field leaves all of its nested fields
+    unchanged.
     """
+    if exclude == True:
+        return angle
     if type(angle) is u.Quantity:
-        if type(angle.unit) is u.StructuredUnit and exclude != True:
-            return quant.make_quantity({k: normalizeangle(v, wrapat, k in exclude)
-                                        for k, v in quant.quantity_to_dict(angle).items()},
-                                       is_scalar = angle.isscalar)
+        if type(angle.unit) is u.StructuredUnit:
+            result = angle.copy()
+            for k, v in quant.quantity_to_dict(angle).items():
+                if k not in exclude:
+                    result[k] = normalizeangle(v, wrapat, exclude)
+            return result
         else:
-            if u.get_physical_type(angle)=='angle' and exclude != True:
+            if u.get_physical_type(angle)=='angle':
                 return normalizeangle(Angle(angle), wrapat)
             else:
                 return angle
