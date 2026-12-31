@@ -38,7 +38,7 @@ from tellurion.core.geog import Station
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
 from tellurion.core.integrator import IntegratorOptions, MultibodyIntegratorOptions
-from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
+from tellurion.core.obs import obsdict1
 from tellurion.core.oem import oempvt
 from tellurion.core.posvel import (
     PVT,
@@ -70,7 +70,6 @@ __all__ = [
     "PVT",
     "CredentialsError",
     "DragOptions",
-    "EarthObservationT",
     "ElementSetT",
     "ForceEnvironment",
     "FrameDescriptor",
@@ -86,7 +85,6 @@ __all__ = [
     "PropagationResult",
     "PropagationSample",
     "Station",
-    "azelrange",
     "circeltma_names",
     "circeltta_names",
     "circtimeelements",

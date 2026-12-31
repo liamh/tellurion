@@ -333,9 +333,10 @@ def state_to_observation(state, station, *, bridged=False, apparent=False):
 
     Returns
     -------
-    `~tellurion.EarthObservationT`
+    `~tellurion.od.Measurements`
+        One sighting for each state, in time order.
     """
-    from tellurion.core import obs  # noqa: PLC0415
+    from tellurion.core.measurements import Measurements  # noqa: PLC0415
 
     time = _fresh(state.time)
     location = station_location(station, bridged=bridged)
@@ -349,7 +350,9 @@ def state_to_observation(state, station, *, bridged=False, apparent=False):
             itrs = sky.transform_to(ITRS(obstime=time))
             relative = itrs.cartesian - location.get_itrs(time).cartesian
             seen = ITRS(relative, obstime=time, location=location).transform_to(frame)
-    return obs.azelrange(seen.az, seen.alt, seen.distance, station, state.time)
+    return Measurements(
+        state.time, station, azim=seen.az, elev=seen.alt, range=seen.distance
+    )
 
 
 def topocentric_radec(state, station, *, bridged=False, apparent=False):

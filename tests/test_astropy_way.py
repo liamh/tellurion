@@ -236,7 +236,7 @@ def _meters(observation, reference):
 def test_bridged_observation_is_tellurions(pass_states):
     reference = tell.state_to_observation(pass_states, KOKEE)
     bridged = astropy_way.state_to_observation(pass_states, KOKEE, bridged=True)
-    assert bridged.station is KOKEE
+    assert bridged.stations == {KOKEE.name: KOKEE}
     assert np.all(bridged.time == pass_states.time)
     assert "rangerate" not in bridged.obs.dtype.names
     # Measured 13 mm, from the interpolation of the daily polar motion

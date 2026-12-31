@@ -7,6 +7,7 @@ import astropy.units as u
 from munch import Munch
 
 import tellurion as tell
+from tellurion import od
 from importlib.resources import files
 from fsc.hdf5_io import save, load
 import astropy_hdf5io  # registers all serializers including MeanElementSetT
@@ -51,7 +52,7 @@ eloc.carbarn_lst_newyear = tell.siderealtime(newyear, eloc.carbarn)
 eobs = Munch()
 
 # A simulated observation from carbarn
-eobs.ob = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, eloc.carbarn, newyear)
+eobs.ob = od.Measurements(newyear, eloc.carbarn, azim=255*u.deg, elev=80*u.deg, range=1455*u.km)
 eobs.obpt = tell.observation_to_position(eobs.ob) # PositionT tagged Earth/EME2000
 eobs.obret = tell.state_to_observation(eobs.obpt, eloc.carbarn)
 

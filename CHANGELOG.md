@@ -46,6 +46,26 @@ that heading to the version and date and start a new empty
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
+- **Breaking:** `state_to_observation` and
+  `tellurion.teach.astropy_way.state_to_observation` return
+  `od.Measurements`, with a row for each state in time order, and
+  `observation_to_position` takes it, from one or several stations. For a
+  single state, each value in `obs` is now an array of one (#269).
+
+### Removed
+
+- **Breaking:** `EarthObservationT` and `azelrange`, replaced by
+  `od.Measurements` (#269).
+
+### Migration
+
+| 0.2.3 | Now |
+|---|---|
+| `azelrange(az, el, rng, station, time)` | `od.Measurements(time, station, azim=az, elev=el, range=rng)` |
+| `azelrange(None, None, None, station, time, rangerate=rr)` | `od.Measurements(time, station, rangerate=rr)` |
+| `state_to_observation(state, station).obs["elev"]`, one state | `state_to_observation(state, station).obs["elev"][0]` |
+| `observation.station` (a `Station`) | `observation.stations[name]`; `observation.station` has the names |
+| `isinstance(x, EarthObservationT)` | `isinstance(x, od.Measurements)` |
 
 ### Fixed
 

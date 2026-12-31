@@ -188,8 +188,8 @@ warn. Newer data extends it: see :ref:`orekit-data`.
 Observations
 ------------
 
-An **Earth observation** is a measurement made from a station. It has an
-epoch and may contain any subset of:
+An **observation** is what a station measures of a satellite at one time. It
+may contain any subset of:
 
 * **Azimuth** (``azim``): angle around the local horizon, measured clockwise
   from north.
@@ -205,40 +205,41 @@ time, atmospheric refraction, or a visibility/occultation test. A range rate
 is only the line-of-sight component of relative velocity; it is not a full
 velocity vector.
 
-:func:`~tellurion.azelrange` creates an :class:`~tellurion.EarthObservationT`
-whose ``station``, ``obs`` and ``time`` fields hold the station, the
-measurements as a structured quantity, and their epoch or epochs. Pass
-``None`` for measurements that are not present; scalar values can be
-broadcast over a sequence of epochs:
+The class :class:`tellurion.od.Measurements` holds them, for one time or many
+and from one station or several. ``obs`` is the values, as a structured
+quantity, and ``time`` and ``station`` say when and where each was made. Leave
+out what wasn't measured:
 
 .. jupyter-execute::
 
+    from tellurion import od
+
     epoch = tell.abstime("2025-01-01T00:00:00")
-    measured = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, antenna, epoch)
+    measured = od.Measurements(epoch, antenna, azim=255*u.deg, elev=80*u.deg,
+                               range=1455*u.km)
 
     # A range-rate-only Doppler measurement.
-    doppler = tell.azelrange(None, None, None, antenna, epoch,
-                             rangerate=-320*u.m/u.s)
+    doppler = od.Measurements(epoch, antenna, rangerate=-320*u.m/u.s)
     print(measured.obs)
     print(doppler.obs)
+
+See :ref:`od-measurements` for its uncertainties, tables and passes, and
+:ref:`od` for finding an orbit from measurements.
 
 Observation to position
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 :func:`~tellurion.observation_to_position` requires azimuth, elevation and
-range. It returns a :class:`~tellurion.PositionT` tagged with the
-environment's celestial frame, in preferred position units by default
-(``unitlookup=tell.siunits`` requests meters). Any range rate is ignored,
-because a line-of-sight rate does not determine the full velocity:
+range. It returns a :class:`~tellurion.PositionT` with the position at each
+sighting, tagged with the environment's celestial frame, in preferred position
+units by default (``unitlookup=tell.siunits`` requests meters). Any range rate
+is ignored, because a line-of-sight rate does not determine the full velocity:
 
 .. jupyter-execute::
 
     position = tell.observation_to_position(measured)
     print(position.frame)
     print(position.position_vector)
-
-Scalar measurements may be broadcast across an observation time series;
-otherwise their shapes must match the time series.
 
 State to observation
 ~~~~~~~~~~~~~~~~~~~~
@@ -255,6 +256,10 @@ accounting for the station's motion with the rotating Earth:
                        frame=tell.FrameDescriptor("Earth", "EME2000"))
     computed = tell.state_to_observation(pvt, antenna)
     print(computed.obs["range"], computed.obs["rangerate"])
+
+The result is :class:`~tellurion.od.Measurements` too, with a row for each
+state in time order. A single state gives one row, so each value is an array
+of one; ``computed.obs["range"][0]`` is the number itself.
 
 The state's frame descriptor is resolved and used, so an inertial,
 barycentric, lunar or :ref:`Earth-fixed <earth-fixed-frame>` state all give
@@ -350,8 +355,6 @@ API Reference
 .. autofunction:: tellurion.ut1_utc
 
 .. autofunction:: tellurion.with_ut1
-
-.. autofunction:: tellurion.azelrange
 
 .. autofunction:: tellurion.state_to_observation
 

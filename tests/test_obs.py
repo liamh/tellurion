@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import tellurion as tell
+from tellurion import od
 
 newyear = tell.abstime("2025-01-01T00:00:00")
 prop5m1h = np.linspace(
@@ -151,7 +152,6 @@ def test_station_contract():
     with pytest.raises(ValueError, match="minimum_elevation"):
         tell.Station(location, "Site", 10 * u.m)
     for function, args in (
-        (tell.azelrange, (10 * u.deg, 20 * u.deg, 1 * u.km, location, newyear)),
         (tell.site_state, (location, newyear)),
         (tell.siderealtime, (newyear, location)),
         (
@@ -228,7 +228,9 @@ def test_orthometric_station_is_raised_by_geoid_height(model):
     )
     assert np.linalg.norm(up.to_value(u.m)) == pytest.approx(undulation, abs=1e-6)
     zenith = tell.observation_to_position(
-        tell.azelrange(0 * u.deg, 90 * u.deg, 1000 * u.km, ellipsoidal, newyear),
+        od.Measurements(
+            newyear, ellipsoidal, azim=0 * u.deg, elev=90 * u.deg, range=1000 * u.km
+        ),
         forceenv=env,
     )
     seen = tell.state_to_observation(zenith, orthometric, forceenv=env)
@@ -281,7 +283,7 @@ def test_lla_and_earthlocation_stations_agree(model, leo1):
         atol=1e-7,
     )
     observation = tell.state_to_observation(target.position, station, forceenv=env)
-    assert observation.station is station
+    assert observation.stations["station1"] is station
     recovered = tell.observation_to_position(observation, forceenv=env)
     np.testing.assert_allclose(
         recovered.position_vector.to_value(u.m),
@@ -350,7 +352,9 @@ def test_observation_of_earth_fixed_state_matches_inertial():
 
 def test_observation_roundtrip_and_units():
     station = tell.Station(tell.lla(38 * u.deg, -77 * u.deg, 13 * u.m))
-    observation = tell.azelrange(255 * u.deg, 80 * u.deg, 1455 * u.km, station, newyear)
+    observation = od.Measurements(
+        newyear, station, azim=255 * u.deg, elev=80 * u.deg, range=1455 * u.km
+    )
     position = tell.observation_to_position(observation, unitlookup=tell.siunits)
     assert position.frame == tell.FrameDescriptor("Earth", "EME2000")
     assert position.cartesian.unit == u.m
@@ -429,8 +433,12 @@ def test_observation_geometry_east_and_zenith():
 def test_observation_series_and_site_vector():
     station = tell.Station(tell.lla(38 * u.deg, -77 * u.deg, 0 * u.m))
     times = newyear + [0, 60] * u.s
-    observation = tell.azelrange(
-        [10, 250] * u.deg, [30, -10] * u.deg, [1000, 2000] * u.km, station, times
+    observation = od.Measurements(
+        times,
+        station,
+        azim=[10, 250] * u.deg,
+        elev=[30, -10] * u.deg,
+        range=[1000, 2000] * u.km,
     )
     positions = tell.observation_to_position(observation)
     assert positions.frame == tell.FrameDescriptor("Earth", "EME2000")
@@ -453,8 +461,8 @@ def test_observation_series_and_site_vector():
         scalar_site.position_vector, site[0].position_vector, rtol=0, atol=1e-8 * u.m
     )
 
-    broadcast = tell.azelrange(
-        10 * u.deg, 30 * u.deg, [1000, 2000] * u.km, station, times
+    broadcast = od.Measurements(
+        times, station, azim=10 * u.deg, elev=30 * u.deg, range=[1000, 2000] * u.km
     )
     broadcast_result = tell.state_to_observation(
         tell.observation_to_position(broadcast), station
@@ -467,59 +475,35 @@ def test_observation_series_and_site_vector():
     )
 
 
-def test_observation_inverse_requires_range_and_matching_epochs():
-    station = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m))
-    no_range = tell.azelrange(10 * u.deg, 20 * u.deg, None, station, newyear)
-    with pytest.raises(ValueError, match="range is required"):
-        tell.observation_to_position(no_range)
-    mismatched = tell.azelrange(
-        [10, 20, 30] * u.deg,
-        [20, 30, 40] * u.deg,
-        [100, 200, 300] * u.km,
-        station,
-        newyear + [0, 60] * u.s,
+def test_observation_inverse_requires_a_direction_and_range():
+    station = tell.Station(tell.lla(38 * u.deg, -77 * u.deg, 0 * u.m), "Site")
+    angles = {"azim": 10 * u.deg, "elev": 20 * u.deg}
+    whole = od.Measurements(newyear, station, **angles, range=1000 * u.km)
+    no_range = od.Measurements(
+        newyear + 1 * u.min, station, **angles, rangerate=-320 * u.m / u.s
     )
-    with pytest.raises(ValueError, match="match the observation times"):
-        tell.observation_to_position(mismatched)
+    no_angles = od.Measurements(newyear, station, range=1000 * u.km)
+    # Missing from every sighting, or only from one
+    for observation in (no_range, whole + no_range):
+        with pytest.raises(ValueError, match="range is required"):
+            tell.observation_to_position(observation)
+    for observation in (no_angles, whole + no_angles):
+        with pytest.raises(ValueError, match="azimuth and elevation are required"):
+            tell.observation_to_position(observation)
+    with pytest.raises(ValueError, match="no sightings"):
+        tell.observation_to_position(whole[:0])
+    with pytest.raises(TypeError, match=r"od\.Measurements"):
+        tell.observation_to_position(whole.obs)
 
 
-def test_observation_range_rate_is_optional_and_partial():
+def test_range_rate_does_not_give_a_velocity():
     station = tell.Station(tell.lla(38 * u.deg, -77 * u.deg, 0 * u.m))
-    observation = tell.azelrange(
-        10 * u.deg, 20 * u.deg, None, station, newyear, rangerate=-320 * u.m / u.s
-    )
-    assert observation.obs["rangerate"].to_value(u.m / u.s) == pytest.approx(-320)
-    assert "range" not in observation.obs.dtype.names
-    with pytest.raises(ValueError, match="range is required"):
-        tell.observation_to_position(observation)
-    doppler = tell.azelrange(
-        None, None, None, station, newyear, rangerate=-320 * u.m / u.s
-    )
-    assert doppler.obs.dtype.names == ("rangerate",)
-    mixed = tell.azelrange(
-        10 * u.deg,
-        20 * u.deg,
-        [1000, 1100] * u.km,
-        station,
-        newyear + [0, 10] * u.s,
-        rangerate=30 * u.m / u.s,
-    )
-    np.testing.assert_allclose(mixed.obs["rangerate"].to_value(u.m / u.s), [30, 30])
-    with pytest.raises(ValueError, match="azimuth and elevation"):
-        tell.observation_to_position(
-            tell.azelrange(None, None, 1000 * u.km, station, newyear)
-        )
-    with pytest.raises(ValueError, match="at least one"):
-        tell.azelrange(None, None, None, station, newyear)
-    with pytest.raises(u.UnitConversionError):
-        tell.azelrange(None, None, None, station, newyear, rangerate=10 * u.km)
-
-    observation = tell.azelrange(
-        10 * u.deg,
-        20 * u.deg,
-        1000 * u.km,
-        station,
+    observation = od.Measurements(
         newyear,
+        station,
+        azim=10 * u.deg,
+        elev=20 * u.deg,
+        range=1000 * u.km,
         rangerate=-320 * u.m / u.s,
     )
     position = tell.observation_to_position(observation)
@@ -528,6 +512,39 @@ def test_observation_range_rate_is_optional_and_partial():
     assert (
         "rangerate" not in tell.state_to_observation(position, station).obs.dtype.names
     )
+
+
+def test_observations_from_several_stations_give_positions_in_time_order():
+    """Two stations, in turn, watching the same satellite."""
+    stations = [
+        tell.Station(tell.lla(lat * u.deg, lon * u.deg, 0 * u.m), name)
+        for name, lat, lon in (("East", 38, -77), ("West", 34, -118))
+    ]
+    states = tell.propagate(
+        tell.sample_orbit("leo2"), np.arange(6) * u.min, output="pvt"
+    ).pvt()
+    seen = tell.state_to_observation(states[::2], stations[0])
+    seen += tell.state_to_observation(states[1::2], stations[1])
+    assert set(seen.station) == {"East", "West"}
+    positions = tell.observation_to_position(seen)
+    assert np.all(positions.time == states.time)
+    np.testing.assert_allclose(
+        positions.position_vector.to_value(u.m),
+        states.position_vector.to_value(u.m),
+        rtol=0,
+        atol=1e-5,
+    )
+
+
+def test_an_observation_is_measurements():
+    """One row for each state, one for a single state, without uncertainties."""
+    station = tell.Station(tell.lla(38 * u.deg, -77 * u.deg, 0 * u.m), "Site")
+    state = tell.sample_orbit("leo2").pvt()
+    seen = tell.state_to_observation(state, station)
+    assert isinstance(seen, od.Measurements)
+    assert len(seen) == 1
+    assert seen.sigma is None
+    assert seen.time[0] == state.time
 
 
 def test_state_observation_range_rate_and_frame_invariance():
@@ -572,7 +589,7 @@ def test_state_observation_range_rate_series():
     observations = tell.state_to_observation(series, station)
     rates = observations.obs["rangerate"].to_value(u.m / u.s)
     expected = [
-        tell.state_to_observation(item, station).obs["rangerate"].to_value(u.m / u.s)
+        tell.state_to_observation(item, station).obs["rangerate"][0].to_value(u.m / u.s)
         for item in series
     ]
     np.testing.assert_allclose(rates, expected, rtol=0, atol=1e-9)

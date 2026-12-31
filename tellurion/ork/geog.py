@@ -18,13 +18,13 @@ from astropy.time import Time
 
 import tellurion.astro.time as atime
 from tellurion.astro import quantity_utils as quant, units
-from tellurion.core import obs
 from tellurion.core.geodetic import (
     DEFAULT_EARTH_MODEL,
     EARTH_MODELS,
     normalize_earth_model,
 )
 from tellurion.core.geog import Station, _require_station
+from tellurion.core.measurements import Measurements, _mask
 from tellurion.core.posvel import PositionBase, PositionT
 from tellurion.ork import convert, ensure_orekit_initialized, force, frame
 
@@ -334,7 +334,7 @@ def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe)
 
 
 def observation_to_position(
-    observation: obs.EarthObservationT,
+    observation: Measurements,
     unitlookup: Mapping[str, Any] = units.prefunits,
     forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
 ) -> PositionT:
@@ -342,11 +342,10 @@ def observation_to_position(
 
     Parameters
     ----------
-    observation : `~tellurion.EarthObservationT`
-        An observation with azimuth, elevation and range, at one time or a
-        one-dimensional series of times. Scalar angles and range are broadcast
-        across a series. Any range rate is ignored, since it doesn't determine
-        the velocity.
+    observation : `~tellurion.od.Measurements`
+        Sightings that each have azimuth, elevation and range, from one or more
+        stations. Any range rate is ignored, since it doesn't determine the
+        velocity, and so are uncertainties.
     unitlookup : dict, optional
         Units of the result, by default km; pass ``tell.siunits`` for meters.
     forceenv : `~tellurion.ForceEnvironment`, optional
@@ -356,14 +355,13 @@ def observation_to_position(
     Returns
     -------
     `~tellurion.PositionT`
-        The position or positions, in the environment's celestial frame, EME2000
-        by default, and tagged with it.
+        A series with the position at each sighting, in the environment's
+        celestial frame, EME2000 by default, and tagged with it.
 
     Raises
     ------
     ValueError
-        If the azimuth, elevation or range is missing, or their number doesn't
-        match the times.
+        If a sighting has no azimuth and elevation, or no range.
 
     See Also
     --------
@@ -380,64 +378,53 @@ def observation_to_position(
     >>> state = tell.sample_orbit("leo1").pvt()
     >>> look = tell.state_to_observation(state, station)
     >>> position = tell.observation_to_position(look)
-    >>> bool(np.allclose(position.position_vector, state.position_vector))
+    >>> bool(np.allclose(position.position_vector[0], state.position_vector))
     True
     """
+    if not isinstance(observation, Measurements):
+        raise TypeError(
+            "observation must be od.Measurements, such as state_to_observation gives"
+        )
+    if not len(observation):
+        raise ValueError("there are no sightings to compute a position from")
     forceenv = force._view_environment(forceenv)
-    tf = _topoframe(observation.station, forceenv)
-    aerork = quant.change_units(observation.obs, units.orkunits)
-    if "range" not in aerork.dtype.names:
-        raise ValueError("range is required to compute a position")
-    if not {"azim", "elev"}.issubset(aerork.dtype.names):
-        raise ValueError("azimuth and elevation are required to compute a position")
-    azimuth, elevation, distance = np.broadcast_arrays(
-        aerork["azim"].to_value(u.rad),
-        aerork["elev"].to_value(u.rad),
-        aerork["range"].to_value(u.m),
-    )
-    shape = () if observation.time.isscalar else observation.time.shape
-    if len(shape) > 1 or (shape and shape[0] == 0):
-        raise ValueError(
-            "observation times must be scalar or a nonempty one-dimensional series"
+    obs = observation.obs
+    for name, label in (("range", "range is"), ("azim", "azimuth and elevation are")):
+        if name not in obs.dtype.names or np.any(_mask(obs[name])):
+            raise ValueError(f"{label} required to compute a position")
+    obs = getattr(obs, "unmasked", obs)
+    time = observation.time
+    names = observation.station
+    celestial = frame.describe_orekit_frame(forceenv.celestial_frame)
+    cartesian = np.empty((len(observation), 3)) * u.m
+    for name, station in observation.stations.items():
+        rows = names == name
+        # In the station's frame, from azimuth, elevation and range, the
+        # spherical coordinates of that frame; then to the celestial frame
+        local = PositionT(
+            time=time[rows],
+            spherical=quant.make_quantity(
+                {key: obs[key][rows] for key in ("azim", "elev", "range")},
+                {"azim": "angle", "elev": "angle", "range": "length"},
+                False,
+            ),
+            frame=_station_frame(station, forceenv),
         )
-    try:
-        azimuth, elevation, distance = (
-            np.broadcast_to(value, shape) for value in (azimuth, elevation, distance)
-        )
-    except ValueError as exc:
-        raise ValueError("observation values must match the observation times") from exc
-
-    # In the station's frame, from azimuth, elevation and range, the
-    # spherical coordinates of that frame; then to the celestial frame
-    station = observation.station
-    local = PositionT(
-        time=observation.time,
-        spherical=quant.make_quantity(
-            {
-                "azim": azimuth * u.rad,
-                "elev": elevation * u.rad,
-                "range": distance * u.m,
-            },
-            {"azim": "angle", "elev": "angle", "range": "length"},
-            not shape,
-        ),
-        frame=_station_frame(station, forceenv),
+        cartesian[rows] = frame._transform_between(
+            local, _topoframe(station, forceenv), forceenv.celestial_frame, celestial
+        ).position_vector
+    return PositionT(
+        time=time,
+        cartesian=quant.change_units(cartesian, unitlookup),
+        frame=celestial,
     )
-    result = frame._transform_between(
-        local,
-        tf,
-        forceenv.celestial_frame,
-        frame.describe_orekit_frame(forceenv.celestial_frame),
-    )
-    result.cartesian = quant.change_units(result.cartesian, unitlookup)
-    return result
 
 
 def state_to_observation(
     state: PositionBase,
     station: Station,
     forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
-) -> obs.EarthObservationT:
+) -> Measurements:
     """Find a satellite's azimuth, elevation, range and range rate from a station.
 
     Parameters
@@ -453,15 +440,17 @@ def state_to_observation(
 
     Returns
     -------
-    `~tellurion.EarthObservationT`
-        Its ``obs`` has the fields ``azim``, clockwise from north, ``elev``,
-        above the horizon, ``range`` and, if the state has a velocity,
-        ``rangerate``, positive when the satellite is moving away. ``time`` and
-        ``station`` are the state's and the station.
+    `~tellurion.od.Measurements`
+        One sighting for each state, in time order; a single state gives one
+        sighting. ``obs`` has the fields ``azim``, clockwise from north,
+        ``elev``, above the horizon, ``range`` and, if the state has a
+        velocity, ``rangerate``, positive when the satellite is moving away.
+        They are exact values, with no uncertainty.
 
     See Also
     --------
     observation_to_position : The inverse, for a position.
+    tellurion.od.simulate : Measurements with light time and random errors.
     Station.frame : The station's frame, for transforming states to it.
 
     Notes
@@ -503,4 +492,6 @@ def state_to_observation(
             raise ValueError("range rate is undefined at zero range")
         rangerate = local["range_r"]
     azm, elv = coord.Angle(local["azim"]), coord.Angle(local["elev"])
-    return obs.azelrange(azm, elv, rng, station, state.time, rangerate=rangerate)
+    return Measurements(
+        state.time, station, azim=azm, elev=elv, range=rng, rangerate=rangerate
+    )
