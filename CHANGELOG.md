@@ -33,6 +33,8 @@ that heading to the version and date and start a new empty
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
+- `make_quantity` rejects existing quantities with incompatible requested
+  units instead of silently ignoring the mismatch (#288).
 
 ### Fixed
 
