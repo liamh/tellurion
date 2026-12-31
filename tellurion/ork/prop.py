@@ -861,6 +861,8 @@ def _configure_propagation(
     events, propagator, forceenv, log_altitude=False, backward=False
 ):
     """Attach event detectors and matrix harvesting without propagating."""
+    if "reentry" not in events:
+        events = event._event_options(events, defev["altitude"])
     forceenv = force._view_environment(forceenv)
     detlogs = event._add_pre(
         events, propagator, forceenv, log_altitude=log_altitude, backward=backward
