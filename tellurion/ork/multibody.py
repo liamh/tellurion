@@ -244,6 +244,7 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
         "event detectors": context["event detectors"],
         "final": {"state": final, "pvt": _pvt([final], True, SSB_ICRF, context)},
         "ephemeris": bounded,
+        "termination_reason": _stopped(logs),
     }
     if harvester is not None:
         result["final"]["stm"] = _derivatives(
@@ -280,6 +281,20 @@ def _prepared(generator, times, include_init, reftime, output, frame):
     if include_init:
         requested = atime.time_concat(epoch, requested)
         scalar = False
+    reason = generator.get("termination_reason")
+    if reason:
+        final = generator["final"]["state"].getDate()
+        direction = 1 if final.durationFrom(generator["epoch"]) >= 0 else -1
+        if any(
+            direction * convert._abstime_to_okad(when).durationFrom(final) > 1e-6
+            for when in requested
+        ):
+            side = "later" if direction > 0 else "earlier"
+            time = convert._abstime_from_okad(final).isot
+            raise ValueError(
+                f"the prepared propagation stopped at event {reason!r} at {time}; "
+                f"{side} times are outside its bounds"
+            )
     sample, _ = _evaluate(
         generator["ephemeris"],
         generator["initial_state"],

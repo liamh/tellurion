@@ -23,6 +23,9 @@ that heading to the version and date and start a new empty
   generated with the docs (#137).
 - `tools/assistant_eval`: twelve goals with known answers, and a script that
   scores the Tellurion code an AI assistant writes for them (#142).
+- `events["altitude"]` accepts a crossing height, direction and optional stop;
+  `events["reentry"]` independently sets or disables the low-altitude stop
+  (#305).
 
 ### Changed
 
@@ -40,6 +43,9 @@ that heading to the version and date and start a new empty
   now run (#138).
 - `make_quantity` rejects existing quantities with incompatible requested
   units instead of silently ignoring the mismatch (#288).
+- **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
+  including when configured with the legacy scalar `"altitude"` option.
+  Code comparing it with `"altitude"` must change (#305).
 
 ### Deprecated
 

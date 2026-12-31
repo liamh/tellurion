@@ -19,7 +19,7 @@
 # enters the Earth's shadow, or drag brings it down to the top of the
 # atmosphere. Tellurion finds these *events* during propagation. This
 # tutorial records eclipse transitions, combines them with regular samples,
-# checks their timing against a formula, and then uses the altitude event to
+# checks their timing against a formula, and then uses the reentry stop to
 # find how long a low orbit lasts. It follows the
 # {doc}`Working with results <working_with_results>` and
 # {doc}`Numerical propagation and perturbations <numerical_propagation>`
@@ -60,14 +60,15 @@ import tellurion as tell
 #
 # | Key | Value | Default |
 # | --- | --- | --- |
-# | `"altitude"` | stop when the altitude falls to this | 125 km |
+# | `"altitude"` | crossings of a requested height | none |
+# | `"reentry"` | stop when the altitude falls to this | 125 km |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
 # | `"visibility"` | ground stations whose passes to find | none |
 # | `"stm"` | whether to compute the state transition matrix | `False` |
 #
 # A missing key takes its default, so `{"eclipse": [True, True]}` adds
 # eclipses to an otherwise default run. Every propagation already has the
-# altitude limit: a spacecraft that reaches 125 km is coming down, and
+# reentry limit: a spacecraft that reaches 125 km is coming down, and
 # propagation stops there. Visibility of ground stations belongs with
 # observations, in a later tutorial.
 
@@ -171,9 +172,23 @@ assert len(merged) == len(samples) + len(transitions)
 # third of every orbit.
 
 # %% [markdown]
+# ## Altitude crossings
+#
+# Request crossings independently of the reentry stop. Here `ab` means
+# descending from above to below 5000 km; `ba` means rising:
+
+# %%
+crossings = tell.propagate(
+    tell.sample_orbit("ell1"), [0, 24] * u.hour, propagator="keplerian",
+    events={"altitude": {"at": 5000 * u.km}}, output="pvt",
+)
+assert set(crossings.events["altitude"].aux["altitude"]) == {"ab", "ba"}
+crossings.events["altitude"].ephemeris()
+
+# %% [markdown]
 # ## Altitude and lifetime
 #
-# The altitude event stops propagation when the spacecraft comes down to the
+# The reentry event stops propagation when the spacecraft comes down to the
 # limit. With drag, that is how long the orbit lasts, its *lifetime*. The
 # sample orbit `leo3` is a circular orbit at about 220 km, low enough for drag
 # to bring it down within days. Ask for a sample every hour for 20 days, with
@@ -198,7 +213,7 @@ decay.termination_reason, tell.tc(lifetime.to(u.s))
 # in `unreached_times`, and the state at the stop itself is `final_state`:
 
 # %%
-assert decay.termination_reason == "altitude"
+assert decay.termination_reason == "reentry"
 print(f"{len(decay.pvt())} samples reached, {len(decay.unreached_times)} not")
 final_altitude = tell.earth_fixed_to_geodetic(
     decay.final_state.transform_to(
@@ -254,11 +269,11 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # ## In practice
 #
-# - The conditions are checked at least every 60 seconds, and every 10
-#   seconds for visibility, then each transition is located precisely. A
-#   state lasting less than the check interval can be missed.
+# - Crossings and eclipses are checked at least every 60 seconds, and
+#   visibility every 10 seconds. The reentry check adapts to perigee.
+#   A state lasting less than the check interval can be missed.
 # - The altitude is geodetic, above the force environment's Earth model.
-#   Set `"altitude"` to `None` to propagate without a limit; an initial
+#   Set `"reentry"` to `None` to propagate without a limit; an initial
 #   state already below the limit is an error.
 # - Events work in every mode, with the Keplerian, Brouwer–Lyddane, DSST
 #   and numerical propagators. The altitude limit stops an orbit only if

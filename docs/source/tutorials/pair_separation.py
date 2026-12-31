@@ -217,7 +217,7 @@ for name, area in (("payload", 1 * u.m**2), ("stage", 4 * u.m**2)):
         low, hours, forceenv=drag_on(area), propagator="numerical", output="pvt",
         include_init=False,
     )
-    assert decays[name].termination_reason == "altitude"
+    assert decays[name].termination_reason == "reentry"
     lifetimes[name] = (decays[name].final_state.time - low.time).to(u.hour)
     print(f"{name}: reaches 125 km after {lifetimes[name]:.1f}")
 

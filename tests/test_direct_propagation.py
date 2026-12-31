@@ -267,7 +267,7 @@ def test_direct_stops_at_altitude_between_samples(kind):
         propagator=kind,
         output="pvt",
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.states.time.size == 1
     assert result.unreached_times.size == 2
     assert result.states.time < result.final_state.time < result.unreached_times[0]
@@ -533,7 +533,7 @@ def test_callback_early_altitude_termination(kind):
         **options,
     )
     assert len(received) == 1 and received[0][1] is None
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.unreached_times.size == 2
     assert abs((result.final_state.time - direct.final_state.time).to_value(u.s)) < 1e-6
     received.clear()

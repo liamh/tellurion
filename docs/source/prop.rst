@@ -115,9 +115,10 @@ See :doc:`tutorials/sgp4` for why SGP4's mean elements aren't osculating ones
 and how to start another propagator from an element set.
 
 In direct and ephemeris modes, ``result.states`` contains reached requested
-samples, or ``None`` if none were reached. If the altitude detector stops
+samples, or ``None`` if none were reached. If an event stops
 propagation, the stop state is available as ``result.final_state``,
-``termination_reason`` is ``'altitude'``, and remaining requested times are
+``termination_reason`` is ``'reentry'`` for the low-altitude stop or
+``'altitude'`` for a stopping crossing, and remaining requested times are
 in ``unreached_times``. Eclipse and
 visibility transition outputs are in ``result.events``, under
 ``'sun transition'`` and ``'visibility'``. If supported STM or drag-parameter Jacobians are enabled,
@@ -151,7 +152,7 @@ the state and derivative series in the result:
         if derivatives is not None:
             print(derivatives.stm)
 
-    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 10, 15]*u.min,
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0), events=events,
@@ -199,7 +200,7 @@ includes the reached requested samples, as in direct mode, and a
 
 .. jupyter-execute::
 
-    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0), events=events,
@@ -269,7 +270,7 @@ in :func:`~tellurion.dragforce`:
 
     forceenv = tell.dragforce(tell.setgravity(2, 0), 'hp',
                              dragcoef=[1.0, True], dragarea=1.0)
-    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
                             propagator='numerical', forceenv=forceenv,
                             events=events, include_init=False, output='pvt')
@@ -769,15 +770,17 @@ The generator records the results under these keys:
 
 * ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
   visibility transitions, when requested.
+* ``gen['altitude']``: requested crossings, or ``None`` if there were none;
+  ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
 * ``gen['integrator_options']``: the effective options for numerical, DSST
   and Brouwer-Lyddane runs.
 * ``gen['final']``: the final state transition matrix and parameter
   Jacobian, when requested (see below).
 
-If ``prepare`` stopped at the altitude limit, the generator covers only the
-time up to the stop: :func:`~tellurion.propagate` raises ``ValueError`` for
-later times (earlier times, for a backward run). Analytical propagators
+If ``prepare`` stopped at a reentry limit or altitude crossing, the generator
+covers only the time up to the stop: :func:`~tellurion.propagate` raises
+``ValueError`` for later times (earlier times, for a backward run). Analytical propagators
 (Keplerian, Brouwer-Lyddane, SGP4) still give states beyond the prepared span
 when there was no stop; numerical and DSST generators cover only the
 prepared span.
@@ -793,7 +796,7 @@ setting ``'stm': True`` in the ``events`` dictionary:
 .. jupyter-execute::
 
     events = {
-        'altitude': 125.0*u.km,
+        'reentry': 125.0*u.km,
         'eclipse': [],
         'visibility': [],
         'stm': True,
@@ -1399,21 +1402,21 @@ An *event* is a transition of some *discrete state* from one value to another. F
 To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
-The dictionary takes the keys ``'altitude'``, ``'eclipse'``, ``'visibility'``
-and ``'stm'``; any other key raises ``ValueError``. Missing keys take their
-defaults: for Earth propagation an altitude limit of 125 km, no eclipse or
-visibility events, and no STM. So ``{'eclipse': [True, True]}`` is enough to
-add eclipse detection to the defaults, and ``{}`` is the same as no
-dictionary.
+The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'eclipse'``,
+``'visibility'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+keys take their defaults: for Earth propagation a reentry limit of 125 km,
+no altitude crossings, eclipse or visibility events, and no STM. Multibody
+has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
+enough to add eclipse detection to the defaults.
 
 See :doc:`tutorials/events_lifetime` for eclipse transitions merged with
 samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility and every 60 s for eclipse. A state that lasts less than that,
-such as a visibility pass of a few seconds, can be missed. The altitude
-limit is checked every 60 s while the osculating perigee is within 100 km
+visibility and every 60 s for eclipse and altitude crossings. A state that
+lasts less than that, such as a visibility pass of a few seconds, can be
+missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
 of the limit, or the orbit is open, and otherwise about once an orbit: the
 altitude cannot reach the limit until the perigee does. Each check is cheap
 for most propagators, but DSST computes its short-period terms for every
@@ -1427,7 +1430,7 @@ Detect when the satellite enters Earth's shadow:
 .. jupyter-execute::
 
     events = {
-        'altitude': 125.0*u.km,
+        'reentry': 125.0*u.km,
         'eclipse': [True, True],  # [detect umbra, detect penumbra]
         'visibility': []
     }
@@ -1462,14 +1465,33 @@ The transitions take the same form as the samples: a table with
 ``ephemeris()`` method makes a table. Visibility transitions follow the same
 rule.
 
-Altitude Termination
---------------------
+Altitude Crossings and Reentry
+------------------------------
 
-Stop propagation if altitude drops below a threshold:
+Record crossings of a geodetic altitude, without turning off the reentry stop:
 
 .. jupyter-execute::
 
-    events = {'altitude': 125.0*u.km, 'eclipse': [], 'visibility': []}
+    crossing = tell.propagate(
+        tell.sample_orbit("ell1"), [0, 24]*u.hour, propagator="keplerian",
+        events={'altitude': {'at': 5000*u.km, 'direction': 'both',
+                             'stop': False}},
+        output="pvt")
+    print(crossing.events['altitude'].aux['altitude'])
+
+``at`` is a required finite scalar length. ``direction`` is ``'up'``,
+``'down'`` or ``'both'`` (the default), and selects which crossings are
+recorded and can stop the run. Direction refers to increasing time even
+when propagating backward. ``stop=True`` stops at the first selected crossing;
+the default is ``False``. The crossing result is ``None`` if none were found.
+Each sample's ``aux['altitude']`` is ``'a'`` above or ``'b'`` below the
+height; transition labels are ``'ba'`` rising and ``'ab'`` falling.
+
+Set the separate low-altitude stop:
+
+.. jupyter-execute::
+
+    events = {'reentry': 125.0*u.km, 'eclipse': [], 'visibility': []}
     result = tell.propagate(initstate, 1*u.day, events=events)
     print(result.termination_reason)
 
@@ -1478,13 +1500,19 @@ altitude above the force environment's :ref:`Earth model <earth-model>`. This re
 spherical-Earth altitude threshold and can change event times, especially
 away from the equator. Propagating backward in time stops at the same limit.
 An initial state already below the limit raises
-``ValueError``, since the run would never cross it. Set ``'altitude'`` to
+``ValueError``, since the run would never cross it. Set ``'reentry'`` to
 ``None`` (or ``False``) to propagate without a limit.
 
 If propagation stops at the limit, ``result.termination_reason`` is
-``'altitude'``, ``result.final_state`` is the state at the stop, and the
-requested times after it are in ``result.unreached_times``. Here the orbit
-stays well above the limit, so the run reaches its end.
+``'reentry'``, ``result.events['reentry']`` contains the stop with an
+``'ab'`` or ``'ba'`` label, ``result.final_state`` is the state at the stop,
+and the requested times after it are in ``result.unreached_times``. Here the
+orbit stays well above the limit, so the run reaches its end.
+
+For compatibility, a length, ``None`` or ``False`` under ``'altitude'``
+still sets the reentry limit. Do not combine that legacy form with
+``'reentry'``. A crossing dictionary can be combined with ``'reentry'``;
+if both stop at the same instant, the reason is ``'reentry'``.
 
 .. _ground-station-visibility:
 
@@ -1509,7 +1537,7 @@ see :ref:`ground-stations` for how to define them:
     ]
 
     events = {
-        'altitude': 125*u.km,
+        'reentry': 125*u.km,
         'eclipse': [],
         'visibility': stations
     }
@@ -1717,7 +1745,7 @@ eclipse detection:
 
     # Propagation events
     events = {
-        'altitude': 125.0*u.km,
+        'reentry': 125.0*u.km,
         'eclipse': [True, True],  # [detect umbra, detect penumbra]
         'visibility': []
     }
@@ -1858,9 +1886,9 @@ How it works
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
-* Altitude termination, Earth eclipse and Earth-station visibility events are
+* Reentry, altitude crossings, Earth eclipse and Earth-station visibility events are
   supported. Omitting events requests none for multibody propagation; the
-  Earth-orbit default still enables the altitude detector.
+  Earth-orbit default still enables the reentry detector.
 
 Cislunar example
 ----------------
@@ -1943,7 +1971,7 @@ Use the existing Earth-event options, supplying only those needed:
     station = tell.Station(
         EarthLocation.from_geodetic(-104*u.deg, 30*u.deg), "Station")
     events = {
-        "altitude": 125*u.km,
+        "reentry": 125*u.km,
         "eclipse": [True, True],  # Earth umbra and penumbra
         "visibility": [station],
     }
@@ -1963,7 +1991,8 @@ listed in ``result.unreached_times``. The stop state is not a requested sample
 unless its epoch was requested. In callback mode, only reached requested
 samples are delivered.
 
-Samples and bounded ephemeris queries carry eclipse and visibility labels.
+Samples and bounded ephemeris queries carry requested altitude crossing,
+eclipse and visibility labels.
 Transition positions use the selected output frame (SSB/ICRF by
 default). In two-step propagation, transitions are in the prepared
 generator's SSB/ICRF frame, while ``propagate(gen, frame=...)`` selects the
