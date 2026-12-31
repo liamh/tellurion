@@ -120,7 +120,7 @@ tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
 
     # Geosynchronous orbit defined by mean motion
     geo = tell.kepler(
-        {"memo": 1.0*u.rev/u.sday, "ecc": 0.0,
+        {"memo": 1.0*tell.rev/u.sday, "ecc": 0.0,
          "inc": 0.0*u.deg, "argper": 120.0*u.deg,
          "raan": 0.0*u.deg, "ma": 0.0*u.deg},
         tell.abstime('2026-01-01T20:30:00'))

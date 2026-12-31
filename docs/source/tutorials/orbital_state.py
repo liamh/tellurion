@@ -115,13 +115,13 @@ radius, speed
 
 # %% [markdown]
 # A structured Quantity can also be read as a dictionary, or as a plain
-# array of numbers in its preferred units:
+# array of numbers in the quantity's own units:
 
 # %%
 state.cartesian.to_dict()
 
 # %%
-state.cartesian.to_array()
+tell.quantity_to_array(state.cartesian)
 
 # %% [markdown]
 # ## Units

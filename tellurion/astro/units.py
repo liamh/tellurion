@@ -6,6 +6,7 @@ This module defines additional units beyond those in astropy.units.
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
+import warnings
 import numpy as np
 from tellurion.astro import quantity_utils as quant
 from astropy.units.core import def_unit
@@ -13,7 +14,14 @@ import astropy.units as u
 from astropy.coordinates import Angle
 
 # Make the scalar structured quantity a singleton vector
-u.Quantity.tovector = lambda self: u.Quantity([self]) if self.isscalar else self
+def _tovector_method(self):
+    warnings.warn(
+        "Quantity.tovector is deprecated; use np.atleast_1d(q) instead.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return u.Quantity([self]) if self.isscalar else self
+
+u.Quantity.tovector = _tovector_method
 
 ################################################################################
 ##### Default and SI units
@@ -40,7 +48,20 @@ def_unit(
 )
 
 u.add_enabled_units(rev)
-u.rev = rev
+_units_getattr = getattr(u, "__getattr__", None)
+
+def _deprecated_units_getattr(name):
+    if name == "rev":
+        warnings.warn(
+            "astropy.units.rev is deprecated; use tell.rev instead.",
+            DeprecationWarning, stacklevel=2,
+        )
+        return rev
+    if _units_getattr is not None:
+        return _units_getattr(name)
+    raise AttributeError(f"module {u.__name__!r} has no attribute {name!r}")
+
+u.__getattr__ = _deprecated_units_getattr
 
 #: User's preferred units
 prefunits: Final[Mapping[str, u.UnitBase]] = MappingProxyType(gravconstunits({
@@ -66,11 +87,11 @@ orkunits: Final[Mapping[str, u.UnitBase]] = siunits
 ##### Angles
 ################################################################################
 
-def normalizeangle(angle, wrapat=u.rev/2, exclude=()):
+def normalizeangle(angle, wrapat=rev/2, exclude=()):
     """Add or subtract multiples of full revolutions so that angle
     falls in the semi-open range [-180 degrees, +180 degrees). The cut
     point can be changed by setting wrapat differently; for example,
-    for [0, 360) degrees, set to u.rev. Parts of structured quantities
+    for [0, 360) degrees, set to tell.rev. Parts of structured quantities
     with names listed in `exclude` are not normalized. If
     exclude==True, no values are changed. Default is to exclude
     nothing. Excluding a structured field leaves all of its nested fields

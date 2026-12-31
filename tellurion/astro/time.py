@@ -208,8 +208,14 @@ def tq(compstr):
 ## Time
 ################################################################################
 
-astropy.time.Time.to_array = lambda self, format=prefnumabstime, scale=None: to_array(
-    self, format, scale)
+def _time_to_array_method(self, format=prefnumabstime, scale=None):
+    warnings.warn(
+        "Time.to_array is deprecated; use t.to_value(format), or t.mjd for the default.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return to_array(self, format, scale)
+
+astropy.time.Time.to_array = _time_to_array_method
 
 def to_array(tms, format=prefnumabstime, scale=None):
     """Convert the absolute time(s) to a Numpy array using the
@@ -434,18 +440,23 @@ def _fromtime_method(self, reltime):
     --------
     Get time series starting 12 hours from the beginning:
 
-    >>> import tellurion
+    >>> import tellurion as tell
     >>> import astropy.units as u
     >>> from astropy.timeseries import TimeSeries
     >>> ts = TimeSeries(time=['2025-01-01', '2025-01-02', '2025-01-03'])
-    >>> ts.fromtime(12*u.hour).time.isot.tolist()
+    >>> tell.fromtime(ts, reftime=ts.time[0] + 12*u.hour).time.isot.tolist()
     ['2025-01-02T00:00:00.000', '2025-01-03T00:00:00.000']
 
     Get time series starting 1 hour before the end:
 
-    >>> ts.fromtime(-1*u.h).time.isot.tolist()
+    >>> tell.fromtime(ts, reftime=ts.time[-1] - 1*u.h).time.isot.tolist()
     ['2025-01-03T00:00:00.000']
     """
+    warnings.warn(
+        "TimeSeries.fromtime is deprecated; use ts[ts.time >= start], or tell.fromtime "
+        "to keep the elapsed-time column.",
+        DeprecationWarning, stacklevel=2,
+    )
     if reltime > 0:
         return fromtime(self, abstime(reltime, self.time[0]),
                        'from start+' + reltime.to_string())
@@ -476,10 +487,13 @@ def _components_method(self, column, remove=True):
     >>> import tellurion
     >>> from astropy.timeseries import TimeSeries
     >>> ts = TimeSeries(time=['2025-01-01'], data={'position': [[1, 2, 3]]})
-    >>> ts.components('position')
-    >>> ts.colnames
-    ['time', 'pos x', 'pos y', 'pos z']
+    >>> ts['position'][:, 0].tolist()
+    [1]
     """
+    warnings.warn(
+        'TimeSeries.components is deprecated; index the column, e.g. ts["position"][:, 0].',
+        DeprecationWarning, stacklevel=2,
+    )
     # Split the 3-vector into three separate columns
     self[column[0:3]+' x'] = self[column][:, 0]
     self[column[0:3]+' y'] = self[column][:, 1]

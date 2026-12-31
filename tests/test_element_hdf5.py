@@ -49,7 +49,7 @@ def _geo1_est():
     """GEO orbit element set (uses memo instead of sma)."""
     return tell.kepler(
         {
-            "memo": 1.0 * u.rev / u.sday,
+            "memo": 1.0 * tell.rev / u.sday,
             "ecc": 0.0,
             "inc": 0.0 * u.deg,
             "argper": 120.0 * u.deg,

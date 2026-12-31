@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import astropy.units as u
 
-from tellurion.astro import abstime
+from tellurion.astro import abstime, rev
 from tellurion.core import ElementSetT, kepler
 
 __all__ = ["SAMPLE_ORBITS", "sample_orbit"]
@@ -83,7 +83,7 @@ _SAMPLES = {
         "A geostationary orbit: one revolution per sidereal day, equatorial",
         "2026-01-01 20:30:00",
         lambda: {
-            "memo": 1.0 * u.rev / u.sday,
+            "memo": 1.0 * rev / u.sday,
             "ecc": 0.0,
             "inc": 0.0 * u.deg,
             "argper": 120.0 * u.deg,

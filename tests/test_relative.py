@@ -14,11 +14,11 @@ pytestmark = pytest.mark.requires_orekit_data
 
 
 def _pos(p):
-    return np.asarray(p.position_vector.to_array(), dtype=float)
+    return np.asarray(tell.quantity_to_array(p.position_vector), dtype=float)
 
 
 def _vel(p):
-    return np.asarray(p.velocity_vector.to_array(), dtype=float)
+    return np.asarray(tell.quantity_to_array(p.velocity_vector), dtype=float)
 
 
 def _offset(pvt, dpos_km):
@@ -38,10 +38,14 @@ def ref(request):
 def test_identical_states_give_zero(ref, func):
     rel = func(ref, ref, tell.siunits)
     assert np.allclose(
-        np.asarray(rel.position.position_vector.to_array(), dtype=float), 0.0, atol=1e-6
+        np.asarray(tell.quantity_to_array(rel.position.position_vector), dtype=float),
+        0.0,
+        atol=1e-6,
     )
     assert np.allclose(
-        np.asarray(rel.velocity_vector.to_array(), dtype=float), 0.0, atol=1e-9
+        np.asarray(tell.quantity_to_array(rel.velocity_vector), dtype=float),
+        0.0,
+        atol=1e-9,
     )
 
 
@@ -50,7 +54,7 @@ def test_range_is_frame_invariant(ref, func):
     sec = _offset(ref, np.array([1.0, -2.0, 0.5]))
     rel = func(sec, ref, tell.siunits)
     assert np.linalg.norm(
-        np.asarray(rel.position.position_vector.to_array(), dtype=float)
+        np.asarray(tell.quantity_to_array(rel.position.position_vector), dtype=float)
     ) == pytest.approx(np.linalg.norm([1.0, -2.0, 0.5]), rel=1e-9)
 
 
@@ -66,7 +70,9 @@ def test_lvlh_radial_offset_is_first_axis(leo1):
     ref = leo1["pvt"]
     rhat = _pos(ref) / np.linalg.norm(_pos(ref))
     rel = tell.lvlh(_offset(ref, 1.0 * rhat), ref, tell.siunits)
-    x, y, z = np.asarray(rel.position.position_vector.to_array(), dtype=float).ravel()
+    x, y, z = np.asarray(
+        tell.quantity_to_array(rel.position.position_vector), dtype=float
+    ).ravel()
     assert x == pytest.approx(1.0, rel=1e-9)
     assert abs(y) < 1e-9 and abs(z) < 1e-9
 
@@ -76,7 +82,9 @@ def test_ntw_crosstrack_offset_is_third_axis(leo1):
     h = np.cross(_pos(ref), _vel(ref))
     what = h / np.linalg.norm(h)
     rel = tell.ntw(_offset(ref, 1.0 * what), ref, tell.siunits)
-    x, y, z = np.asarray(rel.position.position_vector.to_array(), dtype=float).ravel()
+    x, y, z = np.asarray(
+        tell.quantity_to_array(rel.position.position_vector), dtype=float
+    ).ravel()
     assert z == pytest.approx(1.0, rel=1e-9)
     assert abs(x) < 1e-9 and abs(y) < 1e-9
 
@@ -85,7 +93,9 @@ def test_ntw_intrack_offset_is_second_axis(leo1):
     ref = leo1["pvt"]
     that = _vel(ref) / np.linalg.norm(_vel(ref))
     rel = tell.ntw(_offset(ref, 1.0 * that), ref, tell.siunits)
-    x, y, z = np.asarray(rel.position.position_vector.to_array(), dtype=float).ravel()
+    x, y, z = np.asarray(
+        tell.quantity_to_array(rel.position.position_vector), dtype=float
+    ).ravel()
     assert y == pytest.approx(1.0, rel=1e-9)
     assert abs(x) < 1e-9 and abs(z) < 1e-9
 
