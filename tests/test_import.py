@@ -5,6 +5,7 @@ import importlib.resources
 import inspect
 import subprocess
 import sys
+import typing
 
 import tellurion
 
@@ -47,6 +48,13 @@ def test_source_signature_preserves_return_annotation():
         tellurion._signature_from_source(function, {}).return_annotation
         is inspect.Signature.empty
     )
+
+
+def test_propagation_annotations_resolve():
+    from tellurion.ork.prop import prepare, propagate
+
+    assert typing.get_type_hints(prepare)["return"] == dict[str, typing.Any]
+    assert "return" in typing.get_type_hints(propagate)
 
 
 def test_first_orekit_call_starts_the_jvm():

@@ -60,15 +60,19 @@ import numbers
 import warnings
 from collections.abc import Callable, Iterable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 import astropy.units as u
 import numpy as np
 from astropy.time import Time
+from astropy.timeseries import TimeSeries
 from jpype import JImplements, JOverride
 
 import tellurion.astro.time as atime
 from tellurion.core import (
+    ElementSetT,
+    ForceEnvironment,
+    FrameDescriptor,
     IntegratorOptions,
     MeanElementSetT,
     MultibodyIntegratorOptions,
@@ -91,16 +95,9 @@ from . import convert, force, jacobian, multibody
 from .event import prop as event
 from .frame import _validate_pvt_frame, describe_orekit_frame, resolve_orekit_frame
 
-if TYPE_CHECKING:
-    from astropy.timeseries import TimeSeries
-
-    from tellurion.core import ElementSetT, ForceEnvironment, FrameDescriptor
-
-    _TimeInput = (
-        Time | u.Quantity | str | float | datetime | np.datetime64 | Iterable[Any]
-    )
-    _InitialState = PositionVelocityT | ElementSetT | MeanElementSetT
-    _Environment = ForceEnvironment | dict[str, Any]
+_TimeInput = Time | u.Quantity | str | float | datetime | np.datetime64 | Iterable[Any]
+_InitialState = PositionVelocityT | ElementSetT | MeanElementSetT
+_Environment = ForceEnvironment | dict[str, Any]
 
 ensure_orekit_initialized()
 
