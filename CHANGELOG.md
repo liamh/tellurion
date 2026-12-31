@@ -36,6 +36,8 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples
+  and rejects tuple parts with invalid or mismatched shapes (#292).
 - Structured quantity unit conversion and angle normalization handle nested
   fields; empty stacking inputs and empty value dictionaries give clear errors
   (#280).
