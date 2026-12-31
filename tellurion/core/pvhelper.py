@@ -32,12 +32,49 @@ def _normalize_cartesian_input(posvel):
     """Put Cartesian input in a form `_cartesianpv` accepts.
 
     Returns a ``(position, velocity)`` or ``(position,)`` tuple for Quantity
-    input, so units are kept; a float array for plain numbers; tuples as
-    given. Raises for input whose layout can't be a Cartesian state. A list
+    input, so units are kept; a float array for plain numbers. Tuple parts
+    are converted as needed and checked for matching Cartesian shapes. A list
     of tuples or Quantity arrays is handled per element by the caller.
     """
     if isinstance(posvel, tuple):
-        return posvel
+        example = "For example, use ([7000, 0, 0], [0, 7.5, 0])."
+        if posvel and all(
+            np.isscalar(part) or (isinstance(part, np.ndarray) and part.ndim == 0)
+            for part in posvel
+        ):
+            raise ValueError(
+                "For a flat Cartesian state, use a list, for example "
+                "[7000, 0, 0, 0, 7.5, 0]."
+            )
+        if len(posvel) not in (1, 2):
+            raise ValueError(f"A Cartesian tuple must have one or two parts. {example}")
+        parts = []
+        for part in posvel:
+            if isinstance(part, (list, tuple)):
+                try:
+                    values = np.asarray(part, dtype=object)
+                    if values.size and all(
+                        isinstance(x, u.Quantity) and x.isscalar for x in values.flat
+                    ):
+                        part = u.Quantity(list(values.flat)).reshape(values.shape)
+                    else:
+                        part = np.asarray(part, dtype=float)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Invalid Cartesian tuple part. {example}"
+                    ) from exc
+            shape = np.shape(part)
+            if len(shape) not in (1, 2) or shape[-1] != 3:
+                raise ValueError(
+                    f"Each Cartesian tuple part must have 3 columns, not shape "
+                    f"{shape}. {example}"
+                )
+            parts.append(part)
+        if len(parts) == 2 and np.shape(parts[0]) != np.shape(parts[1]):
+            raise ValueError(
+                f"Cartesian tuple parts must have matching shapes. {example}"
+            )
+        return tuple(parts)
     if isinstance(posvel, u.Quantity):
         if posvel.dtype.names:
             raise TypeError(
