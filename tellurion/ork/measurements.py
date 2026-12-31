@@ -33,6 +33,17 @@ _KINDS = (("azim", "elev"), ("range",), ("rangerate",))
 _UNITS = {"azim": u.rad, "elev": u.rad, "range": u.m, "rangerate": u.m / u.s}
 
 
+def _od_environment(forceenv):
+    """The force environment to use, two-body by default."""
+    forceenv = force.deffe if forceenv is None else forceenv
+    if getattr(forceenv, "point_mass_bodies", None) is not None:
+        raise ValueError(
+            "orbit determination doesn't support point_mass_bodies; use a force "
+            "environment from tell.setgravity"
+        )
+    return forceenv
+
+
 def _ground_station(station, forceenv, date):
     """Orekit's estimation station for a `~tellurion.Station`.
 
@@ -189,12 +200,7 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, seed):
     duration, step = _seconds("duration", duration), _seconds("step", step)
     if step > duration:
         raise ValueError("step must not be longer than duration")
-    forceenv = force.deffe if forceenv is None else forceenv
-    if getattr(forceenv, "point_mass_bodies", None) is not None:
-        raise ValueError(
-            "orbit determination doesn't support point_mass_bodies; use a force "
-            "environment from tell.setgravity"
-        )
+    forceenv = _od_environment(forceenv)
     rng = np.random.default_rng(seed)
 
     # A tolerance, so that rounding doesn't lose a last sample at the end

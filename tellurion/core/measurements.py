@@ -275,22 +275,15 @@ class Measurements:
             such as ``range_sigma``. Its ``meta["stations"]`` is the
             dictionary of stations.
         """
-        ts = TimeSeries(time=self.time)
-        ts.meta["stations"] = self.stations
-        ts["station"] = self.station
         obs, sigma = _fields(self._obs), _fields(self._sigma)
+        columns, formats = {}, {}
         for name, column in obs.items():
-            ts[name] = column
-            ts[name].info.format = _FORMATS[name]
+            columns[name] = column
+            formats[name] = _FORMATS[name]
             if name in sigma:
-                ts[f"{name}_sigma"] = sigma[name]
-                ts[f"{name}_sigma"].info.format = ".4g"
-        if elapsed:
-            steps = [step.quantity_str for step in np.diff(self._time)]
-            ts.add_column(["", *steps][: len(self)], index=1, name="elapsed")
-        if reftime is not None and len(self):
-            atime.fromtime(ts, reftime=reftime, copy=False)
-        return ts
+                columns[f"{name}_sigma"] = sigma[name]
+                formats[f"{name}_sigma"] = ".4g"
+        return _sighting_series(self, columns, formats, elapsed, reftime)
 
     def passes(self, gap=30 * u.min):
         """Split the measurements into passes over each station.
@@ -317,6 +310,23 @@ class Measurements:
             breaks = np.flatnonzero((times[1:] - times[:-1]).to(u.s) > gap) + 1
             found += np.split(rows, breaks)
         return [self[rows] for rows in sorted(found, key=lambda rows: rows[0])]
+
+
+def _sighting_series(measurements, columns, formats, elapsed, reftime):
+    """A time series with these columns for each sighting."""
+    time = measurements.time
+    ts = TimeSeries(time=time)
+    ts.meta["stations"] = measurements.stations
+    ts["station"] = measurements.station
+    for name, column in columns.items():
+        ts[name] = column
+        ts[name].info.format = formats[name]
+    if elapsed:
+        steps = [step.quantity_str for step in np.diff(time)]
+        ts.add_column(["", *steps][: len(time)], index=1, name="elapsed")
+    if reftime is not None and len(time):
+        atime.fromtime(ts, reftime=reftime, copy=False)
+    return ts
 
 
 def _time_series(time):
