@@ -295,7 +295,7 @@ def _add_reentry(events, propagator, forceenv, log_altitude, backward):
         propagator.addEventDetector(
             altitude_logger.monitorDetector(altitude) if altitude_logger else altitude
         )
-    return altitude_logger
+    return (altitude_logger, altitude, backward) if altitude_logger else None
 
 
 def _add_crossing(events, propagator, forceenv, log_altitude, backward):
@@ -359,9 +359,9 @@ def _post_crossing(detlogs, events, generator, reftime, output):
 
 
 def _post_reentry(logger, events, generator, reftime, output):
-    if logger and logger.getLoggedEvents():
+    if logger and logger[0].getLoggedEvents():
         generator["reentry"] = _post_table(
-            [logger], "reentry", generator, reftime, output
+            [logger[0]], "reentry", generator, reftime, output
         )
 
 
@@ -380,7 +380,7 @@ _EVENT_TYPES = (
         _post_reentry,
         _nothing,
         result_key="reentry",
-        stopped=lambda logger: bool(logger and logger.getLoggedEvents()),
+        stopped=lambda logger: bool(logger and logger[0].getLoggedEvents()),
         termination_reason="reentry",
         use_default_altitude=True,
     ),
@@ -420,6 +420,20 @@ def _add_post(detlogs, events, generator, reftime, output):
     """Generate the event transition tables and add them to `generator`."""
     for kind in _event_types():
         kind.post(detlogs[kind.key], events, generator, reftime, output)
+    tied = _reentry_tie(detlogs)
+    if tied and "reentry" not in generator:
+        logger, backward = tied
+        pvt = util._event_transition_table(
+            [logger],
+            "reentry",
+            None,
+            reftime,
+            generator.get("event output frame"),
+            generator.get("event frame descriptor"),
+            fixed_label="ba" if backward else "ab",
+            event_filter=lambda ev: ev == logger.getLoggedEvents()[-1],
+        )
+        generator["reentry"] = pvt if output == "pvt" else pvt.ephemeris()
     return generator
 
 
@@ -439,9 +453,33 @@ def _event_results(generator):
 
 def _termination_reason(detlogs):
     if detlogs is not None:
+        if _reentry_tie(detlogs):
+            return "reentry"
         for kind in _event_types():
             if kind.stopped is not None and kind.stopped(detlogs[kind.key]):
                 return kind.termination_reason
+    return None
+
+
+def _reentry_tie(detlogs):
+    reentry = detlogs.get("reentry")
+    if not reentry:
+        return None
+    _, detector, backward = reentry
+    for key in ("apsis", "node"):
+        logs = detlogs.get(key)
+        if not logs or not isinstance(logs[2], dict) or not logs[2]["stop"]:
+            continue
+        recorded = logs[1].getLoggedEvents()
+        if not recorded or not _orbit_event_matches(recorded[-1], key, logs[2]):
+            continue
+        state = recorded[-1].getState()
+        height = detector.g(state)
+        slope = (
+            detector.g(state.shiftedBy(0.01)) - detector.g(state.shiftedBy(-0.01))
+        ) / 0.02
+        if slope != 0 and (slope > 0) == backward and abs(height / slope) <= 1e-5:
+            return logs[1], backward
     return None
 
 

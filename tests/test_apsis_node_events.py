@@ -261,3 +261,75 @@ def test_events_together_and_reentry_default():
         key in result.events for key in ("apsis", "node", "altitude", "sun transition")
     )
     assert result.events["reentry"] is not None
+
+
+def test_near_equatorial_nodes_use_earth_fixed_plane():
+    initial = tell.kepler(
+        {
+            "altper": 600 * u.km,
+            "altapo": 800 * u.km,
+            "inc": 0.05 * u.deg,
+            "raan": 0 * u.deg,
+            "argper": 40 * u.deg,
+            "ma": 120 * u.deg,
+        },
+        tell.abstime("2025-01-01"),
+    )
+    result = tell.propagate(
+        initial,
+        3 * u.hour,
+        propagator="keplerian",
+        events={"node": True},
+        output="pvt",
+    )
+    nodes = result.events["node"]
+    frame = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    assert np.max(np.abs(nodes.transform_to(frame).position_vector[:, 2])) < 1 * u.m
+    assert np.min(np.abs(nodes.position_vector[:, 2])) > 1 * u.km
+
+
+def test_coincident_node_and_reentry_stop_prefers_reentry():
+    initial = tell.kepler(
+        {
+            "altper": 100 * u.km,
+            "altapo": 2000 * u.km,
+            "inc": 51.6 * u.deg,
+            "raan": 0 * u.deg,
+            "argper": 40 * u.deg,
+            "ma": 120 * u.deg,
+        },
+        tell.abstime("2025-01-01"),
+    )
+    frame = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    node = tell.propagate(
+        initial,
+        3 * u.hour,
+        propagator="keplerian",
+        events={"reentry": None, "node": {"direction": "up"}},
+        output="pvt",
+    ).events["node"]
+    height = tell.earth_fixed_to_geodetic(node.transform_to(frame))["altitude"][0]
+    options = {"reentry": height, "node": {"direction": "up", "stop": True}}
+    result = tell.propagate(
+        initial,
+        3 * u.hour,
+        propagator="keplerian",
+        events=options,
+        output="pvt",
+    )
+    assert result.termination_reason == "reentry"
+    assert result.events["reentry"] is not None
+    prepared = tell.prepare(initial, 3 * u.hour, options, propagator="keplerian")
+    with pytest.raises(ValueError, match="reentry"):
+        tell.propagate(prepared, 3 * u.hour)
+
+
+@pytest.mark.parametrize("key", ["apsis", "node"])
+def test_requested_event_without_crossings_is_none(key):
+    result = tell.propagate(
+        tell.sample_orbit("ell1"),
+        1 * u.s,
+        propagator="keplerian",
+        events={key: True},
+    )
+    assert result.events[key] is None
