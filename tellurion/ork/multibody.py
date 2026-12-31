@@ -107,9 +107,7 @@ def _configure_events(engine, start, events, backward, frame, env):
         "event output frame": resolve_orekit_frame(frame),
         "event frame descriptor": frame,
     }
-    if not (
-        events["altitude"] is not None or any(events["eclipse"]) or events["visibility"]
-    ):
+    if not any(kind.enabled(events[kind.key]) for kind in event._EVENT_TYPES):
         return context, None
     environment = force._resolve_environment(env)
     event._check_initial_altitude(events, start, environment.earth)
@@ -121,15 +119,13 @@ def _configure_events(engine, start, events, backward, frame, env):
 
 
 def _stopped(logs):
-    return bool(logs and logs["altitude"] and logs["altitude"].getLoggedEvents())
+    return event._termination_reason(logs)
 
 
 def _collect_events(context, logs, events, reftime, output):
     if logs is not None:
         event._add_post(logs, events, context, reftime, output)
-    return {
-        key: context[key] for key in ("sun transition", "visibility") if key in context
-    }
+    return event._event_results(context)
 
 
 def _build(initial, env, options):
@@ -451,7 +447,7 @@ def _one_step(
         final_state=_pvt([final], True, target_frame, context),
         start_time=epoch,
         requested_end_time=requested[-1],
-        termination_reason="altitude" if _stopped(logs) else "completed",
+        termination_reason=_stopped(logs) or "completed",
         unreached_times=requested[len(reached) :],
         propagator="multibody",
         mode=mode,

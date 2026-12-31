@@ -6,6 +6,8 @@ add a column `sunlight` that shows the sunlight state (`u`= umbra,
 `p`=penumbra, `s`=full sun).
 """
 
+import numpy as np
+
 from tellurion.ork import ensure_orekit_initialized
 
 from . import util
@@ -118,3 +120,43 @@ def _sun_states(umbpen):
         return sun_states[0] + sun_states[2]
     else:
         return sun_states[1] + sun_states[2]
+
+
+def _validate(value):
+    if value is None or value is False:
+        value = []
+    if not isinstance(value, (list, tuple)) or (
+        len(value) not in (0, 2)
+        or any(not isinstance(flag, (bool, np.bool_)) for flag in value)
+    ):
+        raise ValueError(
+            "eclipse must be empty or a pair of booleans; "
+            "for example, use events={'eclipse': [True, True]}"
+        )
+    return list(value)
+
+
+def _add(events, propagator, forceenv, log_altitude, backward):
+    return _mkdetlog(events, propagator, forceenv)
+
+
+def _register(detlogs, events, generator):
+    if detlogs:
+        generator["event detectors"][_column_label] = detlogs[0]
+
+
+def _post(detlogs, events, generator, reftime, output):
+    _gentrans(detlogs, generator, reftime, output)
+
+
+_event_type = util._EventType(
+    "eclipse",
+    [],
+    _validate,
+    any,
+    _add,
+    _register,
+    _post,
+    _statechar,
+    result_key="sun transition",
+)

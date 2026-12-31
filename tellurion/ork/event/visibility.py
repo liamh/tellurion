@@ -114,3 +114,49 @@ def _statechar(detectors, spacecraft_state):
 
 _column_label = "visibility"
 _states = "ny"  # no/yes
+
+
+def _validate(value):
+    if value is None or value is False:
+        value = []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(
+            "visibility must be a sequence of tell.Station objects; "
+            "use events={'visibility': [station]}"
+        )
+    if any(not isinstance(station, Station) for station in value):
+        raise ValueError(
+            "visibility entries must be tell.Station objects; "
+            "use events={'visibility': [station]}"
+        )
+    names = [station.name for station in value]
+    if len(set(names)) != len(names):
+        raise ValueError(
+            "visibility observer names must be unique; "
+            "give each station a different name"
+        )
+    return list(value)
+
+
+def _add(events, propagator, forceenv, log_altitude, backward):
+    return _mkdetlog(events, propagator, forceenv)
+
+
+def _register(detlogs, events, generator):
+    generator["event detectors"][_column_label] = {
+        station.name: detector
+        for station, (detector, _) in zip(events[_column_label], detlogs, strict=True)
+    }
+
+
+_event_type = util._EventType(
+    "visibility",
+    [],
+    _validate,
+    bool,
+    _add,
+    _register,
+    _gentrans,
+    _statechar,
+    result_key="visibility",
+)
