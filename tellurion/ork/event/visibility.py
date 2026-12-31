@@ -173,7 +173,7 @@ def _add_max(events, propagator, forceenv, log_altitude, backward):
         )
         detector = (
             ElevationExtremumDetector(frame)
-            .withMaxCheck(60.0)
+            .withMaxCheck(util._MAX_ELEVATION_MAX_CHECK)
             .withThreshold(util._ORBIT_EVENT_THRESHOLD)
         )
         detlogs.append((detector, util._make_evdet(propagator, detector)))

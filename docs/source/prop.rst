@@ -1602,11 +1602,11 @@ visibility transitions:
 Each station's result is a table of states (or a PVT with ``output="pvt"``),
 or ``None`` if none occurred. Its ``"<station name> max elevation"`` label is
 ``"max"``, so it can be merged with samples. The observation contains the
-elevation, azimuth and range; ``tell.azelrange`` constructs observations from
-those quantities. Samples have no maximum-elevation label, and the event
-never stops propagation. A pass still rising at the end has no recorded
-maximum. A long pass can have more than one maximum. Maximum elevation is
-not necessarily culmination, which is the crossing of the local meridian.
+elevation, azimuth and range. Samples have no maximum-elevation label, and
+the event never stops propagation. A pass still rising at the end has no
+recorded maximum. A long pass can have more than one maximum. Maximum
+elevation is not necessarily culmination, which is the crossing of the local
+meridian.
 
 State Transition Matrix (STM)
 -----------------------------
