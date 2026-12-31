@@ -11,7 +11,7 @@ from tellurion.core import DEFAULT_EARTH_MU
 class TransferResult(NamedTuple):
     """Burn magnitudes in order, their total, and the elapsed transfer time."""
 
-    burns: tuple[u.Quantity, ...]
+    burns: u.Quantity
     total: u.Quantity
     time: u.Quantity
 
@@ -57,8 +57,8 @@ def _half_period(r1, r2, mu):
 
 
 def _result(burns, time):
-    burns = tuple(burn.to(u.m / u.s) for burn in burns)
-    return TransferResult(burns, sum(burns), time.to(u.s))
+    burns = np.stack(np.broadcast_arrays(*burns, subok=True)).to(u.m / u.s)
+    return TransferResult(burns, burns.sum(axis=0), time.to(u.s))
 
 
 def hohmann(r1, r2, mu=DEFAULT_EARTH_MU):

@@ -17,9 +17,9 @@ def test_hohmann_vis_viva(r1, r2):
     transfer = teach.hohmann(r1 * u.km, r2 * u.km)
     a = (r1 + r2) / 2
     expected = [abs(np.sqrt(mu * (2 / r - 1 / a)) - np.sqrt(mu / r)) for r in (r1, r2)]
-    np.testing.assert_allclose(
-        [dv.to_value(u.km / u.s) for dv in transfer.burns], expected
-    )
+    np.testing.assert_allclose(transfer.burns.to_value(u.km / u.s), expected)
+    assert transfer.burns.shape == (2,)
+    assert transfer.total.isscalar
     assert transfer.total.to_value(u.km / u.s) == pytest.approx(sum(expected))
     assert transfer.time.to_value(u.s) == pytest.approx(np.pi * np.sqrt(a**3 / mu))
 
@@ -37,9 +37,9 @@ def test_bielliptic_vis_viva(r1, r2, rb):
         abs(np.sqrt(mu / r2) - v(r2, a2)),
     ]
     transfer = teach.bielliptic(r1 * u.km, r2 * u.km, rb * u.km)
-    np.testing.assert_allclose(
-        [dv.to_value(u.km / u.s) for dv in transfer.burns], expected
-    )
+    np.testing.assert_allclose(transfer.burns.to_value(u.km / u.s), expected)
+    assert transfer.burns.shape == (3,)
+    assert transfer.total.isscalar
     assert transfer.total.to_value(u.km / u.s) == pytest.approx(sum(expected))
     assert transfer.time.to_value(u.s) == pytest.approx(
         np.pi * (np.sqrt(a1**3 / mu) + np.sqrt(a2**3 / mu))
@@ -69,18 +69,40 @@ def test_vallado_companion_worked_examples():
     r1 = 6569.4774 * u.km
     h = teach.hohmann(r1, 42159.48487 * u.km)
     np.testing.assert_allclose(
-        [v.to_value(u.km / u.s) for v in h.burns],
+        h.burns.to_value(u.km / u.s),
         [2.457038635627854, 1.478187015430896],
         rtol=1e-10,
     )
     assert h.time.to_value(u.min) == pytest.approx(315.4027569935991)
     b = teach.bielliptic(r1, 382688.1363 * u.km, 510251.1363 * u.km)
     np.testing.assert_allclose(
-        [v.to_value(u.km / u.s) for v in b.burns],
+        b.burns.to_value(u.km / u.s),
         [3.1562341430432026, 0.6773580299907941, 0.07046593708633986],
         rtol=1e-10,
     )
     assert b.time.to_value(u.hour) == pytest.approx(593.9199987732167)
+
+
+@pytest.mark.parametrize("kind", ["hohmann", "bielliptic"])
+def test_burns_broadcast_over_input_arrays(kind):
+    r1 = np.array([[7000], [8000]]) * u.km
+    r2 = np.array([14000, 20000, 30000]) * u.km
+    if kind == "hohmann":
+        result = teach.hohmann(r1, r2)
+        expected = teach.hohmann(r1[1, 0], r2[2])
+        count = 2
+    else:
+        result = teach.bielliptic(7000 * u.km, r2, 40000 * u.km)
+        expected = teach.bielliptic(7000 * u.km, r2[2], 40000 * u.km)
+        count = 3
+    assert isinstance(result.burns, u.Quantity)
+    assert result.burns.shape == ((count, 2, 3) if kind == "hohmann" else (count, 3))
+    np.testing.assert_allclose(
+        result.total.to_value(u.m / u.s),
+        result.burns.to_value(u.m / u.s).sum(axis=0),
+    )
+    actual = result.burns[:, 1, 2] if kind == "hohmann" else result.burns[:, 2]
+    np.testing.assert_allclose(actual.to_value(u.m / u.s), expected.burns.value)
 
 
 def test_custom_mu_and_intermediate_radius():
