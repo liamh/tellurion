@@ -13,6 +13,8 @@ that heading to the version and date and start a new empty
 
 ### Added
 
+- `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local
+  sidereal time from a longitude, without making a `Station` (#294).
 - `tell.MeanElementSetT(tle=text)` makes an element set from a TLE you already
   have, with its epoch, elements and catalog data. Several TLEs of one object
   give a time series (#295).
