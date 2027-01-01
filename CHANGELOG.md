@@ -48,6 +48,11 @@ that heading to the version and date and start a new empty
   the true peak (#174).
 - `plot_skytrack` and `plot_access` take `by_eye=True` to show which parts of
   the passes can be seen by eye (#121).
+- `events["closest approach"]`, `events["line of sight"]` and
+  `events["distance"]` find events between two satellites: the least distance,
+  when the Earth blocks the view, and crossings of a distance, optionally
+  stopping there. Give the other satellite's orbit, or its result from
+  `mode="ephemeris"` (#343).
 
 ### Changed
 

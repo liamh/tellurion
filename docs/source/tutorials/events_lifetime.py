@@ -69,6 +69,9 @@ import tellurion as tell
 # | `"max elevation"` | ground stations whose elevation maxima to find | none |
 # | `"visible by eye"` | ground stations in the dark, satellite in sunlight | none |
 # | `"condition"` | your own conditions, as functions of the state | none |
+# | `"closest approach"` | other satellites, whose closest approaches to find | none |
+# | `"line of sight"` | other satellites: when the Earth blocks the view | none |
+# | `"distance"` | crossings of a distance from other satellites | none |
 # | `"stm"` | whether to compute the state transition matrix | `False` |
 #
 # A missing key takes its default, so `{"eclipse": [True, True]}` adds
