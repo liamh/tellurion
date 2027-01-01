@@ -4,11 +4,18 @@ import astropy.units as u
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patches import Patch
 
 import tellurion as tell
 from tellurion.core.propagation import PropagationResult
 
-from ._states import break_at_jumps, elapsed, state_series
+from ._states import (
+    break_at_jumps,
+    by_eye_intervals,
+    elapsed,
+    state_series,
+    transition_intervals,
+)
 from .skytrack import _passes
 
 # What each observation is called on its axis, and the unit it is drawn in
@@ -18,6 +25,9 @@ _QUANTITIES = {
     "range": ("Range", u.km),
     "rangerate": ("Range rate", u.km / u.s),
 }
+
+# How opaque the part of a pass not visible by eye is, with ``by_eye``
+_NOT_BY_EYE_ALPHA = 0.3
 
 # The shading of the passes on the observation axes
 _PASS_SHADE = {"color": "0.5", "alpha": 0.12, "linewidth": 0}
@@ -74,24 +84,12 @@ def _access(source, states, station, seconds, observed):
         if station.name in visibility:
             transitions = visibility[station.name]
             if transitions is not None and len(transitions):
-                column = f"{station.name} visibility"
-                if hasattr(transitions, "colnames"):  # an ephemeris table
-                    kinds = np.asarray(transitions[column])
-                else:  # states, with the transitions in their aux data
-                    kinds = transitions.aux[column]
-                times = (transitions.time - states.time[0]).to_value(u.s)
-                intervals, rise = [], None
-                if kinds[0] == "yn":
-                    rise = seconds[0]
-                for kind, when in zip(kinds, times, strict=True):
-                    if kind == "ny":
-                        rise = when
-                    elif rise is not None:
-                        intervals.append((rise, when))
-                        rise = None
-                if rise is not None:
-                    intervals.append((rise, seconds[-1]))
-                return intervals
+                return transition_intervals(
+                    transitions,
+                    f"{station.name} visibility",
+                    states.time[0],
+                    seconds,
+                )
     minimum = station.minimum_elevation.to_value(u.deg)
     passes = _passes(
         seconds,
@@ -272,6 +270,7 @@ def plot_access(
     time="elapsed",
     forceenv=None,
     summary=True,
+    by_eye=False,
     **style,
 ):
     """Plot when each ground station can see a satellite, as a timeline.
@@ -296,6 +295,11 @@ def plot_access(
     summary : bool
         Add the number of passes and the total time in view to each station's
         label. Default True.
+    by_eye : bool
+        Show when the satellite can be seen without instruments: that part of
+        each bar is in full color and the rest is pale, and the summary adds
+        its total time. The source must be a result with the
+        ``"visible by eye"`` event for every station. Default False.
     **style
         Passed to `~matplotlib.axes.Axes.broken_barh` for the bars, for
         example ``color``. By default each station takes the next color.
@@ -304,6 +308,11 @@ def plot_access(
     -------
     `~matplotlib.axes.Axes`
         The axes.
+
+    Raises
+    ------
+    ValueError
+        If ``by_eye`` is True and the source lacks the event for a station.
 
     Notes
     -----
@@ -325,6 +334,11 @@ def plot_access(
     states = state_series(source)
     seconds = (states.time - states.time[0]).to_value(u.s)
     to_x, xlabel = _time_axis(states, time)
+    seen = (
+        [by_eye_intervals(source, states, station, seconds) for station in stations]
+        if by_eye
+        else None
+    )
     if ax is None:
         _, ax = plt.subplots(
             figsize=(7, 1.2 + 0.5 * len(stations)), layout="constrained"
@@ -337,16 +351,27 @@ def plot_access(
             source, states, station, seconds, _observe(states, station, forceenv)
         )
         y = len(stations) - 1 - row
-        bars = [(to_x(rise), to_x(sets) - to_x(rise)) for rise, sets in intervals]
+
+        def bars(spans):
+            return [(to_x(start), to_x(stop) - to_x(start)) for start, stop in spans]
+
         bar_style = dict(style)
         if "color" not in bar_style and "facecolor" not in bar_style:
             bar_style["color"] = cycle[row % len(cycle)]
-        ax.broken_barh(bars, (y - 0.3, 0.6), **bar_style)
+        if by_eye:
+            pale = bar_style | {"alpha": _NOT_BY_EYE_ALPHA}
+            ax.broken_barh(bars(intervals), (y - 0.3, 0.6), **pale)
+            ax.broken_barh(bars(seen[row]), (y - 0.3, 0.6), **bar_style)
+        else:
+            ax.broken_barh(bars(intervals), (y - 0.3, 0.6), **bar_style)
         label = station.name
         if summary:
             total = sum(sets - rise for rise, sets in intervals)
             count = len(intervals)
             label += f"\n{count} pass{'' if count == 1 else 'es'}, {_duration(total)}"
+            if by_eye:
+                total = sum(stop - start for start, stop in seen[row])
+                label += f"\n{_duration(total)} by eye"
         labels.append(label)
 
     ax.set_yticks(range(len(stations)), labels[::-1])
@@ -354,6 +379,17 @@ def plot_access(
     ax.set_xlim(to_x([seconds[0], seconds[-1]]))
     ax.grid(True, axis="x", alpha=0.3)
     ax.set_xlabel(xlabel)
+    if by_eye:
+        ax.legend(
+            handles=[
+                Patch(color="0.35", label="Visible by eye"),
+                Patch(color="0.35", alpha=_NOT_BY_EYE_ALPHA, label="In view only"),
+            ],
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.0),
+            ncol=2,
+            frameon=False,
+        )
     if time == "absolute":
         _date_axis(ax)
     return ax

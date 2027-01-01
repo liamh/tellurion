@@ -1700,6 +1700,9 @@ satellite or the sky is, and it ignores moonlight, clouds and the refraction
 of sunlight. The shadow on the station and the air is a cylinder behind the
 ellipsoid, as if the Sun were a distant point.
 
+To see these times on a sky track or an access timeline, use ``by_eye=True``;
+see :ref:`plot-by-eye`.
+
 .. _own-condition:
 
 Your Own Condition

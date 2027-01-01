@@ -45,6 +45,8 @@ that heading to the version and date and start a new empty
 - `events={"visibility": {"stations": stations, "sample every": 5 * u.s}}`
   adds close samples to the result during each pass, so that pass plots show
   the true peak (#174).
+- `plot_skytrack` and `plot_access` take `by_eye=True` to show which parts of
+  the passes can be seen by eye (#121).
 
 ### Changed
 

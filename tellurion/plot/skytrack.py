@@ -9,10 +9,17 @@ from numbers import Real
 import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.lines import Line2D
 
 import tellurion as tell
 
-from ._states import check_time_ticks, state_series, tick_label, tick_times
+from ._states import (
+    by_eye_intervals,
+    check_time_ticks,
+    state_series,
+    tick_label,
+    tick_times,
+)
 from .groundtrack import _shades
 
 # The distance at which RA/Dec grid directions are placed: far enough that
@@ -379,6 +386,44 @@ def _sky_background(ax, station, time, forceenv, background):
         _sky_bodies(ax, station, time, forceenv, background["bodies"])
 
 
+# How many times wider the part of a pass visible by eye is, with ``by_eye``
+_BY_EYE_WIDTH = 3
+
+
+def _mark_by_eye(ax, line, seen, seconds, azimuth, elevation):
+    """Widen ``line``, a pass, between each (start, end) in ``seen``."""
+    for start, stop in seen:
+        start, stop = max(start, seconds[0]), min(stop, seconds[-1])
+        if start >= stop:
+            continue
+        inside = (seconds > start) & (seconds < stop)
+        at = np.r_[start, seconds[inside], stop]
+        ax.plot(
+            np.radians(np.interp(at, seconds, azimuth)),
+            90 - np.interp(at, seconds, elevation),
+            color=line.get_color(),
+            alpha=line.get_alpha(),
+            linewidth=_BY_EYE_WIDTH * line.get_linewidth(),
+            solid_capstyle="butt",
+            zorder=3,
+            gid="by-eye",
+        )
+
+
+def _by_eye_legend(ax, line):
+    """Explain the two widths, below the sky to the left."""
+    color, width = line.get_color(), line.get_linewidth()
+    wide = Line2D([], [], color=color, linewidth=_BY_EYE_WIDTH * width)
+    thin = Line2D([], [], color=color, linewidth=width, linestyle=line.get_linestyle())
+    ax.legend(
+        [wide, thin],
+        ["Visible by eye", "In view only"],
+        loc="lower left",
+        bbox_to_anchor=(-0.12, -0.12),
+        frameon=False,
+    )
+
+
 def _background(
     radec_grid=False, sun=False, moon=False, stars=False, constellations=False
 ):
@@ -410,6 +455,7 @@ def plot_skytrack(
     stars=False,
     constellations=False,
     grid_time=None,
+    by_eye=False,
     **style,
 ):
     """Plot a satellite's passes over a ground station, on the station's sky.
@@ -465,6 +511,11 @@ def plot_skytrack(
         The time for the RA/Dec grid, the Sun and Moon, the stars and the
         constellations, which move with the sky. By default the middle of
         the first pass.
+    by_eye : bool
+        Draw the part of each pass that can be seen without instruments
+        three times as wide as the rest, with a legend. The source must be a
+        result with the ``"visible by eye"`` event for the station. Default
+        False.
     **style
         Passed to `~matplotlib.axes.Axes.plot` for the passes, for example
         ``label`` or ``color``. A ``label`` labels the last pass only.
@@ -477,7 +528,8 @@ def plot_skytrack(
     Raises
     ------
     ValueError
-        If the satellite is never above the station's minimum elevation.
+        If the satellite is never above the station's minimum elevation, or
+        ``by_eye`` is True and the source lacks the event for the station.
 
     Notes
     -----
@@ -513,6 +565,8 @@ def plot_skytrack(
             f" of {minimum:g}°; propagate over a pass"
         )
 
+    seen_by_eye = by_eye_intervals(source, states, station, seconds) if by_eye else []
+
     ax = _sky_axes(ax, station, minimum)
     background = _background(radec_grid, sun, moon, stars, constellations)
     if background is not None:
@@ -534,6 +588,7 @@ def plot_skytrack(
             shades = _shades(line.get_color(), len(passes))
             line.set_color(shades[0])
         color = shades[k]
+        _mark_by_eye(ax, line, seen_by_eye, s, a, e)
         if start_marker:
             ax.plot(np.radians(a[0]), 90 - e[0], "o", color=color, zorder=4)
         if end_marker:
@@ -563,4 +618,6 @@ def plot_skytrack(
                         fontsize=7,
                         color=color,
                     )
+    if by_eye:
+        _by_eye_legend(ax, line)
     return ax
