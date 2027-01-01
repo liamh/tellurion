@@ -40,6 +40,7 @@ Propagation and Force Models
 
 * :func:`tellurion.prepare`
 * :func:`tellurion.propagate`
+* :class:`tellurion.Maneuver`
 * :class:`tellurion.ForceEnvironment`
 * :class:`tellurion.DragOptions`
 * :func:`tellurion.setgravity`

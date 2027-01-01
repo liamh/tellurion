@@ -149,6 +149,21 @@ sample:
 
 More: :doc:`tutorials/state_transition_matrix`.
 
+Apply a burn
+~~~~~~~~~~~~
+
+Give :func:`~tellurion.propagate` a :class:`~tellurion.Maneuver`. By default,
+the second component of ``dv`` is along the velocity:
+
+.. jupyter-execute::
+
+    burn = tell.Maneuver(at=30 * u.min, dv=[0, 50, 0] * u.m / u.s, isp=300 * u.s)
+    burned = tell.propagate(orbit, np.arange(0, 91) * u.min, maneuvers=[burn],
+                            output="pvt")
+    print(burned.events["maneuver"].aux["mass after"])
+
+More: :ref:`maneuvers`.
+
 Propagate from a TLE
 ~~~~~~~~~~~~~~~~~~~~
 

@@ -14,6 +14,7 @@ multiple analytic and numerical methods. It supports:
 * **Semi-analytical propagator**: DSST (Draper Semi-analytical Satellite Theory) with full gravity model
 * **Numerical integration**: Full gravity model with optional atmospheric drag
 * **Event detection**: Eclipse, altitude termination, ground station visibility
+* **Maneuvers**: Impulsive burns at given times (see :ref:`maneuvers`)
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
 * **One-step workflows**: Direct, callback and reusable ephemeris propagation
 * **Two-step workflow**: Prepare a trajectory once, then sample it (see
@@ -1699,6 +1700,84 @@ Native :class:`~tellurion.PositionVelocityT` object with methods for coordinate 
     print(pvt.spherical[:2])
     kep = pvt.kepler()
 
+.. _maneuvers:
+
+Maneuvers
+=========
+
+An impulsive burn changes the velocity at once, without changing the position.
+Describe each with a :class:`~tellurion.Maneuver`, and give them to
+:func:`~tellurion.propagate` as ``maneuvers``. This Hohmann transfer takes a
+satellite from a circular orbit of 7000 km radius to geosynchronous radius.
+:func:`~tellurion.teach.hohmann` gives the size of the two burns and the time
+between them:
+
+.. jupyter-execute::
+
+    import tellurion.teach as teach
+
+    r1, r2 = 7000*u.km, 42164*u.km
+    speed = np.sqrt(tell.DEFAULT_EARTH_MU/r1).to(u.km/u.s)
+    start = tell.pvtcart(
+        ([r1.value, 0, 0]*u.km, [0, speed.value, 0]*u.km/u.s),
+        tell.abstime('2025-01-01T00:00:00'),
+        frame=tell.FrameDescriptor("Earth", "EME2000"))
+
+    plan = teach.hohmann(r1, r2)
+    burns = [
+        tell.Maneuver(at=10*u.min, dv=[0, 1, 0]*plan.burns[0], isp=300*u.s),
+        tell.Maneuver(at=10*u.min + plan.time, dv=[0, 1, 0]*plan.burns[1],
+                      isp=300*u.s),
+    ]
+    result = tell.propagate(
+        start, [0, 3, 6, 12]*u.hour, propagator='numerical',
+        forceenv=tell.setgravity(0, 0, mass=1000*u.kg),
+        maneuvers=burns, output='pvt')
+    print(np.linalg.norm(result.pvt().position_vector, axis=1).to(u.km))
+    result.events['maneuver'].ephemeris()['time', 'delta-v', 'mass before', 'mass after']
+
+**When.** ``at`` is a duration from the initial epoch, or an absolute time. The
+state at the time of a burn, in the samples, a trajectory or the final state, is
+the one just after it. For a burn at the initial epoch, ``result.initial_state``
+is the state you gave, before the burn. Burns after the last time requested, or
+after an event that stops the run, aren't applied. One on the other side of the
+initial epoch from the times requested raises ``ValueError``.
+
+**Direction.** ``dv`` has three components along the axes of ``frame``:
+
+* ``'NTW'``, the default: normal to the velocity in the orbit plane, along the
+  velocity, and along the angular momentum, as in :func:`~tellurion.ntw`. The
+  second component is the one that raises or lowers the orbit, and the third
+  turns its plane.
+* ``'LVLH'``: radially outward, along-track, and along the angular momentum, as
+  in :func:`~tellurion.lvlh`.
+* ``'inertial'``: the axes of EME2000, or of ICRF for multibody propagation.
+
+The first two are about the Earth, also in multibody propagation, and are those
+just before the burn. Several burns at one time are applied in the order you
+give them.
+
+**Mass.** The run starts with the mass in the force environment, 100 kg unless
+you set it with :func:`~tellurion.setgravity`. With a specific impulse, ``isp``,
+each burn uses propellant by the ideal rocket equation, and drag then acts on
+the smaller mass. Without one, the mass stays the same.
+
+**Result.** ``result.events['maneuver']`` has the state after each burn applied,
+with the size of its velocity change, ``'delta-v'``, and the ``'mass before'``
+and ``'mass after'`` it. It is ``None`` if no burn was applied.
+
+**Backward.** Going backward from the initial state undoes the burns. That state
+then comes after them, so the spacecraft has the force environment's mass there
+and was heavier before.
+
+**Propagators.** Keplerian, numerical, Brouwer-Lyddane and multibody propagation
+take maneuvers; DSST, SGP4 and two-step propagation don't. Brouwer-Lyddane must
+find new mean elements after each burn, which fails for some orbits, most often
+nearly circular low ones, and raises ``ValueError``; use numerical propagation
+for those. The state transition matrix and drag derivatives are available with
+numerical and multibody propagation if every burn is ``'inertial'``: they don't
+include how an NTW or LVLH burn turns when the orbit changes.
+
 .. _prop-earth-fixed:
 
 Earth-Fixed (ECEF) States and Ground Track
@@ -2169,6 +2248,8 @@ API Reference
 .. autoclass:: tellurion.IntegratorOptions
 
 .. autoclass:: tellurion.MultibodyIntegratorOptions
+
+.. autoclass:: tellurion.Maneuver
 
 .. autoclass:: tellurion.ForceEnvironment
 

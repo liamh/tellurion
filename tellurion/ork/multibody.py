@@ -17,7 +17,13 @@ from tellurion.core import (
 )
 from tellurion.core.force import ForceEnvironment
 from tellurion.core.propagation import _as_series
-from tellurion.ork import convert, ensure_orekit_initialized, force, jacobian
+from tellurion.ork import (
+    convert,
+    ensure_orekit_initialized,
+    force,
+    jacobian,
+    maneuver,
+)
 from tellurion.ork.event import prop as event
 from tellurion.ork.frame import resolve_orekit_frame, transform_pvt
 
@@ -136,7 +142,7 @@ def _build(initial, env, options):
         raise ValueError("multibody initial state must have a frame descriptor")
     bary = transform_pvt(initial, SSB_ICRF)
     icrf = resolve_orekit_frame(SSB_ICRF)
-    state = SpacecraftState(AbsolutePVCoordinates(icrf, convert._tspvc(bary)))
+    state = SpacecraftState(AbsolutePVCoordinates(icrf, convert._tspvc(bary)), env.mass)
     integrator = DormandPrince853Integrator(
         options.min_step.to_value(u.s),
         options.max_step.to_value(u.s),
@@ -256,7 +262,18 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
 
 
 def _evaluate(
-    bounded, initial, times, epoch, low, high, output, frame, context, harvester=None
+    bounded,
+    initial,
+    times,
+    epoch,
+    low,
+    high,
+    output,
+    frame,
+    context,
+    harvester=None,
+    final=None,
+    burns=None,
 ):
     requested, scalar = _times(times, epoch)
     states = []
@@ -264,8 +281,13 @@ def _evaluate(
         date = convert._abstime_to_okad(when)
         if date.durationFrom(low) < -1e-6 or date.durationFrom(high) > 1e-6:
             raise ValueError("requested time is outside the ephemeris bounds")
-        if abs(date.durationFrom(initial.getDate())) <= 1e-6:
+        after = burns.after(date) if burns is not None else None
+        if after is not None:
+            states.append(after)
+        elif abs(date.durationFrom(initial.getDate())) <= 1e-6:
             states.append(initial)
+        elif burns is not None and abs(date.durationFrom(final.getDate())) <= 1e-6:
+            states.append(final)
         else:
             states.append(bounded.propagate(date))
     pvt = _pvt(states, scalar, frame, context)
@@ -323,9 +345,12 @@ def _one_step(
     mode,
     callback,
     frame,
+    maneuvers=None,
 ):
     options = _validate(env, events, state_type, options)
     events = event._event_options(events)
+    maneuvers = maneuver._validate(maneuvers)
+    maneuver._check_derivatives(maneuvers, "multibody", events["stm"])
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     target_frame = SSB_ICRF if frame is None else frame
@@ -349,6 +374,16 @@ def _one_step(
     if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
     scalar = scalar and not include_init
+    burns = None
+    if maneuvers:
+        burns = maneuver._Burns(
+            maneuvers,
+            start.getDate(),
+            convert._abstime_to_okad(requested[-1]),
+            not forward,
+        )
+        engine.resetInitialState(burns.start(start))
+        burns.add_to(engine)
     context, logs = _configure_events(
         engine, start, events, not forward, target_frame, env
     )
@@ -366,6 +401,8 @@ def _one_step(
                 raise RuntimeError(
                     "multibody propagation stopped before the requested time"
                 )
+            if burns is not None and not _stopped(logs):
+                final = burns.finish(final)
             bounded = (
                 generator.getGeneratedEphemeris()
                 if abs(final.getDate().durationFrom(start.getDate())) > 1e-6
@@ -373,6 +410,8 @@ def _one_step(
             )
         else:
             bounded = None
+            if burns is not None:
+                final = burns.after(end) or start
         actual_end = final.getDate()
         low = start.getDate() if forward else actual_end
         high = actual_end if forward else start.getDate()
@@ -389,6 +428,8 @@ def _one_step(
                 target_frame,
                 context,
                 harvester,
+                final,
+                burns,
             )[0]
 
         trajectory = PropagationEphemeris(
@@ -418,6 +459,8 @@ def _one_step(
                 target_frame,
                 context,
                 harvester,
+                final,
+                burns,
             )
             sample_derivatives = sample.derivatives
         else:
@@ -425,7 +468,38 @@ def _one_step(
             sample_derivatives = None
     else:
         reached = []
-        for when in requested:
+
+        def deliver(state):
+            reached.append(requested[len(reached)])
+            if mode == "callback":
+                callback(
+                    _output(_pvt([state], True, target_frame, context), output),
+                    _derivatives(
+                        harvester, [state], True, start.getDate(), target_frame
+                    ),
+                )
+            else:
+                retained.append(state)
+
+        if burns is not None:
+            # Imported here: ork.prop imports multibody
+            from tellurion.ork.prop import _SampleCollector  # noqa: PLC0415
+
+            # One run, so that none ends at a burn
+            dates = [convert._abstime_to_okad(when) for when in requested]
+            collector = _SampleCollector(dates, deliver, burns)
+            engine.getMultiplexer().add(collector)
+            final = engine.propagate(dates[-1])
+            if not _stopped(logs):
+                final = burns.finish(final)
+            collector.at_end(final)
+            if collector.error is not None:
+                raise collector.error
+            if len(reached) < len(requested) and not _stopped(logs):
+                raise RuntimeError(
+                    "multibody propagation stopped before the requested time"
+                )
+        for when in () if burns is not None else requested:
             date = convert._abstime_to_okad(when)
             final = (
                 start
@@ -438,16 +512,7 @@ def _one_step(
                     "multibody propagation stopped before the requested time"
                 )
             if reached_target:
-                reached.append(when)
-                if mode == "callback":
-                    callback(
-                        _output(_pvt([final], True, target_frame, context), output),
-                        _derivatives(
-                            harvester, [final], True, start.getDate(), target_frame
-                        ),
-                    )
-                else:
-                    retained.append(final)
+                deliver(final)
             if _stopped(logs):
                 break
         pvt = _pvt(retained, scalar, target_frame, context) if retained else None
@@ -457,6 +522,10 @@ def _one_step(
             else None
         )
     event_results = _collect_events(context, logs, events, reftime, output)
+    if burns is not None:
+        event_results["maneuver"] = burns.table(
+            lambda after: _pvt(after, False, target_frame), output
+        )
     return PropagationResult(
         states=_output(pvt, output) if pvt is not None else None,
         initial_state=initial_pvt,
