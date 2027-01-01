@@ -48,6 +48,7 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 - ``'max elevation'``: Record elevation maxima above station limits.
+- ``'visible by eye'``: Find when stations can see the satellite by eye.
 
 Setting ``'stm'`` to ``True`` in ``events`` requests the final state
 transition matrix, which will be stored under ``gen['final']['stm']``.
@@ -218,8 +219,13 @@ def prepare(
         two apsides per orbit. ``"max elevation"`` takes a list of stations
         and records maxima above each minimum elevation without stopping or
         labeling samples. A long pass can have several maxima; they are not
-        necessarily culminations (local meridian crossings). Other defaults
-        are no eclipse, visibility or maximum-elevation events, and no STM.
+        necessarily culminations (local meridian crossings).
+        ``"visible by eye"`` takes a list of stations, or a dictionary with
+        ``"stations"`` and ``"dark below"`` (a length, default 35 km), and
+        finds when the satellite is sunlit and above the minimum elevation
+        while the station and the line of sight up to that height are in the
+        Earth's shadow. Other defaults are no eclipse, visibility,
+        maximum-elevation or visible-by-eye events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -268,7 +274,8 @@ def prepare(
         ``"sun transition"`` and ``"visibility"`` have event transitions
         when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
-        if none were found. ``"final"`` has the final state transition matrix
+        if none were found, as does ``"visible by eye"`` for its
+        transitions. ``"final"`` has the final state transition matrix
         and Jacobian, if requested. Queries past a stop raise ValueError.
 
     Raises
@@ -1194,6 +1201,11 @@ def propagate(
           above their minimum elevation are recorded. It does not stop or
           label samples. A long pass can have multiple maxima; these are not
           necessarily culminations (local meridian crossings).
+        * ``"visible by eye"``: a list of stations, or a dictionary with
+          ``"stations"`` and ``"dark below"`` (a length, default 35 km). It
+          finds when the satellite is above the minimum elevation and outside
+          the Earth's umbra, while the station and the line of sight up to
+          the ``"dark below"`` height are in the Earth's shadow.
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
@@ -1229,7 +1241,8 @@ def propagate(
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
-          crossings, ``"max elevation"`` by station name, ``"apsis"`` and
+          crossings, ``"max elevation"`` and ``"visible by eye"`` by station
+          name, ``"apsis"`` and
           ``"node"`` when requested (None if no
           events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;

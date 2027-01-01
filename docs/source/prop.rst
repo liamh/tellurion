@@ -770,7 +770,8 @@ The generator records the results under these keys:
 
 * ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
   visibility transitions, when requested. ``gen['max elevation'][name]``
-  contains requested maxima, or ``None`` if there were none.
+  contains requested maxima, or ``None`` if there were none, and
+  ``gen['visible by eye'][name]`` requested transitions likewise.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
@@ -1404,9 +1405,11 @@ To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
-``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'``,
+``'visible by eye'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude crossings, apsis, node, eclipse, visibility or maximum-elevation events, and no STM. Multibody
+no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation or
+visible-by-eye events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
@@ -1415,7 +1418,7 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility, every 60 s for eclipse, altitude crossings and maximum elevation, and every 300 s
+visibility and visibility by eye, every 60 s for eclipse, altitude crossings and maximum elevation, and every 300 s
 for apsides and nodes. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
@@ -1607,6 +1610,61 @@ the event never stops propagation. A pass still rising at the end has no
 recorded maximum. A long pass can have more than one maximum. Maximum
 elevation is not necessarily culmination, which is the crossing of the local
 meridian.
+
+.. _visible-by-eye:
+
+Visible by Eye
+--------------
+
+Most passes can't be seen without instruments. A satellite shines only by
+reflected sunlight, and the sky in front of it must be dark. Request the times
+when both are true with a list of stations:
+
+.. jupyter-execute::
+
+    kokee = tell.Station(tell.lla(22.126*u.deg, -159.665*u.deg, 1167*u.m),
+                         "Kokee Park", minimum_elevation=10*u.deg)
+    evening = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"visibility": [kokee], "visible by eye": [kokee]}, output="pvt")
+    print(len(evening.events["visibility"]["Kokee Park"]) // 2, "passes")
+    seen = evening.events["visible by eye"]["Kokee Park"]
+    for time, label in zip(seen.time.iso, seen.aux["Kokee Park visible by eye"]):
+        print(time, label)
+
+The label is ``ny`` when the satellite comes into view and ``yn`` when it is
+lost, and each sample has ``n`` or ``y``. A station that never sees it has
+``None``. The satellite is visible by eye while all of these are true:
+
+* it is above the station's minimum elevation;
+* it is outside the Earth's umbra (in penumbra it still counts as lit);
+* the station is in the Earth's shadow;
+* the line of sight is in the Earth's shadow from the station up to 35 km, so
+  the air in front of the satellite is dark.
+
+Only the two ends of that stretch of air need checking. The shadow is convex:
+if both ends are inside it, so is everything between.
+
+Straight overhead, air at height :math:`h` is in shadow once the Sun is at an
+angle :math:`\theta` below the horizon, where
+:math:`h = R\,(1/\cos\theta - 1)`. For :math:`\theta` = 6°, the end of
+civil twilight, :math:`h` is 35 km, hence the default. In other directions
+the Sun's angle differs. At 10° elevation, it must be 7.6° below the horizon
+if you look toward it, but only 4.4° if you look away from it. To ask for more
+dark air, give the height:
+
+.. jupyter-execute::
+
+    darker = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"visible by eye": {"stations": [kokee], "dark below": 80*u.km}})
+
+With 80 km, the Sun must be 9° below the horizon for a satellite overhead.
+
+This is geometry, not a model of brightness: it doesn't say how bright the
+satellite or the sky is, and it ignores moonlight, clouds and the refraction
+of sunlight. The shadow on the station and the air is a cylinder behind the
+ellipsoid, as if the Sun were a distant point.
 
 State Transition Matrix (STM)
 -----------------------------
