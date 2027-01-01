@@ -47,6 +47,7 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'node'``: Record or stop at Earth-fixed equator crossings.
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
+- ``'max elevation'``: Record elevation maxima above station limits.
 
 Setting ``'stm'`` to ``True`` in ``events`` requests the final state
 transition matrix, which will be stored under ``gen['final']['stm']``.
@@ -214,8 +215,11 @@ def prepare(
         or True for both kinds without stopping. Both are off by default.
         Apsides are osculating and unsupported for multibody propagation;
         perturbations can make a nearly circular orbit have more or fewer than
-        two apsides per orbit. Other defaults are no eclipse or visibility
-        events, and no STM.
+        two apsides per orbit. ``"max elevation"`` takes a list of stations
+        and records maxima above each minimum elevation without stopping or
+        labeling samples. A long pass can have several maxima; they are not
+        necessarily culminations (local meridian crossings). Other defaults
+        are no eclipse, visibility or maximum-elevation events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -262,7 +266,9 @@ def prepare(
         wanted, and its records. ``"altitude"``, ``"reentry"``, ``"apsis"``,
         ``"node"``,
         ``"sun transition"`` and ``"visibility"`` have event transitions
-        when applicable, and ``"final"`` the final state transition matrix
+        when applicable;
+        ``"max elevation"`` has maxima by station name, or None per station
+        if none were found. ``"final"`` has the final state transition matrix
         and Jacobian, if requested. Queries past a stop raise ValueError.
 
     Raises
@@ -1184,6 +1190,10 @@ def propagate(
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
         * ``"visibility"``: a list of `~tellurion.Station` objects.
+        * ``"max elevation"``: a list of stations whose elevation maxima
+          above their minimum elevation are recorded. It does not stop or
+          label samples. A long pass can have multiple maxima; these are not
+          necessarily culminations (local meridian crossings).
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
@@ -1219,7 +1229,8 @@ def propagate(
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
-          crossings, ``"apsis"`` and ``"node"`` when requested (None if no
+          crossings, ``"max elevation"`` by station name, ``"apsis"`` and
+          ``"node"`` when requested (None if no
           events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.

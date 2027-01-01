@@ -35,6 +35,8 @@ that heading to the version and date and start a new empty
   cylindrical shadow test and, with a station, the solar phase angle (#303).
 - `events["apsis"]` and `events["node"]` record or stop at osculating
   perigees and apogees and Earth-fixed equator crossings (#310).
+- `events["max elevation"]` records elevation maxima above ground stations'
+  minimum elevations (#320).
 
 ### Changed
 
