@@ -2,12 +2,15 @@
 
 Each finite burn is an Orekit thrust force that is there for the whole run, with
 a thrust of zero except during the burn. How long a burn lasts depends on the
-mass when it starts, which is known only then. So a date detector stops the
+mass when it starts, which is known only then. So an event detector stops the
 integrator at the start of each piece of the burn, and its handler puts that
 piece's thrust in place. The thrust goes on by the same polynomial until the handler
 puts the next piece's in place, so no step has a discontinuity: the one that goes
 past the end of the piece is cut there by the detector. Steps are kept short during
 the burn, because one that went far past its end could use up the mass.
+
+With ``when``, the burn pauses while the engine may not run: its thrust is zero, and
+its clock stops, until the detector of that condition starts it again.
 """
 
 import math
@@ -17,6 +20,7 @@ import numpy as np
 from jpype import JImplements, JOverride
 
 from tellurion.ork import ensure_orekit_initialized
+from tellurion.ork.event import condition, util
 
 ensure_orekit_initialized()
 
@@ -34,13 +38,16 @@ from org.orekit.forces.maneuvers.propulsion import (
 )
 from org.orekit.forces.maneuvers.trigger import DateBasedManeuverTriggers
 from org.orekit.frames import LOFType
-from org.orekit.propagation.events import DateDetector
+from org.orekit.propagation.events import EclipseDetector, FunctionalDetector
 from org.orekit.propagation.integration import AbstractIntegratedPropagator
 from org.orekit.utils import TimeSpanMap
 
 _STANDARD_GRAVITY = 9.80665  # m/s², exact by definition
 _SAME_TIME = 1e-6  # s, as in `tellurion.ork.maneuver`
 _SHORTEST = 1e-3  # s, of a burn, as of the pieces of a profile
+_TIMER_THRESHOLD = 1e-10  # s
+_JUST_AFTER = 1e-3  # s
+_WHEN = "when of a maneuver"
 _ALWAYS = 1e10  # s, longer than any run
 
 
@@ -134,11 +141,77 @@ class _Steps:
             self.integrator.setInitialStepSize(longest)
 
 
+@JImplements("java.util.function.ToDoubleFunction")
+class _Timer:
+    """The switching function that is zero when a burn's next piece starts.
+
+    It changes sign there, and keeps the new sign until the piece after it. So
+    it has no other zeros, however the burn is paused and resumed.
+    """
+
+    def __init__(self, burn):
+        self.burn = burn
+        self.sign = -1.0
+
+    @JOverride
+    def applyAsDouble(self, state):
+        remaining = self.burn.remaining(state.getDate())
+        return self.sign * (_ALWAYS if remaining is None else remaining)
+
+
+@JImplements("org.orekit.propagation.events.handlers.EventHandler")
+class _Switch:
+    """Turns the engine off and on, as ``when`` says."""
+
+    def __init__(self, burn, forceenv):
+        self.burn = burn
+        self.on = None
+        when = burn.burn.when
+        if when == "sunlight":
+            self.detector = (
+                EclipseDetector(
+                    forceenv.sun,
+                    forceenv.sun_radius.to_value(u.m),
+                    forceenv.body("earth"),
+                )
+                .withMaxCheck(util._ECLIPSE_MAX_CHECK)
+                .withPenumbra()
+                .withHandler(self)
+            )
+        else:
+            options = condition._validate_one(_WHEN, when)
+            self.detector = condition._detector(_WHEN, options, self)
+
+    def start(self, state):
+        """Find whether the engine may run at the start of the burn."""
+        # Just after it: at a change the switching function is about zero, and
+        # the detector doesn't report one at the very start of a run
+        self.on = self.detector.g(state.shiftedBy(_JUST_AFTER)) > 0
+
+    @JOverride
+    def init(self, state, target, detector):
+        pass
+
+    @JOverride
+    def finish(self, state, detector):
+        pass
+
+    @JOverride
+    def eventOccurred(self, state, detector, increasing):
+        self.on = bool(increasing)
+        return Action.RESET_STATE
+
+    @JOverride
+    def resetState(self, detector, state):
+        self.burn.switched(state)
+        return state
+
+
 @JImplements("org.orekit.propagation.events.handlers.EventHandler")
 class _FiniteBurn:
     """One burn with thrust in a run, and the handler of its dates."""
 
-    def __init__(self, burns, burn, date, index):
+    def __init__(self, burns, burn, date, index, forceenv):
         """``date`` is when the burn starts, as an Orekit date."""
         self.burns = burns
         self.burn = burn
@@ -149,11 +222,16 @@ class _FiniteBurn:
         self.direction = np.array(getattr(direction, "value", direction))
         self.direction /= np.linalg.norm(self.direction)
         self.thrust = TimeSpanMap(self._segment(date, [0.0]))
-        # When the next piece starts, or the burn is over. None once it is.
-        self.next = date
+        self.next = date  # when the next piece starts, or the burn is over
         self.pieces = None  # those left, in the order the run meets them
         self.first = None  # the state where the run met the burn
-        self.detector = None
+        self.over = False
+        # The clock of the burn stops while `when` keeps the engine off
+        self.since = None  # when the engine last came on, or None if it is off
+        self.into = 0.0  # s that the current piece ran before that
+        self.ran = 0.0  # s that the engine ran before that
+        self.switch = None if burn.when is None else _Switch(self, forceenv)
+        self.timer = _Timer(self)
         self.steps = None
         self.step_limit = None
 
@@ -190,28 +268,40 @@ class _FiniteBurn:
                 ),
             )
         )
-        self.detector = (
-            DateDetector(self.next).withMinGap(_SAME_TIME / 2).withHandler(self)
+        propagator.addEventDetector(
+            FunctionalDetector()
+            .withFunction(self.timer)
+            .withMaxCheck(_ALWAYS)
+            .withThreshold(_TIMER_THRESHOLD)
+            .withHandler(self)
         )
-        propagator.addEventDetector(self.detector)
+        if self.switch is not None:
+            propagator.addEventDetector(self.switch.detector)
         self.steps = steps
-        if self.active:
+        if self.since is not None:
             self.steps.limit(self.step_limit)
 
     @property
     def active(self):
-        return self.pieces is not None and self.next is not None
+        return self.pieces is not None and not self.over
+
+    def remaining(self, date):
+        """Seconds until the next piece or the end, or None if there is none."""
+        if self.over:
+            return None
+        if self.active and self.since is None:
+            return self.pieces[0][0] - self.into
+        seconds = self.next.durationFrom(date)
+        return -seconds if self.burns.backward else seconds
 
     def _due(self, state):
-        return (
-            self.next is not None
-            and abs(state.getDate().durationFrom(self.next)) <= _SAME_TIME
-        )
+        remaining = self.remaining(state.getDate())
+        return remaining is not None and abs(remaining) <= _SAME_TIME
 
     def settle(self, state):
         """Before another burn at ``state``: end this one if it is over."""
         if self.active:
-            if self.pieces or not self._due(state):
+            if len(self.pieces) > 1 or not self._due(state):
                 raise ValueError(_OVERLAP)
             self._advance(state)
 
@@ -221,29 +311,67 @@ class _FiniteBurn:
             self._end(state)
 
     def _advance(self, state):
-        """Put the next piece's thrust in place, or end the burn."""
-        backward = self.burns.backward
-        now = state.getDate()
+        """Go on to the next piece, or end the burn."""
+        self.timer.sign = -self.timer.sign
         if self.pieces is None:
             self.burns.settle(state)
-            self.pieces = _pieces(self.burn, state.getMass(), backward)
-            if backward:
+            self.pieces = _pieces(self.burn, state.getMass(), self.burns.backward)
+            if self.burns.backward:
                 self.pieces.reverse()
             self.first = state
+            if self.switch is not None:
+                self.switch.start(state)
+        else:
+            self._stop_clock(state)
+            self.pieces.pop(0)
+            self.into = 0.0
         if not self.pieces:
-            self._place([0.0], now, now)
+            self._place([0.0], state.getDate(), state.getDate())
             self._end(state)
             return
-        duration, coefficients = self.pieces.pop(0)
-        self.next = now.shiftedBy(-duration if backward else duration)
+        self._limit_steps(state.getMass(), *self.pieces[0])
+        if self.switch is None or self.switch.on:
+            self._run(state)
+        else:
+            self._pause(state)
+
+    def _run(self, state):
+        """Put the thrust of the current piece in place, from where it got to."""
+        now = self.since = state.getDate()
+        duration, coefficients = self.pieces[0]
+        left = duration - self.into
+        self.next = now.shiftedBy(-left if self.burns.backward else left)
         self._place(
             [c / duration**power for power, c in enumerate(coefficients)],
-            self.next if backward else now,
+            self.next if self.burns.backward else now.shiftedBy(-self.into),
             now,
         )
-        self._limit_steps(state.getMass(), duration, coefficients)
-        if self.detector is not None:
-            self.detector.addEventDate(self.next)
+        if self.steps is not None:
+            self.steps.limit(self.step_limit)
+
+    def _pause(self, state):
+        self._stop_clock(state)
+        self._place([0.0], state.getDate(), state.getDate())
+        if self.steps is not None:
+            self.steps.limit(None)
+
+    def _stop_clock(self, state):
+        if self.since is not None:
+            ran = abs(state.getDate().durationFrom(self.since))
+            self.into += ran
+            self.ran += ran
+            self.since = None
+
+    def switched(self, state):
+        """The engine may run now, or no longer may."""
+        if not self.active:
+            return
+        if self._due(state):
+            self._advance(state)
+        elif self.switch.on and self.since is None:
+            self._run(state)
+        elif not self.switch.on:
+            self._pause(state)
 
     def _limit_steps(self, mass, duration, coefficients):
         """Keep the integrator from going far past the end of a piece.
@@ -257,8 +385,6 @@ class _FiniteBurn:
         self.step_limit = duration / 10
         if flow:
             self.step_limit = min(self.step_limit, mass / (2 * flow))
-        if self.steps is not None:
-            self.steps.limit(self.step_limit)
 
     def _place(self, coefficients, reference, now):
         """Use this thrust from ``now`` on, in the direction of the run."""
@@ -280,9 +406,12 @@ class _FiniteBurn:
         )
 
     def _end(self, state):
-        self.next = None
+        self._stop_clock(state)
+        self.over = True
         if self.steps is not None:
             self.steps.limit(None)
+        if not self.ran:
+            return  # `when` never let the engine run
         before, after = self.first, state
         if self.burns.backward:
             before, after = after, before
@@ -293,7 +422,7 @@ class _FiniteBurn:
                 before.getMass(),
                 after.getMass(),
                 self.exhaust * math.log(before.getMass() / after.getMass()),
-                after.getDate().durationFrom(before.getDate()),
+                self.ran,
             )
         )
 
@@ -311,6 +440,6 @@ class _FiniteBurn:
 
     @JOverride
     def resetState(self, detector, state):
-        if self._due(state):  # not if `settle` has ended it already
+        if self._due(state):  # not if `settle` has moved on from it already
             self._advance(state)
         return state

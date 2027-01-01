@@ -2311,10 +2311,126 @@ of any length.
 Thrust below zero anywhere raises ``ValueError``, and so does a profile that needs
 more propellant than the spacecraft's whole mass.
 
+.. _low-thrust:
+
+Low thrust, off and on
+~~~~~~~~~~~~~~~~~~~~~~
+
+An electric engine pushes very gently, for weeks. It often has to stop on the way:
+in the Earth's shadow its solar panels give no power, and on parts of the orbit the
+thrust does little good. ``when`` says when the engine may run. The clock of the
+burn stops while the engine is off, so the burn goes on until it has delivered
+``dv``, or has been through the whole profile.
+
+**In sunlight.** With ``when='sunlight'`` the engine is off in the Earth's shadow,
+the penumbra included. Here it pushes a 100 kg satellite along its velocity with
+0.05 N, for half a day of thrust:
+
+.. jupyter-execute::
+
+    electric = tell.setgravity(0, 0, mass=100*u.kg)
+    low = tell.kepler(
+        {'sma': 7000*u.km, 'ecc': 1e-5, 'inc': 30*u.deg,
+         'raan': 0*u.deg, 'argper': 0*u.deg, 'ma': 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+
+    spiral = tell.Maneuver(
+        at=0*u.s, direction=[0, 1, 0], isp=1600*u.s,
+        thrust=[(0.5*u.day, [0.05]*u.N)], when='sunlight')
+    result = tell.propagate(
+        low, np.arange(0, 1201, 5)*u.min, propagator='numerical',
+        forceenv=electric, maneuvers=[spiral],
+        events={'eclipse': [True, True]}, output='pvt')
+
+    hours = (result.pvt().time - result.start_time).to_value(u.hour)
+    sma = result.pvt().kepler().elements['sma'].to_value(u.km)
+    eclipses = result.events['sun transition']
+    edges = (eclipses.time - result.start_time).to_value(u.hour)
+    label = eclipses.aux['eclipse']
+
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    for enter, leave in zip(edges[label == 'sp'], edges[label == 'ps']):
+        ax.axvspan(enter, leave, color='0.88', lw=0)
+    ax.plot(hours, sma, lw=2)
+    ax.set(xlabel='Time (hours); shadow in gray', ylabel='Semimajor axis (km)',
+           xlim=(0, 20))
+    ax.spines[['top', 'right']].set_visible(False)
+    plt.show()
+
+    done = result.events['maneuver']
+    print('engine on', done.aux['duration'][0].to(u.hour).round(2))
+    print('over after', (done.time[0] - result.start_time).to(u.hour).round(2))
+
+The semimajor axis rises in sunlight and stays the same in the shadow. Each orbit of
+such a slow spiral is nearly circular, with speed :math:`\sqrt{\mu/a}`, and that
+speed *falls* by the delta-v as the orbit grows:
+
+.. math::
+
+    \Delta v = \sqrt{\frac{\mu}{a_0}} - \sqrt{\frac{\mu}{a}}.
+
+.. jupyter-execute::
+
+    mu = teach.gravity_coefficients(2).meta['mu']
+    speed = np.sqrt(mu/(7000*u.km)) - done.aux['delta-v'][0]
+    print('from the formula ', (mu/speed**2).to(u.km).round(1))
+    print('from the spiral  ', sma[-1].round(1), 'km')
+
+**On part of the orbit.** Give a function of the state, and the engine runs while it
+is true, or positive. To go from a transfer orbit toward a geostationary one,
+the perigee must rise, and thrust along the velocity does that best near apogee.
+Here is the same burn without a break, and only beyond 35,000 km:
+
+.. jupyter-execute::
+
+    transfer = tell.kepler(
+        {'sma': 24500*u.km, 'ecc': 0.72, 'inc': 7*u.deg,
+         'raan': 0*u.deg, 'argper': 0*u.deg, 'ma': 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+
+    def near_apogee(state):
+        return np.linalg.norm(state.position_vector) > 35000*u.km
+
+    for when in (None, near_apogee):
+        raise_orbit = tell.Maneuver(
+            at=0*u.s, direction=[0, 1, 0], isp=1600*u.s,
+            thrust=[(2*u.day, [0.2]*u.N)], when=when)
+        result = tell.propagate(
+            transfer, 6*u.day, propagator='numerical', forceenv=electric,
+            maneuvers=[raise_orbit], output='pvt')
+        elements = result.final_state.kepler().elements
+        sma, ecc = elements['sma'].to(u.km), elements['ecc']
+        done = result.events['maneuver']
+        print('without a break' if when is None else 'near apogee    ',
+              f"{done.aux['delta-v'][0]:.0f}",
+              f'perigee {sma*(1 - ecc):.0f}', f'apogee {sma*(1 + ecc):.0f}',
+              f'after {(done.time[0] - result.start_time).to(u.day):.1f}')
+
+The delta-v, and so the propellant, is the same. Near apogee it raises the perigee
+more and the apogee less, but takes longer.
+
+The function is checked every minute. If the engine should be on or off for less
+time than that, give a dictionary with a shorter interval:
+``when={'when': near_apogee, 'check every': 10*u.s}``.
+
+**Turning the orbit.** Thrust across the orbit, ``direction=[0, 0, 1]``, turns its
+plane one way in one half of the orbit and back in the other, so without ``when`` it
+does nothing over a whole orbit. Within an angle :math:`w` of the ascending node, on
+a circular orbit, it changes the inclination by
+
+.. math::
+
+    \Delta i = \frac{\Delta v}{v}\, \frac{\sin w}{w}.
+
+The last factor is the average of the cosine of the angle from the node: 1 for a very
+short arc, and 0.83 for :math:`w = 60°`.
+
 **Limits.** Only numerical propagation takes burns with thrust, and only at a
 given time, not at an event. No other burn can start until one with thrust is
 over. If the run ends during the burn, ``result.events['maneuver']`` has the part
-done by then. A backward run must start after the end of the burn.
+done by then, unless ``when`` hasn't let the engine run yet. A backward run must
+start after the end of the burn. With ``when`` there are no backward runs and no
+derivatives, and no other burn can start while the engine is waiting either.
 
 .. _stationkeeping:
 

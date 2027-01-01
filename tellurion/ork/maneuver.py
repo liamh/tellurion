@@ -85,6 +85,12 @@ def _check_derivatives(maneuvers, propagator, requested):
             "derivatives aren't supported with a maneuver whose dv is a function; "
             "they don't include how the burn depends on the initial state"
         )
+    if any(burn.when is not None for burn in maneuvers):
+        raise ValueError(
+            "derivatives aren't supported with a maneuver that has when; they don't "
+            "include how the times it turns the engine off and on depend on the "
+            "initial state"
+        )
     if any(isinstance(burn.at, dict) for burn in maneuvers):
         raise ValueError(
             "derivatives aren't supported with a maneuver at an event; they don't "
@@ -173,6 +179,11 @@ class _Burns:
                 "a maneuver whose dv is a function isn't supported in a backward "
                 "run, which has only the state after the burn; give its dv instead"
             )
+        if backward and any(burn.when is not None for burn in maneuvers):
+            raise ValueError(
+                "a maneuver with when isn't supported in a backward run, which "
+                "can't tell how long the engine had run before the end of the burn"
+            )
         self.backward = backward
         self.end = end
         sign = -1.0 if backward else 1.0
@@ -196,7 +207,7 @@ class _Burns:
                 # One that would start when the run is over never does
                 if backward or date.durationFrom(end) < -_SAME_TIME:
                     self.finite.append(
-                        thrust._FiniteBurn(self, burn, date, len(self.finite))
+                        thrust._FiniteBurn(self, burn, date, len(self.finite), forceenv)
                     )
                 continue
             if groups and abs(date.durationFrom(groups[-1][0])) <= _SAME_TIME:
