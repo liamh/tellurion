@@ -1301,10 +1301,12 @@ def propagate(
         Output frame, for multibody propagation only. The default is
         barycentric ICRF.
     maneuvers : sequence of `~tellurion.Maneuver`, optional
-        Impulsive burns to apply. Those at a given time can be in any order; one
-        at an event waits for the first burn of the maneuver listed before it.
+        Burns to apply, impulsive or with thrust. Those at a given time can be
+        in any order; one at an event waits for the first burn of the maneuver
+        listed before it.
         The state at the time of a burn is the one just after it. Those after
-        the last time requested aren't applied. Not for DSST or SGP4.
+        the last time requested aren't applied. Not for DSST or SGP4, and those
+        with thrust only for numerical propagation.
 
     Returns
     -------
@@ -1324,8 +1326,8 @@ def propagate(
           ``"node"`` when requested (None if no
           events), and ``"reentry"`` when it stopped. With ``maneuvers``,
           ``"maneuver"`` has the state after each burn applied (None if there
-          were none), its ``"delta-v"``, and the ``"mass before"`` and
-          ``"mass after"`` it;
+          were none), its ``"delta-v"`` and ``"duration"``, and the
+          ``"mass before"`` and ``"mass after"`` it;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 
@@ -1345,7 +1347,7 @@ def propagate(
     See Also
     --------
     setgravity, dragforce : The forces.
-    Maneuver : An impulsive burn.
+    Maneuver : A burn.
     kepler, pvtcart : The initial orbit.
     earth_fixed_to_geodetic : Ground track of the states.
     prepare : The first step of two-step propagation.
@@ -1593,6 +1595,7 @@ def _propagate_one_step(
             f"maneuvers aren't supported for the {propagator} propagator; use "
             "'numerical', 'keplerian', 'brouwer-lyddane' or 'multibody'"
         )
+    maneuver._check_thrust(maneuvers, propagator)
     maneuver._check_derivatives(
         maneuvers, propagator, events["stm"] or force.compute_drag_pjac(forceenv)
     )
@@ -1695,8 +1698,9 @@ def _propagate_one_step(
             not forward,
             forceenv,
         )
+        started = burns.start(initial)
         if burns.at_start:
-            _explain_burn_conversion(engine.resetInitialState)(burns.start(initial))
+            _explain_burn_conversion(engine.resetInitialState)(started)
         burns.add_to(engine)
     detlogs, harvester, compute_pjac = _configure_propagation(
         events, engine, forceenv, log_altitude=True, backward=not forward
@@ -1830,8 +1834,8 @@ def _propagate_one_step(
         finally:
             engine.getMultiplexer().remove(collector)
         terminated = event._termination_reason(detlogs)
-        if burns is not None and not terminated:
-            final = burns.finish(final)
+        if burns is not None:
+            final = burns.finish(final, bool(terminated))
         collector.at_end(final)
         if collector.error is not None:
             raise collector.error
@@ -1921,8 +1925,8 @@ def _generate_ephemeris(
         raise RuntimeError(
             "propagator stopped before the requested time without an altitude event"
         )
-    if burns is not None and not terminated:
-        final = burns.finish(final)
+    if burns is not None:
+        final = burns.finish(final, bool(terminated))
     end_date = final.getDate()
     span = end_date.durationFrom(start_date)
     # Earliest and latest dates of the run, which may go backward

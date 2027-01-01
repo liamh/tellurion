@@ -185,7 +185,17 @@ To burn at an apogee, perigee, node or altitude instead of a time, give the even
     turned = tell.propagate(orbit, 3 * u.hour, maneuvers=[at_node], output="pvt")
     print(turned.events["maneuver"].time.iso)
 
-More: :ref:`maneuvers`.
+For a burn that takes time, give the engine's thrust and propagate numerically:
+
+.. jupyter-execute::
+
+    engine = tell.Maneuver(at=30 * u.min, dv=[0, 50, 0] * u.m / u.s,
+                           isp=300 * u.s, thrust=10 * u.N)
+    burned = tell.propagate(orbit, 2 * u.hour, maneuvers=[engine],
+                            propagator="numerical", output="pvt")
+    print(burned.events["maneuver"].aux["duration"])
+
+More: :ref:`maneuvers` and :ref:`finite-burns`.
 
 Propagate from a TLE
 ~~~~~~~~~~~~~~~~~~~~

@@ -1891,6 +1891,7 @@ Maneuvers
 =========
 
 An impulsive burn changes the velocity at once, without changing the position.
+For an engine that takes time, see :ref:`finite-burns`.
 Describe each with a :class:`~tellurion.Maneuver`, and give them to
 :func:`~tellurion.propagate` as ``maneuvers``. This Hohmann transfer takes a
 satellite from a circular orbit of 7000 km radius to geosynchronous radius.
@@ -1985,8 +1986,9 @@ each burn uses propellant by the ideal rocket equation, and drag then acts on
 the smaller mass. Without one, the mass stays the same.
 
 **Result.** ``result.events['maneuver']`` has the state after each burn applied,
-with the size of its velocity change, ``'delta-v'``, and the ``'mass before'``
-and ``'mass after'`` it. It is ``None`` if no burn was applied.
+with the size of its velocity change, ``'delta-v'``, the ``'mass before'``
+and ``'mass after'`` it, and its ``'duration'``, which is zero for an impulsive
+burn. It is ``None`` if no burn was applied.
 
 **Backward.** Going backward from the initial state undoes the burns. That state
 then comes after them, so the spacecraft has the force environment's mass there
@@ -2000,6 +2002,185 @@ for those. The state transition matrix and drag derivatives are available with
 numerical and multibody propagation if every burn is ``'inertial'`` and at a
 given time: they don't include how an NTW or LVLH burn turns, or the time of an
 event moves, when the orbit changes.
+
+.. _finite-burns:
+
+Burns with thrust
+-----------------
+
+A real engine takes time to change the velocity. Give its ``thrust``, and the
+burn starts at ``at`` and lasts as long as it must to deliver ``dv``. By the
+rocket equation, with the mass :math:`m` at the start of the burn, specific
+impulse :math:`I_{sp}`, thrust :math:`F` and
+:math:`g_0 = 9.80665\ \mathrm{m/s^2}`, that is
+
+.. math::
+
+    t = \frac{m\, g_0 I_{sp}}{F}
+        \left( 1 - e^{-\Delta v / (g_0 I_{sp})} \right).
+
+So ``isp`` is needed, and the same ``dv`` uses the same propellant as an
+impulsive burn. What differs is the orbit. This compares the two for 500 m/s
+along the velocity, from a 1000 kg spacecraft in a circular orbit of 7000 km
+radius. The impulsive burn is in the middle of each finite one:
+
+.. jupyter-execute::
+
+    dv = [0, 500, 0]*u.m/u.s
+    env = tell.setgravity(0, 0, mass=1000*u.kg)
+
+    def burn_once(**options):
+        burn = tell.Maneuver(dv=dv, isp=300*u.s, **options)
+        return tell.propagate(
+            start, 3*u.hour, propagator='numerical', forceenv=env,
+            maneuvers=[burn], output='pvt')
+
+    for thrust in [4000, 1000, 400, 200]*u.N:
+        finite = burn_once(at=1*u.hour, thrust=thrust)
+        duration = finite.events['maneuver'].aux['duration'][0]
+        impulsive = burn_once(at=1*u.hour + duration/2)
+        sma = [result.final_state.kepler().elements['sma'].to_value(u.km)
+               for result in (finite, impulsive)]
+        print(f'{thrust:6.0f}  {duration:6.0f}  sma {sma[0]:.0f} km, '
+              f'impulsive {sma[1]:.0f} km')
+
+The shorter the burn, the closer it is to the impulsive one. A long burn raises
+the orbit less for the same propellant: this is the **gravity loss**. The
+spacecraft climbs during the burn, so gravity slows it, and the same thrust adds
+less energy to the orbit at a lower speed.
+
+**Direction.** The thrust keeps its direction along the axes of ``frame`` during
+the burn. NTW and LVLH axes turn with the orbit, and the thrust with them;
+``'inertial'`` thrust doesn't turn. ``dv`` is what the burn would add to the
+velocity without gravity if it didn't turn. Thrust across the velocity turns the
+NTW axes too, so a large plane change in NTW axes isn't quite the impulsive one
+even with very high thrust.
+
+**Ramps.** ``ramp`` is how long the thrust takes to rise linearly from zero, and
+to fall back to zero at the end. Two values, such as ``ramp=[20, 40]*u.s``, make
+those differ. The thrust stays at its full value in between for as long as
+``dv`` needs:
+
+.. jupyter-execute::
+
+    ramped = burn_once(at=1*u.hour, thrust=400*u.N, ramp=30*u.s)
+    ramped.events['maneuver'].aux['duration']
+
+If the ramps alone deliver more than ``dv``, it raises ``ValueError``.
+
+.. _thrust-profiles:
+
+Thrust profiles
+~~~~~~~~~~~~~~~
+
+For a thrust that changes in any other way, divide the burn into pieces, and give
+``thrust`` as a list with one pair for each, in order: how long the piece lasts,
+:math:`T`, and its coefficients, :math:`[c_0, c_1, c_2, \dots]`. In a piece that
+starts at time :math:`t_0`, the thrust is the polynomial
+
+.. math::
+
+    F(x) = c_0 + c_1 x + c_2 x^2 + \dots, \qquad x = \frac{t - t_0}{T}.
+
+Here :math:`x` is the fraction of the piece that has passed: 0 at its start and 1
+at its end. So
+
+* :math:`c_0` is the thrust at the start of the piece;
+* the sum of the coefficients, :math:`c_0 + c_1 + c_2 + \dots`, is the thrust at
+  its end;
+* every coefficient is a force, because :math:`x` has no units.
+
+The simplest pieces are ``[F]``, a constant thrust, and ``[F1, F2 - F1]``, a
+straight line from ``F1`` to ``F2``. This burn has three pieces:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Piece
+      - Coefficients (N)
+      - Thrust (N)
+      - At the start, :math:`x = 0`
+      - Halfway, :math:`x = 1/2`
+      - At the end, :math:`x = 1`
+    * - 1: curved rise, 30 s
+      - ``[0, 800, -400]``
+      - :math:`800x - 400x^2`
+      - 0
+      - 300
+      - 400
+    * - 2: flat, 100 s
+      - ``[400]``
+      - :math:`400`
+      - 400
+      - 400
+      - 400
+    * - 3: linear fall, 60 s
+      - ``[400, -400]``
+      - :math:`400 - 400x`
+      - 400
+      - 200
+      - 0
+
+To see the thrust, evaluate each polynomial for :math:`x` from 0 to 1 and plot it
+against time:
+
+.. jupyter-execute::
+
+    import matplotlib.pyplot as plt
+
+    pieces = [
+        (30*u.s, [0, 800, -400]*u.N),
+        (100*u.s, [400]*u.N),
+        (60*u.s, [400, -400]*u.N),
+    ]
+
+    x = np.linspace(0, 1, 50)
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    begin = 0*u.s
+    for number, (duration, c) in enumerate(pieces, 1):
+        force = sum(c[k]*x**k for k in range(len(c)))
+        ax.plot((begin + x*duration).value, force.value, lw=2, color='C0')
+        ax.axvline((begin + duration).value, color='0.8', lw=1, zorder=0)
+        ax.text((begin + duration/2).value, 430, f'piece {number}', ha='center')
+        begin = begin + duration
+    ax.set(xlabel='Time since the burn started (s)', ylabel='Thrust (N)',
+           xlim=(0, 190), ylim=(0, 480))
+    ax.spines[['top', 'right']].set_visible(False)
+    plt.show()
+
+The area under the curve is the total impulse. For each piece it is
+
+.. math::
+
+    \int_{t_0}^{t_0 + T} F \, dt
+        = T \left( c_0 + \frac{c_1}{2} + \frac{c_2}{3} + \dots \right),
+
+which here adds up to
+:math:`30\,(400 - 400/3) + 100\,(400) + 60\,(400 - 200) = 60{,}000\ \mathrm{N\,s}`.
+Divided by :math:`g_0 I_{sp}`, that is the mass of propellant used, and the rocket
+equation then gives the delta-v. Because the profile already fixes the delta-v,
+give ``direction`` in place of ``dv``: three numbers along the axes of ``frame``,
+of any length.
+
+.. jupyter-execute::
+
+    burn = tell.Maneuver(at=1*u.hour, direction=[0, 1, 0], isp=300*u.s,
+                         thrust=pieces)
+    result = tell.propagate(
+        start, 2*u.hour, propagator='numerical', forceenv=env,
+        maneuvers=[burn], output='pvt')
+    done = result.events['maneuver'].aux
+    print('propellant', (done['mass before'] - done['mass after']).round(2))
+    print('delta-v   ', done['delta-v'].round(1))
+    print('duration  ', done['duration'].round(1))
+
+Thrust below zero anywhere raises ``ValueError``, and so does a profile that needs
+more propellant than the spacecraft's whole mass.
+
+**Limits.** Only numerical propagation takes burns with thrust, and only at a
+given time, not at an event. No other burn can start until one with thrust is
+over. If the run ends during the burn, ``result.events['maneuver']`` has the part
+done by then. A backward run must start after the end of the burn.
 
 .. _prop-earth-fixed:
 

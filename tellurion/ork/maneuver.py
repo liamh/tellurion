@@ -1,4 +1,4 @@
-"""Apply impulsive burns during a propagation.
+"""Apply burns during a propagation. Those with thrust are in `.thrust`.
 
 Orekit's ``ImpulseManeuver`` isn't used, because of what it does at the ends
 of a run (Orekit 13.1.9, #317): a burn at the initial epoch is ignored, one at
@@ -23,7 +23,7 @@ from jpype import JImplements, JOverride
 
 import tellurion.astro.time as atime
 from tellurion.core.maneuver import Maneuver
-from tellurion.ork import convert, ensure_orekit_initialized
+from tellurion.ork import convert, ensure_orekit_initialized, thrust
 from tellurion.ork.event import prop as event
 
 ensure_orekit_initialized()
@@ -60,6 +60,15 @@ def _validate(maneuvers):
             "maneuvers=[tell.Maneuver(at=10 * u.min, dv=[0, 50, 0] * u.m / u.s)]"
         )
     return maneuvers
+
+
+def _check_thrust(maneuvers, propagator):
+    """Reject burns with thrust where there is no numerical integration."""
+    if propagator != "numerical" and any(burn.thrust is not None for burn in maneuvers):
+        raise ValueError(
+            f"a maneuver with thrust isn't supported for {propagator}; use "
+            "propagator='numerical', or leave out thrust for an impulsive burn"
+        )
 
 
 def _check_derivatives(maneuvers, propagator, requested):
@@ -147,6 +156,8 @@ class _Burns:
             for burn in maneuvers
             if not isinstance(burn.at, dict)
         ]
+        thrust._check_same_start(dated)
+        self.finite = []
         for date, burn in sorted(dated, key=lambda item: item[0].durationFrom(epoch)):
             if sign * date.durationFrom(epoch) < -_SAME_TIME:
                 raise ValueError(
@@ -154,6 +165,13 @@ class _Burns:
                     f"{'after' if backward else 'before'} the initial epoch of a "
                     f"run going {'backward' if backward else 'forward'}"
                 )
+            if burn.thrust is not None:
+                # One that would start when the run is over never does
+                if backward or date.durationFrom(end) < -_SAME_TIME:
+                    self.finite.append(
+                        thrust._FiniteBurn(self, burn, date, len(self.finite))
+                    )
+                continue
             if groups and abs(date.durationFrom(groups[-1][0])) <= _SAME_TIME:
                 groups[-1][1].append(burn)
             else:
@@ -167,18 +185,60 @@ class _Burns:
                 self.at_end = [] if backward else burns
             elif sign * date.durationFrom(end) < 0:
                 self.during.append((date, burns))
-        self.applied = []  # (burn, state after it, mass before, mass after)
+        # (burn, state after it, mass before, mass after, delta-v, duration)
+        self.applied = []
         self._after = []  # (date, state after all the burns at it)
 
     def start(self, state):
         """The state to propagate from, given the initial one."""
-        return self._apply(state, self.at_start) if self.at_start else state
+        if self.at_start:
+            state = self._apply(state, self.at_start)
+        if self.backward:
+            self._schedule_backward(state)
+        for burn in self.finite:
+            burn.start(state)
+        return state
 
-    def finish(self, state):
-        """The last state of a run that got to its end."""
-        return self._apply(state, self.at_end) if self.at_end else state
+    def finish(self, state, terminated=False):
+        """The last state of the run, which an event may have ended."""
+        if self.at_end and not terminated:
+            state = self._apply(state, self.at_end)
+        for burn in self.finite:
+            burn.cut_short(state)
+        return state
+
+    def settle(self, state):
+        """End a finite burn that is over at ``state``; raise if one isn't."""
+        for burn in self.finite:
+            burn.settle(state)
+
+    def _schedule_backward(self, state):
+        """Find when each finite burn ended, which depends on the mass then."""
+        epoch, mass = state.getDate(), state.getMass()
+        later = epoch
+        groups = [*self.during, *((burn.date, burn) for burn in self.finite)]
+        groups.sort(key=lambda item: item[0].durationFrom(later), reverse=True)
+        for date, group in groups:
+            ended = date
+            if isinstance(group, list):
+                for burn in group:
+                    mass = self._mass(burn, mass)
+            else:
+                ended, mass = group.schedule_backward(mass)
+            if ended.durationFrom(later) > _SAME_TIME:
+                if later is epoch:
+                    raise ValueError(
+                        "a maneuver with thrust is still going on at the initial "
+                        "epoch of a backward run; start the run after its end"
+                    )
+                raise ValueError(thrust._OVERLAP)
+            later = date
 
     def add_to(self, propagator):
+        if self.finite:
+            steps = thrust._Steps(propagator)
+            for burn in self.finite:
+                burn.add_to(propagator, steps)
         for date, burns in self.during:
             propagator.addEventDetector(
                 DateDetector(date).withHandler(_BurnHandler(self, burns))
@@ -213,17 +273,19 @@ class _Burns:
             self.applied,
             key=lambda row: row[1].getDate().durationFrom(self.applied[0][1].getDate()),
         )
-        pvt = make_pvt([state for _, state, _, _ in rows])
-        speeds = [np.linalg.norm(burn.dv.to_value(u.m / u.s)) for burn, *_ in rows]
+        _, states, before, after, speeds, durations = zip(*rows, strict=True)
+        pvt = make_pvt(list(states))
         pvt.aux = {
             "delta-v": speeds * u.m / u.s,
-            "mass before": [before for _, _, before, _ in rows] * u.kg,
-            "mass after": [after for *_, after in rows] * u.kg,
+            "mass before": before * u.kg,
+            "mass after": after * u.kg,
+            "duration": durations * u.s,
         }
         return pvt if output == "pvt" else pvt.ephemeris()
 
     def _apply(self, state, burns):
         """Apply the burns to a state, or undo them in a backward run."""
+        self.settle(state)
         given = state
         records = []
         for burn in reversed(burns) if self.backward else burns:
@@ -234,7 +296,8 @@ class _Burns:
                 dv = _inertial_dv(burn, position, velocity)
             new = _kicked(state, dv, self._mass(burn, state.getMass()))
             after, before = (state, new) if self.backward else (new, state)
-            records.append((burn, after, before.getMass(), after.getMass()))
+            speed = float(np.linalg.norm(burn.dv.to_value(u.m / u.s)))
+            records.append((burn, after, before.getMass(), after.getMass(), speed, 0.0))
             state = new
         self.applied.extend(reversed(records) if self.backward else records)
         self._after.append((given.getDate(), given if self.backward else state))
