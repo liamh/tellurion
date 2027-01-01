@@ -1089,7 +1089,8 @@ atmospheric drag.
 Force Environments
 ==================
 
-``forceenv`` describes Earth gravity, spacecraft mass and optional drag;
+``forceenv`` describes Earth gravity, spacecraft mass, and optionally drag and
+the gravity of the Sun, Moon and planets (see :ref:`third-bodies`);
 it does not configure integration controls, events or output frames.
 :func:`tellurion.setgravity` and :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
 objects. A configuration can also be constructed directly:
@@ -1130,6 +1131,39 @@ The default environment and automatic propagator selection are unchanged.
 The default environment corresponds to ``setgravity(0, 0)``. For analytic
 two-body motion, give ``propagator="keplerian"``.
 For multibody propagation, configure ``point_mass_bodies`` instead; see
+:ref:`multibody`.
+
+.. _third-bodies:
+
+Gravity of the Sun and Moon
+---------------------------
+
+Numerical and DSST propagation can add the gravity of the Sun, the Moon and the
+planets to the Earth's gravity field and drag. Name them in ``third_bodies``:
+
+.. jupyter-execute::
+
+    earth_only = tell.ForceEnvironment(8, 8)
+    with_bodies = tell.ForceEnvironment(8, 8, third_bodies=("Sun", "Moon"))
+
+    for env in (earth_only, with_bodies):
+        result = tell.propagate(tell.sample_orbit("geo1"), 60*u.day,
+                                forceenv=env, propagator='dsst')
+        print(env.third_bodies, result.final_state.kepler().elements["inc"].to(u.deg))
+
+They matter most in high orbits. Here they tilt a geostationary orbit by 0.17°
+in 60 days, and the Earth's gravity field alone by 0.002°. This is the drift
+that north-south stationkeeping corrects.
+
+The default is none. :func:`~tellurion.dragforce` and ``dataclasses.replace``
+keep them, so you can add drag afterward. The state transition matrix from
+numerical propagation includes them. The Keplerian, Brouwer-Lyddane and SGP4
+propagators raise ``ValueError`` if you ask for them.
+
+``third_bodies`` and ``point_mass_bodies`` are different, and can't be combined.
+``third_bodies`` perturb an orbit about the Earth, and the calculation is
+centered on the Earth. ``point_mass_bodies`` selects multibody propagation about
+the solar system's barycenter, for trajectories that leave the Earth; see
 :ref:`multibody`.
 
 .. _earth-model:

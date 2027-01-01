@@ -112,6 +112,7 @@ ensure_orekit_initialized()
 import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
 from org.orekit.attitudes import FrameAlignedProvider
+from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.errors import OrekitException, OrekitMessages
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import PropagationType, Propagator, SpacecraftState
@@ -401,7 +402,14 @@ def _check_request(propagator, state_type, integrator_options, events, forceenv)
 
 def _check_environment(propagator, forceenv):
     """Reject force environments a propagator cannot use."""
-    degree_order = force._view_environment(forceenv).gravity_degree_order
+    environment = force._view_environment(forceenv)
+    degree_order = environment.gravity_degree_order
+    if environment.third_bodies and propagator not in ("numerical", "dsst"):
+        raise ValueError(
+            f"third_bodies are not supported for the {propagator} propagator; "
+            "use propagator='numerical' or 'dsst', or a force environment "
+            "without them"
+        )
     if propagator in ("numerical", "dsst") and degree_order is None:
         raise ValueError(
             f"the {propagator} propagator needs a gravity field: use "
@@ -854,6 +862,10 @@ def _build_numerical(initstate, forceenv, options):
     )
     if forceenv.drag_force is not None:
         propagator.addForceModel(forceenv.drag_force)
+    for name in forceenv.third_bodies or ():
+        propagator.addForceModel(
+            okgrav.ThirdBodyAttraction(CelestialBodyFactory.getBody(name))
+        )
     return ork0, propagator
 
 
@@ -1240,7 +1252,8 @@ def propagate(
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
-        Earth's point mass only: no J2 and no drag.
+        Earth's point mass only: no J2 and no drag. Its ``third_bodies`` add the
+        gravity of the Sun and Moon, in numerical and DSST propagation.
     state_type : {"osculating", "mean"}, optional
         The kind of state returned. The default is ``"mean"`` for DSST and
         ``"osculating"`` for the others. Only DSST and Brouwer-Lyddane support

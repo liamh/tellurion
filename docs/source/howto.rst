@@ -149,6 +149,20 @@ sample:
 
 More: :doc:`tutorials/state_transition_matrix`.
 
+Add the gravity of the Sun and Moon
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Name them in the force environment's ``third_bodies``. They matter most in high
+orbits:
+
+.. jupyter-execute::
+
+    sun_moon = tell.ForceEnvironment(8, 8, third_bodies=("Sun", "Moon"))
+    high = tell.propagate(tell.sample_orbit("geo1"), 10 * u.day,
+                          propagator="numerical", forceenv=sun_moon)
+
+More: :ref:`third-bodies`.
+
 Apply a burn
 ~~~~~~~~~~~~
 
