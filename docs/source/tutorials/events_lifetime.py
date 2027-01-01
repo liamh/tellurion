@@ -67,6 +67,8 @@ import tellurion as tell
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
 # | `"visibility"` | ground stations whose passes to find | none |
 # | `"max elevation"` | ground stations whose elevation maxima to find | none |
+# | `"visible by eye"` | ground stations in the dark, satellite in sunlight | none |
+# | `"condition"` | your own conditions, as functions of the state | none |
 # | `"stm"` | whether to compute the state transition matrix | `False` |
 #
 # A missing key takes its default, so `{"eclipse": [True, True]}` adds
@@ -291,8 +293,9 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # ## In practice
 #
-# - Crossings, eclipses and maximum elevations are checked at least every 60 seconds, and
-#   visibility every 10 seconds, and apsides and nodes every 300 seconds.
+# - Crossings, eclipses, maximum elevations and your own conditions are checked at
+#   least every 60 seconds, visibility, by eye or not, every 10 seconds, and
+#   apsides and nodes every 300 seconds.
 #   The reentry check adapts to perigee.
 #   A state lasting less than the check interval can be missed.
 # - The altitude is geodetic, above the force environment's Earth model.

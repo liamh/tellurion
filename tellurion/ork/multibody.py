@@ -211,6 +211,7 @@ def _output(pvt, output):
 def _prepare(initial, duration, env, events, state_type, options, output, reftime):
     options = _validate(env, events, state_type, options)
     events = event._event_options(events)
+    event._samples_passes(events, "prepare")
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     engine, start = _build(initial, env, options)
@@ -384,6 +385,7 @@ def _one_step(
         )
         engine.resetInitialState(burns.start(start))
         burns.add_to(engine)
+    sample_passes = event._samples_passes(events, mode)
     context, logs = _configure_events(
         engine, start, events, not forward, target_frame, env
     )
@@ -392,7 +394,7 @@ def _one_step(
     final = start
     trajectory = None
     retained = []
-    if mode == "ephemeris":
+    if mode == "ephemeris" or sample_passes:
         end = convert._abstime_to_okad(requested[-1])
         if abs(end.durationFrom(start.getDate())) > 1e-6:
             generator = engine.getEphemerisGenerator()
@@ -447,11 +449,17 @@ def _one_step(
                 else convert._abstime_to_okad(when).durationFrom(actual_end) >= -1e-6
             )
         ]
-        if reached:
+        sampled = Time(reached) if reached else requested[:0]
+        if sample_passes:
+            sampled = event._with_pass_times(
+                requested, len(reached), logs, events, start.getDate(), final
+            )
+            scalar = False
+        if len(sampled):
             sample, pvt = _evaluate(
                 bounded,
                 start,
-                reached[0] if scalar else Time(reached),
+                sampled[0] if scalar else sampled,
                 epoch,
                 low,
                 high,
@@ -543,6 +551,6 @@ def _one_step(
         final_derivatives=_derivatives(
             harvester, [final], True, start.getDate(), target_frame
         ),
-        trajectory=trajectory,
+        trajectory=trajectory if mode == "ephemeris" else None,
         _sample_pvt=pvt,
     )

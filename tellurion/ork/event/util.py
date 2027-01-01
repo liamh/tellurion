@@ -4,6 +4,7 @@ import itertools
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import astropy.units as u
 import numpy as np
 
 from tellurion.core.propagation import _as_series
@@ -32,6 +33,7 @@ _ECLIPSE_MAX_CHECK = 60.0
 _ALTITUDE_MAX_CHECK = 60.0
 _MAX_ELEVATION_MAX_CHECK = 60.0
 _ORBIT_EVENT_MAX_CHECK = 300.0
+_CONDITION_MAX_CHECK = 60.0
 # Orekit's event threshold is a time in seconds.  1e-6 s keeps Earth node
 # crossings near the equator and ApsideDetector roots accurate without
 # making the 300 s maximum check interval materially looser.
@@ -79,6 +81,20 @@ def _make_evdet(propagator, detector, continue_prop=True, wrap=None):
     loggeddet = logger.monitorDetector(handled)
     propagator.addEventDetector(loggeddet)
     return logger
+
+
+def _validate_interval(value, name):
+    """Check that ``value`` is a positive scalar time, and return it."""
+    message = f"{name} must be a positive scalar time, such as 60 * u.s"
+    if not isinstance(value, u.Quantity) or not value.isscalar:
+        raise ValueError(message)
+    try:
+        seconds = value.to_value(u.s)
+    except (u.UnitConversionError, TypeError) as exc:
+        raise ValueError(message) from exc
+    if not np.isrealobj(seconds) or not np.isfinite(seconds) or seconds <= 0:
+        raise ValueError(message)
+    return value
 
 
 def _crossing_options(options, name):

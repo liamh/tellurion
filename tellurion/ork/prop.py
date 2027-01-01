@@ -48,6 +48,8 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 - ``'max elevation'``: Record elevation maxima above station limits.
+- ``'visible by eye'``: Find when stations can see the satellite by eye.
+- ``'condition'``: Record or stop at transitions of your own conditions.
 
 Setting ``'stm'`` to ``True`` in ``events`` requests the final state
 transition matrix, which will be stored under ``gen['final']['stm']``.
@@ -220,8 +222,15 @@ def prepare(
         two apsides per orbit. ``"max elevation"`` takes a list of stations
         and records maxima above each minimum elevation without stopping or
         labeling samples. A long pass can have several maxima; they are not
-        necessarily culminations (local meridian crossings). Other defaults
-        are no eclipse, visibility or maximum-elevation events, and no STM.
+        necessarily culminations (local meridian crossings).
+        ``"visible by eye"`` takes a list of stations, or a dictionary with
+        ``"stations"`` and ``"dark below"`` (a length, default 35 km), and
+        finds when the satellite is sunlit and above the minimum elevation
+        while the station and the line of sight up to that height are in the
+        Earth's shadow. ``"condition"`` takes a dictionary from names to
+        functions of the state, as in `propagate`. Other defaults are no
+        eclipse, visibility, maximum-elevation, visible-by-eye or condition
+        events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -270,8 +279,10 @@ def prepare(
         ``"sun transition"`` and ``"visibility"`` have event transitions
         when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
-        if none were found. ``"final"`` has the final state transition matrix
-        and Jacobian, if requested. Queries past a stop raise ValueError.
+        if none were found, as do ``"visible by eye"``, and
+        ``"condition"`` by its own names, for their transitions. ``"final"``
+        has the final state transition matrix and Jacobian, if requested.
+        Queries past a stop raise ValueError.
 
     Raises
     ------
@@ -311,6 +322,7 @@ def prepare(
             reftime,
         )
     events = event._event_options(events, defev["altitude"])
+    event._samples_passes(events, "prepare")
     forceenv = force._resolve_environment(forceenv)
     _check_proptime(proptime)
     if propagator == "auto":
@@ -1244,11 +1256,28 @@ def propagate(
           forward time, even in a backward run.
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
-        * ``"visibility"``: a list of `~tellurion.Station` objects.
+        * ``"visibility"``: a list of `~tellurion.Station` objects, or a
+          dictionary with them under ``"stations"`` and, optionally,
+          ``"sample every"``, a time such as ``5*u.s``. That adds states to
+          the result during each pass, at most that far apart, with its rise,
+          maximum elevation and set; not in callback mode.
         * ``"max elevation"``: a list of stations whose elevation maxima
           above their minimum elevation are recorded. It does not stop or
           label samples. A long pass can have multiple maxima; these are not
           necessarily culminations (local meridian crossings).
+        * ``"visible by eye"``: a list of stations, or a dictionary with
+          ``"stations"`` and ``"dark below"`` (a length, default 35 km). It
+          finds when the satellite is above the minimum elevation and outside
+          the Earth's umbra, while the station and the line of sight up to
+          the ``"dark below"`` height are in the Earth's shadow.
+        * ``"condition"``: a dictionary from names to functions, or to
+          dictionaries with the function under ``"when"`` and, optionally,
+          ``"direction"`` (``"up"``, when it becomes true, ``"down"`` or
+          ``"both"``, the default), ``"stop"`` (bool, default False) and
+          ``"check every"`` (the longest time between checks, default 60 s).
+          Each function gets the osculating state, a
+          `~tellurion.PositionVelocityT`, and returns True or False, or a
+          number or quantity that is positive while the condition is true.
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
@@ -1284,12 +1313,13 @@ def propagate(
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
-          low-altitude stop, or ``"altitude"``, ``"apsis"`` or ``"node"``
-          for a stopping event;
+          low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``
+          or ``"condition"`` for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
-          crossings, ``"max elevation"`` by station name, ``"apsis"`` and
+          crossings, ``"max elevation"`` and ``"visible by eye"`` by station
+          name, ``"condition"`` by condition name, ``"apsis"`` and
           ``"node"`` when requested (None if no
           events), and ``"reentry"`` when it stopped. With ``maneuvers``,
           ``"maneuver"`` has the state after each burn applied (None if there
@@ -1562,6 +1592,7 @@ def _propagate_one_step(
     maneuver._check_derivatives(
         maneuvers, propagator, events["stm"] or force.compute_drag_pjac(forceenv)
     )
+    sample_passes = event._samples_passes(events, mode)
 
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
     options = integrator_options or IntegratorOptions()
@@ -1737,7 +1768,9 @@ def _propagate_one_step(
             frame=frame,
         )
 
-    if mode == "ephemeris":
+    if mode == "ephemeris" or sample_passes:
+        # The times of the passes are known only after the run, so sampling
+        # them needs its trajectory in direct mode too
         return _generate_ephemeris(
             engine,
             orbit,
@@ -1758,6 +1791,8 @@ def _propagate_one_step(
             make_pvt,
             burns,
             event_results,
+            mode,
+            sample_passes,
         )
 
     reached = []
@@ -1869,6 +1904,8 @@ def _generate_ephemeris(
     make_pvt,
     burns,
     event_results,
+    mode,
+    sample_passes,
 ):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
@@ -1960,8 +1997,13 @@ def _generate_ephemeris(
         for when in requested
     )
     reached = requested[:reached_count]
+    if sample_passes:
+        reached = event._with_pass_times(
+            requested, reached_count, detlogs, events, start_date, final
+        )
+        scalar = False
     samples = None
-    if reached_count:
+    if len(reached):
         samples = ephemeris.at(reached[0] if scalar else reached, output="pvt")
     final_pvt = make_pvt([final], True)
     return PropagationResult(
@@ -1979,13 +2021,13 @@ def _generate_ephemeris(
         termination_reason=terminated or "completed",
         unreached_times=requested[reached_count:],
         propagator=propagator,
-        mode="ephemeris",
+        mode=mode,
         state_type=state_type,
         frame=frame,
         events=event_results(),
         derivatives=samples.derivatives if samples else None,
         final_derivatives=derivatives([final], end_time, True),
-        trajectory=ephemeris,
+        trajectory=ephemeris if mode == "ephemeris" else None,
         _sample_pvt=samples.states if samples else None,
     )
 

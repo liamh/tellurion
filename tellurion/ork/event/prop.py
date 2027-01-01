@@ -6,7 +6,7 @@ from jpype import JImplements, JOverride
 
 from tellurion.ork import ensure_orekit_initialized
 
-from . import eclipse, util, visibility
+from . import by_eye, condition, eclipse, util, visibility
 
 ensure_orekit_initialized()
 
@@ -412,6 +412,8 @@ _EVENT_TYPES = (
     eclipse._event_type,
     visibility._event_type,
     visibility._max_event_type,
+    by_eye._event_type,
+    condition._event_type,
 )
 
 
@@ -434,6 +436,24 @@ def _register_detectors(detlogs, events, generator):
     """Make detectors available for labeling states before propagation ends."""
     for kind in _EVENT_TYPES:
         kind.register(detlogs[kind.key], events, generator)
+
+
+def _samples_passes(events, mode):
+    """Whether to add samples in passes; raise if ``mode`` doesn't support it."""
+    if events["visibility"]["sample every"] is None:
+        return False
+    if mode not in ("direct", "ephemeris"):
+        raise ValueError(
+            f"visibility 'sample every' is not supported by {mode!r}; use "
+            "tell.propagate with mode='direct' or 'ephemeris'"
+        )
+    return bool(events["visibility"]["stations"])
+
+
+def _with_pass_times(requested, count, detlogs, events, epoch, final):
+    return visibility._with_pass_times(
+        requested, count, detlogs["visibility"], events, epoch, final
+    )
 
 
 def _event_results(generator):

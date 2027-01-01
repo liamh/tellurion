@@ -47,11 +47,21 @@ that heading to the version and date and start a new empty
   (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'
   minimum elevations (#320).
+- `events["visible by eye"]` finds when a satellite can be seen from a station
+  without instruments: the satellite sunlit, and the station and the air along
+  the line of sight in the Earth's shadow (#186).
+- `events["condition"]` records or stops at the transitions of conditions you
+  write as Python functions of the state (#327).
+- `events={"visibility": {"stations": stations, "sample every": 5 * u.s}}`
+  adds close samples to the result during each pass, so that pass plots show
+  the true peak (#174).
 
 ### Changed
 
 - Event handling uses a shared internal event-type path across propagation modes
   (#296).
+- The multibody guide explains why runs near the Earth need the planets in
+  `point_mass_bodies`, with an example.
 - Document all current Astropy extensions and correct the astro contributor
   note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on

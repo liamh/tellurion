@@ -258,10 +258,23 @@ Each pass runs from west to east, as the orbit is prograde. The first
 passes nearly overhead, at about 82°; the next two reach only about 39° and
 34°, because each revolution's track crosses about 25° further west. The
 states here are a minute apart, so the drawn first pass cuts the corner and
-peaks near 70°: sample every 20 or 30 seconds to follow a pass closely. A
-pass begins and ends where the elevation crosses the minimum, interpolated
-between states, so even with a sample every minute it agrees with the
-visibility events above to within a few seconds.
+peaks near 70°. A pass begins and ends where the elevation crosses the
+minimum, interpolated between states, so even with a sample every minute it
+agrees with the visibility events above to within a few seconds.
+
+To follow the passes closely, ask for more states during them, with
+``"sample every"`` in the visibility event (see :ref:`pass-sampling`). The
+states between passes stay a minute apart, and the first pass now peaks where
+it should:
+
+.. jupyter-execute::
+
+    closer = tell.propagate(initial, np.arange(0, 290)*u.min,
+                            propagator="brouwer-lyddane",
+                            forceenv=tell.setgravity(5, 0), output="pvt",
+                            events={"visibility": {"stations": [kokee],
+                                                   "sample every": 5*u.s}})
+    ax = tplot.plot_skytrack(closer, kokee, time_ticks=2*u.min)
 
 ``radec_grid=True`` adds dashed ochre lines of constant right ascension, every two
 hours, and declination, every 30°, as the sky stands in the middle of the
@@ -345,10 +358,11 @@ sees the satellite too:
 
 .. jupyter-execute::
 
-    day = tell.propagate(initial, np.arange(0, 86400, 20)*u.s,
+    day = tell.propagate(initial, np.arange(0, 1441)*u.min,
                          propagator="brouwer-lyddane",
                          forceenv=tell.setgravity(5, 0),
-                         events={"visibility": stations})
+                         events={"visibility": {"stations": stations,
+                                                "sample every": 10*u.s}})
     ax = tplot.plot_access(day, stations)
 
 Kokee Park, at 22° latitude, is under the 28.5° orbit's track for a run of
@@ -369,7 +383,7 @@ Park's first:
                                    ("azim", "elev", "range", "rangerate"),
                                    pass_index=0)
 
-With a state every 20 seconds, the curves follow the pass closely. The
+With a state every 10 seconds during passes, the curves follow the pass closely. The
 satellite climbs to about 82°, where the range is least, about 530 km, and
 the range rate passes through zero, from approaching at 6.5 km/s to receding
 at the same speed: the swing in Doppler shift a station tracks.

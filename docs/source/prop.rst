@@ -771,7 +771,9 @@ The generator records the results under these keys:
 
 * ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
   visibility transitions, when requested. ``gen['max elevation'][name]``
-  contains requested maxima, or ``None`` if there were none.
+  contains requested maxima, or ``None`` if there were none, and
+  ``gen['visible by eye'][name]`` and ``gen['condition'][name]`` requested
+  transitions likewise.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
@@ -1439,9 +1441,11 @@ To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
-``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'``,
+``'visible by eye'``, ``'condition'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude crossings, apsis, node, eclipse, visibility or maximum-elevation events, and no STM. Multibody
+no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation,
+visible-by-eye or condition events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
@@ -1450,7 +1454,8 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility, every 60 s for eclipse, altitude crossings and maximum elevation, and every 300 s
+visibility and visibility by eye, every 60 s for eclipse,
+altitude crossings, maximum elevation and your own conditions, and every 300 s
 for apsides and nodes. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
@@ -1617,6 +1622,38 @@ name, for example ``result.events["visibility"]["McDonald"]``, and samples
 carry a ``"McDonald visibility"`` label. See :ref:`station-visibility` for
 details.
 
+.. _pass-sampling:
+
+Close samples during passes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A satellite in low Earth orbit is in view of a station for only a few minutes
+at a time. Samples a minute apart miss the shape of a pass, and samples every
+few seconds all day are mostly wasted. Give ``"visibility"`` a dictionary
+with ``"sample every"`` to add samples during the passes only:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), np.arange(0, 181)*u.min,
+        propagator="keplerian", output="pvt",
+        events={"visibility": {"stations": stations, "sample every": 5*u.s}})
+    print(len(result.states), "states, for 181 times requested")
+
+``result.states`` then has the states at the times you asked for and, during
+every pass of each station, states at most 5 s apart. They include the
+pass's rise, maximum elevation and set. The states are in time order, and the
+plots in :doc:`plot` and other functions that take a result use them all.
+
+* To get only the passes, and the final state, give one time, such as
+  ``1*u.day``.
+* Passes are sampled from the first time in a sequence to the end of the run.
+  One that is under way at either end is sampled up to there.
+* The samples at rise and set are a millisecond inside the pass, so that
+  they are labeled ``y``. The exact times are in ``result.events``.
+* It works with every propagator, in direct and ephemeris modes, but not in
+  callback mode or with :func:`~tellurion.prepare`.
+
 Maximum Elevation
 -----------------
 
@@ -1642,6 +1679,120 @@ the event never stops propagation. A pass still rising at the end has no
 recorded maximum. A long pass can have more than one maximum. Maximum
 elevation is not necessarily culmination, which is the crossing of the local
 meridian.
+
+.. _visible-by-eye:
+
+Visible by Eye
+--------------
+
+Most passes can't be seen without instruments. A satellite shines only by
+reflected sunlight, and the sky in front of it must be dark. Request the times
+when both are true with a list of stations:
+
+.. jupyter-execute::
+
+    kokee = tell.Station(tell.lla(22.126*u.deg, -159.665*u.deg, 1167*u.m),
+                         "Kokee Park", minimum_elevation=10*u.deg)
+    evening = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"visibility": [kokee], "visible by eye": [kokee]}, output="pvt")
+    print(len(evening.events["visibility"]["Kokee Park"]) // 2, "passes")
+    seen = evening.events["visible by eye"]["Kokee Park"]
+    for time, label in zip(seen.time.iso, seen.aux["Kokee Park visible by eye"]):
+        print(time, label)
+
+The label is ``ny`` when the satellite comes into view and ``yn`` when it is
+lost, and each sample has ``n`` or ``y``. A station that never sees it has
+``None``. The satellite is visible by eye while all of these are true:
+
+* it is above the station's minimum elevation;
+* it is outside the Earth's umbra (in penumbra it still counts as lit);
+* the station is in the Earth's shadow;
+* the line of sight is in the Earth's shadow from the station up to 35 km, so
+  the air in front of the satellite is dark.
+
+Only the two ends of that stretch of air need checking. The shadow is convex:
+if both ends are inside it, so is everything between.
+
+Straight overhead, air at height :math:`h` is in shadow once the Sun is at an
+angle :math:`\theta` below the horizon, where
+:math:`h = R\,(1/\cos\theta - 1)`. For :math:`\theta` = 6°, the end of
+civil twilight, :math:`h` is 35 km, hence the default. In other directions
+the Sun's angle differs. At 10° elevation, it must be 7.6° below the horizon
+if you look toward it, but only 4.4° if you look away from it. To ask for more
+dark air, give the height:
+
+.. jupyter-execute::
+
+    darker = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"visible by eye": {"stations": [kokee], "dark below": 80*u.km}})
+
+With 80 km, the Sun must be 9° below the horizon for a satellite overhead.
+
+This is geometry, not a model of brightness: it doesn't say how bright the
+satellite or the sky is, and it ignores moonlight, clouds and the refraction
+of sunlight. The shadow on the station and the air is a cylinder behind the
+ellipsoid, as if the Sun were a distant point.
+
+.. _own-condition:
+
+Your Own Condition
+------------------
+
+For an event that Tellurion doesn't have, write the condition as a Python
+function. Propagation calls it with the state and finds the times when its
+answer changes. Here, when is the satellite north of latitude 20°?
+
+.. jupyter-execute::
+
+    def north(state):
+        return tell.earth_fixed_to_geodetic(state)["latitude"] > 20*u.deg
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), 3*u.hour, propagator="keplerian",
+        events={"condition": {"north": north}}, output="pvt")
+    crossings = result.events["condition"]["north"]
+    for time, label in zip(crossings.time.iso, crossings.aux["north condition"]):
+        print(time, label)
+
+The name, here ``"north"``, is yours to choose, and you can give several
+conditions. Each has a table of transitions, or ``None`` if there were none,
+labeled ``ny`` when the condition becomes true and ``yn`` when it becomes
+false. Each sample has ``n`` or ``y`` in ``"<name> condition"``.
+
+The function gets one state, a :class:`~tellurion.PositionVelocityT` with its
+time and units. It is the osculating state in the frame the orbit is
+propagated in, which ``state.frame`` names; for multibody propagation that is
+barycentric ICRF, whatever output ``frame`` you ask for. Return ``True`` or
+``False``, or a number or quantity, which counts as true while it is positive.
+Let the answer depend only on the state, because propagation calls the
+function many times, and not in time order.
+
+For more control, give a dictionary with the function under ``"when"``:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"condition": {"north": {
+            "when": north,
+            "direction": "up",         # only when it becomes true
+            "stop": True,              # and stop there
+            "check every": 30*u.s,
+        }}})
+    print(result.termination_reason, result.final_state.time.iso)
+
+``"direction"`` is ``"up"``, ``"down"`` or ``"both"``, the default, in forward
+time even in a backward run. ``"stop"`` is ``False`` by default.
+
+``"check every"`` is the longest time between checks, 60 s by default. A
+condition that holds, or fails, for less than that can be missed. Every check
+runs your function, so this is slower than a built-in event: with the default,
+a day of this orbit takes one to several seconds, depending on the function.
+Prefer a built-in event where there is one.
+
+An error in your function stops the propagation and is shown as it is.
 
 State Transition Matrix (STM)
 -----------------------------
@@ -2104,6 +2255,32 @@ natural frame for plotting transfers that leave the Earth-Moon system:
 
     bary = tell.propagate(init, 6*u.day, forceenv=env, output="pvt")
     print(bary.frame)                     # Solar System Barycenter / ICRF
+
+Listing the planets near the Earth
+----------------------------------
+
+List all the planets for an accurate orbit near the Earth or the Moon, even
+though they are far away. The positions of the Earth and Moon come from an
+ephemeris that includes the planets' pull on them. The spacecraft feels that
+pull only from the bodies you list, so if you leave the planets out, the Earth
+accelerates slightly and the spacecraft doesn't follow it. The error grows with
+time. This compares a geostationary orbit after 5 days with and without them:
+
+.. jupyter-execute::
+
+    sun_earth_moon = ("Sun", "Earth", "Moon")
+    planets = ("Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
+    ends = [
+        tell.propagate(
+            tell.sample_orbit("geo1").pvt(), 5*u.day, frame=eci, output="pvt",
+            forceenv=tell.ForceEnvironment(point_mass_bodies=bodies),
+        ).final_state.position_vector
+        for bodies in (sun_earth_moon, sun_earth_moon + planets)
+    ]
+    print(np.linalg.norm(ends[1] - ends[0]).to(u.km))
+
+Most of the difference of 9.7 km is from Jupiter. The cislunar example above
+leaves the planets out to keep it short.
 
 Interplanetary example
 ----------------------
