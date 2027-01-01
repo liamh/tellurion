@@ -77,6 +77,8 @@ that heading to the version and date and start a new empty
   when the Earth blocks the view, and crossings of a distance, optionally
   stopping there. Give the other satellite's orbit, or its result from
   `mode="ephemeris"` (#343).
+- `events["latitude"]` and `events["longitude"]` record or stop at crossings of
+  a latitude or longitude, or at the limits of a range (#349).
 
 ### Changed
 

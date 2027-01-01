@@ -45,6 +45,8 @@ Events are configured in the ``events`` dictionary using the following keys:
   A length or None is the legacy way to set or disable the reentry limit.
 - ``'apsis'``: Record or stop at osculating perigees and apogees.
 - ``'node'``: Record or stop at Earth-fixed equator crossings.
+- ``'latitude'``, ``'longitude'``: Record or stop at crossings of a value, or
+  at the limits of a range.
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 - ``'max elevation'``: Record elevation maxima above station limits.
@@ -220,7 +222,9 @@ def prepare(
         or True for both kinds without stopping. Both are off by default.
         Apsides are osculating and unsupported for multibody propagation;
         perturbations can make a nearly circular orbit have more or fewer than
-        two apsides per orbit. ``"max elevation"`` takes a list of stations
+        two apsides per orbit. ``"latitude"`` and ``"longitude"`` take a
+        dictionary with ``"at"`` or ``"between"``, as in `propagate`, and are
+        off by default. ``"max elevation"`` takes a list of stations
         and records maxima above each minimum elevation without stopping or
         labeling samples. A long pass can have several maxima; they are not
         necessarily culminations (local meridian crossings).
@@ -278,7 +282,7 @@ def prepare(
     dict
         The generator: the trajectory, to pass to `propagate` with the times
         wanted, and its records. ``"altitude"``, ``"reentry"``, ``"apsis"``,
-        ``"node"``,
+        ``"node"``, ``"latitude"``, ``"longitude"``,
         ``"sun transition"`` and ``"visibility"`` have event transitions
         when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
@@ -1271,6 +1275,14 @@ def propagate(
           default False). Nodes cross the Earth-fixed equator. Both options
           are off by default; None or False disables them. Direction is in
           forward time, even in a backward run.
+        * ``"latitude"``, ``"longitude"``: a dictionary with one angle under
+          ``"at"``, for crossings of it, or two under ``"between"``, for
+          entering and leaving a range, and optionally ``"stop"`` (bool,
+          default False). ``"direction"`` is ``"up"`` (northward or
+          eastward), ``"down"`` or ``"both"``, the default, with ``"at"``,
+          and ``"in"``, ``"out"`` or ``"both"`` with ``"between"``, in
+          forward time. Latitude is geodetic. A longitude range runs
+          eastward from the first value to the second.
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
         * ``"visibility"``: a list of `~tellurion.Station` objects, or a
@@ -1339,15 +1351,16 @@ def propagate(
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
           low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``,
-          ``"condition"`` or ``"distance"`` for a stopping event;
+          ``"latitude"``, ``"longitude"``, ``"condition"`` or ``"distance"``
+          for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
           crossings, ``"max elevation"`` and ``"visible by eye"`` by station
           name, ``"condition"``, ``"closest approach"``,
           ``"line of sight"`` and ``"distance"`` by the names you gave,
-          ``"apsis"`` and
-          ``"node"`` when requested (None if no
+          ``"apsis"``, ``"node"``, ``"latitude"`` and
+          ``"longitude"`` when requested (None if no
           events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
