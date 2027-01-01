@@ -74,6 +74,8 @@ that heading to the version and date and start a new empty
   when the Earth blocks the view, and crossings of a distance, optionally
   stopping there. Give the other satellite's orbit, or its result from
   `mode="ephemeris"` (#343).
+- `events["latitude"]` and `events["longitude"]` record or stop at crossings of
+  a latitude or longitude, or at the limits of a range (#349).
 
 ### Changed
 
@@ -81,6 +83,8 @@ that heading to the version and date and start a new empty
   (#296).
 - The multibody guide explains why runs near the Earth need the planets in
   `point_mass_bodies`, with an example.
+- The position, velocity and time guide plots its example states with
+  `tellurion.plot`, and links to the plotting guide (#333).
 - Document all current Astropy extensions and correct the astro contributor
   note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
@@ -91,6 +95,8 @@ that heading to the version and date and start a new empty
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
+- The documentation's warning about Orekit's Brouwer-Lyddane propagator also
+  covers its velocities, and says that Orekit 14.0 still has the bug (#109).
 - `make_quantity` rejects existing quantities with incompatible requested
   units instead of silently ignoring the mismatch (#288).
 - **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
