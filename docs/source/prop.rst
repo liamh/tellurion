@@ -2112,6 +2112,32 @@ natural frame for plotting transfers that leave the Earth-Moon system:
     bary = tell.propagate(init, 6*u.day, forceenv=env, output="pvt")
     print(bary.frame)                     # Solar System Barycenter / ICRF
 
+Listing the planets near the Earth
+----------------------------------
+
+List all the planets for an accurate orbit near the Earth or the Moon, even
+though they are far away. The positions of the Earth and Moon come from an
+ephemeris that includes the planets' pull on them. The spacecraft feels that
+pull only from the bodies you list, so if you leave the planets out, the Earth
+accelerates slightly and the spacecraft doesn't follow it. The error grows with
+time. This compares a geostationary orbit after 5 days with and without them:
+
+.. jupyter-execute::
+
+    sun_earth_moon = ("Sun", "Earth", "Moon")
+    planets = ("Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
+    ends = [
+        tell.propagate(
+            tell.sample_orbit("geo1").pvt(), 5*u.day, frame=eci, output="pvt",
+            forceenv=tell.ForceEnvironment(point_mass_bodies=bodies),
+        ).final_state.position_vector
+        for bodies in (sun_earth_moon, sun_earth_moon + planets)
+    ]
+    print(np.linalg.norm(ends[1] - ends[0]).to(u.km))
+
+Most of the difference of 9.7 km is from Jupiter. The cislunar example above
+leaves the planets out to keep it short.
+
 Interplanetary example
 ----------------------
 

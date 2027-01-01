@@ -47,6 +47,8 @@ that heading to the version and date and start a new empty
 
 - Event handling uses a shared internal event-type path across propagation modes
   (#296).
+- The multibody guide explains why runs near the Earth need the planets in
+  `point_mass_bodies`, with an example.
 - Document all current Astropy extensions and correct the astro contributor
   note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
