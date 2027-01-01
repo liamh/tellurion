@@ -114,10 +114,10 @@ use the same ones, under the name ICRS. Older data may use others, such as
 ``frame="TOD"``, the true equator and equinox of date. ``optical.frame`` says
 which.
 
-One correction is left to you. Because the Earth moves around the Sun at 30
-km/s, a satellite seen against the stars is displaced from its real direction by
-up to 21 arcseconds, as in *annual aberration*. Tellurion's directions don't
-include it, so remove it from precise measurements first.
+Because the Earth moves around the Sun at 30 km/s, a satellite seen against the
+stars is displaced from its real direction by up to 21 arcseconds. If your
+measurements have this *aberration* in them, tell the fit, as in
+:ref:`od-corrections`.
 
 Selecting and joining
 ~~~~~~~~~~~~~~~~~~~~~
@@ -449,6 +449,106 @@ So a fitted drag coefficient belongs with the model it was fitted with, and
 isn't a measurement of the satellite alone. Look at its uncertainty too. High
 up there is hardly any drag, so the tracking can't determine it, and the fit gives
 a large uncertainty or fails.
+
+.. _od-corrections:
+
+Effects on the signal
+~~~~~~~~~~~~~~~~~~~~~
+
+Real measurements are not pure geometry. What reaches the station was changed
+on the way:
+
+* ``"troposphere"``: the lower atmosphere slows a radio signal. The satellite
+  seems 2.4 m farther away when it is straight overhead, for a station at sea
+  level, and more than 10 m when it is low in the sky. Range rate changes too.
+* ``"refraction"``: the atmosphere bends the signal, so the satellite looks
+  higher than it is, by about 1 arcminute at 45° elevation and 5 arcminutes at
+  10°.
+* ``"aberration"``: right ascension and declination come from the stars around
+  the satellite. The Earth's motion around the Sun displaces the stars in the
+  sky, by up to 21 arcseconds, but not the satellite, which shares that motion.
+
+Name them in ``corrections``, and :func:`~tellurion.od.simulate` puts them in the
+measurements. Here are two stations with the first two:
+
+.. jupyter-execute::
+
+    effects = ["troposphere", "refraction"]
+    real = od.simulate(
+        truth, [diego, canaveral], 12*u.hour, forceenv=gravity, seed=1,
+        sigma={"angles": 20*u.arcsec, "range": 5*u.m}, corrections=effects,
+    )
+
+:func:`~tellurion.od.fit` takes the same names. It then allows for the effects
+when it computes what the stations should measure:
+
+.. jupyter-execute::
+
+    ignored = od.fit(real, truth, forceenv=gravity)
+    allowed = od.fit(real, truth, forceenv=gravity, corrections=effects)
+    for name, fit in [("ignored", ignored), ("allowed for", allowed)]:
+        print(f"{name:12} rms {fit.rms:.2f}, error {true_error(fit.state):.1f}")
+
+When they are ignored, the residuals have a pattern. Plot them against elevation,
+and refraction is plain to see:
+
+.. jupyter-execute::
+
+    fig, ax = plt.subplots(layout="constrained")
+    for name, fit in [("ignored", ignored), ("allowed for", allowed)]:
+        ax.plot(real.obs["elev"].to_value(u.deg),
+                fit.residuals["elev"].to_value(u.arcsec), ".", label=name)
+    ax.set(xlabel="Elevation (degrees)", ylabel="Elevation residual (arcsec)")
+    ax.legend();
+
+The models are for a standard atmosphere at the station's height. The real one
+changes with the weather, so a few percent of the effect remains in real
+measurements. That is why many stations don't use measurements from low in the
+sky.
+
+Two more effects are not in the list. Light time, the time the signal takes to
+arrive, is always included. The ionosphere also delays radio signals, by an
+amount that depends on their frequency, and isn't included.
+
+.. _od-outliers:
+
+Bad measurements
+~~~~~~~~~~~~~~~~
+
+Real tracking also has measurements that are simply wrong: another satellite, a
+reflection, a typing mistake. Least squares is easily misled by them, because a
+measurement that is 1000 sigma off counts as much as a million that are 1 sigma
+off. Put an error of 2° in one elevation:
+
+.. jupyter-execute::
+
+    elev = tracking.obs["elev"]
+    elev[10] += 2*u.deg
+    spoiled = od.Measurements(
+        tracking.time, [tracking.stations[name] for name in tracking.station],
+        azim=tracking.obs["azim"], elev=elev, rangerate=tracking.obs["rangerate"],
+        sigma={"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s},
+    )
+    misled = od.fit(spoiled, fit2.state, forceenv=gravity)
+    print(f"rms {misled.rms:.1f}, error {true_error(misled.state):.1f}")
+
+With ``reject=5``, the fit leaves out measurements that are more than 5 sigma
+from the orbit, and fits the rest again:
+
+.. jupyter-execute::
+
+    cleaned = od.fit(spoiled, fit2.state, forceenv=gravity, reject=5)
+    print(f"rms {cleaned.rms:.1f}, error {true_error(cleaned.state):.1f}")
+    print("rejected elevations:", np.flatnonzero(cleaned.rejected["elev"]))
+
+Gaussian errors are more than 5 sigma only about once in two million times, so
+little that is good gets lost. A limit of 3 would lose about one good measurement
+in 370.
+
+``rejected`` has the same field names as the measurements. Look at what was
+rejected before you trust the result. One bad point here and there is normal. If
+all of them are in one pass, the cause may be real: the satellite may have
+maneuvered.
 
 When a fit fails
 ~~~~~~~~~~~~~~~~

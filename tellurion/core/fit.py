@@ -47,6 +47,10 @@ class Fit:
     forceenv : `~tellurion.ForceEnvironment`
         The forces of the fit, with the fitted drag coefficient if it estimated
         one. Pass them to `tellurion.propagate` with ``state``.
+    rejected : `~numpy.ndarray`
+        Which measurements the fit rejected, as a structured array of booleans
+        with the fields of ``measurements.obs``, such as ``rejected["range"]``.
+        They are still in ``measurements`` and ``residuals``.
 
     Examples
     --------
@@ -64,7 +68,14 @@ class Fit:
     """
 
     def __init__(
-        self, state, covariance, measurements, residuals, iterations, forceenv
+        self,
+        state,
+        covariance,
+        measurements,
+        residuals,
+        iterations,
+        forceenv,
+        rejected,
     ):
         self.state = state
         self.covariance = covariance
@@ -72,6 +83,7 @@ class Fit:
         self.residuals = residuals
         self.iterations = iterations
         self.forceenv = forceenv
+        self.rejected = rejected
 
     @property
     def dragcoef(self):
@@ -111,11 +123,12 @@ class Fit:
         Each residual is divided by its measurement's uncertainty first. Near
         1, the orbit agrees with the measurements as well as their errors
         allow. If it is much more, the forces don't describe the satellite's
-        motion well enough, or the errors are larger than was said.
+        motion well enough, or the errors are larger than was said. Rejected
+        measurements don't count.
         """
         sigma = _fields(self.measurements.sigma)
         ratios = [
-            (_present(column) / _present(sigma[name])).to_value(u.one)
+            _present((column / sigma[name])[~self.rejected[name]]).to_value(u.one)
             for name, column in _fields(self.residuals).items()
         ]
         return float(np.sqrt(np.mean(np.concatenate(ratios) ** 2)))
@@ -149,9 +162,20 @@ class Fit:
         position, velocity = (
             np.linalg.norm(sigma[name]) for name in ("position", "velocity")
         )
+        # A direction is one measurement, though it has two angles
+        count = sum(
+            int(np.sum(self.rejected[name]))
+            for name in self.rejected.dtype.names
+            if name not in ("azim", "rtasc")
+        )
+        rejected = (
+            f", {count} measurement{'' if count == 1 else 's'} rejected"
+            if count
+            else ""
+        )
         return (
-            f"Fit: {len(self.measurements)} sightings, weighted RMS residual "
-            f"{self.rms:.3g} after {self.iterations} iterations\n"
+            f"Fit: {len(self.measurements)} sightings{rejected}, weighted RMS "
+            f"residual {self.rms:.3g} after {self.iterations} iterations\n"
             f"{self.state}\n"
             f"1-sigma uncertainty: position {position:.3g}, velocity {velocity:.3g}"
             + (

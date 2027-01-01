@@ -31,7 +31,15 @@ __all__ = [
 ]
 
 
-def fit(measurements, start, *, forceenv=None, estimate=None):
+def fit(
+    measurements,
+    start,
+    *,
+    forceenv=None,
+    estimate=None,
+    corrections=None,
+    reject=None,
+):
     """Fit an orbit to measurements, by batch least squares.
 
     It adjusts the starting state until the measurements computed from the
@@ -53,6 +61,13 @@ def fit(measurements, start, *, forceenv=None, estimate=None):
         What to estimate besides the orbit. ``"dragcoef"`` is the drag
         coefficient, starting from the one in ``forceenv``, which must have
         drag. By default, only the orbit.
+    corrections : str or sequence of str, optional
+        Effects that the measurements have in them, which the fit allows for,
+        with the names `simulate` uses: ``"troposphere"``, ``"refraction"``
+        and ``"aberration"``. By default, none but light time.
+    reject : float, optional
+        Leave out measurements that are off by more than this many times their
+        uncertainty, such as 5. By default, every measurement counts.
 
     Returns
     -------
@@ -83,6 +98,15 @@ def fit(measurements, start, *, forceenv=None, estimate=None):
     converge to a wrong orbit, with a large `Fit.rms`. It is best to fit one
     pass first, and then start from the result to fit them all.
 
+    With ``reject``, the orbit is fitted, measurements far from it are left out,
+    and it is fitted again, until the same ones are left out. Each time, all of
+    them are looked at again. While the typical residual of a quantity is more
+    than its uncertainty, because the orbit isn't good yet or the forces are
+    wrong, ``reject`` is a multiple of that typical residual instead. Azimuth
+    and elevation are left out together, and so are right ascension and
+    declination. `Fit.rejected` says which were. Look at them: a pattern in
+    time may be a real effect, such as a maneuver, and not bad measurements.
+
     The covariance follows from the uncertainties of the measurements. It
     doesn't include errors in the forces, so when `Fit.rms` is much more than
     1 the real errors are larger.
@@ -112,7 +136,9 @@ def fit(measurements, start, *, forceenv=None, estimate=None):
     # Imported here: it starts Java
     from tellurion.ork import leastsquares  # noqa: PLC0415
 
-    return leastsquares.fit(measurements, start, forceenv, estimate)
+    return leastsquares.fit(
+        measurements, start, forceenv, estimate, corrections, reject
+    )
 
 
 def gauss(measurements, *, spacing=None):
@@ -501,7 +527,15 @@ def laplace(measurements, *, spacing=None):
 
 
 def simulate(
-    orbit, stations, duration, *, sigma, step=30 * u.s, forceenv=None, seed=None
+    orbit,
+    stations,
+    duration,
+    *,
+    sigma,
+    step=30 * u.s,
+    forceenv=None,
+    corrections=None,
+    seed=None,
 ):
     """Simulate tracking a satellite from ground stations.
 
@@ -530,6 +564,17 @@ def simulate(
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
+    corrections : str or sequence of str, optional
+        Effects to include in the measurements, as real ones have. None is
+        included by default but light time.
+
+        - ``"troposphere"``: the lower atmosphere slows a radio signal, which
+          adds to range and range rate.
+        - ``"refraction"``: the atmosphere bends the signal, so the satellite
+          looks higher than it is. It adds to elevation.
+        - ``"aberration"``: right ascension and declination are measured
+          against catalog stars, which the Earth's motion around the Sun
+          displaces.
     seed : int, optional
         Gives the same random errors each time. By default they differ.
 
@@ -550,8 +595,17 @@ def simulate(
     no bias. Measurements are one-way, and dated when the station receives the
     signal. They include light time, the time the signal took to arrive, in
     which a low satellite moves tens of meters. `tellurion.state_to_observation`
-    leaves it out, so the two differ slightly. Neither includes refraction or
-    other effects of the atmosphere.
+    leaves it out, so the two differ slightly.
+
+    ``corrections`` uses simple models of a standard atmosphere, adjusted to
+    the station's height: Saastamoinen's, as modified in Orekit, for the delay
+    of radio signals, and Saemundsson's for refraction, which is for visible
+    light. At sea level, radio signals bend about a tenth more. The
+    real atmosphere changes with the weather. The delay of the ionosphere, which
+    depends on the radio frequency, isn't included.
+
+    A station sees the satellite when it is geometrically above the minimum
+    elevation, with or without refraction.
 
     A station measures right ascension and declination whenever the satellite
     is above its minimum elevation, even in daylight or with the satellite in
@@ -588,5 +642,6 @@ def simulate(
         sigma=sigma,
         step=step,
         forceenv=forceenv,
+        corrections=corrections,
         seed=seed,
     )

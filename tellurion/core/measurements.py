@@ -91,7 +91,8 @@ class Measurements:
     Right ascension and declination are the direction from the station to the
     satellite, in the frame's axes, without stellar aberration. Directions
     measured against the background stars include up to 21 arcseconds of it,
-    from the Earth's motion around the Sun. Remove it first if that matters.
+    from the Earth's motion around the Sun. `fit` allows for it with
+    ``corrections="aberration"``.
 
     Each measurement and uncertainty is a scalar, which applies to every
     sighting, or has one value for each. A number without a unit is in
