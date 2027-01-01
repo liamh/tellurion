@@ -37,6 +37,9 @@ that heading to the version and date and start a new empty
   perigees and apogees and Earth-fixed equator crossings (#310).
 - `events["max elevation"]` records elevation maxima above ground stations'
   minimum elevations (#320).
+- `events["visible by eye"]` finds when a satellite can be seen from a station
+  without instruments: the satellite sunlit, and the station and the air along
+  the line of sight in the Earth's shadow (#186).
 
 ### Changed
 
