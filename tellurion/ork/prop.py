@@ -47,7 +47,10 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'node'``: Record or stop at Earth-fixed equator crossings.
 - ``'latitude'``, ``'longitude'``: Record or stop at crossings of a value, or
   at the limits of a range.
-- ``'eclipse'``: Track eclipsing events.
+- ``'beta angle'``: Record or stop at an angle between the Sun and the orbit's
+  plane.
+- ``'eclipse'``: Find when the satellite is in the Earth's shadow.
+- ``'moon eclipse'``: Find when the Moon covers the Sun.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 - ``'max elevation'``: Record elevation maxima above station limits.
 - ``'visible by eye'``: Find when stations can see the satellite by eye.
@@ -226,7 +229,10 @@ def prepare(
         perturbations can make a nearly circular orbit have more or fewer than
         two apsides per orbit. ``"latitude"`` and ``"longitude"`` take a
         dictionary with ``"at"`` or ``"between"``, as in `propagate`, and are
-        off by default. ``"max elevation"`` takes a list of stations
+        off by default. ``"beta angle"`` takes a dictionary with ``"at"``,
+        ``"direction"`` and ``"stop"``, and is unsupported for multibody
+        propagation. ``"eclipse"`` and ``"moon eclipse"`` take ``[umbra,
+        penumbra]`` or True for both. ``"max elevation"`` takes a list of stations
         and records maxima above each minimum elevation without stopping or
         labeling samples. A long pass can have several maxima; they are not
         necessarily culminations (local meridian crossings).
@@ -238,8 +244,8 @@ def prepare(
         functions of the state, as in `propagate`. ``"closest approach"``,
         ``"line of sight"`` and ``"distance"`` take dictionaries from names
         to other satellites, also as in `propagate`. Other defaults are no
-        eclipse, visibility, maximum-elevation, visible-by-eye, condition or
-        two-satellite events, and no STM.
+        beta-angle, eclipse, visibility, maximum-elevation, visible-by-eye,
+        condition or two-satellite events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -284,9 +290,9 @@ def prepare(
     dict
         The generator: the trajectory, to pass to `propagate` with the times
         wanted, and its records. ``"altitude"``, ``"reentry"``, ``"apsis"``,
-        ``"node"``, ``"latitude"``, ``"longitude"``,
-        ``"sun transition"`` and ``"visibility"`` have event transitions
-        when applicable;
+        ``"node"``, ``"latitude"``, ``"longitude"``, ``"beta angle"``,
+        ``"sun transition"``, ``"moon eclipse"`` and ``"visibility"`` have
+        event transitions when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
         if none were found, as do ``"visible by eye"``, and
         ``"condition"``, ``"closest approach"``, ``"line of sight"`` and
@@ -1338,8 +1344,18 @@ def propagate(
           and ``"in"``, ``"out"`` or ``"both"`` with ``"between"``, in
           forward time. Latitude is geodetic. A longitude range runs
           eastward from the first value to the second.
-        * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
-          find.
+        * ``"beta angle"``: a dictionary with one angle between -90 and 90
+          degrees under ``"at"`` and, optionally, ``"direction"`` (``"up"``,
+          ``"down"`` or ``"both"``, the default, in forward time) and
+          ``"stop"`` (bool, default False). The beta angle is between the
+          Sun's direction and the plane of the osculating orbit, positive when
+          the Sun is on the side of the orbit's angular momentum. Unsupported
+          for multibody propagation.
+        * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which of
+          the Earth's shadows to find, or True for both.
+        * ``"moon eclipse"``: the same for the Moon: umbra when it covers the
+          whole Sun, seen from the satellite, and penumbra when it covers
+          part. It ignores whether the Earth hides the Sun too.
         * ``"visibility"``: a list of `~tellurion.Station` objects, or a
           dictionary with them under ``"stations"`` and, optionally,
           ``"sample every"``, a time such as ``5*u.s``. That adds states to
@@ -1414,20 +1430,20 @@ def propagate(
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
           low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``,
-          ``"latitude"``, ``"longitude"``, ``"condition"`` or ``"distance"``
-          for a stopping event;
+          ``"latitude"``, ``"longitude"``, ``"beta angle"``,
+          ``"condition"`` or ``"distance"`` for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
-          and ``"visibility"``, by station name, ``"altitude"`` for requested
-          crossings, ``"max elevation"`` and ``"visible by eye"`` by station
-          name, ``"condition"``, ``"closest approach"``,
-          ``"line of sight"`` and ``"distance"`` by the names you gave,
-          ``"apsis"``, ``"node"``, ``"latitude"`` and
-          ``"longitude"`` when requested (None if no
-          events), and ``"reentry"`` when it stopped. With ``maneuvers``,
-          ``"maneuver"`` has the state after each burn applied (None if there
-          were none), its ``"delta-v"`` and ``"duration"``, and the
-          ``"mass before"`` and ``"mass after"`` it;
+          by the Earth, ``"moon eclipse"``, ``"visibility"``, by station
+          name, ``"altitude"`` for requested crossings, ``"max elevation"``
+          and ``"visible by eye"`` by station name, ``"condition"``,
+          ``"closest approach"``, ``"line of sight"`` and ``"distance"`` by
+          the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
+          ``"longitude"`` and ``"beta angle"`` when requested (None if no
+          events), and ``"reentry"`` when it stopped. With
+          ``maneuvers``, ``"maneuver"`` has the state after each burn applied
+          (None if there were none), its ``"delta-v"`` and ``"duration"``, and
+          the ``"mass before"`` and ``"mass after"`` it;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 

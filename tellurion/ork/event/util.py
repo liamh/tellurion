@@ -12,6 +12,7 @@ from tellurion.ork import convert, ensure_orekit_initialized
 
 ensure_orekit_initialized()
 
+from org.orekit.frames import FramesFactory
 from org.orekit.propagation.events import EventsLogger
 from org.orekit.propagation.events.handlers import (
     ContinueOnEvent,
@@ -38,6 +39,8 @@ _CONDITION_MAX_CHECK = 60.0
 _LATLON_MAX_CHECK = 60.0
 # Events between satellites; some shorten it (see event.pair)
 _PAIR_MAX_CHECK = 60.0
+# The Moon covering the Sun; shortened when it is near it (see event.eclipse)
+_MOON_ECLIPSE_MAX_CHECK = 600.0
 # Orekit's event threshold is a time in seconds.  1e-6 s keeps Earth node
 # crossings near the equator and ApsideDetector roots accurate without
 # making the 300 s maximum check interval materially looser.
@@ -52,6 +55,8 @@ _CIRCULAR_ECCENTRICITY_LIMIT = 1e-10
 # osculating perigee is within this margin of the limit, and otherwise about
 # once an orbit (see event.prop._AltitudeInterval).
 _ALTITUDE_NEAR_MARGIN = 100e3
+
+_GCRF = FramesFactory.getGCRF()
 
 
 @dataclass(frozen=True)
