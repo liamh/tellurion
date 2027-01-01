@@ -109,6 +109,31 @@ def _checked_ramp(ramp):
     return np.broadcast_to(ramp, (2,), subok=True)
 
 
+def _checked_when(when, thrust):
+    """A copy of ``when``; `propagate` checks the time between checks."""
+    if when is None:
+        return None
+    if thrust is None:
+        raise ValueError(
+            "when needs thrust, such as thrust=400 * u.N; for an impulsive burn, "
+            "give an event as at"
+        )
+    if isinstance(when, dict):
+        if "when" not in when or when.keys() - {"when", "check every"}:
+            raise ValueError(
+                "when as a dictionary must have the function under 'when', and "
+                "optionally 'check every'"
+            )
+        if callable(when["when"]):
+            return dict(when)
+    elif callable(when) or (isinstance(when, str) and when == "sunlight"):
+        return when
+    raise ValueError(
+        "when must be 'sunlight' or a function that takes a state, such as "
+        "lambda state: state.position_vector[2] > 0 * u.km"
+    )
+
+
 @dataclass(frozen=True, eq=False)
 class Maneuver:
     """A burn, impulsive or with thrust, to give to `propagate`.
@@ -178,6 +203,14 @@ class Maneuver:
         The direction of the thrust, three numbers along the axes of
         ``frame``, in place of ``dv`` for a thrust profile. Its length doesn't
         matter.
+    when : "sunlight", callable or dict, optional
+        When the engine may run, in a maneuver with ``thrust``. By default it
+        runs without a break. ``"sunlight"`` turns it off in the Earth's shadow
+        and penumbra. A function of the state, as in
+        ``events["condition"]`` of `propagate`, turns it off while the answer
+        isn't true or positive; a dictionary with the function under ``"when"``
+        can also set ``"check every"``. The burn goes on until the engine has
+        run for as long as it must.
 
     Raises
     ------
@@ -190,7 +223,8 @@ class Maneuver:
         ``count`` is given without an event. If ``thrust`` isn't positive, a
         profile goes below zero, or ``thrust`` is given with an event, without
         ``isp`` or with a function for ``dv``. If ``dv``, ``direction``,
-        ``ramp`` and ``thrust`` don't go together.
+        ``ramp`` and ``thrust`` don't go together. If ``when`` isn't one of
+        those, or is given without ``thrust``.
     astropy.units.UnitConversionError
         If a quantity has the wrong kind of units.
 
@@ -256,6 +290,7 @@ class Maneuver:
     thrust: u.Quantity | list | None = None
     ramp: u.Quantity | None = None
     direction: np.ndarray | None = None
+    when: str | Callable | dict | None = None
 
     def __post_init__(self):
         at = self.at
@@ -305,6 +340,7 @@ class Maneuver:
                 "{'which': 'apogee'}}; for a time, give one Maneuver per burn"
             )
         self._check_thrust(at, dv, isp)
+        object.__setattr__(self, "when", _checked_when(self.when, self.thrust))
         object.__setattr__(self, "delay", delay)
         object.__setattr__(self, "at", at)
         object.__setattr__(self, "dv", dv)
