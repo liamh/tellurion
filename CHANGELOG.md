@@ -37,6 +37,12 @@ that heading to the version and date and start a new empty
   perigees and apogees and Earth-fixed equator crossings (#310).
 - `tellurion.teach` provides Hohmann and bi-elliptic transfers, plane changes,
   and the ideal rocket equation without starting Java (#318).
+- `tell.propagate(..., maneuvers=[tell.Maneuver(...)])` applies impulsive burns
+  at given times in Keplerian, numerical, Brouwer-Lyddane and multibody
+  propagation. `result.events["maneuver"]` has the delta-v and mass of each
+  (#317).
+- `aux` entries of states and positions can be quantities, and keep their units
+  (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'
   minimum elevations (#320).
 

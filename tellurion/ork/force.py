@@ -230,7 +230,7 @@ def _build_environment(environment):
         gravity_degree_order=(
             (eg.getMaxDegree(), eg.getMaxOrder()) if degree is not None else None
         ),
-        mass=environment.mass if degree is not None else None,
+        mass=environment.mass,
     )
     if environment.drag is not None:
         values = _add_drag(values, environment.drag)
