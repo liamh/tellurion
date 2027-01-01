@@ -771,7 +771,8 @@ The generator records the results under these keys:
 * ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
   visibility transitions, when requested. ``gen['max elevation'][name]``
   contains requested maxima, or ``None`` if there were none, and
-  ``gen['visible by eye'][name]`` requested transitions likewise.
+  ``gen['visible by eye'][name]`` and ``gen['condition'][name]`` requested
+  transitions likewise.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
@@ -1406,10 +1407,10 @@ To detect and record states and events during propagation, pass an
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
 ``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'``,
-``'visible by eye'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+``'visible by eye'``, ``'condition'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation or
-visible-by-eye events, and no STM. Multibody
+no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation,
+visible-by-eye or condition events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
@@ -1418,7 +1419,8 @@ samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility and visibility by eye, every 60 s for eclipse, altitude crossings and maximum elevation, and every 300 s
+visibility and visibility by eye, every 60 s for eclipse,
+altitude crossings, maximum elevation and your own conditions, and every 300 s
 for apsides and nodes. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
@@ -1665,6 +1667,65 @@ This is geometry, not a model of brightness: it doesn't say how bright the
 satellite or the sky is, and it ignores moonlight, clouds and the refraction
 of sunlight. The shadow on the station and the air is a cylinder behind the
 ellipsoid, as if the Sun were a distant point.
+
+.. _own-condition:
+
+Your Own Condition
+------------------
+
+For an event that Tellurion doesn't have, write the condition as a Python
+function. Propagation calls it with the state and finds the times when its
+answer changes. Here, when is the satellite north of latitude 20°?
+
+.. jupyter-execute::
+
+    def north(state):
+        return tell.earth_fixed_to_geodetic(state)["latitude"] > 20*u.deg
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), 3*u.hour, propagator="keplerian",
+        events={"condition": {"north": north}}, output="pvt")
+    crossings = result.events["condition"]["north"]
+    for time, label in zip(crossings.time.iso, crossings.aux["north condition"]):
+        print(time, label)
+
+The name, here ``"north"``, is yours to choose, and you can give several
+conditions. Each has a table of transitions, or ``None`` if there were none,
+labeled ``ny`` when the condition becomes true and ``yn`` when it becomes
+false. Each sample has ``n`` or ``y`` in ``"<name> condition"``.
+
+The function gets one state, a :class:`~tellurion.PositionVelocityT` with its
+time and units. It is the osculating state in the frame the orbit is
+propagated in, which ``state.frame`` names; for multibody propagation that is
+barycentric ICRF, whatever output ``frame`` you ask for. Return ``True`` or
+``False``, or a number or quantity, which counts as true while it is positive.
+Let the answer depend only on the state, because propagation calls the
+function many times, and not in time order.
+
+For more control, give a dictionary with the function under ``"when"``:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"condition": {"north": {
+            "when": north,
+            "direction": "up",         # only when it becomes true
+            "stop": True,              # and stop there
+            "check every": 30*u.s,
+        }}})
+    print(result.termination_reason, result.final_state.time.iso)
+
+``"direction"`` is ``"up"``, ``"down"`` or ``"both"``, the default, in forward
+time even in a backward run. ``"stop"`` is ``False`` by default.
+
+``"check every"`` is the longest time between checks, 60 s by default. A
+condition that holds, or fails, for less than that can be missed. Every check
+runs your function, so this is slower than a built-in event: with the default,
+a day of this orbit takes one to several seconds, depending on the function.
+Prefer a built-in event where there is one.
+
+An error in your function stops the propagation and is shown as it is.
 
 State Transition Matrix (STM)
 -----------------------------

@@ -32,6 +32,7 @@ _ECLIPSE_MAX_CHECK = 60.0
 _ALTITUDE_MAX_CHECK = 60.0
 _MAX_ELEVATION_MAX_CHECK = 60.0
 _ORBIT_EVENT_MAX_CHECK = 300.0
+_CONDITION_MAX_CHECK = 60.0
 # Orekit's event threshold is a time in seconds.  1e-6 s keeps Earth node
 # crossings near the equator and ApsideDetector roots accurate without
 # making the 300 s maximum check interval materially looser.

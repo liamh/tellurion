@@ -40,6 +40,8 @@ that heading to the version and date and start a new empty
 - `events["visible by eye"]` finds when a satellite can be seen from a station
   without instruments: the satellite sunlit, and the station and the air along
   the line of sight in the Earth's shadow (#186).
+- `events["condition"]` records or stops at the transitions of conditions you
+  write as Python functions of the state (#327).
 
 ### Changed
 
