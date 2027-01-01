@@ -82,6 +82,10 @@ that heading to the version and date and start a new empty
   `mode="ephemeris"` (#343).
 - `events["latitude"]` and `events["longitude"]` record or stop at crossings of
   a latitude or longitude, or at the limits of a range (#349).
+- `events["moon eclipse"]` finds when the Moon covers part or all of the Sun,
+  seen from the satellite, and `events["beta angle"]` records or stops at an
+  angle between the Sun and the orbit's plane. `True` means both umbra and
+  penumbra in `events["eclipse"]` too (#353).
 
 ### Changed
 
