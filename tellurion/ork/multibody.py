@@ -63,8 +63,12 @@ def _validate(env, events, state_type, options):
         )
     if state_type not in (None, "osculating"):
         raise ValueError("multibody supports only osculating states")
-    if event._event_options(events)["apsis"] is not None:
-        raise ValueError("apsis events are not supported for multibody propagation")
+    requested = event._event_options(events)
+    for key in ("apsis", *event.pair._keys):
+        if requested[key] is not None:
+            raise ValueError(
+                f"{key} events are not supported for multibody propagation"
+            )
     if options is None:
         return MultibodyIntegratorOptions()
     if not isinstance(options, MultibodyIntegratorOptions):

@@ -388,6 +388,37 @@ satellite climbs to about 82°, where the range is least, about 530 km, and
 the range rate passes through zero, from approaching at 6.5 km/s to receding
 at the same speed: the swing in Doppler shift a station tracks.
 
+.. _plot-by-eye:
+
+Passes visible by eye
+=====================
+
+Only some passes can be seen without instruments: the satellite must be in
+sunlight while the station and the air in front of it are dark. Ask for the
+``"visible by eye"`` event (see :ref:`visible-by-eye`), and then for
+``by_eye=True`` in the plot. On the access timeline, the part of each pass
+that can be seen is in full color:
+
+.. jupyter-execute::
+
+    night = tell.propagate(initial, np.arange(0, 1441)*u.min,
+                           propagator="brouwer-lyddane",
+                           forceenv=tell.setgravity(5, 0),
+                           events={"visibility": {"stations": [kokee],
+                                                  "sample every": 10*u.s},
+                                   "visible by eye": [kokee]})
+    ax = tplot.plot_access(night, kokee, by_eye=True)
+
+On the sky track it is a wide line:
+
+.. jupyter-execute::
+
+    ax = tplot.plot_skytrack(night, kokee, by_eye=True)
+
+Of the day's seven passes, one can be seen for most of its length and another
+only in its last minute, low in the east. During the other five, the sky is
+dark but the satellite is in the Earth's shadow too.
+
 Animating passes
 ================
 
