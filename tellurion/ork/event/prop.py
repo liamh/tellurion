@@ -438,6 +438,24 @@ def _register_detectors(detlogs, events, generator):
         kind.register(detlogs[kind.key], events, generator)
 
 
+def _samples_passes(events, mode):
+    """Whether to add samples in passes; raise if ``mode`` doesn't support it."""
+    if events["visibility"]["sample every"] is None:
+        return False
+    if mode not in ("direct", "ephemeris"):
+        raise ValueError(
+            f"visibility 'sample every' is not supported by {mode!r}; use "
+            "tell.propagate with mode='direct' or 'ephemeris'"
+        )
+    return bool(events["visibility"]["stations"])
+
+
+def _with_pass_times(requested, count, detlogs, events, epoch, final):
+    return visibility._with_pass_times(
+        requested, count, detlogs["visibility"], events, epoch, final
+    )
+
+
 def _event_results(generator):
     return {
         kind.result_key: generator[kind.result_key]

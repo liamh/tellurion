@@ -74,16 +74,10 @@ def _validate_one(name, value):
             f"{label} must be a function that takes a state, "
             "such as lambda state: state.position_vector[2] > 0 * u.km"
         )
-    interval = options.get("check every", util._CONDITION_MAX_CHECK * u.s)
-    message = f"{label} 'check every' must be a positive scalar time, such as 60 * u.s"
-    if not isinstance(interval, u.Quantity) or not interval.isscalar:
-        raise ValueError(message)
-    try:
-        seconds = interval.to_value(u.s)
-    except (u.UnitConversionError, TypeError) as exc:
-        raise ValueError(message) from exc
-    if not np.isrealobj(seconds) or not np.isfinite(seconds) or seconds <= 0:
-        raise ValueError(message)
+    interval = util._validate_interval(
+        options.get("check every", util._CONDITION_MAX_CHECK * u.s),
+        f"{label} 'check every'",
+    )
     direction, stop = util._crossing_options(options, label)
     return {
         "when": options["when"],

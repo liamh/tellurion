@@ -42,6 +42,9 @@ that heading to the version and date and start a new empty
   the line of sight in the Earth's shadow (#186).
 - `events["condition"]` records or stops at the transitions of conditions you
   write as Python functions of the state (#327).
+- `events={"visibility": {"stations": stations, "sample every": 5 * u.s}}`
+  adds close samples to the result during each pass, so that pass plots show
+  the true peak (#174).
 
 ### Changed
 

@@ -1587,6 +1587,38 @@ name, for example ``result.events["visibility"]["McDonald"]``, and samples
 carry a ``"McDonald visibility"`` label. See :ref:`station-visibility` for
 details.
 
+.. _pass-sampling:
+
+Close samples during passes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A satellite in low Earth orbit is in view of a station for only a few minutes
+at a time. Samples a minute apart miss the shape of a pass, and samples every
+few seconds all day are mostly wasted. Give ``"visibility"`` a dictionary
+with ``"sample every"`` to add samples during the passes only:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), np.arange(0, 181)*u.min,
+        propagator="keplerian", output="pvt",
+        events={"visibility": {"stations": stations, "sample every": 5*u.s}})
+    print(len(result.states), "states, for 181 times requested")
+
+``result.states`` then has the states at the times you asked for and, during
+every pass of each station, states at most 5 s apart. They include the
+pass's rise, maximum elevation and set. The states are in time order, and the
+plots in :doc:`plot` and other functions that take a result use them all.
+
+* To get only the passes, and the final state, give one time, such as
+  ``1*u.day``.
+* Passes are sampled from the first time in a sequence to the end of the run.
+  One that is under way at either end is sampled up to there.
+* The samples at rise and set are a millisecond inside the pass, so that
+  they are labeled ``y``. The exact times are in ``result.events``.
+* It works with every propagator, in direct and ephemeris modes, but not in
+  callback mode or with :func:`~tellurion.prepare`.
+
 Maximum Elevation
 -----------------
 
