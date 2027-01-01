@@ -320,6 +320,7 @@ def prepare(
             reftime,
         )
     events = event._event_options(events, defev["altitude"])
+    event._samples_passes(events, "prepare")
     forceenv = force._resolve_environment(forceenv)
     _check_proptime(proptime)
     if propagator == "auto":
@@ -1200,7 +1201,11 @@ def propagate(
           forward time, even in a backward run.
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
-        * ``"visibility"``: a list of `~tellurion.Station` objects.
+        * ``"visibility"``: a list of `~tellurion.Station` objects, or a
+          dictionary with them under ``"stations"`` and, optionally,
+          ``"sample every"``, a time such as ``5*u.s``. That adds states to
+          the result during each pass, at most that far apart, with its rise,
+          maximum elevation and set; not in callback mode.
         * ``"max elevation"``: a list of stations whose elevation maxima
           above their minimum elevation are recorded. It does not stop or
           label samples. A long pass can have multiple maxima; these are not
@@ -1502,6 +1507,7 @@ def _propagate_one_step(
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
     _check_request(propagator, state_type, integrator_options, events, forceenv)
+    sample_passes = event._samples_passes(events, mode)
 
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
     options = integrator_options or IntegratorOptions()
@@ -1654,7 +1660,9 @@ def _propagate_one_step(
             frame=frame,
         )
 
-    if mode == "ephemeris":
+    if mode == "ephemeris" or sample_passes:
+        # The times of the passes are known only after the run, so sampling
+        # them needs its trajectory in direct mode too
         return _generate_ephemeris(
             engine,
             orbit,
@@ -1673,6 +1681,8 @@ def _propagate_one_step(
             selected_type,
             mean_engine,
             make_pvt,
+            mode,
+            sample_passes,
         )
 
     reached = []
@@ -1779,6 +1789,8 @@ def _generate_ephemeris(
     state_type,
     mean_engine,
     make_pvt,
+    mode,
+    sample_passes,
 ):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
@@ -1865,8 +1877,13 @@ def _generate_ephemeris(
         for when in requested
     )
     reached = requested[:reached_count]
+    if sample_passes:
+        reached = event._with_pass_times(
+            requested, reached_count, detlogs, events, start_date, final
+        )
+        scalar = False
     samples = None
-    if reached_count:
+    if len(reached):
         samples = ephemeris.at(reached[0] if scalar else reached, output="pvt")
     final_pvt = make_pvt([final], True)
     return PropagationResult(
@@ -1884,13 +1901,13 @@ def _generate_ephemeris(
         termination_reason=terminated or "completed",
         unreached_times=requested[reached_count:],
         propagator=propagator,
-        mode="ephemeris",
+        mode=mode,
         state_type=state_type,
         frame=frame,
         events=event._event_results(generator),
         derivatives=samples.derivatives if samples else None,
         final_derivatives=derivatives([final], end_time, True),
-        trajectory=ephemeris,
+        trajectory=ephemeris if mode == "ephemeris" else None,
         _sample_pvt=samples.states if samples else None,
     )
 
