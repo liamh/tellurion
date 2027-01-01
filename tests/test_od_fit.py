@@ -217,6 +217,140 @@ def test_drag_is_used_but_not_estimated():
     assert selected.drag.coefficient_selected
 
 
+LOW = tell.kepler(
+    {
+        "altper": 300 * u.km,
+        "ecc": 0.002,
+        "inc": 30 * u.deg,
+        "raan": 30 * u.deg,
+        "argper": 0 * u.deg,
+        "ta": 0 * u.deg,
+    },
+    tell.abstime("2026-01-01T00:00:00"),
+)
+
+
+def _drag(coefficient, **kwargs):
+    gravity = tell.setgravity(2, 0, mass=500 * u.kg)
+    return tell.dragforce(gravity, dragcoef=coefficient, dragarea=4.0, **kwargs)
+
+
+@pytest.fixture(scope="module")
+def low_tracking():
+    return od.simulate(
+        LOW,
+        STATIONS,
+        9 * u.hour,
+        sigma=SIGMA,
+        step=60 * u.s,
+        seed=1,
+        forceenv=_drag(2.5),
+    )
+
+
+def test_drag_coefficient_is_estimated(low_tracking):
+    given = _drag([1.0, True])
+    fit = od.fit(low_tracking, LOW, forceenv=given, estimate="dragcoef")
+    assert abs(fit.dragcoef - 2.5) < 4 * fit.sigma["dragcoef"] < 0.25
+    assert 0.75 < fit.rms < 1.25
+    assert fit.covariance.shape == (7, 7)
+    assert fit.sigma["dragcoef"] == np.sqrt(fit.covariance[6, 6])
+    assert np.all(np.abs(_error(fit.state, LOW.pvt())) < 5 * _sigmas(fit))
+    assert "drag coefficient 2.5" in repr(fit)
+    # Only the coefficient differs from the forces that were given
+    expected = replace(given, drag=replace(given.drag, coefficient=fit.dragcoef))
+    assert fit.forceenv == expected
+    assert given.drag.coefficient == 1.0
+    assert pickle.loads(pickle.dumps(fit)).dragcoef == fit.dragcoef
+
+
+def _sigmas(fit):
+    return np.sqrt(np.diag(fit.covariance))[:6]
+
+
+def test_the_start_of_the_drag_coefficient_does_not_matter(low_tracking):
+    fits = [
+        od.fit(low_tracking, LOW, forceenv=_drag(start), estimate="dragcoef")
+        for start in (0.0, 10.0)
+    ]
+    assert abs(fits[0].dragcoef - fits[1].dragcoef) < 1e-3
+
+
+def test_a_wrong_drag_coefficient_shows_in_the_rms(low_tracking):
+    fixed = od.fit(low_tracking, LOW, forceenv=_drag(2.0))
+    assert fixed.rms > 2
+    assert fixed.dragcoef is None
+    assert fixed.forceenv.drag.coefficient == 2.0
+    assert fixed.sigma.dtype.names == ("position", "velocity")
+
+
+def test_fitted_forces_predict_the_orbit(low_tracking):
+    fit = od.fit(low_tracking, LOW, forceenv=_drag(1.0), estimate="dragcoef")
+    later = [
+        tell.propagate(state, 15 * u.hour, forceenv=forces, output="pvt").pvt()
+        for state, forces in ((LOW, _drag(2.5)), (fit.state, fit.forceenv))
+    ]
+    error = later[1].position_vector - later[0].position_vector
+    assert np.linalg.norm(error) < 1 * u.km
+
+
+@pytest.mark.parametrize(
+    "altitude, hours, match",
+    [
+        (800, 4, "did not converge"),
+        (800, 12, "drag coefficient is negative"),
+        (1500, 4, "don't determine the orbit"),
+    ],
+)
+def test_drag_coefficient_that_is_not_determined(altitude, hours, match):
+    """High up there is too little drag, and the error says so."""
+    high = tell.kepler(
+        {
+            "altper": altitude * u.km,
+            "ecc": 0.002,
+            "inc": 51.6 * u.deg,
+            "raan": 30 * u.deg,
+            "argper": 0 * u.deg,
+            "ta": 0 * u.deg,
+        },
+        tell.abstime("2026-01-01T00:00:00"),
+    )
+    forces = _drag(2.2, atmdensname="hp")
+    tracking = od.simulate(
+        high,
+        STATIONS,
+        hours * u.hour,
+        sigma={"angles": 1 * u.arcmin},
+        step=60 * u.s,
+        seed=0,
+        forceenv=_drag(2.5, atmdensname="hp"),
+    )
+    with pytest.raises(ValueError, match=match) as error:
+        od.fit(tracking, high, forceenv=forces, estimate="dragcoef")
+    assert "may not determine the drag coefficient" in str(error.value)
+
+
+def test_drag_estimate_errors(tracking, low_tracking):
+    with pytest.raises(ValueError, match="forceenv with drag"):
+        od.fit(tracking, TRUTH, estimate="dragcoef")
+    with pytest.raises(ValueError, match="forceenv with drag"):
+        od.fit(tracking, TRUTH, forceenv=GRAVITY, estimate="dragcoef")
+    with pytest.raises(ValueError, match="'dragcoef' or None, not 'drag'"):
+        od.fit(tracking, TRUTH, forceenv=_drag(2.2), estimate="drag")
+    no_area = tell.dragforce(GRAVITY, dragcoef=2.2, dragarea=0.0)
+    with pytest.raises(ValueError, match="area of 0"):
+        od.fit(tracking, TRUTH, forceenv=no_area, estimate="dragcoef")
+    angles = od.Measurements(
+        low_tracking.time[:3],
+        STATIONS[0],
+        azim=1 * u.deg,
+        elev=2 * u.deg,
+        sigma={"angles": 1 * u.arcsec},
+    )
+    with pytest.raises(ValueError, match="at least seven measured values, not 6"):
+        od.fit(angles, LOW, forceenv=_drag(2.2), estimate="dragcoef")
+
+
 def test_pickle(fitted):
     copy = pickle.loads(pickle.dumps(fitted))
     assert copy.state == fitted.state

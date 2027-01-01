@@ -390,6 +390,66 @@ larger than ``sigma``:
     print(np.linalg.norm(wrong.sigma["position"]).round(1),
           true_error(wrong.state).round(0))
 
+.. _od-drag:
+
+Estimating drag
+~~~~~~~~~~~~~~~
+
+Some forces aren't known well beforehand. For a low satellite the main one is
+drag, which depends on the satellite's drag coefficient and on the density of
+the upper atmosphere. But drag changes the orbit, so the tracking shows how
+strong it is. With ``estimate="dragcoef"``, the fit solves for the drag
+coefficient as a seventh unknown.
+
+Here is a satellite 400 km up, tracked for a day. Its true drag coefficient is
+2.5, and our first guess is 2.2:
+
+.. jupyter-execute::
+
+    low = tell.kepler({"altper": 400*u.km, "ecc": 0.002, "inc": 51.6*u.deg,
+                       "raan": 30*u.deg, "argper": 0*u.deg, "ta": 0*u.deg},
+                      tell.abstime("2026-01-01T00:00:00"))
+
+    def drag(coefficient, density="hp"):
+        return tell.dragforce(tell.setgravity(8, 8, mass=500*u.kg), density,
+                              dragcoef=coefficient, dragarea=4*u.m**2)
+
+    day = od.simulate(low, [maui, diego, canaveral], 24*u.hour, step=60*u.s,
+                      forceenv=drag(2.5), seed=1,
+                      sigma={"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s})
+    guessed = od.fit(day, low, forceenv=drag(2.2))
+    solved = od.fit(day, low, forceenv=drag(2.2), estimate="dragcoef")
+    print(f"guessed: rms {guessed.rms:.2f}")
+    print(f"solved:  rms {solved.rms:.2f}, drag coefficient {solved.dragcoef:.3f} "
+          f"± {solved.sigma['dragcoef']:.3f}")
+
+The difference matters most when you predict where the satellite will be.
+``forceenv`` has the forces of the fit, with the fitted coefficient, ready for
+:func:`tellurion.propagate`. This is the error a day after the last tracking:
+
+.. jupyter-execute::
+
+    true = tell.propagate(low, 48*u.hour, forceenv=drag(2.5), output="pvt").pvt()
+    for name, fit in [("guessed", guessed), ("solved", solved)]:
+        later = tell.propagate(fit.state, 48*u.hour, forceenv=fit.forceenv,
+                               output="pvt").pvt()
+        error = np.linalg.norm(later.position_vector - true.position_vector)
+        print(f"{name}: {error.to(u.km):.1f}")
+
+The fitted coefficient also makes up for errors in the density of the
+atmosphere, because only their product matters. Here the same tracking is fitted
+with a different model of the atmosphere, NRLMSISE-00:
+
+.. jupyter-execute::
+
+    other = od.fit(day, low, forceenv=drag(2.2, "msis"), estimate="dragcoef")
+    print(f"rms {other.rms:.2f}, drag coefficient {other.dragcoef:.2f}")
+
+So a fitted drag coefficient belongs with the model it was fitted with, and
+isn't a measurement of the satellite alone. Look at its uncertainty too. High
+up there is hardly any drag, so the tracking can't determine it, and the fit gives
+a large uncertainty or fails.
+
 When a fit fails
 ~~~~~~~~~~~~~~~~
 

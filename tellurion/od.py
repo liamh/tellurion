@@ -31,7 +31,7 @@ __all__ = [
 ]
 
 
-def fit(measurements, start, *, forceenv=None):
+def fit(measurements, start, *, forceenv=None, estimate=None):
     """Fit an orbit to measurements, by batch least squares.
 
     It adjusts the starting state until the measurements computed from the
@@ -49,11 +49,16 @@ def fit(measurements, start, *, forceenv=None):
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
+    estimate : {"dragcoef"}, optional
+        What to estimate besides the orbit. ``"dragcoef"`` is the drag
+        coefficient, starting from the one in ``forceenv``, which must have
+        drag. By default, only the orbit.
 
     Returns
     -------
     `Fit`
-        The fitted state, its covariance, and the residuals.
+        The fitted state, its covariance, and the residuals. Its ``forceenv``
+        has the fitted drag coefficient.
 
     Raises
     ------
@@ -63,8 +68,16 @@ def fit(measurements, start, *, forceenv=None):
 
     Notes
     -----
-    Only the orbit is estimated. The forces, including drag, are taken as
-    given, and so are the stations' locations.
+    The forces are taken as given, except for a drag coefficient to estimate,
+    and so are the stations' locations.
+
+    Drag depends on the product of the drag coefficient, the area and the
+    density of the atmosphere, divided by the mass. An error in any of these
+    changes the fitted coefficient, so it can differ from the satellite's true
+    one and still describe the motion well. It needs enough drag and tracking:
+    if its uncertainty, ``Fit.sigma["dragcoef"]``, is as large as the
+    coefficient, the measurements don't determine it. With hardly any drag,
+    the fit can also fail.
 
     A start that is too far from the real orbit may not converge, or may
     converge to a wrong orbit, with a large `Fit.rms`. It is best to fit one
@@ -99,7 +112,7 @@ def fit(measurements, start, *, forceenv=None):
     # Imported here: it starts Java
     from tellurion.ork import leastsquares  # noqa: PLC0415
 
-    return leastsquares.fit(measurements, start, forceenv)
+    return leastsquares.fit(measurements, start, forceenv, estimate)
 
 
 def gauss(measurements, *, spacing=None):

@@ -40,14 +40,21 @@ _CONVERGED = 1e-3
 _FIRST_STEP = 1e6
 _MAX_ITERATIONS = 50
 _MAX_EVALUATIONS = 100
+_WITHOUT_DRAG = (
+    "; or the measurements may not determine the drag coefficient, which takes a "
+    "low orbit or a long time: fit the orbit alone, without estimate"
+)
 
 
-def fit(measurements, start, forceenv):
+def fit(measurements, start, forceenv, estimate):
     """See `tellurion.od.fit`."""
     if not isinstance(measurements, Measurements):
         raise TypeError("fit takes od.Measurements, such as od.simulate gives")
-    _check_measurements(measurements)
-    forceenv = _orbit_only(_od_environment(forceenv))
+    forceenv = _od_environment(forceenv)
+    drag = _estimates_drag(estimate, forceenv)
+    _check_measurements(measurements, 7 if drag else 6)
+    given = forceenv
+    forceenv = _selecting(forceenv, drag)
     resolved = force._resolve_environment(forceenv)
     orbit = OrbitType.CARTESIAN.convertType(prop._convert_to_orbit(start, resolved))
     estimator = BatchLSEstimator(
@@ -65,12 +72,18 @@ def fit(measurements, start, forceenv):
         raise ValueError(
             "the fit did not converge; use a better starting state, or fit "
             "measurements closer to its time first, such as one pass, and start "
-            "from the result"
+            "from the result" + (_WITHOUT_DRAG if drag else "")
         ) from exc
+    covariance = _covariance(estimator, drag)
+    if drag:
+        given = _with_coefficient(given, _fitted_coefficient(estimator))
+        # For the residuals
+        forceenv = _selecting(given, False)
+        resolved = force._resolve_environment(forceenv)
     state = convert._pvt(propagator.getInitialState().getOrbit())
     return Fit(
         state=state,
-        covariance=_covariance(estimator),
+        covariance=covariance,
         measurements=measurements,
         residuals=_residuals(
             measurements,
@@ -79,10 +92,11 @@ def fit(measurements, start, forceenv):
             ),
         ),
         iterations=int(estimator.getIterationsCount()),
+        forceenv=given,
     )
 
 
-def _check_measurements(measurements):
+def _check_measurements(measurements, unknowns):
     obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
     for name, column in obs.items():
         if name not in sigma or np.any(_mask(sigma[name]) & ~_mask(column)):
@@ -91,24 +105,60 @@ def _check_measurements(measurements):
                 f"of {name} has none; give sigma when making the Measurements"
             )
     count = sum(int(np.sum(~_mask(column))) for column in obs.values())
-    if count < 6:
+    if count < unknowns:
+        what, least = {
+            6: ("an orbit has six unknowns", "six"),
+            7: ("an orbit and a drag coefficient are seven unknowns", "seven"),
+        }[unknowns]
         raise ValueError(
-            f"an orbit has six unknowns, so the fit needs at least six measured "
-            f"values, not {count}; azimuth and elevation count as two"
+            f"{what}, so the fit needs at least {least} measured values, not "
+            f"{count}; azimuth and elevation count as two"
         )
 
 
-def _orbit_only(forceenv):
-    """The same forces, with no drag parameter selected.
+def _estimates_drag(estimate, forceenv):
+    """Whether to estimate the drag coefficient, which needs drag."""
+    if estimate is None:
+        return False
+    if estimate != "dragcoef":
+        raise ValueError(f"estimate must be 'dragcoef' or None, not {estimate!r}")
+    if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
+        raise ValueError(
+            "to estimate the drag coefficient, give a forceenv with drag, such as "
+            "tell.dragforce(tell.setgravity(8, 8), dragcoef=2.2)"
+        )
+    if forceenv.drag.area == 0:
+        raise ValueError("the drag coefficient has no effect with a drag area of 0")
+    return True
 
-    Orekit would estimate one that is.
+
+def _selecting(forceenv, coefficient):
+    """The same forces, with only the drag coefficient selected, or nothing.
+
+    Orekit estimates the parameters that are selected, and `propagate` computes
+    derivatives for them.
     """
     if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
         return forceenv
     drag = dataclasses.replace(
-        forceenv.drag, coefficient_selected=False, area_selected=False
+        forceenv.drag, coefficient_selected=coefficient, area_selected=False
     )
     return dataclasses.replace(forceenv, drag=drag)
+
+
+def _with_coefficient(forceenv, coefficient):
+    drag = dataclasses.replace(forceenv.drag, coefficient=coefficient)
+    return dataclasses.replace(forceenv, drag=drag)
+
+
+def _fitted_coefficient(estimator):
+    (driver,) = estimator.getPropagatorParametersDrivers(True).getDrivers()
+    value = float(driver.getValue())
+    if value < 0:
+        raise ValueError(
+            f"the fitted drag coefficient is negative ({value:.3g})" + _WITHOUT_DRAG
+        )
+    return value
 
 
 def _propagator_builder(orbit, forceenv):
@@ -136,14 +186,15 @@ def _propagator_builder(orbit, forceenv):
     return builder
 
 
-def _covariance(estimator):
-    """The covariance of the Cartesian state, in SI units."""
+def _covariance(estimator, drag):
+    """The covariance of the Cartesian state and any drag coefficient, in SI."""
     try:
         matrix = estimator.getPhysicalCovariances(1e-15)
     except (OrekitException, MathRuntimeException) as exc:
         raise ValueError(
             "these measurements don't determine the orbit; add some at other "
             "times, from other stations or of other quantities"
+            + (_WITHOUT_DRAG if drag else "")
         ) from exc
     covariance = np.array(matrix.getData(), dtype=float)
     # Rounding leaves it very slightly asymmetric
