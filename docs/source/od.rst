@@ -188,18 +188,16 @@ The atmosphere also bends and delays real signals. That isn't included, and
 nor are biases, which are errors that stay the same from one measurement to
 the next.
 
-.. _od-gauss:
+.. _od-initial:
 
-An Initial Orbit from Angles
-----------------------------
+A First Estimate of the Orbit
+-----------------------------
 
 A telescope measures the direction to a satellite, but not its distance.
-Three directions at known times are still enough to find an orbit, because
-only certain distances let the satellite move from one to the next under
-gravity. Gauss used this in 1801 to find the lost asteroid Ceres.
-
-:func:`tellurion.od.gauss` applies his method. Give it one pass, and it uses
-the first and last sightings and the one nearest the middle:
+Three directions at known times are still enough to find an orbit. That is
+*initial orbit determination*, and :func:`tellurion.od.gauss` is one way to do
+it. Give it one pass, and it uses the first and last sightings and the one
+nearest the middle:
 
 .. jupyter-execute::
 
@@ -225,44 +223,8 @@ one more orbit, that puts the satellite thousands of kilometers from where it
 is predicted to be. So this is only a first estimate, to be improved with more
 measurements.
 
-Choosing the sightings
-~~~~~~~~~~~~~~~~~~~~~~
-
-Two things limit the accuracy. The method approximates the motion between
-sightings, and the approximation gets worse as they get farther apart. But
-when they are close together, the direction hardly changes, and small errors
-in the angles matter more. To see both, choose three sightings around the
-middle of the pass, at different spacings, with perfect angles and with
-errors of 20 arcseconds:
-
-.. jupyter-execute::
-
-    import warnings
-
-    # Some orbits from close sightings are poor enough to give a warning
-    warnings.filterwarnings("ignore", message="the orbit from Gauss's method")
-
-    print("spacing   perfect   20 arcsec")
-    for apart in [30, 60, 120, 210] * u.s:
-        errors = []
-        for sigma in [1e-6, 20] * u.arcsec:
-            tries = []
-            for seed in range(5):
-                one_pass = od.simulate(truth, maui, 20*u.min, step=15*u.s,
-                                       sigma={"angles": sigma}, seed=seed)
-                middle = len(one_pass) // 2
-                n = int(apart / (15*u.s))
-                chosen = one_pass[[middle - n, middle, middle + n]]
-                tries.append(position_error(od.gauss(chosen)).to_value(u.km))
-            errors.append(np.median(tries))
-        print(f"{apart:5.0f} {errors[0]:7.2f} km {errors[1]:8.2f} km")
-
-With perfect angles, doubling the spacing makes the error about four times
-larger. With real ones, the best spacing is in between.
-
-If the sightings are badly placed, the method may find no orbit at all, which
-is an error, or one that passes below the Earth's surface, which gives a
-warning. Other sightings may do better.
+:doc:`iod` explains how to do better, with other methods and a good choice of
+sightings, and what to use when the range is measured too.
 
 .. _od-fit:
 
@@ -351,7 +313,9 @@ with the uncertainties:
     fit3.ephemeris(elapsed=False)[:5]
 
 Plot them. When the orbit and forces are right, they scatter around zero by
-about their uncertainty. Any pattern means that something is missing:
+about their uncertainty. The shaded band in the second plot is that
+uncertainty, 20 arcseconds either side of zero, and about two thirds of the
+residuals should be inside it. Any pattern means that something is missing:
 
 .. jupyter-execute::
 
@@ -363,6 +327,7 @@ about their uncertainty. Any pattern means that something is missing:
         hours = (fit.measurements.time - truth.time).to_value(u.hour)
         ax.plot(hours, fit.residuals["elev"].to_value(u.arcsec), ".")
         ax.set(title=title, ylabel="Elevation residual (arcsec)")
+    axes[1].axhspan(-20, 20, alpha=0.2)  # 1-sigma error of the measurements
     axes[1].set_xlabel("Time (hours)");
 
 How good is the answer?
@@ -406,13 +371,13 @@ direction.
 API Reference
 -------------
 
+The methods for a first estimate are in :ref:`iod-api`.
+
 .. autofunction:: tellurion.od.simulate
 
 .. autoclass:: tellurion.od.Measurements
    :members:
    :special-members: __getitem__, __add__
-
-.. autofunction:: tellurion.od.gauss
 
 .. autofunction:: tellurion.od.fit
 

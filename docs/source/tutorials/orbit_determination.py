@@ -275,13 +275,14 @@ for ax, fit, title in [(axes[0], wrong, "Two-body"),
     hours = (fit.measurements.time - truth.time).to_value(u.hour)
     ax.plot(hours, fit.residuals["elev"].to_value(u.arcsec), ".")
     ax.set(title=title, ylabel="Elevation residual (arcsec)")
-axes[1].axhspan(-20, 20, alpha=0.2)
+axes[1].axhspan(-20, 20, alpha=0.2)  # 1-sigma error of the measurements
 axes[1].set_xlabel("Time (hours)");
 
 # %% [markdown]
-# Mind the scales. With the right forces, the residuals look like noise: they
-# scatter about zero, mostly within the band of ±20 arcseconds, the error of
-# the measurements. With the wrong ones, they are hundreds of times larger, and
+# Mind the scales. The shaded band in the second plot is the 1-sigma error of
+# the measurements, 20 arcseconds either side of zero. With the right forces,
+# the residuals look like noise: they scatter about zero, and about two thirds
+# of them are inside the band. With the wrong ones, they are hundreds of times larger, and
 # follow a pattern in each pass. A pattern in the residuals means that the
 # model leaves something out.
 #

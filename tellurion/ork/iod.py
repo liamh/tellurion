@@ -10,7 +10,7 @@ from tellurion.astro import quantity_utils as qu
 from tellurion.core import posvel
 from tellurion.core.frame import FrameKind
 from tellurion.core.measurements import Measurements, _mask
-from tellurion.ork import convert, ensure_orekit_initialized, force
+from tellurion.ork import convert, ensure_orekit_initialized, force, geog
 from tellurion.ork.frame import (
     _same_origin,
     describe_orekit_frame,
@@ -21,9 +21,19 @@ from tellurion.ork.measurements import _to_orekit
 
 ensure_orekit_initialized()
 
+from jpype import JBoolean, JDouble, JInt
 from org.hipparchus.exception import MathRuntimeException
-from org.orekit.errors import OrekitException
-from org.orekit.estimation.iod import IodGauss, IodLambert
+from org.hipparchus.geometry.euclidean.threed import Vector3D
+from org.orekit.errors import OrekitException, OrekitMessages
+from org.orekit.estimation.iod import (
+    IodGauss,
+    IodGibbs,
+    IodGooding,
+    IodHerrickGibbs,
+    IodLambert,
+    IodLaplace,
+)
+from org.orekit.orbits import Orbit
 
 # Currently does not get long-period solutions
 # This should be possible in Orekit 14: https://forum.orekit.org/t/orekit-lambert-solver/4265/16
@@ -76,7 +86,10 @@ def lambert(
     ValueError
         If a position's frame is not Earth-centered and inertial (such as
         the Earth-fixed ITRF, or a lunar or barycentric frame); transform it
-        first with its ``transform_to`` method.
+        first with its ``transform_to`` method. Also if ``p2`` is not later
+        than ``p1``, if the time is too short for ``n_rev`` revolutions, or if
+        no orbit is found, as when the two positions are in line with the
+        Earth's center, so that they don't define a plane.
 
     Notes
     -----
@@ -108,17 +121,23 @@ def lambert(
     """
     forceenv = force._view_environment(forceenv)
     descriptor = p1.frame or describe_orekit_frame(forceenv.celestial_frame)
-    solve_frame = _lambert_frame(descriptor, "p1", forceenv)
+    solve_frame = _inertial_frame(descriptor, "p1", forceenv)
     if p2.frame is not None and p2.frame != descriptor:
-        _lambert_frame(p2.frame, "p2", forceenv)
+        _inertial_frame(p2.frame, "p2", forceenv)
         p2 = transform_state(p2, descriptor)
     # Convert inputs to Orekit TimeStampedPVCoordinates
     tspvc1 = convert._tspvc(p1)
     tspvc2 = convert._tspvc(p2)
 
+    dt = tspvc2.getDate().durationFrom(tspvc1.getDate())
+    if not dt > 0:
+        raise ValueError("p2 must be at a later time than p1")
+    if n_rev < 0:
+        raise ValueError("n_rev must be zero or more")
+
     # Estimate orbit at t1
-    solver = IodLambert(qu.sifloat(forceenv.earth_mu))
-    orbit1 = solver.estimate(
+    orbit1 = _estimate(
+        IodLambert(qu.sifloat(forceenv.earth_mu)),
         solve_frame,
         shortway,
         n_rev,
@@ -128,9 +147,21 @@ def lambert(
         tspvc2.getDate(),
     )
 
-    # Propagate state to t2
-    dt = tspvc2.getDate().durationFrom(tspvc1.getDate())
-    orbit2 = orbit1.shiftedBy(dt)
+    if orbit1 is None:
+        raise ValueError(
+            f"no orbit from p1 to p2 makes n_rev={n_rev} complete revolutions in "
+            f"{dt:g} s; use a longer time or a smaller n_rev"
+        )
+    try:
+        if isinstance(orbit1, Exception):
+            raise orbit1
+        # Propagate state to t2
+        orbit2 = orbit1.shiftedBy(dt)
+    except (OrekitException, MathRuntimeException) as exc:
+        raise ValueError(
+            "Lambert's problem has no solution for these positions and times. "
+            "The positions must not be in line with the Earth's center"
+        ) from exc
 
     # Convert Orekit Orbit objects back to a single PositionVelocityT with two elements
     result = convert._pvt(orbit1).concatenate(convert._pvt(orbit2))
@@ -138,7 +169,7 @@ def lambert(
     return result
 
 
-def _lambert_frame(descriptor, name, forceenv):
+def _inertial_frame(descriptor, name, forceenv):
     """The Orekit frame of an Earth-centered pseudo-inertial descriptor."""
     frame = None
     if descriptor is not None and descriptor.kind is FrameKind.INERTIAL:
@@ -161,61 +192,263 @@ def _lambert_frame(descriptor, name, forceenv):
     return frame
 
 
-def gauss(measurements, forceenv=force.deffe):
+# Starting distances for Gooding's method, from a low satellite to beyond a
+# geostationary one
+_STARTING_RANGES = (1e6, 3e6, 1e7, 2e7, 3e7, 4e7, 5e7, 6e7)  # m
+
+_APART = (
+    "choose three sightings farther apart if these are close together, or "
+    "closer together if they cover much of an orbit"
+)
+
+
+def gauss(measurements, spacing=None):
     """See `tellurion.od.gauss`."""
-    if not isinstance(measurements, Measurements):
-        raise TypeError("gauss takes od.Measurements, such as od.simulate gives")
-    chosen = _three_sightings(measurements)
-    forceenv = force._view_environment(forceenv)
-    angles = [
-        measurement
-        for _, kind, measurement in _to_orekit(chosen, forceenv)
-        if kind == ("azim", "elev")
-    ]
-    advice = (
-        "choose three sightings farther apart if these are close together, or "
-        "closer together if they cover much of an orbit"
-    )
-    solver = IodGauss(qu.sifloat(forceenv.earth_mu))
-    try:
-        orbit = solver.estimate(forceenv.celestial_frame, *angles)
-    except (OrekitException, MathRuntimeException) as exc:
+    chosen = _three_sightings(measurements, spacing, "Gauss's method")
+    return _from_angles(IodGauss, "Gauss's method", chosen)
+
+
+def laplace(measurements, spacing=None):
+    """See `tellurion.od.laplace`."""
+    chosen = _three_sightings(measurements, spacing, "Laplace's method")
+    if len(set(chosen.station)) > 1:
+        # Orekit would use the middle sighting's station for all three
         raise ValueError(
-            f"Gauss's method found no orbit through these sightings; {advice}"
-        ) from exc
-    # A hyperbola or a NaN fails this comparison too
-    if orbit is None or not 0 <= orbit.getE() < 1 or not orbit.getA() > 0:
-        raise ValueError(
-            f"Gauss's method found no closed orbit through these sightings; {advice}"
+            "Laplace's method needs three sightings from the same station; "
+            "od.gauss and od.gooding can combine stations"
         )
-    if orbit.getA() * (1 - orbit.getE()) < forceenv.earth_radius.to_value(u.m):
+    return _from_angles(IodLaplace, "Laplace's method", chosen)
+
+
+def _from_angles(solver, method, chosen):
+    """The state from one of Orekit's methods that take only three angles."""
+    forceenv = force._view_environment(force.deffe)
+    solver = solver(qu.sifloat(forceenv.earth_mu))
+    angles = _angles(chosen, forceenv)
+    orbit = _estimate(solver, forceenv.celestial_frame, *angles)
+    return _checked_state(orbit, method, "sightings", _APART, forceenv)
+
+
+def gooding(measurements, spacing=None):
+    """See `tellurion.od.gooding`."""
+    method = "Gooding's method"
+    chosen = _three_sightings(measurements, spacing, method)
+    forceenv = force._view_environment(force.deffe)
+    angles = _angles(chosen, forceenv)
+    frame = forceenv.celestial_frame
+    solver = IodGooding(qu.sifloat(forceenv.earth_mu))
+    # It improves a guess of the distances, and may reach a wrong answer, or
+    # none, from a poor guess. So try several, and keep the orbits that do pass
+    # through the three directions. The last argument is whether the satellite
+    # goes less than halfway round the Earth.
+    orbits = []
+    for short_way in (True, False):
+        for start in _STARTING_RANGES:
+            orbit = _estimate(
+                solver,
+                frame,
+                *angles,
+                JDouble(start),
+                JDouble(start),
+                JInt(0),
+                JBoolean(short_way),
+            )
+            if (
+                _is_closed(orbit)
+                and _misfit(orbit, angles, frame) < u.arcsec.to(u.rad)
+                and not any(_same_orbit(orbit, other) for other in orbits)
+            ):
+                orbits.append(orbit)
+    seen = measurements[~_mask(measurements.obs["azim"])]
+    if len(orbits) > 1 and len(seen) > 3:
+        # Three directions can have several solutions; the rest of the pass
+        # shows which one is right
+        rows = np.unique(np.linspace(0, len(seen) - 1, 9).astype(int))
+        others = _angles(seen[rows], forceenv)
+        orbits = [min(orbits, key=lambda orbit: _misfit(orbit, others, frame))]
+    radius = forceenv.earth_radius.to_value(u.m)
+    orbits = [o for o in orbits if _perigee(o) >= radius] or orbits or [None]
+    if len(orbits) > 1:
         warnings.warn(
-            "the orbit from Gauss's method passes below the Earth's surface, so "
-            f"it is a rough estimate at best; to improve it, {advice}",
+            "more than one orbit passes through these three directions; this is "
+            "the most nearly circular one. Give the whole pass to choose the one "
+            "that agrees with the other sightings",
             UserWarning,
             stacklevel=3,
+        )
+        orbits.sort(key=lambda orbit: orbit.getE())
+    return _checked_state(orbits[0], method, "sightings", _APART, forceenv, 4)
+
+
+def gibbs(positions, spacing=None):
+    """See `tellurion.od.gibbs`."""
+    return _from_positions(
+        IodGibbs,
+        "the Gibbs method",
+        positions,
+        spacing,
+        "if the positions are close together, od.herrick_gibbs may do better",
+    )
+
+
+def herrick_gibbs(positions, spacing=None):
+    """See `tellurion.od.herrick_gibbs`."""
+    return _from_positions(
+        IodHerrickGibbs,
+        "the Herrick-Gibbs method",
+        positions,
+        spacing,
+        "if the positions are far apart, od.gibbs may do better",
+    )
+
+
+def _from_positions(solver, method, positions, spacing, advice):
+    forceenv = force._view_environment(force.deffe)
+    if isinstance(positions, Measurements):
+        positions = geog.observation_to_position(
+            _three_sightings(positions, spacing, method, ranges=True),
+            forceenv=forceenv,
+        )
+    elif isinstance(positions, posvel.PositionT | posvel.PositionVelocityT):
+        if positions.isscalar or len(positions) < 3:
+            count = 1 if positions.isscalar else len(positions)
+            raise ValueError(f"{method} needs three positions, not {count}")
+        positions = positions[np.argsort(positions.time)]
+        positions = positions[_three_times(positions.time, spacing, method)]
+    else:
+        raise TypeError(
+            f"{method} takes a PositionT series with three or more positions, or "
+            "od.Measurements with azimuth, elevation and range"
+        )
+    descriptor = positions.frame or describe_orekit_frame(forceenv.celestial_frame)
+    frame = _inertial_frame(descriptor, "positions", forceenv)
+    points = [convert._tspvc(positions[row]) for row in range(3)]
+    orbit = _estimate(
+        solver(qu.sifloat(forceenv.earth_mu)),
+        frame,
+        *(part for p in points for part in (p.getPosition(), p.getDate())),
+    )
+    state = _checked_state(orbit, method, "positions", advice, forceenv)
+    state.frame = descriptor
+    return state
+
+
+def _angles(sightings, forceenv):
+    return [
+        measurement
+        for _, kind, measurement in _to_orekit(sightings, forceenv)
+        if kind == ("azim", "elev")
+    ]
+
+
+def _estimate(solver, *arguments):
+    """Orekit's estimate, or the exception that it raised."""
+    try:
+        return solver.estimate(*arguments)
+    except (OrekitException, MathRuntimeException) as exc:
+        return exc
+
+
+def _is_closed(orbit):
+    # A hyperbola or a NaN fails these comparisons too. Motion in a straight
+    # line through the Earth's center has an eccentricity of 1, but for rounding
+    return (
+        isinstance(orbit, Orbit) and 0 <= orbit.getE() < 1 - 1e-9 and orbit.getA() > 0
+    )
+
+
+def _perigee(orbit):
+    return orbit.getA() * (1 - orbit.getE())
+
+
+def _misfit(orbit, angles, frame):
+    """The largest angle between the orbit and the directions, in radians."""
+    worst = 0.0
+    for measurement in angles:
+        elapsed = measurement.getDate().durationFrom(orbit.getDate())
+        seen = orbit.shiftedBy(elapsed).getPosition(frame)
+        seen = seen.subtract(measurement.getGroundStationPosition(frame))
+        off = Vector3D.angle(seen, measurement.getObservedLineOfSight(frame))
+        worst = max(worst, float(off))
+    return worst
+
+
+def _same_orbit(one, other):
+    """Whether two orbits at the same time have nearly the same position."""
+    one, other = one.getPosition(), other.getPosition()
+    return Vector3D.distance(one, other) < 1e-3 * one.getNorm()
+
+
+def _checked_state(orbit, method, given, advice, forceenv, stacklevel=5):
+    """The state of a closed orbit, with a warning if it goes underground."""
+    if (
+        isinstance(orbit, OrekitException)
+        and orbit.getSpecifier() == OrekitMessages.NON_COPLANAR_POINTS
+    ):
+        raise ValueError(
+            f"the three {given} are not in one plane with the Earth's center, so "
+            "they are not from one orbit"
+        ) from orbit
+    if not _is_closed(orbit):
+        raise ValueError(
+            f"{method} found no closed orbit through these {given}; {advice}"
+        ) from (orbit if isinstance(orbit, Exception) else None)
+    if _perigee(orbit) < forceenv.earth_radius.to_value(u.m):
+        warnings.warn(
+            f"the orbit from {method} passes below the Earth's surface, so "
+            f"it is a rough estimate at best; {advice}",
+            UserWarning,
+            stacklevel=stacklevel,
         )
     return convert._pvt(orbit)
 
 
-def _three_sightings(measurements):
-    """The first, middle and last sightings with angles, of a single pass."""
-    if "azim" not in measurements.obs.dtype.names:
-        raise ValueError("Gauss's method needs azimuth and elevation")
-    seen = measurements[~_mask(measurements.obs["azim"])]
+def _three_sightings(measurements, spacing, method, ranges=False):
+    """Three sightings of a single pass, chosen by `_three_times`."""
+    if not isinstance(measurements, Measurements):
+        raise TypeError(f"{method} takes od.Measurements, such as od.simulate gives")
+    names = measurements.obs.dtype.names
+    if "azim" not in names or (ranges and "range" not in names):
+        needs = "azimuth, elevation and range" if ranges else "azimuth and elevation"
+        raise ValueError(f"{method} needs {needs}")
+    missing = _mask(measurements.obs["azim"])
+    if ranges:
+        missing = missing | _mask(measurements.obs["range"])
+    seen = measurements[~missing]
     if len(seen) < 3:
-        raise ValueError(
-            f"Gauss's method needs three sightings with angles, not {len(seen)}"
-        )
+        what = "angles and range" if ranges else "angles"
+        raise ValueError(f"{method} needs three sightings with {what}, not {len(seen)}")
     # Three sightings are a choice already made, whatever stations or passes
     # they are from
     if len(seen) > 3 and len(seen.passes()) > 1:
         raise ValueError(
-            "Gauss's method needs sightings from one pass; choose one, such as "
+            f"{method} needs sightings from one pass; choose one, such as "
             "tracking.passes()[0], or choose three sightings yourself"
         )
-    elapsed = (seen.time - seen.time[0]).to_value(u.s)
+    return seen[_three_times(seen.time, spacing, method)]
+
+
+def _three_times(time, spacing, method):
+    """Rows of the first, middle and last times, or ``spacing`` from the middle."""
+    elapsed = (time - time[0]).to_value(u.s)
     middle = 1 + int(np.argmin(np.abs(elapsed[1:-1] - elapsed[-1] / 2)))
     if not 0 < elapsed[middle] < elapsed[-1]:
-        raise ValueError("Gauss's method needs sightings at three different times")
-    return seen[[0, middle, len(seen) - 1]]
+        raise ValueError(f"{method} needs three different times")
+    if spacing is None:
+        return [0, middle, len(time) - 1]
+    apart = u.Quantity(spacing, u.s).value
+    if not (np.ndim(apart) == 0 and apart > 0):
+        raise ValueError("spacing must be a single positive time")
+    offset = elapsed - elapsed[middle]
+    longest = min(-offset[0], offset[-1])
+    if apart > longest * (1 + 1e-9):
+        raise ValueError(
+            f"spacing is {apart:g} s, but there are only {longest:g} s on one side "
+            "of the middle"
+        )
+    rows = [int(np.argmin(np.abs(offset + sign * apart))) for sign in (1, 0, -1)]
+    if not rows[0] < middle < rows[2]:
+        raise ValueError(
+            f"spacing is {apart:g} s, shorter than the time between sightings"
+        )
+    return [rows[0], middle, rows[2]]

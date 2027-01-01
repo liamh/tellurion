@@ -66,6 +66,24 @@ class TestLambertSolver:
 
         np.testing.assert_allclose(v_solved, v_expected, rtol=1e-5, atol=1e-3)
 
+    def test_lambert_without_a_solution_says_why(self):
+        t0 = tell.abstime("2026-01-01T00:00:00")
+        p1 = tell.pvtcart([7000, 0, 0] * u.km, t0)
+
+        def second(x, y, minutes):
+            return tell.pvtcart([x, y, 0] * u.km, t0 + minutes * u.min)
+
+        for earlier in (0, -30):
+            with pytest.raises(ValueError, match="p2 must be at a later time"):
+                tell.lambert(p1, second(0, 8000, earlier))
+        for x in (-8000, 8000):
+            with pytest.raises(ValueError, match="in line with the Earth's center"):
+                tell.lambert(p1, second(x, 0, 50))
+        with pytest.raises(ValueError, match="n_rev=5 complete revolutions in 1800 s"):
+            tell.lambert(p1, second(0, 8000, 30), n_rev=5)
+        with pytest.raises(ValueError, match="zero or more"):
+            tell.lambert(p1, second(0, 8000, 30), n_rev=-1)
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

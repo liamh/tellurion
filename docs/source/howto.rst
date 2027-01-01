@@ -310,7 +310,7 @@ transfer orbit's state at each:
     leave, arrive = tell.lambert(departure, arrival)
     print(leave.velocity_vector, arrive.velocity_vector)
 
-More: :doc:`lambert`.
+More: :ref:`lambert`.
 
 Get one spacecraft's position relative to another
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
