@@ -50,6 +50,9 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'max elevation'``: Record elevation maxima above station limits.
 - ``'visible by eye'``: Find when stations can see the satellite by eye.
 - ``'condition'``: Record or stop at transitions of your own conditions.
+- ``'closest approach'``: Record the closest approaches to another satellite.
+- ``'line of sight'``: Find when the Earth blocks the view of another satellite.
+- ``'distance'``: Record or stop at a distance from another satellite.
 
 Setting ``'stm'`` to ``True`` in ``events`` requests the final state
 transition matrix, which will be stored under ``gen['final']['stm']``.
@@ -226,9 +229,11 @@ def prepare(
         finds when the satellite is sunlit and above the minimum elevation
         while the station and the line of sight up to that height are in the
         Earth's shadow. ``"condition"`` takes a dictionary from names to
-        functions of the state, as in `propagate`. Other defaults are no
-        eclipse, visibility, maximum-elevation, visible-by-eye or condition
-        events, and no STM.
+        functions of the state, as in `propagate`. ``"closest approach"``,
+        ``"line of sight"`` and ``"distance"`` take dictionaries from names
+        to other satellites, also as in `propagate`. Other defaults are no
+        eclipse, visibility, maximum-elevation, visible-by-eye, condition or
+        two-satellite events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -278,7 +283,8 @@ def prepare(
         when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
         if none were found, as do ``"visible by eye"``, and
-        ``"condition"`` by its own names, for their transitions. ``"final"``
+        ``"condition"``, ``"closest approach"``, ``"line of sight"`` and
+        ``"distance"`` by the names you gave. ``"final"``
         has the final state transition matrix and Jacobian, if requested.
         Queries past a stop raise ValueError.
 
@@ -326,6 +332,14 @@ def prepare(
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
     _check_request(propagator, state_type, integrator_options, events, forceenv)
+    events = _with_other_satellites(
+        events,
+        initstate.time,
+        _proptime_end(proptime, initstate.time),
+        propagator,
+        forceenv,
+        integrator_options or IntegratorOptions(),
+    )
 
     propagator_funcs = {
         "sgp4": SGP4prep,
@@ -877,6 +891,64 @@ def niprep(
     return generator
 
 
+def _with_other_satellites(events, start, end, propagator, forceenv, options):
+    """Replace the other satellites in ``events`` with Orekit trajectories
+    from ``start`` to ``end``.
+    """
+    return event.pair._resolve(
+        events,
+        start,
+        end,
+        lambda orbit, label: _propagate_other(
+            orbit, label, events, start, end, propagator, forceenv, options
+        ),
+    )
+
+
+def _propagate_other(orbit, label, events, start, end, propagator, forceenv, options):
+    """The trajectory of another satellite given as an orbit, propagated like
+    the first one, or with SGP4 if it is an SGP4 element set.
+
+    Its epoch can be at any time: the orbit is taken to ``start`` first.
+    """
+    if isinstance(orbit, MeanElementSetT):
+        _, engine = _build_sgp4(orbit)
+    elif propagator == "sgp4":
+        raise ValueError(
+            f"{label}: SGP4 can't propagate this orbit. Propagate it with another "
+            "propagator and mode='ephemeris', and give that result instead"
+        )
+    elif propagator == "keplerian":
+        _, engine = _build_keplerian(orbit, forceenv)
+    elif propagator == "brouwer-lyddane":
+        _, engine = _build_brouwer_lyddane(orbit, forceenv, options)
+    elif propagator == "numerical":
+        _, engine = _build_numerical(orbit, forceenv, options)
+    else:
+        # Imported here: ork.dsst imports prop
+        from .dsst import _build_dsst  # noqa: PLC0415
+
+        _, engine = _build_dsst(orbit, forceenv, options, PropagationType.OSCULATING)
+    first, last = convert._abstime_to_okad(start), convert._abstime_to_okad(end)
+    span = last.durationFrom(first)
+    if span == 0:
+        # A numerical run of no length has no trajectory
+        span = 1.0
+        last = first.shiftedBy(span)
+    ephgen = engine.getEphemerisGenerator()
+    event._add_reentry(
+        events, engine, force._view_environment(forceenv), False, span < 0
+    )
+    reached = engine.propagate(first, last).getDate()
+    if abs(reached.durationFrom(last)) > 1e-6:
+        raise ValueError(
+            f"{label}: the other satellite reaches the reentry limit of "
+            f"{events['reentry']} at {convert._abstime_from_okad(reached).utc.iso} "
+            "UTC, before the end of the run; propagate for less time"
+        )
+    return ephgen.getGeneratedEphemeris()
+
+
 def _make_generator(getdatefrom, propfn):
     generator = {}
     generator["event detectors"] = {}
@@ -1223,6 +1295,19 @@ def propagate(
           Each function gets the osculating state, a
           `~tellurion.PositionVelocityT`, and returns True or False, or a
           number or quantity that is positive while the condition is true.
+        * ``"closest approach"``: a dictionary from names to other satellites.
+          Each is the result of propagating it with ``mode="ephemeris"``,
+          which must cover this whole run, or its orbit, which is then
+          propagated with the same propagator, forces and options as this
+          one (with SGP4 if it is a `~tellurion.MeanElementSetT`). Records
+          each time the distance is least. It does not stop or label samples.
+        * ``"line of sight"``: a dictionary like that. Finds when the Earth
+          blocks the line between the satellites, ignoring the atmosphere.
+        * ``"distance"``: a dictionary from names to dictionaries with the
+          other satellite under ``"to"``, a length ``"at"`` and, optionally,
+          ``"direction"`` (``"up"``, moving apart, ``"down"`` or ``"both"``,
+          the default, in forward time) and ``"stop"`` (bool, default False).
+          These three are unsupported for multibody propagation.
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
@@ -1253,13 +1338,15 @@ def propagate(
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
-          low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``
-          or ``"condition"`` for a stopping event;
+          low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``,
+          ``"condition"`` or ``"distance"`` for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
           crossings, ``"max elevation"`` and ``"visible by eye"`` by station
-          name, ``"condition"`` by condition name, ``"apsis"`` and
+          name, ``"condition"``, ``"closest approach"``,
+          ``"line of sight"`` and ``"distance"`` by the names you gave,
+          ``"apsis"`` and
           ``"node"`` when requested (None if no
           events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
@@ -1587,6 +1674,9 @@ def _propagate_one_step(
         )
     if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
+    events = _with_other_satellites(
+        events, epoch, requested[-1], propagator, forceenv, options
+    )
 
     generator = _make_generator(orbit, None)
     if propagator == "sgp4":
@@ -1870,6 +1960,7 @@ def _generate_ephemeris(
         convert._abstime_from_okad(high),
         epoch,
         evaluate,
+        bounded,
     )
     direction = 1.0 if span >= 0 else -1.0
     reached_count = sum(
