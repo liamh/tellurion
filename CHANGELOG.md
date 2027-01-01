@@ -68,6 +68,11 @@ that heading to the version and date and start a new empty
   the true peak (#174).
 - `plot_skytrack` and `plot_access` take `by_eye=True` to show which parts of
   the passes can be seen by eye (#121).
+- `events["closest approach"]`, `events["line of sight"]` and
+  `events["distance"]` find events between two satellites: the least distance,
+  when the Earth blocks the view, and crossings of a distance, optionally
+  stopping there. Give the other satellite's orbit, or its result from
+  `mode="ephemeris"` (#343).
 
 ### Changed
 
@@ -75,6 +80,8 @@ that heading to the version and date and start a new empty
   (#296).
 - The multibody guide explains why runs near the Earth need the planets in
   `point_mass_bodies`, with an example.
+- The position, velocity and time guide plots its example states with
+  `tellurion.plot`, and links to the plotting guide (#333).
 - Document all current Astropy extensions and correct the astro contributor
   note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
@@ -90,6 +97,8 @@ that heading to the version and date and start a new empty
   `od.Measurements`, with a row for each state in time order, and
   `observation_to_position` takes it, from one or several stations. For a
   single state, each value in `obs` is now an array of one (#269).
+- The documentation's warning about Orekit's Brouwer-Lyddane propagator also
+  covers its velocities, and says that Orekit 14.0 still has the bug (#109).
 - `make_quantity` rejects existing quantities with incompatible requested
   units instead of silently ignoring the mismatch (#288).
 - **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,

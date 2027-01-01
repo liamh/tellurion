@@ -772,7 +772,9 @@ The generator records the results under these keys:
   visibility transitions, when requested. ``gen['max elevation'][name]``
   contains requested maxima, or ``None`` if there were none, and
   ``gen['visible by eye'][name]`` and ``gen['condition'][name]`` requested
-  transitions likewise.
+  transitions likewise. ``gen['closest approach'][name]``,
+  ``gen['line of sight'][name]`` and ``gen['distance'][name]`` have the events
+  with other satellites.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
@@ -880,14 +882,16 @@ and equatorial orbits.
 
 .. warning::
 
-   Orekit's Brouwer-Lyddane, from 12.2 through at least 13.1.10, has five
+   Orekit's Brouwer-Lyddane, from 12.2 through at least 14.0, has five
    wrong coefficients in its short-period corrections
    (`Orekit issue 2043 <https://gitlab.orekit.org/orekit/orekit/-/issues/2043>`_,
    not yet fixed). Its osculating states are therefore kilometers from
    numerical propagation within an orbit: with the same J2-J6 field, 15 to
    29 km in low Earth orbit, where Orekit's Eckstein-Hechler theory is within
    100 m; 9 km for a GNSS orbit and 3 km for a geostationary one over a day,
-   with J2 only. The same error makes the osculating-to-mean conversion fail
+   with J2 only. Its velocities are wrong too, by 12 to 20 m/s in three low
+   orbits with J2 only, and don't match the rate at which its own positions
+   change, by up to 29 to 36 m/s. The same error makes the osculating-to-mean conversion fail
    for some near-circular orbits. Until Orekit is fixed, use numerical or
    DSST propagation where kilometers matter
    (`#109 <https://github.com/liamh/tellurion/issues/109>`_).
@@ -1407,10 +1411,11 @@ To detect and record states and events during propagation, pass an
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
 ``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'``,
-``'visible by eye'``, ``'condition'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+``'visible by eye'``, ``'condition'``, ``'closest approach'``,
+``'line of sight'``, ``'distance'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
 no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation,
-visible-by-eye or condition events, and no STM. Multibody
+visible-by-eye, condition or two-satellite events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
@@ -1420,8 +1425,9 @@ under drag.
 
 Events are found by checking each condition at least every 10 s for
 visibility and visibility by eye, every 60 s for eclipse,
-altitude crossings, maximum elevation and your own conditions, and every 300 s
-for apsides and nodes. A state that
+altitude crossings, maximum elevation, closest approach and your own
+conditions, and every 300 s for apsides and nodes. Distance and line of sight
+to another satellite set their own intervals; see :ref:`two-satellites`. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
 of the limit, or the orbit is open, and otherwise about once an orbit: the
@@ -1761,6 +1767,77 @@ a day of this orbit takes one to several seconds, depending on the function.
 Prefer a built-in event where there is one.
 
 An error in your function stops the propagation and is shown as it is.
+
+.. _two-satellites:
+
+Two Satellites
+--------------
+
+Three events depend on where another satellite is:
+
+* ``'closest approach'``: each time the distance between them is least;
+* ``'line of sight'``: when the Earth starts and stops blocking the view;
+* ``'distance'``: when they come within a distance, or move beyond it.
+
+Propagate the other satellite first with ``mode="ephemeris"``, and give its
+result under a name you choose:
+
+.. jupyter-execute::
+
+    first = tell.sample_orbit("leo2")
+    second = tell.kepler({"sma": 7000*u.km, "ecc": 0.001, "inc": 50*u.deg,
+                          "raan": 40*u.deg, "argper": 0*u.deg, "ma": 60*u.deg},
+                         first.time)
+    other = tell.propagate(second, 6*u.hour, propagator="keplerian",
+                           mode="ephemeris")
+    result = tell.propagate(
+        first, np.arange(0, 361, 30)*u.min, propagator="keplerian",
+        events={"closest approach": {"B": other},
+                "line of sight": {"B": other},
+                "distance": {"B": {"to": other, "at": 5000*u.km}}})
+    result.events["closest approach"]["B"]
+
+The other satellite's run must cover this whole run. It can have its own
+propagator, forces and mass. Its trajectory is osculating, even if you asked
+for mean states.
+
+When both satellites should have the same forces, give the other one's orbit
+instead, as in ``{"closest approach": {"B": second}}``. It is propagated with
+the propagator, ``forceenv`` and ``integrator_options`` of this run, drag and
+mass included. Its epoch can differ from this run's start. A
+:class:`~tellurion.MeanElementSetT`, from a TLE, always uses SGP4.
+
+Each event has a table for each name, or ``None`` if there were none:
+
+* **Closest approach** has the distance in kilometers in
+  ``"<name> closest approach (km)"``. It records every minimum, usually one or
+  two per orbit, so look for the smallest. It doesn't stop the run or label samples,
+  and the start and end of the run don't count as minima.
+* **Line of sight** has ``ny`` when the other satellite comes into view and
+  ``yn`` when the Earth blocks it, in ``"<name> line of sight"``, and each
+  sample has ``n`` or ``y``. The Earth is its ellipsoid, without atmosphere
+  or terrain.
+* **Distance** has ``ab`` and ``ba`` in ``"<name> distance"`` for crossings
+  inward and outward, and each sample has ``a`` or ``b``, above or below the
+  distance, as for altitude. ``"direction"`` and ``"stop"`` also work as for altitude: to stop
+  when two satellites first come within 100 km, use
+  ``{"to": other, "at": 100*u.km, "direction": "down", "stop": True}``.
+
+.. jupyter-execute::
+
+    result.states["time", "B line of sight", "B distance"]
+
+Two satellites in low orbits can pass each other at 15 km/s and be within
+10 km for about a second. So the time between distance checks isn't fixed: it
+is the soonest they could reach the distance at their present range rate, with
+an allowance for acceleration, and at most 60 s. An encounter shorter than
+about 0.01 s can be missed. Line of sight is checked at most every 60 s and
+at least every second near a change, so a view or a gap of less than a second
+can be missed.
+
+These are distances between predicted positions, without their uncertainty.
+They don't give the probability of a collision. Two-satellite events are not
+supported for multibody propagation.
 
 State Transition Matrix (STM)
 -----------------------------

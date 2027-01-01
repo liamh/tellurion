@@ -91,6 +91,8 @@ class PropagationEphemeris:
     _evaluate: Callable[[object, str], PropagationSample] = field(
         repr=False, compare=False
     )
+    # The osculating trajectory in Orekit, for events of another satellite
+    _provider: object = field(default=None, repr=False, compare=False)
 
     def at(self, times, output="pvt"):
         """Evaluate the trajectory and its requested derivatives.
@@ -128,8 +130,8 @@ class PropagationEphemeris:
         return self._evaluate(times, output)
 
     def __getstate__(self):
-        # The evaluator wraps an Orekit propagator, which can't be pickled (#29)
-        return self.__dict__ | {"_evaluate": None}
+        # Both hold an Orekit propagator, which can't be pickled (#29)
+        return self.__dict__ | {"_evaluate": None, "_provider": None}
 
 
 @dataclass
