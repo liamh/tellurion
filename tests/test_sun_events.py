@@ -125,6 +125,14 @@ def test_short_total_eclipse():
     assert 20 < umbra < 40
 
 
+@pytest.mark.parametrize("offset", [0, 15, 30, 45])
+def test_short_total_eclipse_found_from_any_start(offset):
+    """Checks at a fixed 60 s would miss the umbra from some of these."""
+    start = _run(_short_total(), offset * u.s).final_state if offset else _short_total()
+    table = _run(start, 40 * u.min, {MOON: [True, False]}).events[MOON]
+    assert list(table.aux[MOON]) == ["su", "us"]
+
+
 @pytest.mark.parametrize(
     "request_,labels",
     [([True, False], ["su", "us"]), ([False, True], ["sp", "ps"]), ([], None)],

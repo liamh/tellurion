@@ -1490,7 +1490,8 @@ rule.
 Eclipses by the Moon
 ~~~~~~~~~~~~~~~~~~~~
 
-The Moon can cover the Sun too, a few times a year for most Earth orbits. Use
+The Moon can cover the Sun too, near a new moon. That happens on a few days in
+some years and not at all in others, depending on the orbit. Use
 ``'moon eclipse'``, which takes the same values. Here is a low orbit on the day
 of the total solar eclipse of August 2026:
 

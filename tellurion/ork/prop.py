@@ -1375,8 +1375,8 @@ def propagate(
           name, ``"altitude"`` for requested crossings, ``"max elevation"``
           and ``"visible by eye"`` by station name, ``"condition"``,
           ``"closest approach"``, ``"line of sight"`` and ``"distance"`` by
-          the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``, ``"longitude"`` and
-          ``"beta angle"`` when requested (None if no
+          the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
+          ``"longitude"`` and ``"beta angle"`` when requested (None if no
           events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
