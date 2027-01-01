@@ -70,6 +70,8 @@ that heading to the version and date and start a new empty
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
+- The documentation's warning about Orekit's Brouwer-Lyddane propagator also
+  covers its velocities, and says that Orekit 14.0 still has the bug (#109).
 - `make_quantity` rejects existing quantities with incompatible requested
   units instead of silently ignoring the mismatch (#288).
 - **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
