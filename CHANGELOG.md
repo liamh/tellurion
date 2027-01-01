@@ -50,6 +50,8 @@ that heading to the version and date and start a new empty
   numerical propagation, with optional linear `ramp`s. A list of polynomial
   pieces gives any other thrust profile, with a `direction` in place of `dv`.
   `result.events["maneuver"]` has each burn's `"duration"` (#336).
+- `tell.lambert(..., corrected=True)` adjusts the departure velocity so that the
+  transfer arrives with all the forces in `forceenv` acting (#337).
 - `aux` entries of states and positions can be quantities, and keep their units
   (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'

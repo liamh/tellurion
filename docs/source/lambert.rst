@@ -87,6 +87,74 @@ Example:
     print(pvt_short[0].velocity_vector)
     print(pvt_long[0].velocity_vector)
 
+Correcting for Other Forces
+===========================
+
+A Lambert solution is a two-body orbit, so with real forces the spacecraft misses
+the target. This transfer, propagated with an 8×8 gravity field, misses by:
+
+.. jupyter-execute::
+
+    import numpy as np
+
+    forces = tell.setgravity(8, 8)
+    start = tell.abstime("2027-01-01T00:00:00")
+    departure = tell.pvtcart([7000, 0, 0] * u.km, start)
+    arrival = tell.pvtcart([0, 8000, 1000] * u.km, start + 30 * u.min)
+
+    def miss(state):
+        """How far from ``arrival`` the spacecraft is, starting from ``state``."""
+        flown = tell.propagate(state, 30 * u.min, propagator="numerical",
+                               forceenv=forces, output="pvt").final_state
+        return np.linalg.norm(flown.position_vector - arrival.position_vector)
+
+    leave, arrive = tell.lambert(departure, arrival)
+    print(miss(leave))
+
+With ``corrected=True``, the departure velocity is adjusted until the propagation
+with all the forces in ``forceenv`` arrives:
+
+.. jupyter-execute::
+
+    leave_corrected, arrive_corrected = tell.lambert(
+        departure, arrival, forceenv=forces, corrected=True)
+    print(miss(leave_corrected).to(u.mm))
+    print(leave_corrected.velocity_vector - leave.velocity_vector)
+
+This is called **differential correction**, or targeting. If the position at
+arrival is off by :math:`\delta\mathbf{r}`, the departure velocity changes by
+
+.. math::
+
+    \delta\mathbf{v}_1 = -\Phi_{rv}^{-1}\, \delta\mathbf{r},
+    \qquad \Phi_{rv} = \frac{\partial \mathbf{r}_2}{\partial \mathbf{v}_1},
+
+where :math:`\Phi_{rv}` is the upper right 3×3 block of the state transition
+matrix. That would be exact if the motion were linear. It isn't, so the steps
+repeat until the miss is negligible.
+
+Drag and the gravity of the Sun and the Moon are included if they are in
+``forceenv``, and so is the spacecraft's mass. The correction starts from the
+two-body solution, so the further the forces take the spacecraft from that, as
+over many revolutions, the less likely it is to converge. If it doesn't, it raises
+``ValueError``.
+
+To fly the transfer, burn from your orbit to the departure velocity, with
+``frame="inertial"``. This spacecraft is on a circular orbit when it leaves:
+
+.. jupyter-execute::
+
+    orbit = tell.pvtcart(([7000, 0, 0] * u.km, [0, 7.546, 0] * u.km / u.s), start)
+    dv = leave_corrected.velocity_vector - orbit.velocity_vector
+    burn = tell.Maneuver(at=0 * u.s, dv=dv, frame="inertial")
+    flown = tell.propagate(orbit, 30 * u.min, propagator="numerical",
+                           forceenv=forces, maneuvers=[burn], output="pvt")
+    print(np.linalg.norm(dv).to(u.m / u.s))
+    print(flown.final_state.position_vector)
+
+Neither solution checks that the transfer stays above the ground.
+:func:`~tellurion.propagate` stops if it comes down to 125 km.
+
 Current Multi-Revolution Limitation
 ===================================
 

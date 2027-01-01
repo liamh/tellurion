@@ -358,6 +358,9 @@ transfer orbit's state at each:
     leave, arrive = tell.lambert(departure, arrival)
     print(leave.velocity_vector, arrive.velocity_vector)
 
+With ``corrected=True``, the transfer arrives with all the forces in ``forceenv``
+acting, not only two-body gravity.
+
 More: :doc:`lambert`.
 
 Get one spacecraft's position relative to another
