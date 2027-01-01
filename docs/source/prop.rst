@@ -1751,11 +1751,10 @@ between them:
     import tellurion.teach as teach
 
     r1, r2 = 7000*u.km, 42164*u.km
-    speed = np.sqrt(tell.DEFAULT_EARTH_MU/r1).to(u.km/u.s)
-    start = tell.pvtcart(
-        ([r1.value, 0, 0]*u.km, [0, speed.value, 0]*u.km/u.s),
-        tell.abstime('2025-01-01T00:00:00'),
-        frame=tell.FrameDescriptor("Earth", "EME2000"))
+    start = tell.kepler(
+        {"sma": r1, "ecc": 0, "inc": 0*u.deg,
+         "raan": 0*u.deg, "argper": 0*u.deg, "ma": 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
 
     plan = teach.hohmann(r1, r2)
     burns = [
