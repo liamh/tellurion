@@ -60,13 +60,18 @@ Ground Stations and Observations
 Orbit Determination
 ===================
 
-Import :mod:`tellurion.od` separately (see :doc:`od`).
+Import :mod:`tellurion.od` separately (see :doc:`od` and
+:doc:`iod`).
 
 * :class:`tellurion.od.Measurements`
 * :func:`tellurion.od.simulate`
-* :func:`tellurion.od.gauss`
 * :func:`tellurion.od.fit`
 * :class:`tellurion.od.Fit`
+* :func:`tellurion.od.gauss`
+* :func:`tellurion.od.gooding`
+* :func:`tellurion.od.laplace`
+* :func:`tellurion.od.gibbs`
+* :func:`tellurion.od.herrick_gibbs`
 
 Online Data and Credentials
 ===========================

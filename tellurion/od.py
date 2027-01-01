@@ -18,7 +18,17 @@ import astropy.units as u
 from tellurion.core.fit import Fit
 from tellurion.core.measurements import Measurements
 
-__all__ = ["Fit", "Measurements", "fit", "gauss", "simulate"]
+__all__ = [
+    "Fit",
+    "Measurements",
+    "fit",
+    "gauss",
+    "gibbs",
+    "gooding",
+    "herrick_gibbs",
+    "laplace",
+    "simulate",
+]
 
 
 def fit(measurements, start, *, forceenv=None):
@@ -92,7 +102,7 @@ def fit(measurements, start, *, forceenv=None):
     return leastsquares.fit(measurements, start, forceenv)
 
 
-def gauss(measurements):
+def gauss(measurements, *, spacing=None):
     """Find an orbit from the angles of three sightings, by Gauss's method.
 
     This is a first estimate, which needs no earlier knowledge of the orbit.
@@ -105,6 +115,10 @@ def gauss(measurements):
         choose others, select three sightings first, such as
         ``one_pass[[2, 5, 8]]``. Three sightings may be from any stations.
         Range, range rate and uncertainties are not used.
+    spacing : `~astropy.units.Quantity`, optional
+        Use the sightings nearest to this time before and after the middle one,
+        instead of the first and last, such as ``1*u.min``. A number without a
+        unit is in seconds.
 
     Returns
     -------
@@ -116,12 +130,19 @@ def gauss(measurements):
     ------
     ValueError
         If there are fewer than three sightings with angles, or more than
-        three from more than one pass, or if no closed orbit fits them.
+        three from more than one pass, or if no closed orbit fits them, or if
+        ``spacing`` doesn't suit the sightings.
 
     Warns
     -----
     UserWarning
         If the orbit passes below the Earth's surface.
+
+    See Also
+    --------
+    gooding : More accurate when the sightings are far apart.
+    gibbs, herrick_gibbs : Use positions, when the range is measured too.
+    fit : Improve the orbit with all of the measurements.
 
     Notes
     -----
@@ -152,7 +173,318 @@ def gauss(measurements):
     # Imported here: it starts Java
     from tellurion.ork import iod  # noqa: PLC0415
 
-    return iod.gauss(measurements)
+    return iod.gauss(measurements, spacing)
+
+
+def gibbs(positions, *, spacing=None):
+    """Find an orbit from three positions, by the Gibbs method.
+
+    A radar that measures range as well as direction gives a satellite's
+    position. Two-body motion stays in one plane, on a conic section with a
+    focus at the Earth's center, and three positions are enough to find it.
+
+    Parameters
+    ----------
+    positions : `~tellurion.PositionT` or `Measurements`
+        Three positions, as a series; or `Measurements` with azimuth, elevation
+        and range, which give positions. From more than three, the first, the
+        last and the one nearest the middle in time are used. More than three
+        sightings must be from one pass. The velocity in a
+        `~tellurion.PositionVelocityT` is not used.
+    spacing : `~astropy.units.Quantity`, optional
+        Use the positions nearest to this time before and after the middle one,
+        instead of the first and last, such as ``1*u.min``. A number without a
+        unit is in seconds.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The satellite's state at the middle position, in the frame of the
+        positions, or EME2000 for `Measurements`.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three positions, or they are not in an
+        Earth-centered inertial frame, or not nearly in one plane with the
+        Earth's center, or if no closed orbit fits them, or if ``spacing``
+        doesn't suit them.
+
+    Warns
+    -----
+    UserWarning
+        If the orbit passes below the Earth's surface.
+
+    See Also
+    --------
+    herrick_gibbs : Better when the positions are close together.
+    tellurion.lambert : The orbit between two positions, from the time between.
+    tellurion.observation_to_position : Positions from a radar's measurements.
+
+    Notes
+    -----
+    The method is exact for two-body motion, and uses only the geometry: the
+    times don't affect the velocity. When the positions are close together,
+    they are almost in a straight line, and small errors in them make large
+    errors in the velocity.
+
+    Light time is not corrected for.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
+    >>> radar = od.simulate(
+    ...     orbit,
+    ...     maui,
+    ...     1 * u.hour,
+    ...     sigma={"angles": 20 * u.arcsec, "range": 10 * u.m},
+    ...     seed=1,
+    ... )
+    >>> state = od.gibbs(radar)
+    >>> print(tell.elementval(state, "inc").round(1))
+    28.5 deg
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import iod  # noqa: PLC0415
+
+    return iod.gibbs(positions, spacing)
+
+
+def gooding(measurements, *, spacing=None):
+    """Find an orbit from the angles of three sightings, by Gooding's method.
+
+    Like `gauss`, it needs no earlier knowledge of the orbit. It is more
+    accurate when the sightings are far apart, because it doesn't approximate
+    the motion between them.
+
+    Parameters
+    ----------
+    measurements : `Measurements`
+        Sightings with azimuth and elevation from one pass, chosen as `gauss`
+        does. Three sightings may be from any stations. If more than one orbit
+        passes through the three, the other sightings decide between them.
+        Range, range rate and uncertainties are not used.
+    spacing : `~astropy.units.Quantity`, optional
+        Use the sightings nearest to this time before and after the middle one,
+        instead of the first and last, such as ``1*u.min``. A number without a
+        unit is in seconds.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The satellite's state at the middle sighting, in the Earth-centered
+        inertial frame EME2000.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three sightings with angles, or more than
+        three from more than one pass, or if no closed orbit fits them, or if
+        ``spacing`` doesn't suit the sightings.
+
+    Warns
+    -----
+    UserWarning
+        If the orbit passes below the Earth's surface, or if only three
+        sightings are given and more than one orbit passes through them.
+
+    See Also
+    --------
+    gauss : The classical method, for sightings close together.
+    fit : Improve the orbit with all of the measurements.
+
+    Notes
+    -----
+    The method guesses the distance to the satellite at the first and last
+    sightings, and finds the orbit between those two positions by solving
+    Lambert's problem. That orbit is usually in the wrong direction at the
+    middle sighting. The distances are then corrected, step by step, until it
+    is right. Several first guesses are tried, from 1000 to 60,000 km.
+
+    Three directions can have more than one solution, most often when a high
+    satellite is tracked for hours. Not every one may be found, so check the
+    result with `fit`: a wrong orbit has a large `Fit.rms`. The satellite must
+    go less than once around the Earth between the first sighting and the last.
+
+    The method is that of R. H. Gooding, "A new procedure for the solution of
+    the classical problem of minimal orbit determination from three lines of
+    sight", Celestial Mechanics and Dynamical Astronomy 66 (1996) 387-423.
+
+    Light time is not corrected for.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
+    >>> tracking = od.simulate(
+    ...     orbit, maui, 1 * u.hour, sigma={"angles": 1 * u.arcsec}, seed=1
+    ... )
+    >>> state = od.gooding(tracking)
+    >>> print(tell.elementval(state, "inc").round(1))
+    28.5 deg
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import iod  # noqa: PLC0415
+
+    return iod.gooding(measurements, spacing)
+
+
+def herrick_gibbs(positions, *, spacing=None):
+    """Find an orbit from three close positions, by the Herrick-Gibbs method.
+
+    It does the same as `gibbs`, for positions that are too close together for
+    that method, such as those of a short radar track.
+
+    Parameters
+    ----------
+    positions : `~tellurion.PositionT` or `Measurements`
+        Three positions, as a series; or `Measurements` with azimuth, elevation
+        and range, which give positions. From more than three, the first, the
+        last and the one nearest the middle in time are used. More than three
+        sightings must be from one pass. The velocity in a
+        `~tellurion.PositionVelocityT` is not used.
+    spacing : `~astropy.units.Quantity`, optional
+        Use the positions nearest to this time before and after the middle one,
+        instead of the first and last, such as ``1*u.min``. A number without a
+        unit is in seconds.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The satellite's state at the middle position, in the frame of the
+        positions, or EME2000 for `Measurements`.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three positions, or they are not in an
+        Earth-centered inertial frame, or not nearly in one plane with the
+        Earth's center, or if no closed orbit fits them, or if ``spacing``
+        doesn't suit them.
+
+    Warns
+    -----
+    UserWarning
+        If the orbit passes below the Earth's surface.
+
+    See Also
+    --------
+    gibbs : Better when the positions are far apart.
+    tellurion.observation_to_position : Positions from a radar's measurements.
+
+    Notes
+    -----
+    The method finds the velocity from the positions and their times, with the
+    first terms of a series. The approximation gets worse as the positions
+    get farther apart.
+
+    Light time is not corrected for.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
+    >>> radar = od.simulate(
+    ...     orbit,
+    ...     maui,
+    ...     1 * u.hour,
+    ...     sigma={"angles": 20 * u.arcsec, "range": 10 * u.m},
+    ...     seed=1,
+    ... )
+    >>> state = od.herrick_gibbs(radar, spacing=30 * u.s)
+    >>> print(tell.elementval(state, "inc").round(1))
+    28.5 deg
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import iod  # noqa: PLC0415
+
+    return iod.herrick_gibbs(positions, spacing)
+
+
+def laplace(measurements, *, spacing=None):
+    """Find an orbit from the angles of three sightings, by Laplace's method.
+
+    Like `gauss`, it needs no earlier knowledge of the orbit. For a low
+    satellite it is much less accurate than `gauss` or `gooding`; it is
+    included mainly to compare with them.
+
+    Parameters
+    ----------
+    measurements : `Measurements`
+        Sightings with azimuth and elevation from one pass, chosen as `gauss`
+        does, but all from one station. Range, range rate and uncertainties
+        are not used.
+    spacing : `~astropy.units.Quantity`, optional
+        Use the sightings nearest to this time before and after the middle one,
+        instead of the first and last, such as ``1*u.min``. A number without a
+        unit is in seconds.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The satellite's state at the middle sighting, in the Earth-centered
+        inertial frame EME2000.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three sightings with angles, or they are from
+        more than one pass or station, or if no closed orbit fits them, or if
+        ``spacing`` doesn't suit the sightings.
+
+    Warns
+    -----
+    UserWarning
+        If the orbit passes below the Earth's surface.
+
+    See Also
+    --------
+    gauss, gooding : More accurate for a low satellite.
+    fit : Improve the orbit with all of the measurements.
+
+    Notes
+    -----
+    The method estimates how fast the direction to the satellite changes, and
+    how that rate changes, from the three directions. With the two-body
+    equation of motion, those give the distance and the velocity. The
+    direction to a low satellite changes too fast for three sightings to
+    give these rates well.
+
+    Light time is not corrected for.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("geo1")
+    >>> diego = tell.Station(tell.lla(-7.3 * u.deg, 72.4 * u.deg, 0 * u.km), "Diego")
+    >>> tracking = od.simulate(
+    ...     orbit,
+    ...     diego,
+    ...     6 * u.hour,
+    ...     step=20 * u.min,
+    ...     sigma={"angles": 1 * u.arcsec},
+    ...     seed=1,
+    ... )
+    >>> state = od.laplace(tracking, spacing=40 * u.min)
+    >>> bool(abs(tell.elementval(state, "sma") - 42164 * u.km) < 500 * u.km)
+    True
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import iod  # noqa: PLC0415
+
+    return iod.laplace(measurements, spacing)
 
 
 def simulate(

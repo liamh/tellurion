@@ -23,6 +23,11 @@ that heading to the version and date and start a new empty
   (#265).
 - `od.gauss`: a first estimate of an orbit from the azimuth and elevation of
   three sightings, by Gauss's method (#266).
+- `od.gooding` and `od.laplace` find a first orbit from three directions, and
+  `od.gibbs` and `od.herrick_gibbs` from three positions or radar sightings.
+  `spacing=` chooses how far apart the three are, for `od.gauss` too (#42).
+- Documentation: an "Initial Orbit Determination" page compares these methods.
+  It includes the former "Lambert solver" page (#42).
 - `od.fit`: fit an orbit to measurements by batch least squares. Its result,
   `od.Fit`, has the state, its covariance and 1-sigma uncertainty, and the
   residuals (#267).
@@ -114,6 +119,9 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- `lambert` raises `ValueError` and says why when there is no solution, for
+  times out of order, positions in line with the Earth's center, or too many
+  revolutions. It raised Java exceptions or `AttributeError` (#42).
 - Orekit event helpers support stopping handlers, detector wrappers, and fixed
   labels for filtered transitions (#296).
 - `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples

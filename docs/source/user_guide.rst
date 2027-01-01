@@ -25,7 +25,6 @@ every function and class, see the :doc:`api`.
    :caption: Propagation and design
 
    prop
-   lambert
 
 .. toctree::
    :maxdepth: 1
@@ -33,6 +32,7 @@ every function and class, see the :doc:`api`.
 
    observations
    od
+   iod
 
 .. toctree::
    :maxdepth: 1
