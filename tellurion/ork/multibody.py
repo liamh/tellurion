@@ -351,6 +351,7 @@ def _one_step(
     options = _validate(env, events, state_type, options)
     events = event._event_options(events)
     maneuvers = maneuver._validate(maneuvers)
+    maneuver._check_thrust(maneuvers, "multibody")
     maneuver._check_derivatives(maneuvers, "multibody", events["stm"])
     if any(isinstance(burn.at, dict) and "apsis" in burn.at for burn in maneuvers):
         raise ValueError("apsis events are not supported for multibody propagation")

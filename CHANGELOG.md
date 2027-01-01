@@ -46,6 +46,10 @@ that heading to the version and date and start a new empty
 - `tell.Maneuver(at={"apsis": {"which": "apogee"}}, ...)` burns at an event: an
   apsis, a node, an altitude crossing or your own condition, with an optional
   `delay` and `count` (#335).
+- `tell.Maneuver(..., thrust=400 * u.N)` is a burn that takes time, in
+  numerical propagation, with optional linear `ramp`s. A list of polynomial
+  pieces gives any other thrust profile, with a `direction` in place of `dv`.
+  `result.events["maneuver"]` has each burn's `"duration"` (#336).
 - `aux` entries of states and positions can be quantities, and keep their units
   (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'

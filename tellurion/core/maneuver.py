@@ -1,4 +1,4 @@
-"""Impulsive burns, to give to `tellurion.propagate`."""
+"""Burns, to give to `tellurion.propagate`."""
 
 import numbers
 from dataclasses import dataclass
@@ -44,13 +44,78 @@ def _checked(value, unit, name, example):
     return value
 
 
+def _checked_profile(thrust):
+    """The pieces of a thrust profile, as a tuple of (duration, coefficients)."""
+    form = (
+        "a thrust profile must be a list with, for each piece, how long it lasts "
+        "and its coefficients, such as thrust=[(30 * u.s, [0, 400] * u.N)]"
+    )
+    try:
+        pairs = [tuple(piece) for piece in thrust]
+    except TypeError as exc:
+        raise TypeError(form) from exc
+    if not pairs or any(len(pair) != 2 for pair in pairs):
+        raise ValueError(form)
+    pieces = []
+    for number, (duration, force) in enumerate(pairs, 1):
+        name = f"the duration of piece {number} of thrust"
+        duration = _checked(duration, u.s, name, "time, such as 30 * u.s")
+        if not duration.isscalar or duration.value < 1e-3:
+            raise ValueError(f"{name} must be a single time of at least 1 ms")
+        name = f"the coefficients of piece {number} of thrust"
+        force = _checked(force, u.N, name, "force, such as [0, 400] * u.N")
+        if force.ndim != 1 or not force.size:
+            raise ValueError(f"{name} must be a list, such as [0, 400] * u.N")
+        if _least(force.value) < -1e-9 * np.abs(force.value).sum():
+            raise ValueError(f"the thrust of piece {number} goes below zero")
+        pieces.append((duration, force))
+    if not any(force.value.any() for _, force in pieces):
+        raise ValueError("a thrust profile must have some thrust")
+    return tuple(pieces)
+
+
+def _least(coefficients):
+    """The least value of the polynomial for x from 0 to 1."""
+    polynomial = np.polynomial.Polynomial(coefficients)
+    turns = polynomial.deriv().roots()
+    turns = turns.real[(turns.real > 0) & (turns.real < 1)]
+    return polynomial(np.array([0.0, 1.0, *turns])).min()
+
+
+def _checked_vector(value, name):
+    """Three numbers that give a direction, as a read-only array."""
+    advice = f"{name} must be three numbers, such as [0, 1, 0]"
+    if isinstance(value, u.Quantity):
+        raise TypeError(f"{advice}, without units")
+    try:
+        value = np.array(value, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(advice) from exc
+    if value.shape != (3,) or not np.all(np.isfinite(value)) or not value.any():
+        raise ValueError(f"{advice}, and not all zero")
+    value.flags.writeable = False
+    return value
+
+
+def _checked_ramp(ramp):
+    """The times to ramp up and down, as two values."""
+    ramp = _checked(ramp, u.s, "ramp", "time, such as 30 * u.s")
+    if ramp.shape not in ((), (2,)) or np.any(ramp.value < 0):
+        raise ValueError(
+            "ramp must be one time for both ramps, or two, such as "
+            "[20, 40] * u.s, and not negative"
+        )
+    return np.broadcast_to(ramp, (2,), subok=True)
+
+
 @dataclass(frozen=True, eq=False)
 class Maneuver:
-    """An impulsive burn: a sudden change of velocity at a time or an event.
+    """A burn, impulsive or with thrust, to give to `propagate`.
 
-    Give one or more to `propagate` as ``maneuvers``. The position doesn't
-    change during the burn. The mass does, if ``isp`` is given, by the ideal
-    rocket equation.
+    Give one or more as ``maneuvers``. By default a burn is impulsive: the
+    velocity changes at once, by ``dv``. The mass does too, if ``isp`` is
+    given, by the ideal rocket equation. With ``thrust``, the burn starts at
+    ``at`` and lasts as long as it takes.
 
     Parameters
     ----------
@@ -64,13 +129,17 @@ class Maneuver:
         ``{"node": {"direction": "up"}}``,
         ``{"altitude": {"at": 500 * u.km, "direction": "down"}}``, or
         ``{"condition": function}``, with a function of the state or a
-        dictionary with the function under ``"when"``.
-    dv : `~astropy.units.Quantity`
+        dictionary with the function under ``"when"``. A burn with thrust
+        can't start at an event.
+    dv : `~astropy.units.Quantity`, optional
         The change of velocity, three components with units of speed, along
-        the axes of ``frame``.
+        the axes of ``frame``. Needed unless ``thrust`` is a profile. With
+        thrust, this is what the burn would change the velocity by without
+        gravity, if it didn't turn.
     frame : {"NTW", "LVLH", "inertial"}, optional
         The axes of ``dv``. The first two turn with the orbit about the Earth,
-        and are those just before the burn:
+        and are those just before an impulsive burn. During a burn with
+        thrust, the thrust turns with them:
 
         * ``"NTW"``, the default, as in `ntw`: normal to the velocity in the
           orbit plane, along the velocity, and along the angular momentum;
@@ -80,22 +149,41 @@ class Maneuver:
           propagation.
     isp : `~astropy.units.Quantity`, optional
         Specific impulse, with units of time. Without it, the mass doesn't
-        change.
+        change. Needed with ``thrust``.
     delay : `~astropy.units.Quantity`, optional
         How long after the event to burn, by default zero. Only for an event.
     count : int or None, optional
         How many times to burn, at successive events, by default 1. None is
         every time. Only for an event.
+    thrust : `~astropy.units.Quantity` or list, optional
+        The engine's thrust, with units of force. The burn lasts as long as it
+        must to deliver ``dv``. Only for numerical propagation.
+
+        A list is a thrust profile. Each item is a piece of the burn, in order:
+        how long it lasts, and the coefficients ``[c0, c1, c2, ...]``, with
+        units of force, of the thrust ``c0 + c1*x + c2*x**2 + ...``. Here ``x``
+        is the fraction of the piece that has passed, from 0 to 1. So
+        ``(30 * u.s, [0, 400] * u.N)`` rises from zero to 400 N in 30 s.
+    ramp : `~astropy.units.Quantity`, optional
+        How long the thrust takes to rise linearly to ``thrust``, and to fall
+        to zero at the end. Two values give different times for the two.
+    direction : array-like, optional
+        The direction of the thrust, three numbers along the axes of
+        ``frame``, in place of ``dv`` for a thrust profile. Its length doesn't
+        matter.
 
     Raises
     ------
     TypeError
-        If ``dv`` or ``isp`` isn't a quantity, or ``at`` isn't a time.
+        If ``at`` isn't a time, or a value that needs units has none.
     ValueError
         If ``dv`` doesn't have three finite components, ``frame`` isn't one of
         those, ``isp`` isn't positive, ``at`` doesn't have one of those events,
         ``delay`` is negative, ``count`` is less than 1, or ``delay`` or
-        ``count`` is given without an event.
+        ``count`` is given without an event. If ``thrust`` isn't positive, a
+        profile goes below zero, or ``thrust`` is given with an event or
+        without ``isp``. If ``dv``, ``direction``, ``ramp`` and ``thrust``
+        don't go together.
     astropy.units.UnitConversionError
         If a quantity has the wrong kind of units.
 
@@ -126,14 +214,27 @@ class Maneuver:
     >>> result = tell.propagate(orbit, 1 * u.day, maneuvers=[burn], output="pvt")
     >>> print(len(result.events["maneuver"]))
     1
+
+    Raise it with an engine of 10 N, and see how long that takes:
+
+    >>> burn = tell.Maneuver(
+    ...     at=1 * u.hour, dv=[0, 50, 0] * u.m / u.s, isp=300 * u.s, thrust=10 * u.N
+    ... )
+    >>> orbit = tell.sample_orbit("leo1")
+    >>> result = tell.propagate(orbit, 2 * u.hour, maneuvers=[burn], output="pvt")
+    >>> print(result.events["maneuver"].aux["duration"].round(1))
+    [495.8] s
     """
 
     at: u.Quantity | Time | str | dict
-    dv: u.Quantity
+    dv: u.Quantity | None = None
     frame: str = "NTW"
     isp: u.Quantity | None = None
     delay: u.Quantity = 0 * u.s
     count: int | None = 1
+    thrust: u.Quantity | list | None = None
+    ramp: u.Quantity | None = None
+    direction: np.ndarray | None = None
 
     def __post_init__(self):
         at = self.at
@@ -152,9 +253,13 @@ class Maneuver:
             )
         if not getattr(at, "isscalar", True):
             raise ValueError("at must be a single time; give one Maneuver per burn")
-        dv = _checked(self.dv, u.m / u.s, "dv", "speed, such as [0, 50, 0] * u.m / u.s")
-        if dv.shape != (3,):
-            raise ValueError("dv must have three components, along the axes of frame")
+        dv = self.dv
+        if dv is not None:
+            dv = _checked(dv, u.m / u.s, "dv", "speed, such as [0, 50, 0] * u.m / u.s")
+            if dv.shape != (3,):
+                raise ValueError(
+                    "dv must have three components, along the axes of frame"
+                )
         if self.frame not in _FRAMES:
             raise ValueError(
                 f"frame must be 'NTW', 'LVLH' or 'inertial', not {self.frame!r}"
@@ -178,7 +283,65 @@ class Maneuver:
                 "delay and count need an event, such as at={'apsis': "
                 "{'which': 'apogee'}}; for a time, give one Maneuver per burn"
             )
+        self._check_thrust(at, dv, isp)
         object.__setattr__(self, "delay", delay)
         object.__setattr__(self, "at", at)
         object.__setattr__(self, "dv", dv)
         object.__setattr__(self, "isp", isp)
+
+    def _check_thrust(self, at, dv, isp):
+        """Check and set the fields of a burn with thrust."""
+        thrust, ramp, direction = self.thrust, self.ramp, self.direction
+        profile = thrust is not None and not isinstance(thrust, u.Quantity)
+        if profile:
+            if isinstance(thrust, numbers.Real):
+                raise TypeError("thrust must have units of force, such as 400 * u.N")
+            thrust = _checked_profile(thrust)
+            if dv is not None:
+                raise ValueError(
+                    "a thrust profile already fixes the delta-v; give direction, "
+                    "such as [0, 1, 0], in place of dv"
+                )
+            if direction is None:
+                raise ValueError(
+                    "a thrust profile needs a direction, such as direction=[0, 1, 0]"
+                )
+            if ramp is not None:
+                raise ValueError(
+                    "ramp can't be used with a thrust profile; put the ramps in the "
+                    "profile, such as (30 * u.s, [0, 400] * u.N)"
+                )
+            direction = _checked_vector(direction, "direction")
+        else:
+            if direction is not None:
+                raise ValueError(
+                    "direction is only for a thrust profile; otherwise dv gives the "
+                    "direction"
+                )
+            if dv is None:
+                raise ValueError("a maneuver needs dv, or a thrust profile")
+            if thrust is None and ramp is not None:
+                raise ValueError("ramp needs thrust, such as thrust=400 * u.N")
+        if thrust is None:
+            return
+        if not profile:
+            thrust = _checked(thrust, u.N, "thrust", "force, such as 400 * u.N")
+            if not thrust.isscalar or thrust <= 0:
+                raise ValueError(
+                    "thrust must be a single positive force, or a list with the "
+                    "pieces of a profile"
+                )
+            if not dv.value.any():
+                raise ValueError("a maneuver with thrust needs a dv that isn't zero")
+            if ramp is not None:
+                ramp = _checked_ramp(ramp)
+        if isp is None:
+            raise ValueError("a maneuver with thrust needs isp, such as 300 * u.s")
+        if isinstance(at, dict):
+            raise ValueError(
+                "a maneuver with thrust can't start at an event; give its time, or "
+                "leave out thrust for an impulsive burn"
+            )
+        object.__setattr__(self, "thrust", thrust)
+        object.__setattr__(self, "ramp", ramp)
+        object.__setattr__(self, "direction", direction)
