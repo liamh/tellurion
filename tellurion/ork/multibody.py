@@ -352,6 +352,8 @@ def _one_step(
     events = event._event_options(events)
     maneuvers = maneuver._validate(maneuvers)
     maneuver._check_derivatives(maneuvers, "multibody", events["stm"])
+    if any(isinstance(burn.at, dict) and "apsis" in burn.at for burn in maneuvers):
+        raise ValueError("apsis events are not supported for multibody propagation")
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     target_frame = SSB_ICRF if frame is None else frame
@@ -382,6 +384,7 @@ def _one_step(
             start.getDate(),
             convert._abstime_to_okad(requested[-1]),
             not forward,
+            force._resolve_environment(env),
         )
         engine.resetInitialState(burns.start(start))
         burns.add_to(engine)

@@ -1301,9 +1301,10 @@ def propagate(
         Output frame, for multibody propagation only. The default is
         barycentric ICRF.
     maneuvers : sequence of `~tellurion.Maneuver`, optional
-        Impulsive burns to apply, in any order. The state at the time of a burn
-        is the one just after it. Those after the last time requested aren't
-        applied. Not for DSST or SGP4.
+        Impulsive burns to apply. Those at a given time can be in any order; one
+        at an event waits for the first burn of the maneuver listed before it.
+        The state at the time of a burn is the one just after it. Those after
+        the last time requested aren't applied. Not for DSST or SGP4.
 
     Returns
     -------
@@ -1540,8 +1541,11 @@ class _SampleCollector:
             and sign * self.dates[self.count].durationFrom(end) <= 0
         ):
             date = self.dates[self.count]
-            if self.burns is not None and self.burns.pending(date):
-                break  # this step ends at the burn: wait for the next
+            if self.burns is not None and (
+                self.burns.pending(date)
+                or (self.burns.triggers and abs(date.durationFrom(end)) <= 1e-6)
+            ):
+                break  # this step ends, or may end, at a burn: wait for the next
             after = self.burns.after(date) if self.burns is not None else None
             self._pass(after or interpolator.getInterpolatedState(date))
 
@@ -1689,6 +1693,7 @@ def _propagate_one_step(
             orbit.getDate(),
             convert._abstime_to_okad(requested[-1]),
             not forward,
+            forceenv,
         )
         if burns.at_start:
             _explain_burn_conversion(engine.resetInitialState)(burns.start(initial))

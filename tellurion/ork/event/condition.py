@@ -100,17 +100,25 @@ def _validate(value):
     return {name: _validate_one(name, one) for name, one in value.items()}
 
 
+def _detector(name, options, handler):
+    return (
+        FunctionalDetector()
+        .withFunction(_Condition(name, options["when"]))
+        .withMaxCheck(float(options["check every"].to_value(u.s)))
+        .withThreshold(util._ORBIT_EVENT_THRESHOLD)
+        .withHandler(handler)
+    )
+
+
 def _add(events, propagator, forceenv, log_altitude, backward):
     if events[_key] is None:
         return None
     detlogs = {}
     for name, options in events[_key].items():
-        detector = (
-            FunctionalDetector()
-            .withFunction(_Condition(name, options["when"]))
-            .withMaxCheck(float(options["check every"].to_value(u.s)))
-            .withThreshold(util._ORBIT_EVENT_THRESHOLD)
-            .withHandler(util._crossing_handler(options["direction"], options["stop"]))
+        detector = _detector(
+            name,
+            options,
+            util._crossing_handler(options["direction"], options["stop"]),
         )
         logger = util.EventsLogger()
         propagator.addEventDetector(logger.monitorDetector(detector))

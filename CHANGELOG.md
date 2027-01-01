@@ -43,6 +43,9 @@ that heading to the version and date and start a new empty
   (#317).
 - `tell.ForceEnvironment(..., third_bodies=("Sun", "Moon"))` adds the gravity
   of the Sun, the Moon and the planets to numerical and DSST propagation (#319).
+- `tell.Maneuver(at={"apsis": {"which": "apogee"}}, ...)` burns at an event: an
+  apsis, a node, an altitude crossing or your own condition, with an optional
+  `delay` and `count` (#335).
 - `aux` entries of states and positions can be quantities, and keep their units
   (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'
