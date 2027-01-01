@@ -41,6 +41,8 @@ that heading to the version and date and start a new empty
   at given times in Keplerian, numerical, Brouwer-Lyddane and multibody
   propagation. `result.events["maneuver"]` has the delta-v and mass of each
   (#317).
+- `tell.ForceEnvironment(..., third_bodies=("Sun", "Moon"))` adds the gravity
+  of the Sun, the Moon and the planets to numerical and DSST propagation (#319).
 - `aux` entries of states and positions can be quantities, and keep their units
   (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'
