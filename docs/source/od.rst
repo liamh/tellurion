@@ -313,7 +313,9 @@ with the uncertainties:
     fit3.ephemeris(elapsed=False)[:5]
 
 Plot them. When the orbit and forces are right, they scatter around zero by
-about their uncertainty. Any pattern means that something is missing:
+about their uncertainty. The shaded band in the second plot is that
+uncertainty, 20 arcseconds either side of zero, and about two thirds of the
+residuals should be inside it. Any pattern means that something is missing:
 
 .. jupyter-execute::
 
@@ -325,6 +327,7 @@ about their uncertainty. Any pattern means that something is missing:
         hours = (fit.measurements.time - truth.time).to_value(u.hour)
         ax.plot(hours, fit.residuals["elev"].to_value(u.arcsec), ".")
         ax.set(title=title, ylabel="Elevation residual (arcsec)")
+    axes[1].axhspan(-20, 20, alpha=0.2)  # 1-sigma error of the measurements
     axes[1].set_xlabel("Time (hours)");
 
 How good is the answer?
