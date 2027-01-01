@@ -14,7 +14,7 @@ multiple analytic and numerical methods. It supports:
 * **Semi-analytical propagator**: DSST (Draper Semi-analytical Satellite Theory) with full gravity model
 * **Numerical integration**: Full gravity model with optional atmospheric drag
 * **Event detection**: Eclipse, altitude termination, ground station visibility
-* **Maneuvers**: Impulsive burns at given times (see :ref:`maneuvers`)
+* **Maneuvers**: Impulsive burns at given times or events (see :ref:`maneuvers`)
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
 * **One-step workflows**: Direct, callback and reusable ephemeris propagation
 * **Two-step workflow**: Prepare a trajectory once, then sample it (see
@@ -1927,6 +1927,44 @@ is the state you gave, before the burn. Burns after the last time requested, or
 after an event that stops the run, aren't applied. One on the other side of the
 initial epoch from the times requested raises ``ValueError``.
 
+**At an event.** ``at`` can also be an event, written as in ``events`` (see
+:ref:`event`), so you don't have to find its time first. This is the same
+transfer, with the second burn at the first apogee after the first burn:
+
+.. jupyter-execute::
+
+    burns = [
+        tell.Maneuver(at=10*u.min, dv=[0, 1, 0]*plan.burns[0], isp=300*u.s),
+        tell.Maneuver(at={'apsis': {'which': 'apogee'}}, dv=[0, 1, 0]*plan.burns[1],
+                      isp=300*u.s),
+    ]
+    result = tell.propagate(
+        start, 12*u.hour, propagator='numerical',
+        forceenv=tell.setgravity(0, 0, mass=1000*u.kg),
+        maneuvers=burns, output='pvt')
+    result.events['maneuver'].ephemeris()['time', 'delta-v']
+
+The events are:
+
+* ``{'apsis': {'which': 'apogee'}}``, or ``'perigee'`` or ``'both'``;
+* ``{'node': {'direction': 'up'}}``, or ``'down'`` or ``'both'``;
+* ``{'altitude': {'at': 500*u.km, 'direction': 'down'}}``;
+* ``{'condition': function}``, your own function of the state, or a dictionary
+  with the function under ``'when'`` and its options.
+
+The burn is at the first such event, and ``count`` burns at that many
+successive events, or at every one if it is ``None``. ``delay`` waits that long
+after each event. If the event doesn't happen, there is no burn.
+
+A maneuver at an event waits for the first burn of the maneuver listed before
+it. Above, the forces could give the circular orbit before the first burn
+apogees of its own, and they wouldn't count. On a nearly circular orbit, apsides
+come from small perturbations, so a burn at one may not be where you expect. An
+event exactly at the initial epoch doesn't count.
+
+A backward run can't have maneuvers at events, and multibody runs can't have them
+at an apsis.
+
 **Direction.** ``dv`` has three components along the axes of ``frame``:
 
 * ``'NTW'``, the default: normal to the velocity in the orbit plane, along the
@@ -1959,8 +1997,9 @@ take maneuvers; DSST, SGP4 and two-step propagation don't. Brouwer-Lyddane must
 find new mean elements after each burn, which fails for some orbits, most often
 nearly circular low ones, and raises ``ValueError``; use numerical propagation
 for those. The state transition matrix and drag derivatives are available with
-numerical and multibody propagation if every burn is ``'inertial'``: they don't
-include how an NTW or LVLH burn turns when the orbit changes.
+numerical and multibody propagation if every burn is ``'inertial'`` and at a
+given time: they don't include how an NTW or LVLH burn turns, or the time of an
+event moves, when the orbit changes.
 
 .. _prop-earth-fixed:
 

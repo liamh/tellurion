@@ -9,6 +9,24 @@ import numpy as np
 from astropy.time import Time
 
 _FRAMES = ("NTW", "LVLH", "inertial")
+_EVENTS = ("apsis", "node", "altitude", "condition")
+
+
+def _checked_event(at):
+    """A copy of ``at``, with one event; `propagate` checks its options."""
+    if len(at) != 1 or next(iter(at)) not in _EVENTS:
+        raise ValueError(
+            "at must have one event, 'apsis', 'node', 'altitude' or 'condition', "
+            "such as at={'apsis': {'which': 'apogee'}}"
+        )
+    ((key, options),) = at.items()
+    if options is None or options is False:
+        raise ValueError(f"at={{{key!r}: {options!r}}} doesn't say when to burn")
+    if isinstance(options, dict):
+        if "stop" in options:
+            raise ValueError("at can't have 'stop': a maneuver doesn't end the run")
+        options = dict(options)
+    return {key: options}
 
 
 def _checked(value, unit, name, example):
@@ -28,7 +46,7 @@ def _checked(value, unit, name, example):
 
 @dataclass(frozen=True, eq=False)
 class Maneuver:
-    """An impulsive burn: a sudden change of velocity at a given time.
+    """An impulsive burn: a sudden change of velocity at a time or an event.
 
     Give one or more to `propagate` as ``maneuvers``. The position doesn't
     change during the burn. The mass does, if ``isp`` is given, by the ideal
@@ -36,10 +54,17 @@ class Maneuver:
 
     Parameters
     ----------
-    at : `~astropy.units.Quantity`, `~astropy.time.Time` or str
+    at : `~astropy.units.Quantity`, `~astropy.time.Time`, str or dict
         When to burn: a duration from the initial epoch, negative for a time
         before it, or an absolute time. A string is read by
         `~tellurion.abstime`.
+
+        A dictionary is an event, as in the ``events`` of `propagate`, without
+        ``"stop"``: ``{"apsis": {"which": "apogee"}}``,
+        ``{"node": {"direction": "up"}}``,
+        ``{"altitude": {"at": 500 * u.km, "direction": "down"}}``, or
+        ``{"condition": function}``, with a function of the state or a
+        dictionary with the function under ``"when"``.
     dv : `~astropy.units.Quantity`
         The change of velocity, three components with units of speed, along
         the axes of ``frame``.
@@ -56,6 +81,11 @@ class Maneuver:
     isp : `~astropy.units.Quantity`, optional
         Specific impulse, with units of time. Without it, the mass doesn't
         change.
+    delay : `~astropy.units.Quantity`, optional
+        How long after the event to burn, by default zero. Only for an event.
+    count : int or None, optional
+        How many times to burn, at successive events, by default 1. None is
+        every time. Only for an event.
 
     Raises
     ------
@@ -63,7 +93,9 @@ class Maneuver:
         If ``dv`` or ``isp`` isn't a quantity, or ``at`` isn't a time.
     ValueError
         If ``dv`` doesn't have three finite components, ``frame`` isn't one of
-        those, or ``isp`` isn't positive.
+        those, ``isp`` isn't positive, ``at`` doesn't have one of those events,
+        ``delay`` is negative, ``count`` is less than 1, or ``delay`` or
+        ``count`` is given without an event.
     astropy.units.UnitConversionError
         If a quantity has the wrong kind of units.
 
@@ -84,16 +116,30 @@ class Maneuver:
     >>> done = result.events["maneuver"]
     >>> print(done.aux["mass before"].round(2), done.aux["mass after"].round(2))
     [100.] kg [98.31] kg
+
+    Burn at the first apogee instead:
+
+    >>> burn = tell.Maneuver(
+    ...     at={"apsis": {"which": "apogee"}}, dv=[0, 50, 0] * u.m / u.s
+    ... )
+    >>> orbit = tell.sample_orbit("ell1")
+    >>> result = tell.propagate(orbit, 1 * u.day, maneuvers=[burn], output="pvt")
+    >>> print(len(result.events["maneuver"]))
+    1
     """
 
-    at: u.Quantity | Time | str
+    at: u.Quantity | Time | str | dict
     dv: u.Quantity
     frame: str = "NTW"
     isp: u.Quantity | None = None
+    delay: u.Quantity = 0 * u.s
+    count: int | None = 1
 
     def __post_init__(self):
         at = self.at
-        if isinstance(at, u.Quantity):
+        if isinstance(at, dict):
+            at = _checked_event(at)
+        elif isinstance(at, u.Quantity):
             at = _checked(at, at.unit, "at", "time, such as 10 * u.min")
             if not at.unit.is_equivalent(u.s):
                 raise u.UnitConversionError(
@@ -102,7 +148,7 @@ class Maneuver:
         elif isinstance(at, numbers.Real) or not isinstance(at, (Time, str, datetime)):
             raise TypeError(
                 "at must be a duration from the initial epoch, such as "
-                "10 * u.min, or an absolute time"
+                "10 * u.min, an absolute time, or a dictionary with an event"
             )
         if not getattr(at, "isscalar", True):
             raise ValueError("at must be a single time; give one Maneuver per burn")
@@ -118,6 +164,21 @@ class Maneuver:
             isp = _checked(isp, u.s, "isp", "time, such as 300 * u.s")
             if not isp.isscalar or isp <= 0:
                 raise ValueError("isp must be a single positive time")
+        delay = _checked(self.delay, u.s, "delay", "time, such as 10 * u.min")
+        if not delay.isscalar or delay < 0:
+            raise ValueError("delay must be a single time, zero or positive")
+        count = self.count
+        if count is not None:
+            if isinstance(count, bool) or not isinstance(count, numbers.Integral):
+                raise TypeError("count must be a whole number, or None for every event")
+            if count < 1:
+                raise ValueError("count must be 1 or more, or None for every event")
+        if not isinstance(at, dict) and (delay != 0 or count != 1):
+            raise ValueError(
+                "delay and count need an event, such as at={'apsis': "
+                "{'which': 'apogee'}}; for a time, give one Maneuver per burn"
+            )
+        object.__setattr__(self, "delay", delay)
         object.__setattr__(self, "at", at)
         object.__setattr__(self, "dv", dv)
         object.__setattr__(self, "isp", isp)

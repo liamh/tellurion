@@ -176,6 +176,15 @@ the second component of ``dv`` is along the velocity:
                             output="pvt")
     print(burned.events["maneuver"].aux["mass after"])
 
+To burn at an apogee, perigee, node or altitude instead of a time, give the event:
+
+.. jupyter-execute::
+
+    at_node = tell.Maneuver(at={"node": {"direction": "up"}},
+                            dv=[0, 0, 50] * u.m / u.s)
+    turned = tell.propagate(orbit, 3 * u.hour, maneuvers=[at_node], output="pvt")
+    print(turned.events["maneuver"].time.iso)
+
 More: :ref:`maneuvers`.
 
 Propagate from a TLE

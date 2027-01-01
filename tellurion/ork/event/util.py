@@ -38,6 +38,8 @@ _CONDITION_MAX_CHECK = 60.0
 # crossings near the equator and ApsideDetector roots accurate without
 # making the 300 s maximum check interval materially looser.
 _ORBIT_EVENT_THRESHOLD = 1e-6
+# Two crossings in the same direction closer than this (s) are one event.
+_SAME_EVENT = 1e-3
 # Keplerian roundoff can report hundreds of apsides for circular orbits,
 # while J2 can produce real osculating eccentricities up to about 1e-3.
 # Below 1e-10 the detector's eccentricity is treated as numerical circularity.
@@ -129,6 +131,24 @@ def _crossing_handler(direction, stop):
     return StopOnEvent()
 
 
+def _without_repeats(events):
+    """Logged events without those found again when a maneuver reset the state.
+
+    Crossings alternate in direction, so two in a row in the same direction at
+    the same time are one event, found a second time from the reset state.
+    """
+    kept = []
+    for event in events:
+        if (
+            kept
+            and event.isIncreasing() == kept[-1].isIncreasing()
+            and abs(event.getDate().durationFrom(kept[-1].getDate())) < _SAME_EVENT
+        ):
+            continue
+        kept.append(event)
+    return kept
+
+
 def _event_transition_table(
     loggers,
     column_label,
@@ -156,7 +176,7 @@ def _event_transition_table(
         """Create a PVT including columns having two-character
         transition label made from two one-character state labels
         """
-        loggedevents = logger.getLoggedEvents()
+        loggedevents = _without_repeats(logger.getLoggedEvents())
         if event_filter is not None:
             loggedevents = [ev for ev in loggedevents if event_filter(ev)]
         if loggedevents:

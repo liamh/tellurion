@@ -7,6 +7,10 @@ two at the same time in a backward analytical run, one is lost. Here, burns at
 either end are applied to the state outside the propagator, and those at the
 same time are one event.
 
+A burn at an event waits for the maneuver listed before it: an event before
+that one's first burn doesn't count. So a burn at apogee after one that raises
+the apogee isn't set off by an apsis of the nearly circular orbit before it.
+
 A state at the time of a burn is always the one after it, in the order of
 time, whichever way the run goes.
 """
@@ -20,6 +24,7 @@ from jpype import JImplements, JOverride
 import tellurion.astro.time as atime
 from tellurion.core.maneuver import Maneuver
 from tellurion.ork import convert, ensure_orekit_initialized
+from tellurion.ork.event import prop as event
 
 ensure_orekit_initialized()
 
@@ -32,6 +37,10 @@ from org.orekit.propagation.events import DateDetector
 from org.orekit.utils import AbsolutePVCoordinates, TimeStampedPVCoordinates
 
 _STANDARD_GRAVITY = 9.80665  # m/s², exact by definition
+# A burn can leave the orbit at the same event, such as an apogee that becomes a
+# perigee. An event this soon (s) after one that set off a maneuver isn't another.
+_SAME_EVENT = 1.0
+_DELAY_MAX_CHECK = 60.0  # s
 _SAME_TIME = 1e-6  # s, as for the ends of a run in `tellurion.ork.prop`
 
 
@@ -61,6 +70,11 @@ def _check_derivatives(maneuvers, propagator, requested):
     """
     if not (maneuvers and requested):
         return
+    if any(isinstance(burn.at, dict) for burn in maneuvers):
+        raise ValueError(
+            "derivatives aren't supported with a maneuver at an event; they don't "
+            "include how the time of the event depends on the initial state"
+        )
     if propagator not in ("numerical", "multibody"):
         raise ValueError(
             f"derivatives aren't supported with maneuvers for {propagator}; "
@@ -110,8 +124,19 @@ def _undone_dv(burn, position, after):
 class _Burns:
     """The burns of one run, and a record of those applied."""
 
-    def __init__(self, maneuvers, epoch, end, backward):
+    def __init__(self, maneuvers, epoch, end, backward, forceenv):
         """``epoch`` and ``end`` are Orekit dates of the run's ends."""
+        self.triggers = [
+            _Trigger(self, burn, previous, forceenv)
+            for previous, burn in zip((None, *maneuvers), maneuvers, strict=False)
+            if isinstance(burn.at, dict)
+        ]
+        if backward and self.triggers:
+            raise ValueError(
+                "a maneuver at an event isn't supported in a backward run, which "
+                "can't tell where the event was on the orbit before the burn; give "
+                "its time instead"
+            )
         self.backward = backward
         self.end = end
         sign = -1.0 if backward else 1.0
@@ -120,6 +145,7 @@ class _Burns:
         dated = [
             (convert._abstime_to_okad(atime.abstime(burn.at, reference)), burn)
             for burn in maneuvers
+            if not isinstance(burn.at, dict)
         ]
         for date, burn in sorted(dated, key=lambda item: item[0].durationFrom(epoch)):
             if sign * date.durationFrom(epoch) < -_SAME_TIME:
@@ -157,6 +183,11 @@ class _Burns:
             propagator.addEventDetector(
                 DateDetector(date).withHandler(_BurnHandler(self, burns))
             )
+        for trigger in self.triggers:
+            trigger.add_to(propagator)
+
+    def applied_once(self, burn):
+        return any(burn is done for done, *_ in self.applied)
 
     def pending(self, date):
         """Whether ``date`` is that of a burn not applied yet."""
@@ -169,7 +200,7 @@ class _Burns:
 
     def after(self, date):
         """The state after the burns at ``date``, or None if there are none."""
-        for when, state in self._after:
+        for when, state in reversed(self._after):
             if abs(date.durationFrom(when)) <= _SAME_TIME:
                 return state
         return None
@@ -240,6 +271,74 @@ class _BurnHandler:
     @JOverride
     def resetState(self, detector, state):
         return self.burns._apply(state, self.group)
+
+
+@JImplements("org.orekit.propagation.events.handlers.EventHandler")
+class _Trigger:
+    """The handler of the event that sets off a maneuver."""
+
+    def __init__(self, burns, burn, previous, forceenv):
+        """``previous`` is the maneuver listed before this one, or None."""
+        self.burns = burns
+        self.burn = burn
+        self.previous = previous
+        self.key, self.options = event._trigger_options(burn.at)
+        self.forceenv = forceenv
+        self.delay = float(burn.delay.to_value(u.s))
+        self.count = 0
+        self.last = None  # date of the last event that counted
+        self.delayed = None
+
+    def add_to(self, propagator):
+        if self.delay:
+            # Filled in as the events occur
+            self.delayed = (
+                DateDetector()
+                .withMaxCheck(_DELAY_MAX_CHECK)
+                .withMinGap(_SAME_EVENT / 2)
+                .withHandler(_BurnHandler(self.burns, [self.burn]))
+            )
+            propagator.addEventDetector(self.delayed)
+        propagator.addEventDetector(
+            event._trigger_detector(self.key, self.options, self.forceenv, self)
+        )
+
+    def _counts(self, state, increasing):
+        if self.burn.count is not None and self.count >= self.burn.count:
+            return False
+        if self.previous is not None and not self.burns.applied_once(self.previous):
+            return False
+        date = state.getDate()
+        if self.last is not None and date.durationFrom(self.last) < _SAME_EVENT:
+            return False
+        return event._selected(self.key, self.options, state, increasing)
+
+    @JOverride
+    def init(self, state, target, detector):
+        pass
+
+    @JOverride
+    def finish(self, state, detector):
+        pass
+
+    @JOverride
+    def eventOccurred(self, state, detector, increasing):
+        if not self._counts(state, increasing):
+            return Action.CONTINUE
+        self.count += 1
+        self.last = state.getDate()
+        if self.delayed is not None:
+            self.delayed.addEventDate(self.last.shiftedBy(self.delay))
+        # With a delay, this resets to the same state: otherwise the new date
+        # would be missed if it is in this step. Action.RESET_EVENTS, meant for
+        # that, finds the same event again (Orekit 13.1.9).
+        return Action.RESET_STATE
+
+    @JOverride
+    def resetState(self, detector, state):
+        if self.delayed is not None:
+            return state
+        return self.burns._apply(state, [self.burn])
 
 
 def _geocentric(state):
