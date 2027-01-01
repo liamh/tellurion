@@ -652,7 +652,8 @@ the Earth:
                       frame=tell.FrameDescriptor("Earth", "EME2000"))
 
 A series of states has Tellurion's plots as methods of its ``plot``
-attribute. They need the ``plot`` extra, installed with
+attribute; the :ref:`plotting section <plotting>` of this guide describes
+them all. They need the ``plot`` extra, installed with
 ``pip install "tellurion[plot]"``. Here is the orbit in 3D, which you can
 turn with the mouse and zoom with the scroll wheel:
 
