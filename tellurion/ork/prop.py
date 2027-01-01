@@ -279,7 +279,8 @@ def prepare(
         ``"max elevation"`` has maxima by station name, or None per station
         if none were found, as do ``"visible by eye"``, and
         ``"condition"`` by its own names, for their transitions. ``"final"``
-        has the final state transition matrix and Jacobian, if requested. Queries past a stop raise ValueError.
+        has the final state transition matrix and Jacobian, if requested.
+        Queries past a stop raise ValueError.
 
     Raises
     ------
