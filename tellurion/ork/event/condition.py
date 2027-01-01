@@ -32,6 +32,12 @@ _MULTIBODY_FRAME = FrameDescriptor("Solar System Barycenter", "ICRF")
 _ZERO_SHIFT = util._ORBIT_EVENT_THRESHOLD
 
 
+def _user_state(state):
+    """The state to give a function that the user wrote."""
+    frame = None if state.isOrbitDefined() else _MULTIBODY_FRAME
+    return convert._pvt(state, frame=frame)
+
+
 @JImplements("java.util.function.ToDoubleFunction")
 class _Condition:
     """The switching function: the user's function, as a signed number."""
@@ -54,8 +60,7 @@ class _Condition:
 
     def _evaluate(self, state):
         """The user's answer at ``state``, as a number; 1 and -1 for booleans."""
-        frame = None if state.isOrbitDefined() else _MULTIBODY_FRAME
-        value = self.function(convert._pvt(state, frame=frame))
+        value = self.function(_user_state(state))
         number = value.value if isinstance(value, u.Quantity) else value
         if np.ndim(number) == 0:
             if isinstance(number, (bool, np.bool_)) or (

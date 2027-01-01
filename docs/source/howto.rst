@@ -195,7 +195,8 @@ For a burn that takes time, give the engine's thrust and propagate numerically:
                             propagator="numerical", output="pvt")
     print(burned.events["maneuver"].aux["duration"])
 
-More: :ref:`maneuvers` and :ref:`finite-burns`.
+More: :ref:`maneuvers` and :ref:`finite-burns`. To hold an orbit with burns worked
+out from the state, see :ref:`stationkeeping`.
 
 Propagate from a TLE
 ~~~~~~~~~~~~~~~~~~~~

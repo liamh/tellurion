@@ -1,6 +1,7 @@
 """Burns, to give to `tellurion.propagate`."""
 
 import numbers
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -136,6 +137,11 @@ class Maneuver:
         the axes of ``frame``. Needed unless ``thrust`` is a profile. With
         thrust, this is what the burn would change the velocity by without
         gravity, if it didn't turn.
+
+        For a burn worked out from the orbit, as in stationkeeping, give a
+        function instead. It gets the state just before the burn, a
+        `~tellurion.PositionVelocityT`, and returns the change of velocity, or
+        None for no burn.
     frame : {"NTW", "LVLH", "inertial"}, optional
         The axes of ``dv``. The first two turn with the orbit about the Earth,
         and are those just before an impulsive burn. During a burn with
@@ -154,7 +160,8 @@ class Maneuver:
         How long after the event to burn, by default zero. Only for an event.
     count : int or None, optional
         How many times to burn, at successive events, by default 1. None is
-        every time. Only for an event.
+        every time. Times when ``dv`` is a function that returns None don't
+        count. Only for an event.
     thrust : `~astropy.units.Quantity` or list, optional
         The engine's thrust, with units of force. The burn lasts as long as it
         must to deliver ``dv``. Only for numerical propagation.
@@ -181,9 +188,9 @@ class Maneuver:
         those, ``isp`` isn't positive, ``at`` doesn't have one of those events,
         ``delay`` is negative, ``count`` is less than 1, or ``delay`` or
         ``count`` is given without an event. If ``thrust`` isn't positive, a
-        profile goes below zero, or ``thrust`` is given with an event or
-        without ``isp``. If ``dv``, ``direction``, ``ramp`` and ``thrust``
-        don't go together.
+        profile goes below zero, or ``thrust`` is given with an event, without
+        ``isp`` or with a function for ``dv``. If ``dv``, ``direction``,
+        ``ramp`` and ``thrust`` don't go together.
     astropy.units.UnitConversionError
         If a quantity has the wrong kind of units.
 
@@ -197,6 +204,7 @@ class Maneuver:
     Raise an orbit with 50 m/s along the velocity, an hour after the epoch:
 
     >>> import astropy.units as u
+    >>> import numpy as np
     >>> import tellurion as tell
     >>> burn = tell.Maneuver(at=1 * u.hour, dv=[0, 50, 0] * u.m / u.s, isp=300 * u.s)
     >>> orbit = tell.sample_orbit("leo1")
@@ -215,7 +223,20 @@ class Maneuver:
     >>> print(len(result.events["maneuver"]))
     1
 
-    Raise it with an engine of 10 N, and see how long that takes:
+    At each ascending node, make up for what drag has taken from the semimajor
+    axis, once it is more than 500 m:
+
+    >>> def raise_orbit(state):
+    ...     low = 6878 * u.km - state.kepler().elements["sma"]
+    ...     if low < 500 * u.m:
+    ...         return None
+    ...     speed = np.linalg.norm(state.velocity_vector)
+    ...     return [0, 1, 0] * speed * low / (2 * 6878 * u.km)
+    >>> keep = tell.Maneuver(
+    ...     at={"node": {"direction": "up"}}, dv=raise_orbit, count=None
+    ... )
+
+    Raise an orbit with an engine of 10 N, and see how long that takes:
 
     >>> burn = tell.Maneuver(
     ...     at=1 * u.hour, dv=[0, 50, 0] * u.m / u.s, isp=300 * u.s, thrust=10 * u.N
@@ -227,7 +248,7 @@ class Maneuver:
     """
 
     at: u.Quantity | Time | str | dict
-    dv: u.Quantity | None = None
+    dv: u.Quantity | Callable | None = None
     frame: str = "NTW"
     isp: u.Quantity | None = None
     delay: u.Quantity = 0 * u.s
@@ -254,7 +275,7 @@ class Maneuver:
         if not getattr(at, "isscalar", True):
             raise ValueError("at must be a single time; give one Maneuver per burn")
         dv = self.dv
-        if dv is not None:
+        if dv is not None and not callable(dv):
             dv = _checked(dv, u.m / u.s, "dv", "speed, such as [0, 50, 0] * u.m / u.s")
             if dv.shape != (3,):
                 raise ValueError(
@@ -324,6 +345,11 @@ class Maneuver:
                 raise ValueError("ramp needs thrust, such as thrust=400 * u.N")
         if thrust is None:
             return
+        if callable(dv):
+            raise ValueError(
+                "dv can't be a function in a maneuver with thrust; leave out thrust "
+                "for an impulsive burn"
+            )
         if not profile:
             thrust = _checked(thrust, u.N, "thrust", "force, such as 400 * u.N")
             if not thrust.isscalar or thrust <= 0:

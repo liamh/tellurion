@@ -30,7 +30,8 @@ These pickle, and come back equal to the original:
 - ground stations and observations: :class:`~tellurion.Station`, positions
   from :func:`~tellurion.lla`, and :class:`~tellurion.EarthObservationT`;
 - configuration: :class:`~tellurion.ForceEnvironment`,
-  :class:`~tellurion.DragOptions`, :class:`~tellurion.Maneuver`,
+  :class:`~tellurion.DragOptions`, :class:`~tellurion.Maneuver` (any function in
+  it must be defined at the top level of a module, not a ``lambda``),
   :class:`~tellurion.IntegratorOptions` and
   :class:`~tellurion.MultibodyIntegratorOptions`;
 - results: :class:`~tellurion.PropagationResult` from direct and ephemeris

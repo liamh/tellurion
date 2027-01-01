@@ -2260,6 +2260,108 @@ given time, not at an event. No other burn can start until one with thrust is
 over. If the run ends during the burn, ``result.events['maneuver']`` has the part
 done by then. A backward run must start after the end of the burn.
 
+.. _stationkeeping:
+
+Stationkeeping
+--------------
+
+To hold an orbit against drag or the pull of the Sun and the Moon, each burn must
+fit the orbit at that moment. Give a function as ``dv``. It gets the state just
+before the burn, and returns the change of velocity along the axes of ``frame``,
+or ``None`` for no burn. So ``at`` says when to check the orbit, and the function
+says whether to burn, and how much.
+
+**Altitude.** This satellite in a 400 km orbit loses about 300 m of semimajor axis
+a day to drag. At each ascending node, the function checks how far it is below the
+target, and makes up the difference once that is more than 500 m. For a small
+burn along the velocity of a nearly circular orbit,
+:math:`\Delta v \approx v\, \Delta a / 2a`:
+
+.. jupyter-execute::
+
+    target = 6778*u.km
+    low_orbit = tell.kepler(
+        {"sma": target, "ecc": 1e-4, "inc": 51.6*u.deg,
+         "raan": 0*u.deg, "argper": 0*u.deg, "ma": 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+    drag = tell.dragforce(tell.setgravity(8, 8, mass=500*u.kg),
+                          dragcoef=2.2, dragarea=4*u.m**2)
+
+    def raise_orbit(state):
+        sma = state.kepler().elements['sma']
+        if sma > target - 500*u.m:
+            return None
+        speed = np.linalg.norm(state.velocity_vector)
+        return [0, 1, 0]*speed*(target - sma)/(2*sma)
+
+    node = {'node': {'direction': 'up'}}
+    keep = tell.Maneuver(at=node, dv=raise_orbit, count=None, isp=220*u.s)
+
+    def semimajor_axis(maneuvers):
+        """The semimajor axis at each ascending node, and the burns."""
+        result = tell.propagate(
+            low_orbit, 10*u.day, propagator='numerical', forceenv=drag,
+            maneuvers=maneuvers, events=node, output='pvt')
+        nodes = result.events['node']
+        return nodes.time, nodes.kepler().elements['sma'], result.events.get('maneuver')
+
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    for label, maneuvers in [('with burns', [keep]), ('without', None)]:
+        time, sma, burns = semimajor_axis(maneuvers)
+        ax.plot((time - time[0]).to_value(u.day), (sma - target).to_value(u.km),
+                label=label)
+        if burns is not None:
+            print(len(burns), 'burns,', burns.aux['delta-v'].sum().round(2))
+    ax.set(xlabel='Time (days)', ylabel='Semimajor axis\nfrom the target (km)')
+    ax.legend(frameon=False)
+    ax.spines[['top', 'right']].set_visible(False)
+    plt.show()
+
+``count=None`` keeps checking to the end of the run. A check that returns ``None``
+isn't a burn: it doesn't count toward ``count``, and isn't in
+``result.events['maneuver']``.
+
+Check at the same point of every orbit. Within an orbit, the Earth's flattening
+moves the semimajor axis up and down by kilometers, which would hide the decay.
+At successive ascending nodes that variation is nearly the same.
+
+**Inclination.** The Sun and the Moon tilt a geostationary orbit by about 0.9° a
+year. Where the satellite crosses the equator, its velocity across it is
+:math:`v \sin i`, so that is the burn that takes the inclination back to zero:
+
+.. jupyter-execute::
+
+    true_equator = tell.FrameDescriptor('Earth', 'TOD')
+    eme2000 = tell.FrameDescriptor('Earth', 'EME2000')
+    geostationary = tell.pvtcart(
+        ([42164.17, 0, 0]*u.km, [0, 3.07466, 0]*u.km/u.s),
+        tell.abstime('2025-01-01T00:00:00'), frame=true_equator,
+    ).transform_to(eme2000)
+
+    def flatten(state):
+        velocity = state.transform_to(true_equator).velocity_vector
+        across = velocity[2]
+        if across < np.linalg.norm(velocity)*np.sin(0.05*u.deg):
+            return None
+        return [0, 0, -1]*across
+
+    keep = tell.Maneuver(at=node, dv=flatten, count=None)
+    result = tell.propagate(
+        geostationary, 90*u.day, propagator='numerical',
+        forceenv=tell.ForceEnvironment(4, 4, third_bodies=('Sun', 'Moon')),
+        maneuvers=[keep], output='pvt')
+    result.events['maneuver'].ephemeris()['time', 'delta-v']
+
+Over a year, this takes about 50 m/s. The function uses ``TOD``, the axes of the
+Earth's true equator, and not ``state.kepler()``, whose inclination is to the
+equator of the year 2000. The axis of the Earth has moved since then, by 0.14° in
+2025, which is more than the limit here.
+
+**Limits.** The burns are impulsive: a function can't be combined with ``thrust``.
+There are no derivatives, and no backward runs, where the state before a burn isn't
+known yet. In multibody propagation, the state the function gets is relative to the
+Solar System's barycenter.
+
 .. _prop-earth-fixed:
 
 Earth-Fixed (ECEF) States and Ground Track

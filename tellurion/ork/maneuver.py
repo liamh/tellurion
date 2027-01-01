@@ -15,6 +15,7 @@ A state at the time of a burn is always the one after it, in the order of
 time, whichever way the run goes.
 """
 
+import dataclasses
 import math
 
 import astropy.units as u
@@ -24,7 +25,7 @@ from jpype import JImplements, JOverride
 import tellurion.astro.time as atime
 from tellurion.core.maneuver import Maneuver
 from tellurion.ork import convert, ensure_orekit_initialized, thrust
-from tellurion.ork.event import prop as event
+from tellurion.ork.event import condition, prop as event
 
 ensure_orekit_initialized()
 
@@ -79,6 +80,11 @@ def _check_derivatives(maneuvers, propagator, requested):
     """
     if not (maneuvers and requested):
         return
+    if any(callable(burn.dv) for burn in maneuvers):
+        raise ValueError(
+            "derivatives aren't supported with a maneuver whose dv is a function; "
+            "they don't include how the burn depends on the initial state"
+        )
     if any(isinstance(burn.at, dict) for burn in maneuvers):
         raise ValueError(
             "derivatives aren't supported with a maneuver at an event; they don't "
@@ -94,6 +100,22 @@ def _check_derivatives(maneuvers, propagator, requested):
             "derivatives with maneuvers need each burn's frame='inertial'; they "
             "don't include how an NTW or LVLH burn turns with the orbit"
         )
+
+
+def _resolved(burn, state):
+    """The burn with its ``dv`` for this state, or None if there is none."""
+    if not callable(burn.dv):
+        return burn
+    dv = burn.dv(condition._user_state(state))
+    if dv is None:
+        return None
+    try:
+        return dataclasses.replace(burn, dv=dv)
+    except (TypeError, ValueError) as exc:
+        raise type(exc)(
+            f"the function for dv of a maneuver returned {dv!r}, not a change of "
+            f"velocity or None: {exc}"
+        ) from exc
 
 
 def _inertial_dv(burn, position, velocity):
@@ -145,6 +167,11 @@ class _Burns:
                 "a maneuver at an event isn't supported in a backward run, which "
                 "can't tell where the event was on the orbit before the burn; give "
                 "its time instead"
+            )
+        if backward and any(callable(burn.dv) for burn in maneuvers):
+            raise ValueError(
+                "a maneuver whose dv is a function isn't supported in a backward "
+                "run, which has only the state after the burn; give its dv instead"
             )
         self.backward = backward
         self.end = end
@@ -241,7 +268,9 @@ class _Burns:
                 burn.add_to(propagator, steps)
         for date, burns in self.during:
             propagator.addEventDetector(
-                DateDetector(date).withHandler(_BurnHandler(self, burns))
+                DateDetector(date).withHandler(
+                    _BurnHandler(lambda state, burns=burns: self._apply(state, burns))
+                )
             )
         for trigger in self.triggers:
             trigger.add_to(propagator)
@@ -285,10 +314,13 @@ class _Burns:
 
     def _apply(self, state, burns):
         """Apply the burns to a state, or undo them in a backward run."""
-        self.settle(state)
         given = state
         records = []
-        for burn in reversed(burns) if self.backward else burns:
+        for listed in reversed(burns) if self.backward else burns:
+            burn = _resolved(listed, state)
+            if burn is None:
+                continue
+            self.settle(state)
             position, velocity = _geocentric(state)
             if self.backward:
                 dv = -_undone_dv(burn, position, velocity)
@@ -297,10 +329,13 @@ class _Burns:
             new = _kicked(state, dv, self._mass(burn, state.getMass()))
             after, before = (state, new) if self.backward else (new, state)
             speed = float(np.linalg.norm(burn.dv.to_value(u.m / u.s)))
-            records.append((burn, after, before.getMass(), after.getMass(), speed, 0.0))
+            records.append(
+                (listed, after, before.getMass(), after.getMass(), speed, 0.0)
+            )
             state = new
         self.applied.extend(reversed(records) if self.backward else records)
-        self._after.append((given.getDate(), given if self.backward else state))
+        if records or not isinstance(burns[0].at, dict):
+            self._after.append((given.getDate(), given if self.backward else state))
         return state
 
     def _mass(self, burn, mass):
@@ -315,9 +350,9 @@ class _Burns:
 
 @JImplements("org.orekit.propagation.events.handlers.EventHandler")
 class _BurnHandler:
-    def __init__(self, burns, group):
-        self.burns = burns
-        self.group = group
+    def __init__(self, apply):
+        """``apply`` gives the state after the burn, from the one before it."""
+        self.apply = apply
 
     @JOverride
     def init(self, state, target, detector):
@@ -333,7 +368,7 @@ class _BurnHandler:
 
     @JOverride
     def resetState(self, detector, state):
-        return self.burns._apply(state, self.group)
+        return self.apply(state)
 
 
 @JImplements("org.orekit.propagation.events.handlers.EventHandler")
@@ -359,7 +394,7 @@ class _Trigger:
                 DateDetector()
                 .withMaxCheck(_DELAY_MAX_CHECK)
                 .withMinGap(_SAME_EVENT / 2)
-                .withHandler(_BurnHandler(self.burns, [self.burn]))
+                .withHandler(_BurnHandler(self._burn))
             )
             propagator.addEventDetector(self.delayed)
         propagator.addEventDetector(
@@ -401,7 +436,14 @@ class _Trigger:
     def resetState(self, detector, state):
         if self.delayed is not None:
             return state
-        return self.burns._apply(state, [self.burn])
+        return self._burn(state)
+
+    def _burn(self, state):
+        applied = len(self.burns.applied)
+        state = self.burns._apply(state, [self.burn])
+        if len(self.burns.applied) == applied:
+            self.count -= 1  # the function for dv returned None
+        return state
 
 
 def _geocentric(state):
