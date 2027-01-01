@@ -411,6 +411,7 @@ _EVENT_TYPES = (
     _orbit_event_type("node"),
     eclipse._event_type,
     visibility._event_type,
+    visibility._max_event_type,
 )
 
 

@@ -37,6 +37,8 @@ that heading to the version and date and start a new empty
   perigees and apogees and Earth-fixed equator crossings (#310).
 - `tellurion.teach` provides Hohmann and bi-elliptic transfers, plane changes,
   and the ideal rocket equation without starting Java (#318).
+- `events["max elevation"]` records elevation maxima above ground stations'
+  minimum elevations (#320).
 
 ### Changed
 
