@@ -49,6 +49,7 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 - ``'max elevation'``: Record elevation maxima above station limits.
 - ``'visible by eye'``: Find when stations can see the satellite by eye.
+- ``'condition'``: Record or stop at transitions of your own conditions.
 
 Setting ``'stm'`` to ``True`` in ``events`` requests the final state
 transition matrix, which will be stored under ``gen['final']['stm']``.
@@ -224,8 +225,10 @@ def prepare(
         ``"stations"`` and ``"dark below"`` (a length, default 35 km), and
         finds when the satellite is sunlit and above the minimum elevation
         while the station and the line of sight up to that height are in the
-        Earth's shadow. Other defaults are no eclipse, visibility,
-        maximum-elevation or visible-by-eye events, and no STM.
+        Earth's shadow. ``"condition"`` takes a dictionary from names to
+        functions of the state, as in `propagate`. Other defaults are no
+        eclipse, visibility, maximum-elevation, visible-by-eye or condition
+        events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -274,9 +277,10 @@ def prepare(
         ``"sun transition"`` and ``"visibility"`` have event transitions
         when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
-        if none were found, as does ``"visible by eye"`` for its
-        transitions. ``"final"`` has the final state transition matrix
-        and Jacobian, if requested. Queries past a stop raise ValueError.
+        if none were found, as do ``"visible by eye"``, and
+        ``"condition"`` by its own names, for their transitions. ``"final"``
+        has the final state transition matrix and Jacobian, if requested.
+        Queries past a stop raise ValueError.
 
     Raises
     ------
@@ -1206,6 +1210,14 @@ def propagate(
           finds when the satellite is above the minimum elevation and outside
           the Earth's umbra, while the station and the line of sight up to
           the ``"dark below"`` height are in the Earth's shadow.
+        * ``"condition"``: a dictionary from names to functions, or to
+          dictionaries with the function under ``"when"`` and, optionally,
+          ``"direction"`` (``"up"``, when it becomes true, ``"down"`` or
+          ``"both"``, the default), ``"stop"`` (bool, default False) and
+          ``"check every"`` (the longest time between checks, default 60 s).
+          Each function gets the osculating state, a
+          `~tellurion.PositionVelocityT`, and returns True or False, or a
+          number or quantity that is positive while the condition is true.
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
@@ -1236,13 +1248,13 @@ def propagate(
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
-          low-altitude stop, or ``"altitude"``, ``"apsis"`` or ``"node"``
-          for a stopping event;
+          low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``
+          or ``"condition"`` for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           and ``"visibility"``, by station name, ``"altitude"`` for requested
           crossings, ``"max elevation"`` and ``"visible by eye"`` by station
-          name, ``"apsis"`` and
+          name, ``"condition"`` by condition name, ``"apsis"`` and
           ``"node"`` when requested (None if no
           events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
