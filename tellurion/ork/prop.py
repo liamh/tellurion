@@ -40,17 +40,26 @@ Notes
 
 Events are configured in the ``events`` dictionary using the following keys:
 
-- ``'altitude'``: Terminate propagation when altitude drops below threshold.
+- ``'reentry'``: Stop at a low-altitude limit, 125 km by default for Earth.
+- ``'altitude'``: Record crossings of a height, optionally stopping there.
+  A length or None is the legacy way to set or disable the reentry limit.
+- ``'apsis'``: Record or stop at osculating perigees and apogees.
+- ``'node'``: Record or stop at Earth-fixed equator crossings.
 - ``'eclipse'``: Track eclipsing events.
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
+- ``'max elevation'``: Record elevation maxima above station limits.
+- ``'visible by eye'``: Find when stations can see the satellite by eye.
+- ``'condition'``: Record or stop at transitions of your own conditions.
 
 Setting ``'stm'`` to ``True`` in ``events`` requests the final state
 transition matrix, which will be stored under ``gen['final']['stm']``.
 
 **Custom Orekit Events**
 
-Adding new event detectors requires defining three support functions:
-``_mkdetlog()``, ``_gentrans()``, and ``_statechar()``.
+Define an event type in its own module using ``event.util._EventType``, then
+add it to ``event.prop._EVENT_TYPES``. Its callbacks validate options, add and
+register detectors, collect transitions, and label samples. Stopping types
+also report their logged stop and termination reason.
 """
 
 from __future__ import annotations
@@ -198,8 +207,28 @@ def prepare(
         DSST propagation need a nonzero span.
     events : dict, optional
         Definitions for discrete state transitions. See :ref:`event` for
-        details. Missing entries take their defaults: an altitude limit of
-        125 km, no eclipse or visibility events, and no STM.
+        details. ``"reentry"`` is a low-altitude stop, 125 km by default for
+        Earth and off for multibody. ``"altitude"`` accepts a dictionary with
+        a required length ``"at"``, optional ``"direction"`` (``"up"``,
+        ``"down"`` or ``"both"``), and ``"stop"`` (default False).
+        ``"apsis"`` selects ``"which"`` (``"perigee"``, ``"apogee"`` or
+        ``"both"``), and ``"node"`` selects ``"direction"`` (``"up"``,
+        ``"down"`` or ``"both"``); each accepts ``"stop"`` (default False)
+        or True for both kinds without stopping. Both are off by default.
+        Apsides are osculating and unsupported for multibody propagation;
+        perturbations can make a nearly circular orbit have more or fewer than
+        two apsides per orbit. ``"max elevation"`` takes a list of stations
+        and records maxima above each minimum elevation without stopping or
+        labeling samples. A long pass can have several maxima; they are not
+        necessarily culminations (local meridian crossings).
+        ``"visible by eye"`` takes a list of stations, or a dictionary with
+        ``"stations"`` and ``"dark below"`` (a length, default 35 km), and
+        finds when the satellite is sunlit and above the minimum elevation
+        while the station and the line of sight up to that height are in the
+        Earth's shadow. ``"condition"`` takes a dictionary from names to
+        functions of the state, as in `propagate`. Other defaults are no
+        eclipse, visibility, maximum-elevation, visible-by-eye or condition
+        events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
     reftime : str, optional
@@ -243,9 +272,15 @@ def prepare(
     -------
     dict
         The generator: the trajectory, to pass to `propagate` with the times
-        wanted, and its records. ``"sun transition"`` and ``"visibility"`` have
-        the event transitions, and ``"final"`` the final state transition matrix
-        and Jacobian, if requested.
+        wanted, and its records. ``"altitude"``, ``"reentry"``, ``"apsis"``,
+        ``"node"``,
+        ``"sun transition"`` and ``"visibility"`` have event transitions
+        when applicable;
+        ``"max elevation"`` has maxima by station name, or None per station
+        if none were found, as do ``"visible by eye"``, and
+        ``"condition"`` by its own names, for their transitions. ``"final"``
+        has the final state transition matrix and Jacobian, if requested.
+        Queries past a stop raise ValueError.
 
     Raises
     ------
@@ -285,6 +320,7 @@ def prepare(
             reftime,
         )
     events = event._event_options(events, defev["altitude"])
+    event._samples_passes(events, "prepare")
     forceenv = force._resolve_environment(forceenv)
     _check_proptime(proptime)
     if propagator == "auto":
@@ -329,6 +365,12 @@ def prepare(
             initstate, proptime, events, forceenv, reftime, output
         )
     generator["state_type"] = selected_type
+    generator["propfn"] = _stop_bounded(
+        generator["propfn"],
+        generator,
+        _proptime_seconds(proptime, generator["epoch"]),
+        generator.get("termination_reason"),
+    )
     if integrator_options is not None:
         generator["integrator_options"] = integrator_options
     return generator
@@ -847,6 +889,8 @@ def _configure_propagation(
     events, propagator, forceenv, log_altitude=False, backward=False
 ):
     """Attach event detectors and matrix harvesting without propagating."""
+    if "reentry" not in events:
+        events = event._event_options(events, defev["altitude"])
     forceenv = force._view_environment(forceenv)
     detlogs = event._add_pre(
         events, propagator, forceenv, log_altitude=log_altitude, backward=backward
@@ -867,8 +911,16 @@ def _execute_propagation(
     final metadata.
     """
     detlogs, harvester, compute_pjac = configuration
+    event._register_detectors(detlogs, events, generator)
     ss = generator["propfn"](generator["epoch"].shiftedBy(span))
+    if abs(
+        ss.getDate().durationFrom(generator["epoch"].shiftedBy(span))
+    ) > 1e-6 and not event._termination_reason(detlogs):
+        raise RuntimeError(
+            "propagator stopped before the requested time without an altitude event"
+        )
     generator["final"] = {"state": ss, "pvt": convert._pvt(ss)}
+    generator["termination_reason"] = event._termination_reason(detlogs)
 
     event._add_post(detlogs, events, generator, reftime, output)
     if events.get("stm"):
@@ -913,7 +965,7 @@ def _additional(
         else None
     )
     configuration = _configure_propagation(
-        events, propagator, forceenv, backward=span < 0
+        events, propagator, forceenv, log_altitude=True, backward=span < 0
     )
     _execute_propagation(
         generator, span, events, configuration, reftime, output, forceenv
@@ -925,13 +977,13 @@ def _additional(
             def query(source):
                 return source.propagate
 
-        generator["propfn"] = _stop_bounded(query(view), generator, span)
+        generator["propfn"] = query(view)
 
 
-def _stop_bounded(propfn, generator, span):
-    """Wrap ``propfn`` to refuse dates past an altitude stop of the prepared run."""
+def _stop_bounded(propfn, generator, span, reason=None):
+    """Wrap ``propfn`` to refuse dates past an event stop."""
     stop = generator["final"]["state"].getDate()
-    if abs(stop.durationFrom(generator["epoch"].shiftedBy(span))) <= 1e-6:
+    if reason is None:
         return propfn
     direction = 1.0 if span >= 0 else -1.0
     stop_time = convert._abstime_from_okad(stop).isot
@@ -940,7 +992,7 @@ def _stop_bounded(propfn, generator, span):
     def bounded(date):
         if direction * date.durationFrom(stop) > 1e-6:
             raise ValueError(
-                f"the prepared propagation stopped at the altitude limit at "
+                f"the prepared propagation stopped at event {reason!r} at "
                 f"{stop_time}; no states are available {side} it"
             )
         return propfn(date)
@@ -1129,11 +1181,48 @@ def propagate(
     events : dict, optional
         Events to find and derivatives to compute:
 
-        * ``"altitude"``: a length; propagation stops there. The default is
-          125 km for Earth orbits, and None is no limit.
+        * ``"reentry"``: a nonnegative finite scalar length for the low-altitude
+          stop. The default is 125 km for Earth propagation and no stop for
+          multibody; None or False disables it.
+        * ``"altitude"``: a dictionary with required finite scalar length
+          ``"at"``, ``"direction"`` (``"up"``, ``"down"`` or ``"both"``,
+          default ``"both"``), and ``"stop"`` (bool, default False). Direction
+          is in forward time, even in a backward run. A length, None or False
+          is the legacy form for ``"reentry"`` and cannot be supplied with it.
+        * ``"apsis"``: True or a dictionary with ``"which"`` (``"perigee"``,
+          ``"apogee"`` or ``"both"``, the default) and ``"stop"`` (bool,
+          default False). Apsides are osculating; perturbations can move them
+          around on nearly circular orbits, with more or fewer than two per
+          orbit. Unsupported for multibody propagation.
+        * ``"node"``: True or a dictionary with ``"direction"`` (``"up"``,
+          ``"down"`` or ``"both"``, the default) and ``"stop"`` (bool,
+          default False). Nodes cross the Earth-fixed equator. Both options
+          are off by default; None or False disables them. Direction is in
+          forward time, even in a backward run.
         * ``"eclipse"``: ``[umbra, penumbra]``, a pair of bools for which to
           find.
-        * ``"visibility"``: a list of `~tellurion.Station` objects.
+        * ``"visibility"``: a list of `~tellurion.Station` objects, or a
+          dictionary with them under ``"stations"`` and, optionally,
+          ``"sample every"``, a time such as ``5*u.s``. That adds states to
+          the result during each pass, at most that far apart, with its rise,
+          maximum elevation and set; not in callback mode.
+        * ``"max elevation"``: a list of stations whose elevation maxima
+          above their minimum elevation are recorded. It does not stop or
+          label samples. A long pass can have multiple maxima; these are not
+          necessarily culminations (local meridian crossings).
+        * ``"visible by eye"``: a list of stations, or a dictionary with
+          ``"stations"`` and ``"dark below"`` (a length, default 35 km). It
+          finds when the satellite is above the minimum elevation and outside
+          the Earth's umbra, while the station and the line of sight up to
+          the ``"dark below"`` height are in the Earth's shadow.
+        * ``"condition"``: a dictionary from names to functions, or to
+          dictionaries with the function under ``"when"`` and, optionally,
+          ``"direction"`` (``"up"``, when it becomes true, ``"down"`` or
+          ``"both"``, the default), ``"stop"`` (bool, default False) and
+          ``"check every"`` (the longest time between checks, default 60 s).
+          Each function gets the osculating state, a
+          `~tellurion.PositionVelocityT`, and returns True or False, or a
+          number or quantity that is positive while the condition is true.
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
@@ -1163,11 +1252,16 @@ def propagate(
 
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
-        * ``termination_reason``: ``"completed"``, or ``"altitude"`` if it
-          stopped at the altitude limit; ``unreached_times`` has the times after
-          the stop;
+        * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
+          low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``
+          or ``"condition"`` for a stopping event;
+          ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
-          and ``"visibility"``, by station name;
+          and ``"visibility"``, by station name, ``"altitude"`` for requested
+          crossings, ``"max elevation"`` and ``"visible by eye"`` by station
+          name, ``"condition"`` by condition name, ``"apsis"`` and
+          ``"node"`` when requested (None if no
+          events), and ``"reentry"`` when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 
@@ -1413,6 +1507,7 @@ def _propagate_one_step(
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
     _check_request(propagator, state_type, integrator_options, events, forceenv)
+    sample_passes = event._samples_passes(events, mode)
 
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
     options = integrator_options or IntegratorOptions()
@@ -1565,7 +1660,9 @@ def _propagate_one_step(
             frame=frame,
         )
 
-    if mode == "ephemeris":
+    if mode == "ephemeris" or sample_passes:
+        # The times of the passes are known only after the run, so sampling
+        # them needs its trajectory in direct mode too
         return _generate_ephemeris(
             engine,
             orbit,
@@ -1584,6 +1681,8 @@ def _propagate_one_step(
             selected_type,
             mean_engine,
             make_pvt,
+            mode,
+            sample_passes,
         )
 
     reached = []
@@ -1617,7 +1716,7 @@ def _propagate_one_step(
         collector.at_end(final)
         if collector.error is not None:
             raise collector.error
-        terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
+        terminated = event._termination_reason(detlogs)
         stop_index = collector.count
         if not terminated and stop_index < len(requested):
             raise RuntimeError(
@@ -1629,8 +1728,8 @@ def _propagate_one_step(
         reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
         if reached_target:
             deliver(final)
-        if detlogs["altitude"] and detlogs["altitude"].getLoggedEvents():
-            terminated = True
+        terminated = event._termination_reason(detlogs)
+        if terminated:
             stop_index = index + int(reached_target)
             break
         if not reached_target:
@@ -1657,17 +1756,13 @@ def _propagate_one_step(
         final_state=final_pvt,
         start_time=epoch,
         requested_end_time=requested[-1],
-        termination_reason="altitude" if terminated else "completed",
+        termination_reason=terminated or "completed",
         unreached_times=requested[stop_index:],
         propagator=propagator,
         mode=mode,
         state_type=selected_type,
         frame=frame,
-        events={
-            key: generator[key]
-            for key in ("sun transition", "visibility")
-            if key in generator
-        },
+        events=event._event_results(generator),
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
         _sample_pvt=(pvt[0] if scalar and not pvt.isscalar else pvt)
@@ -1694,12 +1789,14 @@ def _generate_ephemeris(
     state_type,
     mean_engine,
     make_pvt,
+    mode,
+    sample_passes,
 ):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
     final = engine.propagate(target)
-    terminated = bool(detlogs["altitude"] and detlogs["altitude"].getLoggedEvents())
+    terminated = event._termination_reason(detlogs)
     if not terminated and abs(final.getDate().durationFrom(target)) > 1e-6:
         raise RuntimeError(
             "propagator stopped before the requested time without an altitude event"
@@ -1780,8 +1877,13 @@ def _generate_ephemeris(
         for when in requested
     )
     reached = requested[:reached_count]
+    if sample_passes:
+        reached = event._with_pass_times(
+            requested, reached_count, detlogs, events, start_date, final
+        )
+        scalar = False
     samples = None
-    if reached_count:
+    if len(reached):
         samples = ephemeris.at(reached[0] if scalar else reached, output="pvt")
     final_pvt = make_pvt([final], True)
     return PropagationResult(
@@ -1796,20 +1898,16 @@ def _generate_ephemeris(
         final_state=final_pvt,
         start_time=epoch,
         requested_end_time=requested[-1],
-        termination_reason="altitude" if terminated else "completed",
+        termination_reason=terminated or "completed",
         unreached_times=requested[reached_count:],
         propagator=propagator,
-        mode="ephemeris",
+        mode=mode,
         state_type=state_type,
         frame=frame,
-        events={
-            key: generator[key]
-            for key in ("sun transition", "visibility")
-            if key in generator
-        },
+        events=event._event_results(generator),
         derivatives=samples.derivatives if samples else None,
         final_derivatives=derivatives([final], end_time, True),
-        trajectory=ephemeris,
+        trajectory=ephemeris if mode == "ephemeris" else None,
         _sample_pvt=samples.states if samples else None,
     )
 

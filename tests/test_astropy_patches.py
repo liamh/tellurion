@@ -1,10 +1,17 @@
 import ast
+import inspect
+import pickle
+import subprocess
+import sys
 from pathlib import Path
 
 import astropy.units as u
 import numpy as np
 import pytest
+from astropy.time import Time
+from astropy.timeseries import TimeSeries
 
+import tellurion as tell
 from tellurion.astro import units
 
 PACKAGE = Path(__file__).resolve().parents[1] / "tellurion"
@@ -100,7 +107,7 @@ def test_package_does_not_use_astropy_patches():
     uses = []
     for path in PACKAGE.rglob("*.py"):
         relative = path.relative_to(PACKAGE)
-        if relative.parts[0] == "astro" or relative == Path("samples.py"):
+        if relative.parts[0] == "astro":
             continue
         uses.extend(
             f"{relative}:{line}: {name}" for line, name in _patch_uses(path.read_text())
@@ -115,11 +122,137 @@ def test_atleast_1d_preserves_structured_quantities(shape):
     )
     quantity = u.Quantity(values, unit=u.StructuredUnit((u.m, u.m / u.s)))
     actual = np.atleast_1d(quantity)
-    expected = quantity.tovector()
+    with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+        expected = quantity.tovector()
     assert actual.shape == expected.shape
     assert actual.unit == expected.unit
     np.testing.assert_array_equal(actual.value, expected.value)
 
 
 def test_revolution_unit_is_unchanged():
-    assert units.rev is u.rev
+    with pytest.warns(DeprecationWarning, match="tell.rev"):
+        assert units.rev is u.rev
+
+
+def test_deprecated_methods_warn_at_call_site():
+    q = tell.make_quantity({"x": [1, 2], "y": [3, 4]}, u.m)
+    t = Time(["2025-01-01", "2025-01-02"])
+    ts = TimeSeries(time=t, data={"position": [[1, 2, 3], [4, 5, 6]]})
+    original_column = ts["position"].copy()
+
+    line = inspect.currentframe().f_lineno + 4
+    with pytest.warns(
+        DeprecationWarning, match=r"tell.quantity_to_array\(q\)"
+    ) as caught:
+        array = q.to_array()
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == line
+    np.testing.assert_array_equal(array, tell.quantity_to_array(q))
+
+    line = inspect.currentframe().f_lineno + 2
+    with pytest.warns(DeprecationWarning, match=r"np.atleast_1d\(q\)") as caught:
+        vector = (3 * u.m).tovector()
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == line
+    np.testing.assert_array_equal(vector, np.atleast_1d(3 * u.m))
+
+    line = inspect.currentframe().f_lineno + 4
+    with pytest.warns(
+        DeprecationWarning, match=r"t.to_value\(format\).*t.mjd"
+    ) as caught:
+        times = t.to_array()
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == line
+    np.testing.assert_array_equal(times, t.mjd)
+    with pytest.warns(DeprecationWarning, match="t.to_value"):
+        np.testing.assert_array_equal(t.to_array(format="jd"), t.to_value("jd"))
+
+    start = t[0] + 1 * u.day
+    line = inspect.currentframe().f_lineno + 4
+    with pytest.warns(
+        DeprecationWarning, match=r"ts\[ts.time >= start\].*tell.fromtime"
+    ) as caught:
+        later = ts.fromtime(1 * u.day)
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == line
+    assert np.all(later.time == ts[ts.time >= start].time)
+    expected = tell.fromtime(ts, reftime=start)
+    assert np.all(later.time == expected.time)
+    assert np.all(later[later.colnames[1]] == expected[expected.colnames[1]])
+
+    line = inspect.currentframe().f_lineno + 2
+    with pytest.warns(DeprecationWarning, match=r'ts\["position"\]\[:, 0\]') as caught:
+        result = ts.components("position")
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == line
+    assert result is None
+    for i, axis in enumerate("xyz"):
+        np.testing.assert_array_equal(ts[f"pos {axis}"], original_column[:, i])
+
+
+def test_deprecated_unit_access_and_compatibility():
+    line = inspect.currentframe().f_lineno + 2
+    with pytest.warns(DeprecationWarning, match="tell.rev") as caught:
+        unit = u.rev
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == line
+    assert unit is tell.rev
+    with pytest.warns(DeprecationWarning, match="tell.rev"):
+        from astropy.units import rev
+    assert rev is tell.rev
+    assert u.Unit("rev/day") == tell.rev / u.day
+    assert u.Unit("revolution") == tell.rev
+    assert pickle.loads(pickle.dumps(tell.rev)) == tell.rev
+    with pytest.raises(AttributeError, match="no_such_tellurion_unit"):
+        u.no_such_tellurion_unit
+
+
+def test_imports_and_kept_api_without_deprecation_warnings():
+    code = """
+import tellurion as tell
+from tellurion import *
+from astropy import units as u
+from astropy.time import Time
+from astropy.timeseries import TimeSeries
+import numpy as np
+from astropy.units import *
+from astropy import units as u
+q = tell.make_quantity({"x": [1, 2]}, u.m)
+q.to_dict()
+tell.quantity_to_array(q)
+t = Time(["2025-01-01", "2025-01-02"])
+tell.from_array(tell.to_array(t))
+ts = TimeSeries(time=t, data={"position": np.ones((2, 3)) * u.km})
+ts.pvt()
+ts[0].pvt()
+tell.fromtime(ts, reftime=t[0])
+p = tell.pvtcart([1, 2, 3], t[0])
+p.to_array()
+pv = tell.pvtcart([1, 2, 3, 4, 5, 6], t[0])
+pv.to_array()
+assert u.Unit("rev") == tell.rev
+"""
+    subprocess.run(
+        [sys.executable, "-W", "error::DeprecationWarning", "-c", code],
+        check=True,
+    )
+
+
+def test_existing_units_getattr_is_preserved():
+    code = """
+import astropy.units as u
+def previous(name):
+    if name == "custom_name":
+        return "custom value"
+    raise AttributeError(name)
+u.__getattr__ = previous
+import tellurion
+assert u.custom_name == "custom value"
+try:
+    u.missing_name
+except AttributeError as exc:
+    assert str(exc) == "missing_name"
+else:
+    raise AssertionError("missing attribute did not raise")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

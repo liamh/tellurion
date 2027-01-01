@@ -35,7 +35,8 @@ def test_tovector_is_defined_once():
     from tellurion.astro import units
 
     assert inspect.getsourcefile(u.Quantity.tovector) == inspect.getsourcefile(units)
-    assert (3 * u.m).tovector().shape == (1,)
+    with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+        assert (3 * u.m).tovector().shape == (1,)
 
 
 # --- Unit tables --------------------------------------------------------------

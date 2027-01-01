@@ -28,6 +28,11 @@ that heading to the version and date and start a new empty
   residuals (#267).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
+- `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local
+  sidereal time from a longitude, without making a `Station` (#294).
+- `tell.MeanElementSetT(tle=text)` makes an element set from a TLE you already
+  have, with its epoch, elements and catalog data. Several TLEs of one object
+  give a time series (#295).
 - A PEP 561 typing marker and type annotations for selected public APIs (#141).
 - Documentation: a "How do I…?" page of short recipes from a goal to a call; a
   "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
@@ -35,9 +40,38 @@ that heading to the version and date and start a new empty
   generated with the docs (#137).
 - `tools/assistant_eval`: twelve goals with known answers, and a script that
   scores the Tellurion code an AI assistant writes for them (#142).
+- `events["altitude"]` accepts a crossing height, direction and optional stop;
+  `events["reentry"]` independently sets or disables the low-altitude stop
+  (#305).
+- `tellurion.teach.body_position(body, time, frame="GCRF")` gives the
+  geometric position of the Sun, the Moon or a planet from the Earth's center,
+  in the frame you choose (#302).
+- `tellurion.teach.solar_illumination(state, station=None)` shows the
+  cylindrical shadow test and, with a station, the solar phase angle (#303).
+- `events["apsis"]` and `events["node"]` record or stop at osculating
+  perigees and apogees and Earth-fixed equator crossings (#310).
+- `events["max elevation"]` records elevation maxima above ground stations'
+  minimum elevations (#320).
+- `events["visible by eye"]` finds when a satellite can be seen from a station
+  without instruments: the satellite sunlit, and the station and the air along
+  the line of sight in the Earth's shadow (#186).
+- `events["condition"]` records or stops at the transitions of conditions you
+  write as Python functions of the state (#327). A condition that stays exactly
+  zero, such as z on an equatorial orbit, counts as false.
+- `events={"visibility": {"stations": stations, "sample every": 5 * u.s}}`
+  adds close samples to the result during each pass, so that pass plots show
+  the true peak (#174).
+- `plot_skytrack` and `plot_access` take `by_eye=True` to show which parts of
+  the passes can be seen by eye (#121).
 
 ### Changed
 
+- Event handling uses a shared internal event-type path across propagation modes
+  (#296).
+- The multibody guide explains why runs near the Earth need the planets in
+  `point_mass_bodies`, with an example.
+- Document all current Astropy extensions and correct the astro contributor
+  note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
   Tellurion's Astropy unit and method patches; they remain available to
   users (#283).
@@ -51,6 +85,17 @@ that heading to the version and date and start a new empty
   `od.Measurements`, with a row for each state in time order, and
   `observation_to_position` takes it, from one or several stations. For a
   single state, each value in `obs` is now an array of one (#269).
+- `make_quantity` rejects existing quantities with incompatible requested
+  units instead of silently ignoring the mismatch (#288).
+- **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
+  including when configured with the legacy scalar `"altitude"` option.
+  Code comparing it with `"altitude"` must change (#305).
+
+### Deprecated
+
+- Six Astropy additions: `Quantity.to_array`, `Quantity.tovector`,
+  `Time.to_array`, `TimeSeries.fromtime`, `TimeSeries.components` and `u.rev`;
+  see the Astropy extensions guide for replacements (#300).
 
 ### Removed
 
@@ -69,6 +114,8 @@ that heading to the version and date and start a new empty
 
 ### Fixed
 
+- Orekit event helpers support stopping handlers, detector wrappers, and fixed
+  labels for filtered transitions (#296).
 - `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples
   and rejects tuple parts with invalid or mismatched shapes (#292).
 - Structured quantity unit conversion and angle normalization handle nested
@@ -76,6 +123,10 @@ that heading to the version and date and start a new empty
   (#280).
 - `pvtcart` rejects position and velocity Quantities with incompatible units
   instead of carrying the incorrect units into the state (#273).
+- `abstime` accepts UTC date strings as reference times; time utility
+  docstrings now include runnable examples and describe array precision (#281).
+- Hyperbolic mean anomalies retain their sign and are no longer wrapped,
+  preserving approaching orbits in element and state conversions (#314).
 
 ## [0.2.3] - 2026-12-30
 

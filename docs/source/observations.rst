@@ -339,7 +339,8 @@ propagated for a day:
     print(result.events["visibility"]["McDonald"])
 
 Transition records are keyed by station name, and samples carry a
-``"<name> visibility"`` label. See :ref:`event` for event behavior.
+``"<name> visibility"`` label. See :ref:`event` for event behavior, and
+:ref:`pass-sampling` for more samples during passes.
 
 API Reference
 -------------

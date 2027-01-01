@@ -823,7 +823,8 @@ class TestQuantityExtension:
         """Test tovector() on scalar Quantity."""
         scalar_q = 5.0 * u.km
 
-        vector_q = scalar_q.tovector()
+        with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+            vector_q = scalar_q.tovector()
 
         assert vector_q.shape == (1,)
         assert vector_q[0] == scalar_q
@@ -832,7 +833,8 @@ class TestQuantityExtension:
         """Test tovector() on already-vector Quantity."""
         vector_q = np.array([1.0, 2.0, 3.0]) * u.km
 
-        result = vector_q.tovector()
+        with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+            result = vector_q.tovector()
 
         assert np.all(result == vector_q)
         assert result.shape == vector_q.shape

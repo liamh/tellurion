@@ -92,6 +92,101 @@ The :doc:`tutorials/gravity_coefficients` tutorial works this through,
 up to the degrees where even the factor is too small for a float, and why
 gravity models are published, and propagators work, in normalized form.
 
+Sidereal Time
+-------------
+
+Sidereal time is the angle from the vernal equinox east to a meridian, so it
+says how far the Earth has turned.
+:func:`~tellurion.teach.siderealtime` gives it at Greenwich, or at a
+longitude, positive to the east:
+
+.. jupyter-execute::
+
+    import astropy.units as u
+
+    time = "2025-03-20 09:00:00"
+    print(teach.siderealtime(time))                   # Greenwich
+    print(teach.siderealtime(time, -76.94 * u.deg))   # College Park, Maryland
+
+The two differ by the longitude. The main API's
+:func:`tellurion.siderealtime` gives the same for a
+:class:`~tellurion.Station`.
+
+Positions of the Sun, Moon and Planets
+--------------------------------------
+
+:func:`~tellurion.teach.body_position` gives where the Sun, the Moon or a
+planet is from the Earth's center, from JPL's DE440 ephemeris. Its direction
+is the line of sight that eclipses and phase angles start from:
+
+.. jupyter-execute::
+
+    sun = teach.body_position("sun", time)
+    print(sun.spherical)   # right ascension, declination, distance
+    print(sun.position_vector / sun.spherical["distance"])   # unit vector
+
+The position is in the GCRF by default. Use ``frame=`` for another frame,
+such as TEME for a satellite position that comes from a TLE, or a station's
+frame for azimuth and elevation:
+
+.. jupyter-execute::
+
+    import tellurion as tell
+
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m),
+                           "College Park")
+    print(teach.body_position("sun", time, frame="TEME").spherical)
+    print(teach.body_position("moon", time, frame=station.frame).spherical)
+
+These are geometric positions: where the body is, not where it is seen.
+:func:`tellurion.teach.astropy_way.body_position` is Astropy's version, which
+gives the apparent position by default; :doc:`astropy_way` compares the two.
+
+Solar Illumination
+------------------
+
+:func:`~tellurion.teach.solar_illumination` shows the cylindrical shadow
+test. It transforms the satellite to the GCRF and takes the unit vector
+:math:`\hat{s}` from the Earth's center to the Sun. If the projection
+:math:`\mathbf{r}\cdot\hat{s}` is negative and the perpendicular distance
+:math:`|\mathbf{r}\times\hat{s}|` is less than the Earth's equatorial
+radius, the satellite is in shadow. Otherwise it is sunlit:
+
+.. jupyter-execute::
+
+    state = tell.sample_orbit("leo1").pvt()
+    teach.solar_illumination(state, station)
+
+With a station, the table also gives the phase angle at the satellite:
+0 degrees means the observer faces its fully lit side. Without one, the
+angle column is omitted. Both calculations treat the Sun as infinitely far
+away, so the direction from the satellite is the same as from the Earth.
+The table does not predict brightness or whether the satellite is visible.
+
+The cylinder has no penumbra. Propagation's :ref:`eclipse events <event>`
+instead use the finite Sun and Earth's ellipsoid, and distinguish full
+sunlight (``s``), penumbra (``p``) and umbra (``u``). Compare two points
+within the first penumbra of this orbit, a quarter and three quarters of
+the way from its sunlight-to-penumbra to its penumbra-to-umbra transition:
+
+.. jupyter-execute::
+
+    result = tell.propagate(state, 100 * u.min, propagator="keplerian",
+                            events={"eclipse": [True, True]}, mode="ephemeris",
+                            output="pvt")
+    transitions = result.events["sun transition"]
+    i = np.where(transitions.aux["eclipse"] == "sp")[0][0]
+    start, end = transitions.time[i], transitions.time[i + 1]
+    times = start + (end - start) * np.array([0.25, 0.75])
+    samples = result.trajectory.at(times, output="pvt").states
+    comparison = teach.solar_illumination(samples)
+    comparison["eclipse"] = samples.aux["eclipse"]
+    comparison
+
+Both samples are in penumbra, but the cylindrical test calls one sunlit
+and the other shadowed. Near a boundary the ellipsoid and cylinder can also
+differ because of the Earth's shape.
+
 Station Geometry
 ----------------
 
@@ -156,6 +251,12 @@ Reference
    :no-members:
 
 .. autofunction:: tellurion.teach.gravity_coefficients
+
+.. autofunction:: tellurion.teach.siderealtime
+
+.. autofunction:: tellurion.teach.body_position
+
+.. autofunction:: tellurion.teach.solar_illumination
 
 .. autofunction:: tellurion.teach.station_axes
 

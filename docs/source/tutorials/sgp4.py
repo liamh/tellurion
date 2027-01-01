@@ -69,6 +69,9 @@ import tellurion as tell
 # sentinel = tell.spacetrack_latest(41335)[41335]  # asks for your login
 # ```
 #
+# If you already have a TLE's text, `tell.MeanElementSetT(tle=text)` makes the
+# same kind of element set from it, without an account.
+#
 # So that this tutorial runs without an account, it loads one such element
 # set, for the Earth-observation satellite Sentinel-3A, saved with the HDF5
 # support of the {doc}`Working with results <working_with_results>`

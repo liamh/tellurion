@@ -124,7 +124,7 @@ def test_stops_at_altitude_between_samples():
         state_type="osculating",
         output="pvt",
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.states.time.size == 1
     assert result.unreached_times.size == 2
     assert result.states.time < result.final_state.time < result.unreached_times[0]

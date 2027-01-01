@@ -1,6 +1,11 @@
 """Common utility functions to be called by various specific events"""
 
 import itertools
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import astropy.units as u
+import numpy as np
 
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert, ensure_orekit_initialized
@@ -8,7 +13,12 @@ from tellurion.ork import convert, ensure_orekit_initialized
 ensure_orekit_initialized()
 
 from org.orekit.propagation.events import EventsLogger
-from org.orekit.propagation.events.handlers import ContinueOnEvent
+from org.orekit.propagation.events.handlers import (
+    ContinueOnEvent,
+    StopOnDecreasing,
+    StopOnEvent,
+    StopOnIncreasing,
+)
 from org.orekit.utils import TimeStampedPVCoordinates
 
 # Largest intervals (s) between checks of an event's switching function.
@@ -21,22 +31,102 @@ from org.orekit.utils import TimeStampedPVCoordinates
 _VISIBILITY_MAX_CHECK = 10.0
 _ECLIPSE_MAX_CHECK = 60.0
 _ALTITUDE_MAX_CHECK = 60.0
+_MAX_ELEVATION_MAX_CHECK = 60.0
+_ORBIT_EVENT_MAX_CHECK = 300.0
+_CONDITION_MAX_CHECK = 60.0
+# Orekit's event threshold is a time in seconds.  1e-6 s keeps Earth node
+# crossings near the equator and ApsideDetector roots accurate without
+# making the 300 s maximum check interval materially looser.
+_ORBIT_EVENT_THRESHOLD = 1e-6
+# Keplerian roundoff can report hundreds of apsides for circular orbits,
+# while J2 can produce real osculating eccentricities up to about 1e-3.
+# Below 1e-10 the detector's eccentricity is treated as numerical circularity.
+_CIRCULAR_ECCENTRICITY_LIMIT = 1e-10
 # The altitude limit is checked every _ALTITUDE_MAX_CHECK only while the
 # osculating perigee is within this margin of the limit, and otherwise about
 # once an orbit (see event.prop._AltitudeInterval).
 _ALTITUDE_NEAR_MARGIN = 100e3
 
 
-def _make_evdet(propagator, detector, continue_prop=True):
-    """Make an event detector and add it to the propagator"""
+@dataclass(frozen=True)
+class _EventType:
+    """Callbacks for one event option.
+
+    ``add`` returns the detectors/loggers; ``register`` exposes detectors for
+    ``label``; and ``post`` adds any transition result to the generator.
+    ``stopped`` recognizes a logged stop, not merely a logged crossing.
+    """
+
+    key: str
+    default: object
+    validate: Callable
+    enabled: Callable
+    add: Callable
+    register: Callable
+    post: Callable
+    label: Callable
+    result_key: str | None = None
+    stopped: Callable | None = None
+    termination_reason: str | None = None
+    use_default_altitude: bool = False
+
+
+def _make_evdet(propagator, detector, continue_prop=True, wrap=None):
+    """Set the handler, optionally wrap the detector, and add a logged detector."""
     logger = EventsLogger()
-    if continue_prop:  # Continue propagating even after first event is detected
-        handled = detector.withHandler(ContinueOnEvent())
-    else:
-        handled = detector.withHandler()
+    handler = ContinueOnEvent() if continue_prop else StopOnEvent()
+    handled = detector.withHandler(handler)
+    if wrap is not None:
+        handled = wrap(handled)
     loggeddet = logger.monitorDetector(handled)
     propagator.addEventDetector(loggeddet)
     return logger
+
+
+def _validate_interval(value, name):
+    """Check that ``value`` is a positive scalar time, and return it."""
+    message = f"{name} must be a positive scalar time, such as 60 * u.s"
+    if not isinstance(value, u.Quantity) or not value.isscalar:
+        raise ValueError(message)
+    try:
+        seconds = value.to_value(u.s)
+    except (u.UnitConversionError, TypeError) as exc:
+        raise ValueError(message) from exc
+    if not np.isrealobj(seconds) or not np.isfinite(seconds) or seconds <= 0:
+        raise ValueError(message)
+    return value
+
+
+def _crossing_options(options, name):
+    """Validate the common direction and stopping options for a crossing."""
+    direction = options.get("direction", "both")
+    stop = options.get("stop", False)
+    if not isinstance(direction, str) or direction not in ("up", "down", "both"):
+        raise ValueError(f"{name} direction must be 'up', 'down', or 'both'")
+    if not isinstance(stop, (bool, np.bool_)):
+        raise ValueError(f"{name} stop must be True or False")
+    return direction, bool(stop)
+
+
+def _matches_direction(increasing, direction):
+    return direction == "both" or increasing == (direction == "up")
+
+
+def _has_nonsingular_apsis(state):
+    """Whether an osculating orbit is eccentric enough for a real apsis."""
+    if not state.isOrbitDefined():
+        return False
+    return state.getOrbit().getE() >= _CIRCULAR_ECCENTRICITY_LIMIT
+
+
+def _crossing_handler(direction, stop):
+    if not stop:
+        return ContinueOnEvent()
+    if direction == "up":
+        return StopOnIncreasing()
+    if direction == "down":
+        return StopOnDecreasing()
+    return StopOnEvent()
 
 
 def _event_transition_table(
@@ -46,8 +136,10 @@ def _event_transition_table(
     reftime="epoch",
     output_frame=None,
     frame_descriptor=None,
+    fixed_label=None,
+    event_filter=None,
 ):
-    """Create an ephemeris PVT with the event added to the aux dict"""
+    """Create an event PVT; ``fixed_label`` overrides increasing/decreasing labels."""
 
     def transition_pairs(string):
         """Create a list of successive state transitions of a list of
@@ -65,6 +157,8 @@ def _event_transition_table(
         transition label made from two one-character state labels
         """
         loggedevents = logger.getLoggedEvents()
+        if event_filter is not None:
+            loggedevents = [ev for ev in loggedevents if event_filter(ev)]
         if loggedevents:
             states = [ev.getState() for ev in loggedevents]
             if output_frame is not None:
@@ -83,7 +177,11 @@ def _event_transition_table(
                 pvt.frame = frame_descriptor
             pvt.aux = {
                 column_label: [
-                    inc_dec_labels[0] if ev.isIncreasing() else inc_dec_labels[1]
+                    fixed_label
+                    if fixed_label is not None
+                    else inc_dec_labels[0]
+                    if ev.isIncreasing()
+                    else inc_dec_labels[1]
                     for ev in loggedevents
                 ]
             }
@@ -93,8 +191,12 @@ def _event_transition_table(
     # transition pair in `state_labels`; drop them before pairing.
     loggers = [lg for lg in (loggers or []) if lg is not None]
     if loggers:
-        trprs = transition_pairs(state_labels)
         pvtlist = []
+        trprs = (
+            [None] * len(loggers)
+            if fixed_label is not None
+            else transition_pairs(state_labels)
+        )
         for lg, idl in zip(loggers, trprs, strict=True):
             pvtl = _pvt_from_logger(lg, column_label, idl)
             if pvtl is not None:

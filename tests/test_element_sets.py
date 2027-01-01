@@ -403,8 +403,10 @@ def test_fields_are_in_the_standard_order(build, convert, given, seed):
     assert built.dtype.names == standard.dtype.names
     again = build(_shuffled(values, seed + 10))
     assert built == again
-    assert np.array_equal(built.to_array(), again.to_array())
-    assert np.allclose(built.to_array(), standard.to_array(), rtol=1e-9)
+    assert np.array_equal(tell.quantity_to_array(built), tell.quantity_to_array(again))
+    assert np.allclose(
+        tell.quantity_to_array(built), tell.quantity_to_array(standard), rtol=1e-9
+    )
 
 
 def test_series_fields_are_in_the_standard_order():

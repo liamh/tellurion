@@ -99,8 +99,9 @@ For example, select DSST or Brouwer-Lyddane with an explicit state type:
                         mode='ephemeris', output='pvt')
     mean_state = bl.trajectory.at(7*u.min).states
 
-For SGP4, supply a scalar ``MeanElementSetT`` obtained from
-:func:`~tellurion.spacetrack_latest`; ``propagator='auto'`` selects SGP4:
+For SGP4, supply a scalar ``MeanElementSetT``, made from a TLE (see
+:ref:`from-tle`) or obtained from :func:`~tellurion.spacetrack_latest`;
+``propagator='auto'`` selects SGP4:
 
 .. not run: needs a Space-Track account
 
@@ -114,9 +115,10 @@ See :doc:`tutorials/sgp4` for why SGP4's mean elements aren't osculating ones
 and how to start another propagator from an element set.
 
 In direct and ephemeris modes, ``result.states`` contains reached requested
-samples, or ``None`` if none were reached. If the altitude detector stops
+samples, or ``None`` if none were reached. If an event stops
 propagation, the stop state is available as ``result.final_state``,
-``termination_reason`` is ``'altitude'``, and remaining requested times are
+``termination_reason`` is ``'reentry'`` for the low-altitude stop or
+``'altitude'`` for a stopping crossing, and remaining requested times are
 in ``unreached_times``. Eclipse and
 visibility transition outputs are in ``result.events``, under
 ``'sun transition'`` and ``'visibility'``. If supported STM or drag-parameter Jacobians are enabled,
@@ -150,7 +152,7 @@ the state and derivative series in the result:
         if derivatives is not None:
             print(derivatives.stm)
 
-    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 10, 15]*u.min,
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0), events=events,
@@ -198,7 +200,7 @@ includes the reached requested samples, as in direct mode, and a
 
 .. jupyter-execute::
 
-    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0), events=events,
@@ -268,7 +270,7 @@ in :func:`~tellurion.dragforce`:
 
     forceenv = tell.dragforce(tell.setgravity(2, 0), 'hp',
                              dragcoef=[1.0, True], dragarea=1.0)
-    events = {'altitude': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
+    events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
                             propagator='numerical', forceenv=forceenv,
                             events=events, include_init=False, output='pvt')
@@ -767,16 +769,21 @@ Numerical and DSST ``prepare`` need a nonzero span; one-step
 The generator records the results under these keys:
 
 * ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
-  visibility transitions, when requested.
+  visibility transitions, when requested. ``gen['max elevation'][name]``
+  contains requested maxima, or ``None`` if there were none, and
+  ``gen['visible by eye'][name]`` and ``gen['condition'][name]`` requested
+  transitions likewise.
+* ``gen['altitude']``: requested crossings, or ``None`` if there were none;
+  ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
 * ``gen['integrator_options']``: the effective options for numerical, DSST
   and Brouwer-Lyddane runs.
 * ``gen['final']``: the final state transition matrix and parameter
   Jacobian, when requested (see below).
 
-If ``prepare`` stopped at the altitude limit, the generator covers only the
-time up to the stop: :func:`~tellurion.propagate` raises ``ValueError`` for
-later times (earlier times, for a backward run). Analytical propagators
+If ``prepare`` stopped at a reentry limit or altitude crossing, the generator
+covers only the time up to the stop: :func:`~tellurion.propagate` raises
+``ValueError`` for later times (earlier times, for a backward run). Analytical propagators
 (Keplerian, Brouwer-Lyddane, SGP4) still give states beyond the prepared span
 when there was no stop; numerical and DSST generators cover only the
 prepared span.
@@ -792,7 +799,7 @@ setting ``'stm': True`` in the ``events`` dictionary:
 .. jupyter-execute::
 
     events = {
-        'altitude': 125.0*u.km,
+        'reentry': 125.0*u.km,
         'eclipse': [],
         'visibility': [],
         'stm': True,
@@ -1398,21 +1405,25 @@ An *event* is a transition of some *discrete state* from one value to another. F
 To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
-The dictionary takes the keys ``'altitude'``, ``'eclipse'``, ``'visibility'``
-and ``'stm'``; any other key raises ``ValueError``. Missing keys take their
-defaults: for Earth propagation an altitude limit of 125 km, no eclipse or
-visibility events, and no STM. So ``{'eclipse': [True, True]}`` is enough to
-add eclipse detection to the defaults, and ``{}`` is the same as no
-dictionary.
+The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
+``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'``,
+``'visible by eye'``, ``'condition'`` and ``'stm'``; any other key raises ``ValueError``. Missing
+keys take their defaults: for Earth propagation a reentry limit of 125 km,
+no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation,
+visible-by-eye or condition events, and no STM. Multibody
+has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
+enough to add eclipse detection to the defaults.
 
 See :doc:`tutorials/events_lifetime` for eclipse transitions merged with
 samples and checked against the beta-angle formula, and for orbital lifetime
 under drag.
 
 Events are found by checking each condition at least every 10 s for
-visibility and every 60 s for eclipse. A state that lasts less than that,
-such as a visibility pass of a few seconds, can be missed. The altitude
-limit is checked every 60 s while the osculating perigee is within 100 km
+visibility and visibility by eye, every 60 s for eclipse,
+altitude crossings, maximum elevation and your own conditions, and every 300 s
+for apsides and nodes. A state that
+lasts less than that, such as a visibility pass of a few seconds, can be
+missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
 of the limit, or the orbit is open, and otherwise about once an orbit: the
 altitude cannot reach the limit until the perigee does. Each check is cheap
 for most propagators, but DSST computes its short-period terms for every
@@ -1426,7 +1437,7 @@ Detect when the satellite enters Earth's shadow:
 .. jupyter-execute::
 
     events = {
-        'altitude': 125.0*u.km,
+        'reentry': 125.0*u.km,
         'eclipse': [True, True],  # [detect umbra, detect penumbra]
         'visibility': []
     }
@@ -1461,14 +1472,64 @@ The transitions take the same form as the samples: a table with
 ``ephemeris()`` method makes a table. Visibility transitions follow the same
 rule.
 
-Altitude Termination
---------------------
+Apsides and Nodes
+-----------------
 
-Stop propagation if altitude drops below a threshold:
+Request osculating perigees and apogees and Earth-fixed equator crossings:
 
 .. jupyter-execute::
 
-    events = {'altitude': 125.0*u.km, 'eclipse': [], 'visibility': []}
+    orbit_events = tell.propagate(
+        tell.sample_orbit("ell1"), [0, 24]*u.hour, propagator="keplerian",
+        events={"apsis": {"which": "both"}, "node": {"direction": "up"}},
+        output="pvt")
+    print(orbit_events.events["apsis"].aux["apsis"])
+    print(orbit_events.events["node"].aux["node"])
+
+For ``apsis``, ``which`` is ``"perigee"``, ``"apogee"`` or ``"both"``
+(the default). For ``node``, ``direction`` is ``"up"``, ``"down"`` or
+``"both"`` (the default), in forward time even when propagating backward.
+Each accepts ``'stop': True`` to stop at the first selected event; the default is
+``False``. ``True`` alone requests both kinds without stopping, while
+``None`` or ``False`` disables the event. An event result is ``None`` if
+none occurred. A stop has termination reason ``"apsis"`` or ``"node"``;
+reentry takes precedence at the same time.
+
+Apsis labels are ``"perigee"`` and ``"apogee"``; node labels are ``"sn"``
+going north and ``"ns"`` going south. Samples carry ``aux["node"]`` as
+``"n"`` or ``"s"`` regardless of the selected direction. Apsides are of the
+osculating Earth orbit: perturbations move them around on nearly circular
+orbits, which may have more or fewer than two per orbit. Apsides with
+osculating eccentricity below 1e-10 are ignored, including for stopping.
+Multibody propagation supports nodes but not apsides.
+
+Altitude Crossings and Reentry
+------------------------------
+
+Record crossings of a geodetic altitude, without turning off the reentry stop:
+
+.. jupyter-execute::
+
+    crossing = tell.propagate(
+        tell.sample_orbit("ell1"), [0, 24]*u.hour, propagator="keplerian",
+        events={'altitude': {'at': 5000*u.km, 'direction': 'both',
+                             'stop': False}},
+        output="pvt")
+    print(crossing.events['altitude'].aux['altitude'])
+
+``at`` is a required finite scalar length. ``direction`` is ``'up'``,
+``'down'`` or ``'both'`` (the default), and selects which crossings are
+recorded and can stop the run. Direction refers to increasing time even
+when propagating backward. ``stop=True`` stops at the first selected crossing;
+the default is ``False``. The crossing result is ``None`` if none were found.
+Each sample's ``aux['altitude']`` is ``'a'`` above or ``'b'`` below the
+height; transition labels are ``'ba'`` rising and ``'ab'`` falling.
+
+Set the separate low-altitude stop:
+
+.. jupyter-execute::
+
+    events = {'reentry': 125.0*u.km, 'eclipse': [], 'visibility': []}
     result = tell.propagate(initstate, 1*u.day, events=events)
     print(result.termination_reason)
 
@@ -1477,13 +1538,19 @@ altitude above the force environment's :ref:`Earth model <earth-model>`. This re
 spherical-Earth altitude threshold and can change event times, especially
 away from the equator. Propagating backward in time stops at the same limit.
 An initial state already below the limit raises
-``ValueError``, since the run would never cross it. Set ``'altitude'`` to
+``ValueError``, since the run would never cross it. Set ``'reentry'`` to
 ``None`` (or ``False``) to propagate without a limit.
 
 If propagation stops at the limit, ``result.termination_reason`` is
-``'altitude'``, ``result.final_state`` is the state at the stop, and the
-requested times after it are in ``result.unreached_times``. Here the orbit
-stays well above the limit, so the run reaches its end.
+``'reentry'``, ``result.events['reentry']`` contains the stop with an
+``'ab'`` or ``'ba'`` label, ``result.final_state`` is the state at the stop,
+and the requested times after it are in ``result.unreached_times``. Here the
+orbit stays well above the limit, so the run reaches its end.
+
+For compatibility, a length, ``None`` or ``False`` under ``'altitude'``
+still sets the reentry limit. Do not combine that legacy form with
+``'reentry'``. A crossing dictionary can be combined with ``'reentry'``;
+if both stop at the same instant, the reason is ``'reentry'``.
 
 .. _ground-station-visibility:
 
@@ -1508,7 +1575,7 @@ see :ref:`ground-stations` for how to define them:
     ]
 
     events = {
-        'altitude': 125*u.km,
+        'reentry': 125*u.km,
         'eclipse': [],
         'visibility': stations
     }
@@ -1519,6 +1586,181 @@ Station names must be unique. Transition results are indexed by station
 name, for example ``result.events["visibility"]["McDonald"]``, and samples
 carry a ``"McDonald visibility"`` label. See :ref:`station-visibility` for
 details.
+
+.. _pass-sampling:
+
+Close samples during passes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A satellite in low Earth orbit is in view of a station for only a few minutes
+at a time. Samples a minute apart miss the shape of a pass, and samples every
+few seconds all day are mostly wasted. Give ``"visibility"`` a dictionary
+with ``"sample every"`` to add samples during the passes only:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), np.arange(0, 181)*u.min,
+        propagator="keplerian", output="pvt",
+        events={"visibility": {"stations": stations, "sample every": 5*u.s}})
+    print(len(result.states), "states, for 181 times requested")
+
+``result.states`` then has the states at the times you asked for and, during
+every pass of each station, states at most 5 s apart. They include the
+pass's rise, maximum elevation and set. The states are in time order, and the
+plots in :doc:`plot` and other functions that take a result use them all.
+
+* To get only the passes, and the final state, give one time, such as
+  ``1*u.day``.
+* Passes are sampled from the first time in a sequence to the end of the run.
+  One that is under way at either end is sampled up to there.
+* The samples at rise and set are a millisecond inside the pass, so that
+  they are labeled ``y``. The exact times are in ``result.events``.
+* It works with every propagator, in direct and ephemeris modes, but not in
+  callback mode or with :func:`~tellurion.prepare`.
+
+Maximum Elevation
+-----------------
+
+Request maxima above each station's minimum elevation independently of
+visibility transitions:
+
+.. jupyter-execute::
+
+    peaks = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"max elevation": [stations[0]]}, output="pvt")
+    maxima = peaks.events["max elevation"]["McDonald"]
+    if maxima is not None:
+        observation = tell.state_to_observation(maxima.position, stations[0])
+        print(observation.obs["elev"], observation.obs["azim"],
+              observation.obs["range"])
+
+Each station's result is a table of states (or a PVT with ``output="pvt"``),
+or ``None`` if none occurred. Its ``"<station name> max elevation"`` label is
+``"max"``, so it can be merged with samples. The observation contains the
+elevation, azimuth and range. Samples have no maximum-elevation label, and
+the event never stops propagation. A pass still rising at the end has no
+recorded maximum. A long pass can have more than one maximum. Maximum
+elevation is not necessarily culmination, which is the crossing of the local
+meridian.
+
+.. _visible-by-eye:
+
+Visible by Eye
+--------------
+
+Most passes can't be seen without instruments. A satellite shines only by
+reflected sunlight, and the sky in front of it must be dark. Request the times
+when both are true with a list of stations:
+
+.. jupyter-execute::
+
+    kokee = tell.Station(tell.lla(22.126*u.deg, -159.665*u.deg, 1167*u.m),
+                         "Kokee Park", minimum_elevation=10*u.deg)
+    evening = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"visibility": [kokee], "visible by eye": [kokee]}, output="pvt")
+    print(len(evening.events["visibility"]["Kokee Park"]) // 2, "passes")
+    seen = evening.events["visible by eye"]["Kokee Park"]
+    for time, label in zip(seen.time.iso, seen.aux["Kokee Park visible by eye"]):
+        print(time, label)
+
+The label is ``ny`` when the satellite comes into view and ``yn`` when it is
+lost, and each sample has ``n`` or ``y``. A station that never sees it has
+``None``. The satellite is visible by eye while all of these are true:
+
+* it is above the station's minimum elevation;
+* it is outside the Earth's umbra (in penumbra it still counts as lit);
+* the station is in the Earth's shadow;
+* the line of sight is in the Earth's shadow from the station up to 35 km, so
+  the air in front of the satellite is dark.
+
+Only the two ends of that stretch of air need checking. The shadow is convex:
+if both ends are inside it, so is everything between.
+
+Straight overhead, air at height :math:`h` is in shadow once the Sun is at an
+angle :math:`\theta` below the horizon, where
+:math:`h = R\,(1/\cos\theta - 1)`. For :math:`\theta` = 6°, the end of
+civil twilight, :math:`h` is 35 km, hence the default. In other directions
+the Sun's angle differs. At 10° elevation, it must be 7.6° below the horizon
+if you look toward it, but only 4.4° if you look away from it. To ask for more
+dark air, give the height:
+
+.. jupyter-execute::
+
+    darker = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"visible by eye": {"stations": [kokee], "dark below": 80*u.km}})
+
+With 80 km, the Sun must be 9° below the horizon for a satellite overhead.
+
+This is geometry, not a model of brightness: it doesn't say how bright the
+satellite or the sky is, and it ignores moonlight, clouds and the refraction
+of sunlight. The shadow on the station and the air is a cylinder behind the
+ellipsoid, as if the Sun were a distant point.
+
+To see these times on a sky track or an access timeline, use ``by_eye=True``;
+see :ref:`plot-by-eye`.
+
+.. _own-condition:
+
+Your Own Condition
+------------------
+
+For an event that Tellurion doesn't have, write the condition as a Python
+function. Propagation calls it with the state and finds the times when its
+answer changes. Here, when is the satellite north of latitude 20°?
+
+.. jupyter-execute::
+
+    def north(state):
+        return tell.earth_fixed_to_geodetic(state)["latitude"] > 20*u.deg
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), 3*u.hour, propagator="keplerian",
+        events={"condition": {"north": north}}, output="pvt")
+    crossings = result.events["condition"]["north"]
+    for time, label in zip(crossings.time.iso, crossings.aux["north condition"]):
+        print(time, label)
+
+The name, here ``"north"``, is yours to choose, and you can give several
+conditions. Each has a table of transitions, or ``None`` if there were none,
+labeled ``ny`` when the condition becomes true and ``yn`` when it becomes
+false. Each sample has ``n`` or ``y`` in ``"<name> condition"``.
+
+The function gets one state, a :class:`~tellurion.PositionVelocityT` with its
+time and units. It is the osculating state in the frame the orbit is
+propagated in, which ``state.frame`` names; for multibody propagation that is
+barycentric ICRF, whatever output ``frame`` you ask for. Return ``True`` or
+``False``, or a number or quantity, which counts as true while it is positive.
+Let the answer depend only on the state, because propagation calls the
+function many times, and not in time order.
+
+For more control, give a dictionary with the function under ``"when"``:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), 1*u.day, propagator="keplerian",
+        events={"condition": {"north": {
+            "when": north,
+            "direction": "up",         # only when it becomes true
+            "stop": True,              # and stop there
+            "check every": 30*u.s,
+        }}})
+    print(result.termination_reason, result.final_state.time.iso)
+
+``"direction"`` is ``"up"``, ``"down"`` or ``"both"``, the default, in forward
+time even in a backward run. ``"stop"`` is ``False`` by default.
+
+``"check every"`` is the longest time between checks, 60 s by default. A
+condition that holds, or fails, for less than that can be missed. Every check
+runs your function, so this is slower than a built-in event: with the default,
+a day of this orbit takes one to several seconds, depending on the function.
+Prefer a built-in event where there is one.
+
+An error in your function stops the propagation and is shown as it is.
 
 State Transition Matrix (STM)
 -----------------------------
@@ -1716,7 +1958,7 @@ eclipse detection:
 
     # Propagation events
     events = {
-        'altitude': 125.0*u.km,
+        'reentry': 125.0*u.km,
         'eclipse': [True, True],  # [detect umbra, detect penumbra]
         'visibility': []
     }
@@ -1857,9 +2099,9 @@ How it works
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
-* Altitude termination, Earth eclipse and Earth-station visibility events are
+* Reentry, altitude crossings, Earth-fixed nodes, Earth eclipse, Earth-station visibility and maximum-elevation events are
   supported. Omitting events requests none for multibody propagation; the
-  Earth-orbit default still enables the altitude detector.
+  Earth-orbit default still enables the reentry detector.
 
 Cislunar example
 ----------------
@@ -1905,6 +2147,32 @@ natural frame for plotting transfers that leave the Earth-Moon system:
     bary = tell.propagate(init, 6*u.day, forceenv=env, output="pvt")
     print(bary.frame)                     # Solar System Barycenter / ICRF
 
+Listing the planets near the Earth
+----------------------------------
+
+List all the planets for an accurate orbit near the Earth or the Moon, even
+though they are far away. The positions of the Earth and Moon come from an
+ephemeris that includes the planets' pull on them. The spacecraft feels that
+pull only from the bodies you list, so if you leave the planets out, the Earth
+accelerates slightly and the spacecraft doesn't follow it. The error grows with
+time. This compares a geostationary orbit after 5 days with and without them:
+
+.. jupyter-execute::
+
+    sun_earth_moon = ("Sun", "Earth", "Moon")
+    planets = ("Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
+    ends = [
+        tell.propagate(
+            tell.sample_orbit("geo1").pvt(), 5*u.day, frame=eci, output="pvt",
+            forceenv=tell.ForceEnvironment(point_mass_bodies=bodies),
+        ).final_state.position_vector
+        for bodies in (sun_earth_moon, sun_earth_moon + planets)
+    ]
+    print(np.linalg.norm(ends[1] - ends[0]).to(u.km))
+
+Most of the difference of 9.7 km is from Jupiter. The cislunar example above
+leaves the planets out to keep it short.
+
 Interplanetary example
 ----------------------
 
@@ -1942,7 +2210,7 @@ Use the existing Earth-event options, supplying only those needed:
     station = tell.Station(
         EarthLocation.from_geodetic(-104*u.deg, 30*u.deg), "Station")
     events = {
-        "altitude": 125*u.km,
+        "reentry": 125*u.km,
         "eclipse": [True, True],  # Earth umbra and penumbra
         "visibility": [station],
     }
@@ -1962,7 +2230,8 @@ listed in ``result.unreached_times``. The stop state is not a requested sample
 unless its epoch was requested. In callback mode, only reached requested
 samples are delivered.
 
-Samples and bounded ephemeris queries carry eclipse and visibility labels.
+Samples and bounded ephemeris queries carry requested node, altitude crossing,
+eclipse and visibility labels.
 Transition positions use the selected output frame (SSB/ICRF by
 default). In two-step propagation, transitions are in the prepared
 generator's SSB/ICRF frame, while ``propagate(gen, frame=...)`` selects the

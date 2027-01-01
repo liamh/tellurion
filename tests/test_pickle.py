@@ -136,7 +136,7 @@ def _sentinel():
         "raan": 312.3456 * u.deg,
         "argper": 90.1234 * u.deg,
         "ma": 270.0123 * u.deg,
-        "memo": 14.26734567 * u.rev / u.day,
+        "memo": 14.26734567 * tell.rev / u.day,
         "B": 0.000456 * u.m**2 / u.kg,
     }
     return tell.MeanElementSetT(
@@ -260,7 +260,7 @@ def _propagate_in_worker(task):
 @pytest.mark.slow
 def test_spawned_workers_propagate():
     """A pool of two spawned processes, each with its own JVM, propagates
-    states it was sent, and the results match propagating here."""
+    states it was sent, and the results agree with local propagation."""
     tasks = [
         (_leo(), tell.setgravity(4, 4)),
         (_leo(), tell.dragforce(tell.setgravity(2, 0), "hp", 2.2, 3)),
@@ -269,4 +269,19 @@ def test_spawned_workers_propagate():
         results = pool.map(_propagate_in_worker, tasks)
     for (initial, forceenv), result in zip(tasks, results, strict=True):
         here = tell.propagate(initial, TIMES[:3], forceenv=forceenv, output="pvt")
-        _assert_same_pvt(result.pvt(), here.pvt())
+        actual, expected = result.pvt(), here.pvt()
+        assert np.all(actual.time == expected.time)
+        # Orekit's Earth-orientation interpolation depends on dates previously
+        # used in each process, causing tiny cross-process numerical differences.
+        np.testing.assert_allclose(
+            actual.position_vector.to_value(u.m),
+            expected.position_vector.to_value(u.m),
+            rtol=0,
+            atol=1e-6,
+        )
+        np.testing.assert_allclose(
+            actual.velocity_vector.to_value(u.m / u.s),
+            expected.velocity_vector.to_value(u.m / u.s),
+            rtol=0,
+            atol=1e-9,
+        )

@@ -38,6 +38,57 @@ def state_series(source):
     return states
 
 
+def transition_intervals(transitions, column, start, seconds):
+    """The times an event's state was ``y``, as (start, end) pairs, in order.
+
+    ``transitions`` is a table or series of ``ny`` and ``yn`` events, labeled
+    in ``column``. The times are in seconds after ``start``. A state that holds
+    at the first or last of ``seconds`` begins or ends there.
+    """
+    if hasattr(transitions, "colnames"):  # an ephemeris table
+        kinds = np.asarray(transitions[column])
+    else:  # states, with the transitions in their aux data
+        kinds = np.asarray(transitions.aux[column])
+    times = (transitions.time - start).to_value(u.s)
+    order = np.argsort(times)
+    intervals, begin = [], None
+    if kinds[order[0]] == "yn":
+        begin = np.min(seconds)
+    for kind, when in zip(kinds[order], times[order], strict=True):
+        if kind == "ny":
+            begin = when
+        elif begin is not None:
+            intervals.append((begin, when))
+            begin = None
+    if begin is not None:
+        intervals.append((begin, np.max(seconds)))
+    return intervals
+
+
+def by_eye_intervals(source, states, station, seconds):
+    """When ``station`` can see the satellite by eye, as (start, end) seconds.
+
+    The times are after the first of ``states`` and within ``seconds``. They
+    come from the ``"visible by eye"`` event of ``source``.
+    """
+    key = "visible by eye"
+    found = (source.events or {}) if isinstance(source, PropagationResult) else {}
+    if station.name not in (found.get(key) or {}):
+        raise ValueError(
+            f"by_eye needs a propagation result with the {key!r} event for "
+            f"{station.name}; propagate with events={{{key!r}: [station]}}"
+        )
+    column = f"{station.name} {key}"
+    transitions = found[key][station.name]
+    first, last = np.min(seconds), np.max(seconds)
+    if transitions is None or not len(transitions):
+        # No transitions: the same all along, as the first state's label says
+        return [(first, last)] if states.aux[column][0] == "y" else []
+    intervals = transition_intervals(transitions, column, states.time[0], seconds)
+    clipped = [(max(begin, first), min(end, last)) for begin, end in intervals]
+    return [(begin, end) for begin, end in clipped if begin < end]
+
+
 def element_columns(states, names, forceenv=None):
     """Return each named element of ``states`` as a Quantity, one per name."""
     kwargs = {} if forceenv is None else {"forceenv": forceenv}

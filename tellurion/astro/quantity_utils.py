@@ -8,6 +8,7 @@ convert between unit systems, and stack quantities.
 
 from collections.abc import Mapping
 from typing import Any, Dict, Optional, Sequence, Union
+import warnings
 
 import astropy.coordinates as coord
 import astropy.units as u
@@ -44,6 +45,11 @@ def make_quantity(
     dictionary, allowing you to specify units by their physical type name
     (e.g., "length", "velocity") rather than specific units.
 
+    Existing quantities retain their units and values when the requested unit
+    is compatible. Use `change_units` or `~astropy.units.Quantity.to` to
+    convert them instead. Unrecognized unit names are ignored for existing
+    quantities.
+
     Parameters
     ----------
     value : number, array-like, Quantity, or dict
@@ -54,7 +60,8 @@ def make_quantity(
         - A Unit object or string parseable by `u.Unit()`
         - A physical type name (must be in `unit_lookup`)
         - A dict with same keys as `value` (if `value` is a dict)
-        If None, assumes dimensionless (unit='1').
+        If None, plain values are dimensionless and existing quantities retain
+        their units without a compatibility check.
     is_scalar : bool, optional
         Only applicable when `value` is a dict. If True, treat the entire
         input as a single element in the structured quantity (resulting in
@@ -74,6 +81,8 @@ def make_quantity(
 
     Raises
     ------
+    astropy.units.UnitConversionError
+        If an existing quantity has units incompatible with the requested unit.
     TypeError
         If unable to assign units to the value.
     ValueError
@@ -85,8 +94,21 @@ def make_quantity(
     Create a simple quantity:
 
     >>> import tellurion as tell
+    >>> import astropy.units as u
     >>> tell.make_quantity(5.0, 'meter')
     <Quantity 5. m>
+
+    An existing quantity keeps its compatible unit:
+
+    >>> tell.make_quantity(5 * u.km, 'm')
+    <Quantity 5. km>
+
+    Incompatible units raise an error:
+
+    >>> tell.make_quantity(5 * u.km, 's')
+    Traceback (most recent call last):
+    ...
+    astropy.units.errors.UnitConversionError: Unit km is incompatible with requested unit s.
 
     Create a quantity using physical type lookup:
 
@@ -130,13 +152,25 @@ def make_quantity(
         unit_lookup = {}
 
     def _quantity_from_value(
-            val: Any, unit_spec: Optional[Union[u.Unit, str]]
+            val: Any, unit_spec: Optional[Union[u.Unit, str]], field: Optional[str] = None
     ) -> u.Quantity:
         """Helper to create a Quantity from a value and unit specification."""
-        # If already a Quantity-like object, convert to Quantity
         if isinstance(val, (u.Quantity, coord.Angle, coord.Longitude,
                            coord.Latitude, coord.Distance)):
-            return u.Quantity(val)
+            quantity = u.Quantity(val)
+            resolved_unit = unit_lookup.get(unit_spec, unit_spec) if isinstance(unit_spec, str) else unit_spec
+            if isinstance(resolved_unit, (str, u.UnitBase)):
+                try:
+                    requested_unit = u.Unit(resolved_unit)
+                except ValueError:
+                    pass
+                else:
+                    if not quantity.unit.is_equivalent(requested_unit, equivalencies=None):
+                        location = f" for field {field!r}" if field is not None else ""
+                        raise u.UnitConversionError(
+                            f"Unit {quantity.unit}{location} is incompatible with requested unit {requested_unit}."
+                        )
+            return quantity
 
         # If unit_spec is a string, try to look it up or parse it
         if isinstance(unit_spec, str):
@@ -184,13 +218,13 @@ def make_quantity(
 
             # Only use the units that correspond to values
             quants = [
-                _make_structured_quantity(_quantity_from_value(value[key], unit[key]), key, is_scalar)
+                _make_structured_quantity(_quantity_from_value(value[key], unit[key], key), key, is_scalar)
                 for key in value
             ]
         else:
             # value is dict but unit is not - apply same unit to all
             quants = [
-                _make_structured_quantity(_quantity_from_value(value[key], unit), key, is_scalar)
+                _make_structured_quantity(_quantity_from_value(value[key], unit, key), key, is_scalar)
                 for key in value
             ]
         return hstack(quants)
@@ -641,7 +675,8 @@ def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     .. note::
 
         Importing :mod:`tellurion` monkey-patches this functionality directly onto
-        :class:`astropy.units.Quantity` as :meth:`~astropy.units.Quantity.to_array`.
+        :class:`astropy.units.Quantity` as the deprecated method
+        :meth:`~astropy.units.Quantity.to_array`.
 
     Parameters
     ----------
@@ -683,4 +718,11 @@ def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     else:
         return quantity.value
 
-u.Quantity.to_array = quantity_to_array
+def _quantity_to_array_method(self):
+    warnings.warn(
+        "Quantity.to_array is deprecated; use tell.quantity_to_array(q) instead.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return quantity_to_array(self)
+
+u.Quantity.to_array = _quantity_to_array_method

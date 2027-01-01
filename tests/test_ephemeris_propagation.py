@@ -202,7 +202,7 @@ def test_ephemeris_early_stop_and_bounds(kind):
         events=events,
         forceenv=tell.setgravity(2, 0),
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.states is None and result.derivatives is None
     assert result.unreached_times.size == 2
     assert result.final_derivatives.stm.shape == (6, 6)
