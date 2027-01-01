@@ -52,6 +52,8 @@ that heading to the version and date and start a new empty
   (#296).
 - The multibody guide explains why runs near the Earth need the planets in
   `point_mass_bodies`, with an example.
+- The position, velocity and time guide plots its example states with
+  `tellurion.plot`, and links to the plotting guide (#333).
 - Document all current Astropy extensions and correct the astro contributor
   note (#282).
 - Internal code, except `samples.py` pending #278, no longer relies on
