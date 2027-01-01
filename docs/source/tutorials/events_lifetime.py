@@ -65,7 +65,9 @@ import tellurion as tell
 # | `"apsis"` | osculating perigees and apogees | none |
 # | `"node"` | Earth-fixed equator crossings | none |
 # | `"latitude"`, `"longitude"` | crossings of a value, or the limits of a range | none |
+# | `"beta angle"` | crossings of an angle between the Sun and the orbit's plane | none |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
+# | `"moon eclipse"` | the same, for the Moon covering the Sun | none |
 # | `"visibility"` | ground stations whose passes to find | none |
 # | `"max elevation"` | ground stations whose elevation maxima to find | none |
 # | `"visible by eye"` | ground stations in the dark, satellite in sunlight | none |
@@ -299,7 +301,7 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # - Crossings, eclipses, maximum elevations and your own conditions are checked at
 #   least every 60 seconds, visibility, by eye or not, every 10 seconds, and
-#   apsides and nodes every 300 seconds.
+#   apsides, nodes and beta angles every 300 seconds.
 #   The reentry check adapts to perigee.
 #   A state lasting less than the check interval can be missed.
 # - The altitude is geodetic, above the force environment's Earth model.

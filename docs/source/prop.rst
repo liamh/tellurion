@@ -768,15 +768,16 @@ Numerical and DSST ``prepare`` need a nonzero span; one-step
 ``state_type`` and ``integrator_options`` arguments as one-step propagation.
 The generator records the results under these keys:
 
-* ``gen['sun transition']`` and ``gen['visibility'][name]``: eclipse and
-  visibility transitions, when requested. ``gen['max elevation'][name]``
+* ``gen['sun transition']``, ``gen['moon eclipse']`` and
+  ``gen['visibility'][name]``: eclipse and visibility transitions, when
+  requested. ``gen['max elevation'][name]``
   contains requested maxima, or ``None`` if there were none, and
   ``gen['visible by eye'][name]`` and ``gen['condition'][name]`` requested
   transitions likewise. ``gen['closest approach'][name]``,
   ``gen['line of sight'][name]`` and ``gen['distance'][name]`` have the events
   with other satellites.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
-  ``gen['latitude']`` and ``gen['longitude']`` likewise.
+  ``gen['latitude']``, ``gen['longitude']`` and ``gen['beta angle']`` likewise.
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
 * ``gen['integrator_options']``: the effective options for numerical, DSST
@@ -1411,12 +1412,13 @@ To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
-``'node'``, ``'latitude'``, ``'longitude'``, ``'eclipse'``, ``'visibility'``,
+``'node'``, ``'latitude'``, ``'longitude'``, ``'beta angle'``, ``'eclipse'``,
+``'moon eclipse'``, ``'visibility'``,
 ``'max elevation'``,
 ``'visible by eye'``, ``'condition'``, ``'closest approach'``,
 ``'line of sight'``, ``'distance'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude, latitude or longitude crossings, and no apsis, node, eclipse,
+no altitude, latitude, longitude or beta-angle crossings, and no apsis, node, eclipse,
 visibility, maximum-elevation,
 visible-by-eye, condition or two-satellite events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
@@ -1429,9 +1431,10 @@ under drag.
 Events are found by checking each condition at least every 10 s for
 visibility and visibility by eye, every 60 s for eclipse,
 altitude crossings, maximum elevation, closest approach and your own
-conditions, and every 300 s for apsides and nodes. Latitude,
-longitude, and distance and line of sight to another satellite set their own
-intervals; see :ref:`latitude-longitude` and :ref:`two-satellites`. A state that
+conditions, and every 300 s for apsides, nodes and the beta angle. Latitude,
+longitude, eclipses by the Moon, and distance and line of sight to another satellite set their own
+intervals; see :ref:`latitude-longitude`, :ref:`moon-eclipse` and
+:ref:`two-satellites`. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
 of the limit, or the orbit is open, and otherwise about once an orbit: the
@@ -1448,7 +1451,7 @@ Detect when the satellite enters Earth's shadow:
 
     events = {
         'reentry': 125.0*u.km,
-        'eclipse': [True, True],  # [detect umbra, detect penumbra]
+        'eclipse': [True, True],  # [detect umbra, detect penumbra]; or True
         'visibility': []
     }
     times = np.linspace(0, 90, 10)*u.min
@@ -1481,6 +1484,69 @@ The transitions take the same form as the samples: a table with
 :class:`~tellurion.PositionVelocityT` with ``output='pvt'``, whose
 ``ephemeris()`` method makes a table. Visibility transitions follow the same
 rule.
+
+.. _moon-eclipse:
+
+Eclipses by the Moon
+~~~~~~~~~~~~~~~~~~~~
+
+The Moon can cover the Sun too, a few times a year for most Earth orbits. Use
+``'moon eclipse'``, which takes the same values. Here is a low orbit on the day
+of the total solar eclipse of August 2026:
+
+.. jupyter-execute::
+
+    orbit = tell.kepler(
+        {"sma": 6920*u.km, "ecc": 0.001, "inc": 51.6*u.deg,
+         "raan": 10*u.deg, "argper": 30*u.deg, "ma": 0*u.deg},
+        tell.abstime("2026-08-12"))
+    result = tell.propagate(orbit, 1*u.day, propagator="keplerian",
+                            events={"moon eclipse": True})
+    result.events["moon eclipse"]
+
+The labels are the same, in the column ``'moon eclipse'``: ``'p'`` while the
+Moon covers part of the Sun, seen from the satellite, and ``'u'`` while it
+covers all of it. In an annular eclipse the Moon is too far away to cover the
+whole Sun, so the label stays ``'p'``.
+
+The two kinds are separate. ``'eclipse'`` and ``'sun transition'`` are about the
+Earth only, and ``'moon eclipse'`` ignores whether the Earth hides the Sun at
+the time. Request both to tell.
+
+In low orbit a total eclipse can last less than half a minute. So the check
+interval, at most 600 s, shortens as the Moon nears the Sun, down to every
+second.
+
+.. _beta-angle:
+
+Beta Angle
+----------
+
+The *beta angle* is the angle between the Sun's direction and the plane of the
+orbit. It decides how long the satellite spends in the Earth's shadow on each
+orbit. It is positive when the Sun is on the side of the orbit's angular
+momentum. Find when it crosses a value:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        orbit, np.arange(0, 11, 2)*u.day, propagator="numerical",
+        forceenv=tell.setgravity(2, 0),
+        events={"beta angle": {"at": 0*u.deg, "direction": "up"}})
+    print(result.events["beta angle"])
+    result.states["time", "beta angle"]
+
+``"at"`` is an angle between -90° and 90°. ``"direction"`` is ``"up"``,
+``"down"`` or ``"both"``, the default, in forward time. ``"stop"`` is ``False``
+by default; a stop has the termination reason ``"beta angle"``. Transitions are
+labeled ``ba`` rising and ``ab`` falling, and samples ``a`` above the value or
+``b`` below it.
+
+The plane is that of the osculating orbit, which perturbations such as J2 tilt
+slightly back and forth twice an orbit. So when beta is near a maximum or
+minimum close to your value, it can cross the value several times in a few
+hours. Those crossings are real. Multibody propagation doesn't support this
+event.
 
 Apsides and Nodes
 -----------------
@@ -2230,7 +2296,7 @@ How it works
   gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
   be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
-* Reentry, altitude crossings, Earth-fixed nodes, Earth eclipse, Earth-station visibility and maximum-elevation events are
+* Reentry, altitude crossings, Earth-fixed nodes, eclipses by the Earth and Moon, Earth-station visibility and maximum-elevation events are
   supported. Omitting events requests none for multibody propagation; the
   Earth-orbit default still enables the reentry detector.
 
@@ -2362,7 +2428,7 @@ unless its epoch was requested. In callback mode, only reached requested
 samples are delivered.
 
 Samples and bounded ephemeris queries carry requested node, altitude crossing,
-eclipse and visibility labels.
+eclipse, Moon eclipse and visibility labels.
 Transition positions use the selected output frame (SSB/ICRF by
 default). In two-step propagation, transitions are in the prepared
 generator's SSB/ICRF frame, while ``propagate(gen, frame=...)`` selects the
@@ -2370,7 +2436,8 @@ frame of the returned samples. Transition records are sorted by increasing
 time and their labels describe the change in increasing-time order, even for
 backward propagation. Querying an ephemeris evaluates labels but does not
 detect additional events. Visibility uses Earth ground stations; choosing
-other eclipse or observer bodies is not yet supported.
+other observer bodies is not yet supported. ``'moon eclipse'`` works here too,
+including in orbit around the Moon.
 
 Multibody state-transition matrices
 -----------------------------------
