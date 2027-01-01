@@ -14,6 +14,8 @@ from tellurion.core.measurements import (
 _RESIDUAL_UNITS = {
     "azim": u.arcsec,
     "elev": u.arcsec,
+    "rtasc": u.arcsec,
+    "decl": u.arcsec,
     "range": u.m,
     "rangerate": u.m / u.s,
 }
@@ -139,7 +141,7 @@ def _residuals(measurements, computed):
     for name, column in _fields(measurements.obs).items():
         # Subtracting a NaN keeps the mask
         difference = column - computed[name]
-        if name == "azim":
+        if name in ("azim", "rtasc"):
             difference = (difference + 180 * u.deg) % (360 * u.deg) - 180 * u.deg
         result[name] = difference.to(_RESIDUAL_UNITS[name])
     return _structured(result)

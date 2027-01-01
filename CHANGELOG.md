@@ -28,6 +28,10 @@ that heading to the version and date and start a new empty
   `spacing=` chooses how far apart the three are, for `od.gauss` too (#42).
 - Documentation: an "Initial Orbit Determination" page compares these methods.
   It includes the former "Lambert solver" page (#42).
+- Right ascension and declination, as a telescope measures, in
+  `od.Measurements` (`rtasc`, `decl` and an optional `frame`), `od.simulate`
+  (`sigma={"radec": ...}`), the methods from three directions, and `od.fit`
+  (#38).
 - `od.fit`: fit an orbit to measurements by batch least squares. Its result,
   `od.Fit`, has the state, its covariance and 1-sigma uncertainty, and the
   residuals (#267).

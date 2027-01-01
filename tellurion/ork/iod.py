@@ -9,7 +9,7 @@ import numpy as np
 from tellurion.astro import quantity_utils as qu
 from tellurion.core import posvel
 from tellurion.core.frame import FrameKind
-from tellurion.core.measurements import Measurements, _mask
+from tellurion.core.measurements import _DIRECTIONS, Measurements, _mask
 from tellurion.ork import convert, ensure_orekit_initialized, force, geog
 from tellurion.ork.frame import (
     _same_origin,
@@ -205,7 +205,16 @@ _APART = (
 def gauss(measurements, spacing=None):
     """See `tellurion.od.gauss`."""
     chosen = _three_sightings(measurements, spacing, "Gauss's method")
-    return _from_angles(IodGauss, "Gauss's method", chosen)
+    return _from_angles(
+        IodGauss,
+        "Gauss's method",
+        chosen,
+        lambda directions: [
+            part
+            for date, station, toward in directions
+            for part in (station.getPosition(), date, toward)
+        ],
+    )
 
 
 def laplace(measurements, spacing=None):
@@ -217,15 +226,25 @@ def laplace(measurements, spacing=None):
             "Laplace's method needs three sightings from the same station; "
             "od.gauss and od.gooding can combine stations"
         )
-    return _from_angles(IodLaplace, "Laplace's method", chosen)
+    return _from_angles(
+        IodLaplace,
+        "Laplace's method",
+        chosen,
+        lambda directions: [
+            directions[1][1],
+            *(part for date, _, toward in directions for part in (date, toward)),
+        ],
+    )
 
 
-def _from_angles(solver, method, chosen):
+def _from_angles(solver, method, chosen, arguments):
     """The state from one of Orekit's methods that take only three angles."""
     forceenv = force._view_environment(force.deffe)
-    solver = solver(qu.sifloat(forceenv.earth_mu))
-    angles = _angles(chosen, forceenv)
-    orbit = _estimate(solver, forceenv.celestial_frame, *angles)
+    orbit = _estimate(
+        solver(qu.sifloat(forceenv.earth_mu)),
+        forceenv.celestial_frame,
+        *arguments(_directions(chosen, forceenv)),
+    )
     return _checked_state(orbit, method, "sightings", _APART, forceenv)
 
 
@@ -234,7 +253,7 @@ def gooding(measurements, spacing=None):
     method = "Gooding's method"
     chosen = _three_sightings(measurements, spacing, method)
     forceenv = force._view_environment(force.deffe)
-    angles = _angles(chosen, forceenv)
+    directions = _directions(chosen, forceenv)
     frame = forceenv.celestial_frame
     solver = IodGooding(qu.sifloat(forceenv.earth_mu))
     # It improves a guess of the distances, and may reach a wrong answer, or
@@ -247,7 +266,8 @@ def gooding(measurements, spacing=None):
             orbit = _estimate(
                 solver,
                 frame,
-                *angles,
+                *(station.getPosition() for _, station, _ in directions),
+                *(part for date, _, toward in directions for part in (toward, date)),
                 JDouble(start),
                 JDouble(start),
                 JInt(0),
@@ -255,16 +275,16 @@ def gooding(measurements, spacing=None):
             )
             if (
                 _is_closed(orbit)
-                and _misfit(orbit, angles, frame) < u.arcsec.to(u.rad)
+                and _misfit(orbit, directions, frame) < u.arcsec.to(u.rad)
                 and not any(_same_orbit(orbit, other) for other in orbits)
             ):
                 orbits.append(orbit)
-    seen = measurements[~_mask(measurements.obs["azim"])]
+    seen = measurements[_has_direction(measurements)]
     if len(orbits) > 1 and len(seen) > 3:
         # Three directions can have several solutions; the rest of the pass
         # shows which one is right
         rows = np.unique(np.linspace(0, len(seen) - 1, 9).astype(int))
-        others = _angles(seen[rows], forceenv)
+        others = _directions(seen[rows], forceenv)
         orbits = [min(orbits, key=lambda orbit: _misfit(orbit, others, frame))]
     radius = forceenv.earth_radius.to_value(u.m)
     orbits = [o for o in orbits if _perigee(o) >= radius] or orbits or [None]
@@ -333,12 +353,31 @@ def _from_positions(solver, method, positions, spacing, advice):
     return state
 
 
-def _angles(sightings, forceenv):
-    return [
-        measurement
-        for _, kind, measurement in _to_orekit(sightings, forceenv)
-        if kind == ("azim", "elev")
-    ]
+def _measured(measurements, name):
+    """Whether each sighting has this quantity."""
+    if name not in measurements.obs.dtype.names:
+        return np.zeros(len(measurements), dtype=bool)
+    return ~_mask(measurements.obs[name])
+
+
+def _has_direction(measurements):
+    """Whether each sighting has a direction, of either kind."""
+    return np.any([_measured(measurements, n) for n, _ in _DIRECTIONS.values()], axis=0)
+
+
+def _directions(sightings, forceenv):
+    """Each sighting's date, station state and direction, in the celestial frame."""
+    frame = forceenv.celestial_frame
+    found = {}
+    for row, kind, measurement in _to_orekit(sightings, forceenv):
+        # A sighting with both kinds of direction gives the first
+        if kind in _DIRECTIONS.values() and row not in found:
+            found[row] = (
+                measurement.getDate(),
+                measurement.getGroundStationCoordinates(frame),
+                measurement.getObservedLineOfSight(frame),
+            )
+    return [found[row] for row in sorted(found)]
 
 
 def _estimate(solver, *arguments):
@@ -361,14 +400,12 @@ def _perigee(orbit):
     return orbit.getA() * (1 - orbit.getE())
 
 
-def _misfit(orbit, angles, frame):
+def _misfit(orbit, directions, frame):
     """The largest angle between the orbit and the directions, in radians."""
     worst = 0.0
-    for measurement in angles:
-        elapsed = measurement.getDate().durationFrom(orbit.getDate())
-        seen = orbit.shiftedBy(elapsed).getPosition(frame)
-        seen = seen.subtract(measurement.getGroundStationPosition(frame))
-        off = Vector3D.angle(seen, measurement.getObservedLineOfSight(frame))
+    for date, station, toward in directions:
+        seen = orbit.shiftedBy(date.durationFrom(orbit.getDate())).getPosition(frame)
+        off = Vector3D.angle(seen.subtract(station.getPosition()), toward)
         worst = max(worst, float(off))
     return worst
 
@@ -407,16 +444,17 @@ def _three_sightings(measurements, spacing, method, ranges=False):
     """Three sightings of a single pass, chosen by `_three_times`."""
     if not isinstance(measurements, Measurements):
         raise TypeError(f"{method} takes od.Measurements, such as od.simulate gives")
-    names = measurements.obs.dtype.names
-    if "azim" not in names or (ranges and "range" not in names):
-        needs = "azimuth, elevation and range" if ranges else "azimuth and elevation"
-        raise ValueError(f"{method} needs {needs}")
-    missing = _mask(measurements.obs["azim"])
     if ranges:
-        missing = missing | _mask(measurements.obs["range"])
-    seen = measurements[~missing]
+        known = _measured(measurements, "azim") & _measured(measurements, "range")
+        needs, what = "azimuth, elevation and range", "angles and range"
+    else:
+        known = _has_direction(measurements)
+        needs = "azimuth and elevation, or right ascension and declination"
+        what = "angles"
+    if len(measurements) and not np.any(known):
+        raise ValueError(f"{method} needs {needs}")
+    seen = measurements[known]
     if len(seen) < 3:
-        what = "angles and range" if ranges else "angles"
         raise ValueError(f"{method} needs three sightings with {what}, not {len(seen)}")
     # Three sightings are a choice already made, whatever stations or passes
     # they are from

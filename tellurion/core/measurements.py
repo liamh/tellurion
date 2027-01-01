@@ -9,25 +9,48 @@ from astropy.timeseries import TimeSeries
 from astropy.utils.masked import Masked
 
 from tellurion.astro import time as atime, units
+from tellurion.core.frame import FrameDescriptor
 from tellurion.core.geog import Station, _require_station
 
 # Each quantity a station can measure, with its kind of unit
 _QUANTITIES = {
     "azim": "angle",
     "elev": "angle",
+    "rtasc": "angle",
+    "decl": "angle",
     "range": "length",
     "rangerate": "speed",
 }
 
-# How each is shown: angles to 0.4 arcsec, range to 0.1 m, rates to 1 mm/s
-_FORMATS = {"azim": ".4f", "elev": ".4f", "range": ".4f", "rangerate": ".6f"}
+# How each is shown: angles to 0.4 or 0.04 arcsec, range to 0.1 m, rates to 1 mm/s
+_FORMATS = {
+    "azim": ".4f",
+    "elev": ".4f",
+    "rtasc": ".5f",
+    "decl": ".5f",
+    "range": ".4f",
+    "rangerate": ".6f",
+}
+
+# The two angles of a direction, and the key of ``sigma`` for its error on the
+# sky. The first angle is around the sky, and the second from its equator
+_DIRECTIONS = {"angles": ("azim", "elev"), "radec": ("rtasc", "decl")}
+
+# The frames that right ascension and declination may be in, by name. Star
+# catalogs are in the ICRS, whose axes the GCRF has
+_RADEC_FRAMES = {name: name for name in ("GCRF", "EME2000", "TEME", "TOD", "MOD")} | {
+    "ICRS": "GCRF",
+    "ICRF": "GCRF",
+    "J2000": "EME2000",
+}
 
 
 class Measurements:
     """Measurements of one satellite from one or more ground stations.
 
     There is one row for each sighting: one station at one time. A sighting
-    has azimuth and elevation, range, range rate, or any combination of them.
+    has azimuth and elevation, right ascension and declination, range, range
+    rate, or any combination of them.
     Rows are kept in time order.
 
     Parameters
@@ -40,20 +63,36 @@ class Measurements:
     azim, elev : Quantity, optional
         Azimuth, clockwise from north, and elevation above the horizon. They
         are given together.
+    rtasc, decl : Quantity, optional
+        Right ascension and declination of the satellite as seen from the
+        station, as a telescope measures. They are given together.
     range : Quantity, optional
         One-way distance from the station to the satellite.
     rangerate : Quantity, optional
         One-way rate of change of range, positive when range increases.
     sigma : dict, optional
         The 1-sigma uncertainty of the measurements, with any of the keys
-        ``"angles"``, ``"azim"``, ``"elev"``, ``"range"`` and
-        ``"rangerate"``. ``"angles"`` is the pointing error on the sky, in
-        any direction. It sets the uncertainty of elevation to that angle,
-        and of azimuth to that angle divided by the cosine of the elevation,
-        because lines of azimuth converge at the zenith.
+        ``"angles"``, ``"radec"``, ``"range"`` and ``"rangerate"``.
+        ``"angles"`` is the pointing error on the sky, in any direction, of
+        azimuth and elevation. It sets the uncertainty of elevation to that
+        angle, and of azimuth to that angle divided by the cosine of the
+        elevation, because lines of azimuth converge at the zenith.
+        ``"radec"`` does the same for right ascension and declination. To set
+        the two angles yourself, use ``"azim"`` and ``"elev"``, or ``"rtasc"``
+        and ``"decl"``.
+    frame : str or `~tellurion.FrameDescriptor`, optional
+        The frame of ``rtasc`` and ``decl``: ``"GCRF"``, the default, whose
+        axes are those of star catalogs (the ICRS), ``"EME2000"``, ``"TEME"``,
+        or the true (``"TOD"``) or mean (``"MOD"``) equator and equinox of
+        date.
 
     Notes
     -----
+    Right ascension and declination are the direction from the station to the
+    satellite, in the frame's axes, without stellar aberration. Directions
+    measured against the background stars include up to 21 arcseconds of it,
+    from the Earth's motion around the Sun. Remove it first if that matters.
+
     Each measurement and uncertainty is a scalar, which applies to every
     sighting, or has one value for each. A number without a unit is in
     `~tellurion.prefunits`: degrees, kilometers or km/s. Where a sighting
@@ -86,14 +125,24 @@ class Measurements:
         *,
         azim=None,
         elev=None,
+        rtasc=None,
+        decl=None,
         range=None,
         rangerate=None,
         sigma=None,
+        frame=None,
     ):
         time = _time_series(time)
         rows = len(time)
         names, stations = _station_names(station, rows)
-        given = {"azim": azim, "elev": elev, "range": range, "rangerate": rangerate}
+        given = {
+            "azim": azim,
+            "elev": elev,
+            "rtasc": rtasc,
+            "decl": decl,
+            "range": range,
+            "rangerate": rangerate,
+        }
         columns = {
             name: _column(name, value, rows)
             for name, value in given.items()
@@ -101,13 +150,16 @@ class Measurements:
         }
         if not columns:
             raise ValueError(
-                "at least one measurement is required: azim and elev, range or "
-                "rangerate"
+                "at least one measurement is required: azim and elev, rtasc and "
+                "decl, range or rangerate"
             )
         _check_values(columns)
-        self._set(time, names, columns, _sigma_columns(sigma, columns, rows), stations)
+        if frame is not None and "rtasc" not in columns:
+            raise ValueError("frame is only for rtasc and decl, which aren't given")
+        sigma = _sigma_columns(sigma, columns, rows)
+        self._set(time, names, columns, sigma, stations, _radec_frame(frame))
 
-    def _set(self, time, names, obs, sigma, stations):
+    def _set(self, time, names, obs, sigma, stations, frame):
         """Hold valid columns, by name, in time order.
 
         A quantity that no sighting has is left out.
@@ -128,6 +180,7 @@ class Measurements:
         self._sigma = _structured(sigma) if sigma else None
         present = set(self._names.tolist())
         self._stations = {k: v for k, v in stations.items() if k in present}
+        self._frame = frame if "rtasc" in obs else None
 
     @classmethod
     def _from_columns(cls, *args):
@@ -151,13 +204,21 @@ class Measurements:
         return dict(self._stations)
 
     @property
+    def frame(self):
+        """The frame of ``rtasc`` and ``decl``, or None if there are none.
+
+        A `~tellurion.FrameDescriptor`.
+        """
+        return self._frame
+
+    @property
     def obs(self):
         """The measured values, as a structured `~astropy.units.Quantity`.
 
         Its fields are the quantities that were measured, of ``azim``,
-        ``elev``, ``range`` and ``rangerate``, so ``obs["elev"]`` is the
-        elevation of each sighting. If a sighting lacks a measurement that
-        others have, the quantity is masked there.
+        ``elev``, ``rtasc``, ``decl``, ``range`` and ``rangerate``, so
+        ``obs["elev"]`` is the elevation of each sighting. If a sighting
+        lacks a measurement that others have, the quantity is masked there.
         """
         return self._obs.copy()
 
@@ -206,12 +267,18 @@ class Measurements:
             {name: column[item] for name, column in _fields(self._obs).items()},
             {name: column[item] for name, column in _fields(self._sigma).items()},
             self._stations,
+            self._frame,
         )
 
     def __add__(self, other):
         """Both sets of measurements, in time order."""
         if not isinstance(other, Measurements):
             return NotImplemented
+        if self._frame and other._frame and self._frame != other._frame:
+            raise ValueError(
+                "these have right ascension and declination in different frames, "
+                f"{self._frame.axes} and {other._frame.axes}"
+            )
         sizes = (len(self), len(other))
         return self._from_columns(
             np.concatenate([self._time, other._time]),
@@ -219,6 +286,7 @@ class Measurements:
             _join(_fields(self._obs), _fields(other._obs), sizes),
             _join(_fields(self._sigma), _fields(other._sigma), sizes),
             _merge_stations([*self._stations.values(), *other._stations.values()]),
+            self._frame or other._frame,
         )
 
     def __eq__(self, other):
@@ -226,6 +294,7 @@ class Measurements:
             return NotImplemented
         return (
             len(self) == len(other)
+            and self._frame == other._frame
             and self._stations.keys() == other._stations.keys()
             and all(
                 _same_station(station, other._stations[name])
@@ -252,6 +321,7 @@ class Measurements:
         return (
             f"Measurements: {count(len(self), 'sighting')} from "
             f"{count(len(self._stations), 'station')}"
+            + (f", rtasc and decl in {self._frame.axes}" if self._frame else "")
         )
 
     def ephemeris(self, elapsed=True, reftime="epoch"):
@@ -273,7 +343,8 @@ class Measurements:
             One row for each sighting, with its ``time``, the name of its
             ``station``, each measured quantity, and its uncertainty if given,
             such as ``range_sigma``. Its ``meta["stations"]`` is the
-            dictionary of stations.
+            dictionary of stations, and ``meta["frame"]`` is `frame`, if there
+            is right ascension and declination.
         """
         obs, sigma = _fields(self._obs), _fields(self._sigma)
         columns, formats = {}, {}
@@ -317,6 +388,8 @@ def _sighting_series(measurements, columns, formats, elapsed, reftime):
     time = measurements.time
     ts = TimeSeries(time=time)
     ts.meta["stations"] = measurements.stations
+    if measurements.frame is not None:
+        ts.meta["frame"] = measurements.frame
     ts["station"] = measurements.station
     for name, column in columns.items():
         ts[name] = column
@@ -417,18 +490,22 @@ def _present(column):
 
 def _check_values(columns):
     """Check the measured values, and put them in the preferred units."""
-    if ("azim" in columns) != ("elev" in columns) or (
-        "azim" in columns and np.any(_mask(columns["azim"]) != _mask(columns["elev"]))
-    ):
-        raise ValueError("azim and elev must be given together for each sighting")
+    for around, up in _DIRECTIONS.values():
+        if (around in columns) != (up in columns) or (
+            around in columns and np.any(_mask(columns[around]) != _mask(columns[up]))
+        ):
+            raise ValueError(
+                f"{around} and {up} must be given together for each sighting"
+            )
     for name, column in columns.items():
         columns[name] = column.to(units.prefunits[_QUANTITIES[name]])
         if not np.all(np.isfinite(_present(columns[name]))):
             raise ValueError(f"{name} must be finite")
-    if "azim" in columns:
-        columns["azim"] = columns["azim"] % (360 * u.deg)
-        if np.any(np.abs(_present(columns["elev"])) > 90 * u.deg):
-            raise ValueError("elev must be between -90 and 90 degrees")
+    for around, up in _DIRECTIONS.values():
+        if around in columns:
+            columns[around] = columns[around] % (360 * u.deg)
+            if np.any(np.abs(_present(columns[up])) > 90 * u.deg):
+                raise ValueError(f"{up} must be between -90 and 90 degrees")
     if "range" in columns and np.any(_present(columns["range"]) <= 0 * u.km):
         raise ValueError("range must be positive")
     empty = np.all([_mask(column) for column in columns.values()], axis=0)
@@ -438,24 +515,41 @@ def _check_values(columns):
         )
 
 
+def _radec_frame(frame):
+    """The descriptor of a frame for right ascension and declination."""
+    axes = "GCRF" if frame is None else frame
+    if isinstance(frame, FrameDescriptor):
+        axes = frame.axes if frame == FrameDescriptor("Earth", frame.axes) else None
+    axes = _RADEC_FRAMES.get(axes.strip().upper()) if isinstance(axes, str) else None
+    if axes is None:
+        raise ValueError(
+            "frame must be 'GCRF', 'EME2000', 'TEME', 'TOD' or 'MOD', the frame of "
+            f"rtasc and decl, not {frame!r}"
+        )
+    return FrameDescriptor("Earth", axes)
+
+
 def _sigma_by_quantity(sigma):
-    """``sigma`` with ``"angles"`` given as ``"azim"`` and ``"elev"``."""
+    """``sigma`` by quantity, with the error of a direction given to both angles."""
     if not isinstance(sigma, Mapping):
         raise TypeError(
             'sigma must be a dictionary, such as {"angles": 20*u.arcsec, '
             '"range": 10*u.m}'
         )
-    unknown = set(sigma) - {"angles", *_QUANTITIES}
+    unknown = set(sigma) - {*_DIRECTIONS, *_QUANTITIES}
     if unknown:
         raise ValueError(
             f"sigma has no key {min(map(str, unknown))!r}; use 'angles', "
-            "'azim', 'elev', 'range' or 'rangerate'"
+            "'azim', 'elev', 'radec', 'rtasc', 'decl', 'range' or 'rangerate'"
         )
     given = dict(sigma)
-    if "angles" in given:
-        if "azim" in given or "elev" in given:
-            raise ValueError("give sigma for 'angles', or for 'azim' and 'elev'")
-        given["azim"] = given["elev"] = given.pop("angles")
+    for key, (around, up) in _DIRECTIONS.items():
+        if key in given:
+            if around in given or up in given:
+                raise ValueError(
+                    f"give sigma for {key!r}, or for {around!r} and {up!r}"
+                )
+            given[around] = given[up] = given.pop(key)
     return given
 
 
@@ -474,9 +568,10 @@ def _sigma_columns(sigma, columns, rows):
             raise ValueError(f"sigma for {name} must be positive and finite")
         mask = _mask(column) | _mask(columns[name])
         column = getattr(column, "unmasked", column)
-        if name == "azim" and "angles" in sigma:
-            elev = columns["elev"]
-            column = column / np.cos(getattr(elev, "unmasked", elev)).value
+        for key, (around, up) in _DIRECTIONS.items():
+            if name == around and key in sigma:
+                latitude = getattr(columns[up], "unmasked", columns[up])
+                column = column / np.cos(latitude).value
         result[name] = Masked(column, mask=mask) if np.any(mask) else column
     return result
 

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import tellurion as tell
-from tellurion import od
+from tellurion import od, teach
 
 pytestmark = pytest.mark.requires_orekit_data
 
@@ -96,6 +96,33 @@ def test_herrick_gibbs_matches_its_formula():
         state.velocity_vector.to_value(u.km / u.s),
         velocity.to_value(u.km / u.s),
         atol=1e-8,
+    )
+
+
+def test_right_ascension_and_declination_textbook_example():
+    """Curtis, Orbital Mechanics for Engineering Students, example 5.11.
+
+    It gives the station's sidereal time instead of its longitude. Its answer,
+    after the improvement in example 5.12, is rounded from angles with few
+    digits, and the Earth's rotation rate and gravity differ slightly.
+    """
+    longitude = 44.506 * u.deg - teach.siderealtime(T0).to(u.deg)
+    station = tell.Station(tell.lla(40 * u.deg, longitude, 1 * u.km), "Site")
+    sightings = od.Measurements(
+        T0 + [0, 118.10, 237.58] * u.s,
+        station,
+        rtasc=[43.537, 54.420, 64.318] * u.deg,
+        decl=[-8.7833, -12.074, -15.105] * u.deg,
+        frame="TOD",
+    )
+    state = od.gooding(sightings).transform_to(tell.FrameDescriptor("Earth", "TOD"))
+    np.testing.assert_allclose(
+        state.position_vector.to_value(u.km), [5662.1, 6538.0, 3269.0], atol=3
+    )
+    np.testing.assert_allclose(
+        state.velocity_vector.to_value(u.km / u.s),
+        [-3.8856, 5.1214, -2.2433],
+        atol=0.006,
     )
 
 
@@ -282,6 +309,20 @@ def test_gooding_combines_stations_but_laplace_cannot():
     assert _errors(orbit, od.gooding(mixed))[0] < 1 * u.km
     with pytest.raises(ValueError, match="the same station"):
         od.laplace(mixed)
+
+
+@pytest.mark.parametrize("method", FROM_ANGLES)
+def test_either_kind_of_direction_gives_the_same_orbit(method):
+    both = _track("leo2", sigma=dict.fromkeys(("angles", "radec"), 1e-6 * u.arcsec))
+    obs, where = both.obs, (both.time, MAUI)
+    azel = od.Measurements(*where, azim=obs["azim"], elev=obs["elev"])
+    radec = od.Measurements(*where, rtasc=obs["rtasc"], decl=obs["decl"])
+    chosen = [12, 16, 20]
+    expected = method(azel[chosen]).position_vector
+    mixed = radec[[12]] + azel[[16]] + radec[[20]]
+    for sightings in (radec[chosen], mixed, both[chosen]):
+        difference = method(sightings).position_vector - expected
+        assert np.all(np.abs(difference) < 1 * u.cm)
 
 
 # Errors

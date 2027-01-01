@@ -26,6 +26,8 @@ one satellite. Give it the times, the station, and any of these quantities:
 
 * **Azimuth and elevation** (``azim``, ``elev``), given together: the
   direction to the satellite, clockwise from north and above the horizon.
+* **Right ascension and declination** (``rtasc``, ``decl``), given together:
+  the direction among the stars, as a telescope measures it.
 * **Range** (``range``): the one-way distance to the satellite.
 * **Range rate** (``rangerate``): how fast the range grows, as a Doppler
   shift shows; negative while the satellite approaches.
@@ -84,6 +86,38 @@ set the two yourself, use ``"azim"`` and ``"elev"`` instead.
 
 ``angles.sigma`` is the uncertainties, as a structured quantity with the
 same field names as ``angles.obs``.
+
+.. _od-radec:
+
+Right ascension and declination
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A telescope finds a satellite's direction from the stars around it. That is a
+right ascension and a declination, as seen from the station:
+
+.. jupyter-execute::
+
+    optical = od.Measurements(
+        times, maui,
+        rtasc=[52.311, 54.870, 57.402, 59.913]*u.deg,
+        decl=[-8.204, -5.611, -3.020, -0.437]*u.deg,
+        sigma={"radec": 1*u.arcsec},
+    )
+    optical
+
+``"radec"`` is the pointing error on the sky, like ``"angles"`` for azimuth and
+elevation. Right ascension here is an angle in degrees; multiply by
+``u.hourangle`` if yours is in hours.
+
+Their axes are those of the GCRF unless you say otherwise. Modern star catalogs
+use the same ones, under the name ICRS. Older data may use others, such as
+``frame="TOD"``, the true equator and equinox of date. ``optical.frame`` says
+which.
+
+One correction is left to you. Because the Earth moves around the Sun at 30
+km/s, a satellite seen against the stars is displaced from its real direction by
+up to 21 arcseconds, as in *annual aberration*. Tellurion's directions don't
+include it, so remove it from precise measurements first.
 
 Selecting and joining
 ~~~~~~~~~~~~~~~~~~~~~

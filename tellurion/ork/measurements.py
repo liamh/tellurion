@@ -9,6 +9,7 @@ import numpy as np
 
 from tellurion.core.geog import Station, _require_station
 from tellurion.core.measurements import (
+    _DIRECTIONS,
     Measurements,
     _fields,
     _mask,
@@ -22,6 +23,7 @@ ensure_orekit_initialized()
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.estimation.measurements import (
     AngularAzEl,
+    AngularRaDec,
     GroundStation,
     ObservableSatellite,
     Range,
@@ -29,8 +31,15 @@ from org.orekit.estimation.measurements import (
 )
 
 # Orekit's measurement objects, by the quantities of Measurements each one has
-_KINDS = (("azim", "elev"), ("range",), ("rangerate",))
-_UNITS = {"azim": u.rad, "elev": u.rad, "range": u.m, "rangerate": u.m / u.s}
+_KINDS = (*_DIRECTIONS.values(), ("range",), ("rangerate",))
+_UNITS = {
+    "azim": u.rad,
+    "elev": u.rad,
+    "rtasc": u.rad,
+    "decl": u.rad,
+    "range": u.m,
+    "rangerate": u.m / u.s,
+}
 
 
 def _od_environment(forceenv):
@@ -63,14 +72,17 @@ def _ground_station(station, forceenv, date):
     return ground
 
 
-def _orekit_measurement(kind, ground, date, value, sigma, satellite):
+def _orekit_measurement(kind, ground, date, value, sigma, satellite, axes):
     """One Orekit measurement, one-way and dated when the station receives it.
 
     ``kind`` is one of `_KINDS`; ``value`` and ``sigma`` have a number for each
-    of its quantities, in SI units.
+    of its quantities, in SI units. ``axes`` is the Orekit frame of right
+    ascension and declination.
     """
     if kind == ("azim", "elev"):
         return AngularAzEl(ground, date, value, sigma, [1.0, 1.0], satellite)
+    if kind == ("rtasc", "decl"):
+        return AngularRaDec(ground, axes, date, value, sigma, [1.0, 1.0], satellite)
     if kind == ("range",):
         return Range(ground, False, date, value[0], sigma[0], 1.0, satellite)
     return RangeRate(ground, date, value[0], sigma[0], 1.0, False, satellite)
@@ -80,7 +92,7 @@ def _to_orekit(measurements, forceenv):
     """Orekit's measurements, each with its row and quantities.
 
     Returns a list of ``(row, kind, measurement)``, in time order. A sighting
-    gives up to three: its angles, range and range rate. An uncertainty that
+    gives one for each direction, range and range rate it has. An uncertainty that
     isn't given is 1 SI unit.
     """
     if not len(measurements):
@@ -91,6 +103,7 @@ def _to_orekit(measurements, forceenv):
         for name, station in measurements.stations.items()
     }
     satellite = ObservableSatellite(0)
+    axes = measurements.frame and frame.resolve_orekit_frame(measurements.frame)
     obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
     values, sigmas, present = {}, {}, {}
     for name, column in obs.items():
@@ -113,6 +126,7 @@ def _to_orekit(measurements, forceenv):
                 [float(values[name][row]) for name in kind],
                 [float(sigmas[name][row]) for name in kind],
                 satellite,
+                axes,
             ),
         )
         for row, station in enumerate(measurements.station)
@@ -151,12 +165,14 @@ def _add_noise(measurements, rng):
         name: column + rng.standard_normal(len(measurements)) * sigma[name]
         for name, column in obs.items()
     }
-    if "elev" in noisy:
-        # An error that carries the direction past the zenith comes down on
-        # the other side of the sky
-        over = noisy["elev"] > 90 * u.deg
-        noisy["elev"][over] = 180 * u.deg - noisy["elev"][over]
-        noisy["azim"][over] += 180 * u.deg
+    for around, up in _DIRECTIONS.values():
+        if up in noisy:
+            # An error that carries the direction past the zenith, or a
+            # celestial pole, comes down on the other side of the sky
+            pole = np.sign(noisy[up]) * 90 * u.deg
+            over = np.abs(noisy[up]) > 90 * u.deg
+            noisy[up][over] = 2 * pole[over] - noisy[up][over]
+            noisy[around][over] += 180 * u.deg
     return noisy
 
 
