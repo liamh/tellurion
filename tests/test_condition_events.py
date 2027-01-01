@@ -194,6 +194,79 @@ def test_propagators(propagator):
     np.testing.assert_allclose(_seconds(ours, builtin), 0, atol=1e-3)
 
 
+class _Counted:
+    """A condition that fails the test, instead of running on, if called too often."""
+
+    def __init__(self, function, limit=5000):
+        self.function = function
+        self.calls = 0
+        self.limit = limit
+
+    def __call__(self, state):
+        self.calls += 1
+        assert self.calls < self.limit, "the condition is called without end"
+        return self.function(state)
+
+
+@pytest.mark.parametrize("propagator", ["keplerian", "numerical", "dsst", "multibody"])
+@pytest.mark.parametrize("span", [1, -1])
+def test_always_zero_is_always_false(propagator, span):
+    zero = _Counted(lambda state: 0 * u.km)
+    result = tell.propagate(
+        tell.sample_orbit("leo2").pvt(),
+        [0, span] * u.hour,
+        events={KEY: {"zero": {"when": zero, "stop": True}}},
+        output="pvt",
+        **_propagator(propagator),
+    )
+    assert result.events[KEY]["zero"] is None
+    assert list(result.states.aux["zero condition"]) == ["n", "n"]
+    assert result.termination_reason == "completed"
+
+
+def test_equatorial_orbit_never_goes_north():
+    position, velocity = [7000, 0, 0] * u.km, [0, 7.5, 0] * u.km / u.s
+    orbit = tell.pvtcart((position, velocity), tell.abstime("2026-01-01"))
+    z = _Counted(lambda state: state.position_vector[2])
+    result = tell.propagate(
+        orbit,
+        [0, 3] * u.hour,
+        events={KEY: {"north": z}},
+        propagator="keplerian",
+        output="pvt",
+    )
+    assert result.events[KEY]["north"] is None
+
+
+@pytest.mark.parametrize("span", [1, -1])
+def test_zero_for_part_of_the_run(span):
+    """A value that is zero for a while, then positive, then zero again."""
+    start = tell.sample_orbit("leo2").time
+
+    def ramp(state):
+        elapsed = abs((state.time - start).to_value(u.s))
+        return max(0.0, 500 - abs(elapsed - 1500))
+
+    result = _run({"ramp": _Counted(ramp)}, span * u.hour, "leo2")
+    times = (result.events[KEY]["ramp"].time - start).to_value(u.s)
+    np.testing.assert_allclose(np.sort(np.abs(times)), [1000, 2000], atol=1e-3)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_zero_at_the_start_only(direction):
+    """Starting just at a crossing isn't a transition, in either direction."""
+    start = tell.sample_orbit("leo2").time
+
+    def through(state):
+        return direction * (state.time - start).to_value(u.s)
+
+    result = _run({"through": _Counted(through)}, 1 * u.hour, "leo2")
+    assert result.events[KEY]["through"] is None
+    assert result.final_state.aux["through condition"] == (
+        "y" if direction > 0 else "n"
+    )
+
+
 @pytest.mark.parametrize("propagator", ["keplerian", "numerical", "dsst", "multibody"])
 def test_errors_reach_the_user(propagator):
     def broken(state):

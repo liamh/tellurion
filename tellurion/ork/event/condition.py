@@ -28,6 +28,9 @@ _states = "ny"  # no/yes
 # imports the events
 _MULTIBODY_FRAME = FrameDescriptor("Solar System Barycenter", "ICRF")
 
+# How far ahead (s) to look to tell whether a value of zero stays zero
+_ZERO_SHIFT = util._ORBIT_EVENT_THRESHOLD
+
 
 @JImplements("java.util.function.ToDoubleFunction")
 class _Condition:
@@ -39,6 +42,18 @@ class _Condition:
 
     @JOverride
     def applyAsDouble(self, state):
+        value = self._evaluate(state)
+        # Zero isn't positive, so it counts as false. But Orekit looks past a
+        # zero in steps of half the threshold until the value changes, which
+        # takes practically forever if it stays zero, as z does on an
+        # equatorial orbit. Give a value that stays zero the sign of false,
+        # and leave a zero on the way through to Orekit.
+        if value == 0.0 and self._evaluate(state.shiftedBy(_ZERO_SHIFT)) == 0.0:
+            return -1.0
+        return value
+
+    def _evaluate(self, state):
+        """The user's answer at ``state``, as a number; 1 and -1 for booleans."""
         frame = None if state.isOrbitDefined() else _MULTIBODY_FRAME
         value = self.function(convert._pvt(state, frame=frame))
         number = value.value if isinstance(value, u.Quantity) else value
