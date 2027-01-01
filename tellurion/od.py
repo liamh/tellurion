@@ -110,11 +110,11 @@ def gauss(measurements, *, spacing=None):
     Parameters
     ----------
     measurements : `Measurements`
-        Sightings with azimuth and elevation from one pass, of which the
-        first, the last and the one nearest the middle in time are used. To
-        choose others, select three sightings first, such as
-        ``one_pass[[2, 5, 8]]``. Three sightings may be from any stations.
-        Range, range rate and uncertainties are not used.
+        Sightings with directions (azimuth and elevation, or right ascension
+        and declination) from one pass, of which the first, the last and the
+        one nearest the middle in time are used. To choose others, select three
+        sightings first, such as ``one_pass[[2, 5, 8]]``. Three sightings may
+        be from any stations. Range, range rate and uncertainties are not used.
     spacing : `~astropy.units.Quantity`, optional
         Use the sightings nearest to this time before and after the middle one,
         instead of the first and last, such as ``1*u.min``. A number without a
@@ -264,8 +264,8 @@ def gooding(measurements, *, spacing=None):
     Parameters
     ----------
     measurements : `Measurements`
-        Sightings with azimuth and elevation from one pass, chosen as `gauss`
-        does. Three sightings may be from any stations. If more than one orbit
+        Sightings with directions from one pass, of the kinds and chosen as
+        for `gauss`. Three sightings may be from any stations. If more than one orbit
         passes through the three, the other sightings decide between them.
         Range, range rate and uncertainties are not used.
     spacing : `~astropy.units.Quantity`, optional
@@ -421,8 +421,8 @@ def laplace(measurements, *, spacing=None):
     Parameters
     ----------
     measurements : `Measurements`
-        Sightings with azimuth and elevation from one pass, chosen as `gauss`
-        does, but all from one station. Range, range rate and uncertainties
+        Sightings with directions from one pass, of the kinds and chosen as
+        for `gauss`, but all from one station. Range, range rate and uncertainties
         are not used.
     spacing : `~astropy.units.Quantity`, optional
         Use the sightings nearest to this time before and after the middle one,
@@ -509,8 +509,9 @@ def simulate(
         What the stations measure, and how well: the 1-sigma uncertainty of
         each quantity, with the keys `Measurements` uses. For example,
         ``{"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s}`` measures azimuth,
-        elevation and range rate, but not range. A number without a unit is in
-        `~tellurion.prefunits`: degrees, kilometers or km/s.
+        elevation and range rate, but not range, and ``{"radec": 1*u.arcsec}``
+        measures right ascension and declination, in the GCRF. A number without
+        a unit is in `~tellurion.prefunits`: degrees, kilometers or km/s.
     step : `~astropy.units.Quantity`, optional
         Time between sightings during a pass, 30 seconds by default.
     forceenv : `~tellurion.ForceEnvironment`, optional
@@ -538,6 +539,10 @@ def simulate(
     which a low satellite moves tens of meters. `tellurion.state_to_observation`
     leaves it out, so the two differ slightly. Neither includes refraction or
     other effects of the atmosphere.
+
+    A station measures right ascension and declination whenever the satellite
+    is above its minimum elevation, even in daylight or with the satellite in
+    the Earth's shadow, when a real telescope couldn't see it.
 
     Range rate is the satellite's velocity relative to the station, along the
     line of sight.

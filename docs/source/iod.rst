@@ -168,6 +168,28 @@ as seen from the ground. Here Laplace's method does better than Gauss's:
         print(f"{method.__name__:8}", tell.elementval(state, "sma").round(0))
     print("true    ", tell.elementval(geo, "sma").round(0))
 
+From a telescope
+~~~~~~~~~~~~~~~~
+
+Those examples use azimuth and elevation. Right ascension and declination work
+the same way. Here a telescope follows the same geostationary satellite for a
+night, with an error of 1 arcsecond, and :func:`tellurion.od.fit` improves the
+first estimate:
+
+.. jupyter-execute::
+
+    optical = od.simulate(geo, diego, 8*u.hour, step=20*u.min, seed=1,
+                          sigma={"radec": 1*u.arcsec})
+    start = od.gooding(optical)
+    fit = od.fit(optical, start)
+    for state in start, fit.state:
+        true = tell.propagate(geo, state.time, output="pvt").pvt()
+        error = np.linalg.norm(state.position_vector - true.position_vector)
+        print(error.to(u.km).round(2))
+
+See :ref:`od-radec` for their frame, and for what to correct in real
+measurements.
+
 More than one answer
 ~~~~~~~~~~~~~~~~~~~~
 
