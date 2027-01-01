@@ -6,7 +6,7 @@ from jpype import JImplements, JOverride
 
 from tellurion.ork import ensure_orekit_initialized
 
-from . import by_eye, condition, eclipse, pair, util, visibility
+from . import by_eye, condition, eclipse, latlon, pair, util, visibility
 
 ensure_orekit_initialized()
 
@@ -409,6 +409,7 @@ _EVENT_TYPES = (
     ),
     _orbit_event_type("apsis"),
     _orbit_event_type("node"),
+    *latlon._event_types,
     eclipse._event_type,
     visibility._event_type,
     visibility._max_event_type,

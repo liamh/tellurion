@@ -64,6 +64,7 @@ import tellurion as tell
 # | `"reentry"` | stop when the altitude falls to this | 125 km |
 # | `"apsis"` | osculating perigees and apogees | none |
 # | `"node"` | Earth-fixed equator crossings | none |
+# | `"latitude"`, `"longitude"` | crossings of a value, or the limits of a range | none |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
 # | `"visibility"` | ground stations whose passes to find | none |
 # | `"max elevation"` | ground stations whose elevation maxima to find | none |
