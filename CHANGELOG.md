@@ -35,6 +35,9 @@ that heading to the version and date and start a new empty
 - `od.fit`: fit an orbit to measurements by batch least squares. Its result,
   `od.Fit`, has the state, its covariance and 1-sigma uncertainty, and the
   residuals (#267).
+- `od.fit(..., estimate="dragcoef")` also fits the drag coefficient. The
+  result has `dragcoef`, its uncertainty in `sigma`, and `forceenv`, the forces
+  to predict the orbit with (#44).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local

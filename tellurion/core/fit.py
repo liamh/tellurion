@@ -33,7 +33,8 @@ class Fit:
     covariance : `~numpy.ndarray`
         The 6×6 covariance of ``state``, in its frame. Rows and columns are in
         the order x, y, z, vx, vy, vz, in meters and meters per second, as in
-        a state transition matrix. The array does not carry units.
+        a state transition matrix. The array does not carry units. If the fit
+        estimated the drag coefficient, that is a seventh row and column.
     measurements : `Measurements`
         The measurements the orbit was fitted to.
     residuals : `~astropy.units.Quantity`
@@ -43,6 +44,9 @@ class Fit:
         measurement that others have.
     iterations : int
         The number of iterations the fit took.
+    forceenv : `~tellurion.ForceEnvironment`
+        The forces of the fit, with the fitted drag coefficient if it estimated
+        one. Pass them to `tellurion.propagate` with ``state``.
 
     Examples
     --------
@@ -59,27 +63,45 @@ class Fit:
     ['time', 'station', 'range_residual', 'range_sigma']
     """
 
-    def __init__(self, state, covariance, measurements, residuals, iterations):
+    def __init__(
+        self, state, covariance, measurements, residuals, iterations, forceenv
+    ):
         self.state = state
         self.covariance = covariance
         self.measurements = measurements
         self.residuals = residuals
         self.iterations = iterations
+        self.forceenv = forceenv
+
+    @property
+    def dragcoef(self):
+        """The fitted drag coefficient, or None if the fit didn't estimate it."""
+        if len(self.covariance) == 6:
+            return None
+        return self.forceenv.drag.coefficient
 
     @property
     def sigma(self):
-        """The 1-sigma uncertainty of `state`, as a structured Quantity.
+        """The 1-sigma uncertainty of the result, as a structured Quantity.
 
         Its ``position`` and ``velocity`` have the uncertainty of each
-        component, in m and m/s: the square roots of the covariance's
-        diagonal. They come from the uncertainties of the measurements, and
-        assume that the forces are right.
+        component of `state`, in m and m/s: the square roots of the
+        covariance's diagonal. If the fit estimated the drag coefficient,
+        ``dragcoef`` has its uncertainty. They come from the uncertainties of
+        the measurements, and assume that the forces are right.
         """
         deviations = np.sqrt(np.diag(self.covariance))
-        values = np.empty((), dtype=[("position", float, 3), ("velocity", float, 3)])
-        values["position"], values["velocity"] = deviations[:3], deviations[3:]
+        fields = [("position", float, 3), ("velocity", float, 3)]
+        units = [u.m, u.m / u.s]
+        if self.dragcoef is not None:
+            fields.append(("dragcoef", float))
+            units.append(u.one)
+        values = np.empty((), dtype=fields)
+        values["position"], values["velocity"] = deviations[:3], deviations[3:6]
+        if self.dragcoef is not None:
+            values["dragcoef"] = deviations[6]
         return u.Quantity(
-            values, u.StructuredUnit((u.m, u.m / u.s), names=values.dtype.names)
+            values, u.StructuredUnit(tuple(units), names=values.dtype.names)
         )
 
     @property
@@ -132,6 +154,12 @@ class Fit:
             f"{self.rms:.3g} after {self.iterations} iterations\n"
             f"{self.state}\n"
             f"1-sigma uncertainty: position {position:.3g}, velocity {velocity:.3g}"
+            + (
+                ""
+                if self.dragcoef is None
+                else f"\ndrag coefficient {self.dragcoef:.4g}, with 1-sigma "
+                f"uncertainty {sigma['dragcoef'].value:.2g}"
+            )
         )
 
 
