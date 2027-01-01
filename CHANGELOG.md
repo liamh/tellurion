@@ -41,7 +41,8 @@ that heading to the version and date and start a new empty
   without instruments: the satellite sunlit, and the station and the air along
   the line of sight in the Earth's shadow (#186).
 - `events["condition"]` records or stops at the transitions of conditions you
-  write as Python functions of the state (#327).
+  write as Python functions of the state (#327). A condition that stays exactly
+  zero, such as z on an equatorial orbit, counts as false.
 - `events={"visibility": {"stations": stations, "sample every": 5 * u.s}}`
   adds close samples to the result during each pass, so that pass plots show
   the true peak (#174).
