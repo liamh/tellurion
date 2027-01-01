@@ -776,6 +776,7 @@ The generator records the results under these keys:
   ``gen['line of sight'][name]`` and ``gen['distance'][name]`` have the events
   with other satellites.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
+  ``gen['latitude']`` and ``gen['longitude']`` likewise.
   ``gen['reentry']``: the reentry stop, only when it occurred.
 * ``gen['state_type']``: the selected state type.
 * ``gen['integrator_options']``: the effective options for numerical, DSST
@@ -1410,11 +1411,13 @@ To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
-``'node'``, ``'eclipse'``, ``'visibility'``, ``'max elevation'``,
+``'node'``, ``'latitude'``, ``'longitude'``, ``'eclipse'``, ``'visibility'``,
+``'max elevation'``,
 ``'visible by eye'``, ``'condition'``, ``'closest approach'``,
 ``'line of sight'``, ``'distance'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude crossings, apsis, node, eclipse, visibility, maximum-elevation,
+no altitude, latitude or longitude crossings, and no apsis, node, eclipse,
+visibility, maximum-elevation,
 visible-by-eye, condition or two-satellite events, and no STM. Multibody
 has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
@@ -1426,8 +1429,9 @@ under drag.
 Events are found by checking each condition at least every 10 s for
 visibility and visibility by eye, every 60 s for eclipse,
 altitude crossings, maximum elevation, closest approach and your own
-conditions, and every 300 s for apsides and nodes. Distance and line of sight
-to another satellite set their own intervals; see :ref:`two-satellites`. A state that
+conditions, and every 300 s for apsides and nodes. Latitude,
+longitude, and distance and line of sight to another satellite set their own
+intervals; see :ref:`latitude-longitude` and :ref:`two-satellites`. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
 of the limit, or the orbit is open, and otherwise about once an orbit: the
@@ -1559,6 +1563,56 @@ still sets the reentry limit. Do not combine that legacy form with
 if both stop at the same instant, the reason is ``'reentry'``.
 
 .. _ground-station-visibility:
+
+.. _latitude-longitude:
+
+Latitude and Longitude
+----------------------
+
+Record when the satellite crosses a latitude or longitude with ``"at"``, or
+when it enters and leaves a range with ``"between"``:
+
+.. jupyter-execute::
+
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), np.arange(0, 181, 15)*u.min,
+        propagator="keplerian",
+        events={"latitude": {"at": 20*u.deg, "direction": "up"},
+                "longitude": {"between": [-90, -50]*u.deg}})
+    result.events["longitude"]
+
+Each key takes one request. To combine limits, or for several values, write
+:ref:`your own condition <own-condition>`.
+
+* **Latitude** is geodetic. ``"between"`` takes the southern limit and then the
+  northern one. To cover a pole, use 90° or -90° for that limit.
+* **A longitude range** runs eastward from the first value to the second, so
+  ``[160, -160]*u.deg`` is the 40° around the 180° meridian.
+* ``"direction"`` with ``"at"`` is ``"up"`` (northward or eastward), ``"down"``
+  or ``"both"``, the default. With ``"between"`` it is ``"in"``, ``"out"`` or
+  ``"both"``. It is in forward time even in a backward run.
+* ``"stop"`` is ``False`` by default. A stop has the key as its termination
+  reason.
+
+Events are in ``result.events["latitude"]`` and ``result.events["longitude"]``,
+each ``None`` if there were none. The labels are:
+
+* for a range, ``ny`` on entering and ``yn`` on leaving, and ``n`` or ``y`` on
+  each sample;
+* for one latitude, ``sn`` northward and ``ns`` southward, and ``s`` or ``n``
+  on each sample, for south or north of it;
+* for one longitude, ``we`` eastward and ``ew`` westward, and nothing on the
+  samples, because every place is both east and west of a meridian.
+
+.. jupyter-execute::
+
+    result.states["time", "latitude", "longitude"]
+
+The limits are checked at most every 60 s, and more often near one, down to
+every second. So a narrow range isn't missed, unless it is crossed in less
+than a second. An orbit that passes over a pole sweeps through half of all
+longitudes there almost at once. Those brief crossings are real, but some can
+be missed.
 
 Ground Station Visibility
 --------------------------

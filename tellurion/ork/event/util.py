@@ -34,6 +34,8 @@ _ALTITUDE_MAX_CHECK = 60.0
 _MAX_ELEVATION_MAX_CHECK = 60.0
 _ORBIT_EVENT_MAX_CHECK = 300.0
 _CONDITION_MAX_CHECK = 60.0
+# Latitude and longitude; shortened near a limit (see event.latlon)
+_LATLON_MAX_CHECK = 60.0
 # Events between satellites; some shorten it (see event.pair)
 _PAIR_MAX_CHECK = 60.0
 # Orekit's event threshold is a time in seconds.  1e-6 s keeps Earth node
