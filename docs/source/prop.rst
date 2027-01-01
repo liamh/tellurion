@@ -882,14 +882,16 @@ and equatorial orbits.
 
 .. warning::
 
-   Orekit's Brouwer-Lyddane, from 12.2 through at least 13.1.10, has five
+   Orekit's Brouwer-Lyddane, from 12.2 through at least 14.0, has five
    wrong coefficients in its short-period corrections
    (`Orekit issue 2043 <https://gitlab.orekit.org/orekit/orekit/-/issues/2043>`_,
    not yet fixed). Its osculating states are therefore kilometers from
    numerical propagation within an orbit: with the same J2-J6 field, 15 to
    29 km in low Earth orbit, where Orekit's Eckstein-Hechler theory is within
    100 m; 9 km for a GNSS orbit and 3 km for a geostationary one over a day,
-   with J2 only. The same error makes the osculating-to-mean conversion fail
+   with J2 only. Its velocities are wrong too, by 12 to 20 m/s in three low
+   orbits with J2 only, and don't match the rate at which its own positions
+   change, by up to 29 to 36 m/s. The same error makes the osculating-to-mean conversion fail
    for some near-circular orbits. Until Orekit is fixed, use numerical or
    DSST propagation where kilometers matter
    (`#109 <https://github.com/liamh/tellurion/issues/109>`_).
