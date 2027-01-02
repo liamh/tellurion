@@ -254,8 +254,8 @@ def prepare(
         also as in `propagate`. Other defaults are no beta-angle, eclipse,
         visibility, maximum-elevation, visible-by-eye, Sun-near, Moon-near,
         condition or two-satellite events, and no STM.
-    forceenv : `~tellurion.ForceEnvironment` or dict, optional
-        Force environment configuration. Legacy dictionaries are also accepted.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Force environment configuration. Dictionaries are deprecated.
     reftime : str, optional
         Reference time used to fill the relevant column of the ephemeris table.
     output : {``"et"``, ``"pvt"``}, default: ``"et"``
