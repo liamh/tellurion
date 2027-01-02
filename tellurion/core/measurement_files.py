@@ -16,24 +16,53 @@ _SENSOR, _TARGET, _DATE, _LATITUDE, _LONGITUDE, _HEIGHT = range(6)
 _RTASC, _DECL, _UNCERTAINTY = 8, 9, 16
 
 
-def read(file, format, **options):
-    """The arguments of `Measurements` for what a file has."""
+def read(file, format, options):
+    """The arguments of `Measurements` for what a file has, as a list.
+
+    There is one set for the sightings with a second station, and one for the
+    others. ``options`` are those that were given, without the None.
+    """
+    reader, known = _reader(file, format)
+    unknown = set(options) - known
+    if unknown:
+        raise ValueError(f"{min(unknown)} isn't for files in this format")
+    return reader(_text(file), **options)
+
+
+def write(measurements, file, format, options):
+    """Write measurements to a file, given by its path or open."""
+    name = _format_of(file) if format is None else format
+    if not isinstance(name, str) or name.strip().lower() != "tdm":
+        raise ValueError(f"format must be 'tdm', the only one to write, not {name!r}")
+    from tellurion.ork import tracking_files  # noqa: PLC0415
+
+    text = tracking_files.write_tdm(measurements, **options)
+    if hasattr(file, "write"):
+        file.write(text)
+    else:
+        Path(file).write_text(text, encoding="utf-8")
+
+
+def _reader(file, format):
+    """The reader of a format, and the options it takes."""
     if format is None:
         format = _format_of(file)
-    reader = _READERS.get(format.strip().lower()) if isinstance(format, str) else None
-    if reader is None:
+    found = _READERS.get(format.strip().lower()) if isinstance(format, str) else None
+    if found is None:
         raise ValueError(f"format must be {_known_formats()}, not {format!r}")
-    return reader(_lines(file), **options)
+    return found
 
 
 def _known_formats():
-    return " or ".join(repr(name) for name in _READERS)
+    *names, last = map(repr, _READERS)
+    return f"{', '.join(names)} or {last}"
 
 
 def _format_of(file):
     """The format that a file's extension says it has."""
     name = file if isinstance(file, (str, os.PathLike)) else getattr(file, "name", "")
     extension = Path(name).suffix[1:].lower() if isinstance(name, (str, Path)) else ""
+    extension = _EXTENSIONS.get(extension, extension)
     if extension not in _READERS:
         raise ValueError(
             f"can't tell the format of {str(name) or 'the file'!r} from its name; "
@@ -42,18 +71,30 @@ def _format_of(file):
     return extension
 
 
-def _lines(file):
-    """The lines of a file, given by its path or open, as text."""
+def _text(file):
+    """The text of a file, given by its path or open."""
     text = (
         file.read() if hasattr(file, "read") else Path(file).read_text(encoding="utf-8")
     )
-    return (text.decode("utf-8") if isinstance(text, bytes) else text).splitlines()
+    return text.decode("utf-8") if isinstance(text, bytes) else text
 
 
-def _read_exoanalytic(lines, target=None):
+def _read_tdm(text, **options):
+    from tellurion.ork import tracking_files  # noqa: PLC0415
+
+    return tracking_files.read_tdm(text, **options)
+
+
+def _read_crd(text, **options):
+    from tellurion.ork import tracking_files  # noqa: PLC0415
+
+    return tracking_files.read_crd(text, **options)
+
+
+def _read_exoanalytic(text, target=None, sigma=None):
     """Read an EOD or EODC file, of the ExoAnalytic Solutions telescopes."""
     rows = []
-    for number, line in enumerate(lines, start=1):
+    for number, line in enumerate(text.splitlines(), start=1):
         fields = line.split()
         if not fields:
             continue
@@ -85,13 +126,16 @@ def _read_exoanalytic(lines, target=None):
         if key not in sites:
             sites[key] = _wgs84_station(*key)
         stations.append(sites[key])
-    return {
+    if sigma is None:
+        sigma = {"radec": (uncertainty * u.urad).to(u.arcsec)}
+    arguments = {
         "time": Time(*days.T, format="jd", scale="utc"),
         "station": stations,
         "rtasc": rtasc * u.deg,
         "decl": decl * u.deg,
-        "sigma": {"radec": (uncertainty * u.urad).to(u.arcsec)},
+        "sigma": sigma,
     }
+    return [arguments]
 
 
 def _only_target(rows, target):
@@ -133,4 +177,13 @@ def _wgs84_station(name, latitude, longitude, height):
     )
 
 
-_READERS = {"eod": _read_exoanalytic, "eodc": _read_exoanalytic}
+# Each format's reader, and the options it takes
+_READERS = {
+    "eod": (_read_exoanalytic, {"target", "sigma"}),
+    "eodc": (_read_exoanalytic, {"target", "sigma"}),
+    "tdm": (_read_tdm, {"target", "sigma", "stations", "halved"}),
+    "crd": (_read_crd, {"target", "sigma", "stations"}),
+}
+
+# Other extensions: the ILRS's normal points and full-rate data
+_EXTENSIONS = {"npt": "crd", "frd": "crd"}
