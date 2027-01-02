@@ -366,18 +366,28 @@ def test_password_is_asked_for_only_on_own_computer(address, url, local):
     assert len(app.info) == (0 if local else 1)
 
 
-def test_spacetrack_elsewhere_without_an_account(address, monkeypatch):
+def test_no_account_is_shared_elsewhere(address, monkeypatch):
     def latest(number):
-        raise tell.CredentialsError("set SPACETRACK_PASSWORD")
+        raise AssertionError("used an account")
 
     monkeypatch.setattr(tell, "spacetrack_latest", latest)
+    monkeypatch.setenv("SPACETRACK_IDENTITY", "teacher")
+    monkeypatch.setenv("SPACETRACK_PASSWORD", "hunter2")
     address("https://tellurion.streamlit.app")
     app = selector()
     add(app, "provider")
     (error,) = errors(app)
-    assert "no Space-Track account to use" in error
-    assert "doesn't ask for yours" in app.info[0].value
+    assert "aren't to be shared" in error
+    assert "teacher" not in app.info[0].value
     assert returned(app) == []
+
+
+def test_no_account_on_own_computer(address):
+    address("http://localhost:8501")
+    app = selector()
+    add(app, "provider")
+    (error,) = errors(app)
+    assert "Enter your Space-Track username and password" in error
 
 
 def test_an_account_already_set_up(address, monkeypatch):
@@ -404,16 +414,6 @@ def test_an_account_already_set_up(address, monkeypatch):
     assert password.value == ""
     submit(app)
     assert used == ["teacher"]
-
-    # Elsewhere, the app uses it without saying whose it is
-    address("https://tellurion.streamlit.app")
-    app = selector()
-    ok(app.button(key="orbits.add").click().run())
-    choose(app, ".source", "provider")
-    assert "the app's own Space-Track account" in app.info[0].value
-    assert "teacher" not in app.info[0].value
-    submit(app)
-    assert used == ["teacher", "teacher"]
 
 
 @pytest.fixture(autouse=True)

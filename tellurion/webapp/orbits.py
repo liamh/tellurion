@@ -546,43 +546,41 @@ def _spacetrack_form(fields):
     number = fields.number(
         "catalog number", "Catalog number", 25544, min_value=1, step=1, format="%d"
     )
-    # Not through `fields`, so that the password isn't kept with the orbit
-    # The account from the environment, or set by the app, if there is one
+    if not on_own_computer():
+        # An account is for one person, so the app's users can't share one
+        message = (
+            "Space-Track accounts aren't to be shared, so this app has none to "
+            "offer, and it asks for yours only when it runs on your own computer. "
+            "You can paste the TLE instead, under File."
+        )
+        st.info(message)
+        return _missing(message)
+    # The user's account from the environment, if it is there
     try:
         account = _credentials.lookup("spacetrack")["identity"]
     except tell.CredentialsError:
         account = None
-    if on_own_computer():
-        # A password that is already set up is shown only as dots that stand for
-        # it: as the field's value, it would be sent to the browser
-        columns = st.columns(2)
-        identity = columns[0].text_input(
-            "Username or email", key=fields.key("identity"), placeholder=account
-        )
-        password = columns[1].text_input(
-            "Password",
-            type="password",
-            key=fields.key("password"),
-            placeholder="••••••••" if account else None,
-        )
-        st.caption(
-            "An account is already set up. Leave both empty to use it, or enter "
-            "another for this request only."
-            if account
-            else "What you enter is used for this request only. To be able to leave "
-            "these empty, set SPACETRACK_IDENTITY and SPACETRACK_PASSWORD before "
-            "starting the app."
-        )
-    else:
-        identity = password = ""
-        st.info(
-            "This uses the app's own Space-Track account. It doesn't ask for "
-            "yours, because it isn't running on your own computer."
-            if account
-            else "This app has no Space-Track account, and doesn't ask for yours, "
-            "because it isn't running on your own computer. You can paste the TLE "
-            "instead, under File."
-        )
+    # Not through `fields`, so that the password isn't kept with the orbit. One
+    # that is already set up is shown only as dots that stand for it: as the
+    # field's value, it would be sent to the browser
+    columns = st.columns(2)
+    identity = columns[0].text_input(
+        "Username or email", key=fields.key("identity"), placeholder=account
+    )
+    password = columns[1].text_input(
+        "Password",
+        type="password",
+        key=fields.key("password"),
+        placeholder="••••••••" if account else None,
+    )
+    st.caption(
+        "Your account is already set up. Leave both empty to use it, or enter "
+        "another for this request only."
+        if account
+        else "What you enter is used for this request only. To be able to leave "
+        "these empty, set SPACETRACK_IDENTITY and SPACETRACK_PASSWORD before "
+        "starting the app."
+    )
 
     def make():
         if bool(identity) != bool(password):
@@ -597,7 +595,7 @@ def _spacetrack_form(fields):
                 found = tell.spacetrack_latest(number)
         except tell.CredentialsError:
             raise FormError(
-                "There is no Space-Track account to use. You can paste the TLE "
+                "Enter your Space-Track username and password, or paste the TLE "
                 "instead, under File."
             ) from None
         if number not in found:

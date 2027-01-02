@@ -78,10 +78,11 @@ such as with the ``SPACETRACK_IDENTITY`` and ``SPACETRACK_PASSWORD`` environment
 variables, the form shows its username, with dots for its password, and uses it
 if they leave both empty. The password itself isn't sent to the browser.
 
-Anywhere else, whoever runs the app could read a password typed into it, and so
-could others on the network if the address isn't HTTPS. The selector then
-doesn't ask, and uses the app's own account, if it has one; see
-:doc:`credentials`. Every user of the app shares that account.
+Anywhere else, the selector doesn't fetch from Space-Track, and suggests pasting
+the TLE. Whoever runs the app could read a password typed into it, and so could
+others on the network if the address isn't HTTPS. Nor does it use an account
+that is set up where the app runs: each user needs an account of their own, and
+the app's users would be sharing that one.
 
 API Reference
 =============
