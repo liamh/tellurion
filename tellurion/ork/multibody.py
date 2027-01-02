@@ -53,6 +53,15 @@ def _body(name):
     raise ValueError(f"Unknown celestial body {name!r}") from last_error
 
 
+def _event_options(events, env):
+    """Validated events; the Earth has its usual limit if it is a body here."""
+    from tellurion.ork.prop import defev  # noqa: PLC0415
+
+    bodies = env.point_mass_bodies
+    earth = any(name.casefold() == "earth" for name in bodies)
+    return event._event_options(events, defev["altitude"] if earth else None, bodies)
+
+
 def _validate(env, events, state_type, options):
 
     if not isinstance(env, ForceEnvironment) or env.point_mass_bodies is None:
@@ -63,7 +72,7 @@ def _validate(env, events, state_type, options):
         )
     if state_type not in (None, "osculating"):
         raise ValueError("multibody supports only osculating states")
-    requested = event._event_options(events)
+    requested = _event_options(events, env)
     for key in ("apsis", event.beta._key, *event.pair._keys):
         if requested[key] is not None:
             raise ValueError(
@@ -122,6 +131,7 @@ def _configure_events(engine, start, events, backward, frame, env):
         return context, None
     environment = force._resolve_environment(env)
     event._check_initial_altitude(events, start, environment.earth)
+    event.collision._check_start(events[event.collision._key], start)
     logs = event._add_pre(
         events, engine, environment, log_altitude=True, backward=backward
     )
@@ -136,7 +146,10 @@ def _stopped(logs):
 def _collect_events(context, logs, events, reftime, output):
     if logs is not None:
         event._add_post(logs, events, context, reftime, output)
-    return event._event_results(context)
+    results = event._event_results(context)
+    if not events["visibility"]["stations"]:
+        results.pop("visibility", None)
+    return results
 
 
 def _build(initial, env, options):
@@ -214,7 +227,7 @@ def _output(pvt, output):
 
 def _prepare(initial, duration, env, events, state_type, options, output, reftime):
     options = _validate(env, events, state_type, options)
-    events = event._event_options(events)
+    events = _event_options(events, env)
     event._samples_passes(events, "prepare")
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
@@ -353,7 +366,7 @@ def _one_step(
     maneuvers=None,
 ):
     options = _validate(env, events, state_type, options)
-    events = event._event_options(events)
+    events = _event_options(events, env)
     maneuvers = maneuver._validate(maneuvers)
     maneuver._check_thrust(maneuvers, "multibody")
     maneuver._check_derivatives(maneuvers, "multibody", events["stm"])

@@ -62,6 +62,7 @@ import tellurion as tell
 # | --- | --- | --- |
 # | `"altitude"` | crossings of a requested height | none |
 # | `"reentry"` | stop when the altitude falls to this | 125 km |
+# | `"collision"` | multibody only: stop at the surface of the Moon or another body | every body |
 # | `"apsis"` | osculating perigees and apogees | none |
 # | `"node"` | Earth-fixed equator crossings | none |
 # | `"latitude"`, `"longitude"` | crossings of a value, or the limits of a range | none |

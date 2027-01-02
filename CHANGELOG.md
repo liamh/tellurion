@@ -85,6 +85,9 @@ that heading to the version and date and start a new empty
   seen from the satellite, and `events["beta angle"]` records or stops at an
   angle between the Sun and the orbit's plane. `True` means both umbra and
   penumbra in `events["eclipse"]` too (#353).
+- `events["collision"]` stops a multibody run at the surface of any of its
+  bodies but the Earth, or at an altitude you choose, such as
+  `{"Moon": 50 * u.km}` (#247).
 
 ### Changed
 
@@ -111,6 +114,10 @@ that heading to the version and date and start a new empty
 - **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
   including when configured with the legacy scalar `"altitude"` option.
   Code comparing it with `"altitude"` must change (#305).
+- Multibody propagation now stops at 125 km above the Earth and at the surfaces
+  of its other bodies by default. It used to pass through them. Runs that start
+  below a limit raise `ValueError`. Use
+  `events={"reentry": None, "collision": False}` for the old behavior (#247).
 
 ### Deprecated
 

@@ -779,7 +779,8 @@ The generator records the results under these keys:
   with other satellites.
 * ``gen['altitude']``: requested crossings, or ``None`` if there were none;
   ``gen['latitude']``, ``gen['longitude']`` and ``gen['beta angle']`` likewise.
-  ``gen['reentry']``: the reentry stop, only when it occurred.
+  ``gen['reentry']`` and ``gen['collision']``: the stop at that limit, only
+  when it occurred.
 * ``gen['state_type']``: the selected state type.
 * ``gen['integrator_options']``: the effective options for numerical, DSST
   and Brouwer-Lyddane runs.
@@ -1446,7 +1447,7 @@ An *event* is a transition of some *discrete state* from one value to another. F
 To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
-The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'apsis'``,
+The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'collision'``, ``'apsis'``,
 ``'node'``, ``'latitude'``, ``'longitude'``, ``'beta angle'``, ``'eclipse'``,
 ``'moon eclipse'``, ``'visibility'``,
 ``'max elevation'``,
@@ -1456,7 +1457,8 @@ keys take their defaults: for Earth propagation a reentry limit of 125 km,
 no altitude, latitude, longitude or beta-angle crossings, and no apsis, node, eclipse,
 visibility, maximum-elevation,
 visible-by-eye, condition or two-satellite events, and no STM. Multibody
-has no reentry limit unless requested. So ``{'eclipse': [True, True]}`` is
+propagation has that reentry limit if the Earth is one of its bodies, and
+stops at the surfaces of the others; see :ref:`collision`. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
 
 See :doc:`tutorials/events_lifetime` for eclipse transitions merged with
@@ -1475,7 +1477,9 @@ missed. The reentry limit is checked every 60 s while the osculating perigee is 
 of the limit, or the orbit is open, and otherwise about once an orbit: the
 altitude cannot reach the limit until the perigee does. Each check is cheap
 for most propagators, but DSST computes its short-period terms for every
-one, so checking every minute made up 90 to 95% of a 30-day DSST run.
+one, so checking every minute made up 90 to 95% of a 30-day DSST run. In
+multibody propagation, the intervals for the reentry and collision limits
+follow from how soon the spacecraft could fall that far.
 
 Eclipse Detection
 -----------------
@@ -2850,8 +2854,8 @@ How it works
   be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
 * Reentry, altitude crossings, Earth-fixed nodes, eclipses by the Earth and Moon, Earth-station visibility and maximum-elevation events are
-  supported. Omitting events requests none for multibody propagation; the
-  Earth-orbit default still enables the reentry detector.
+  supported. By default the run stops at the surface of any of the bodies, or
+  125 km above the Earth; see :ref:`collision`.
 
 Cislunar example
 ----------------
@@ -2991,6 +2995,47 @@ backward propagation. Querying an ephemeris evaluates labels but does not
 detect additional events. Visibility uses Earth ground stations; choosing
 other observer bodies is not yet supported. ``'moon eclipse'`` works here too,
 including in orbit around the Moon.
+
+.. _collision:
+
+Collisions with bodies
+~~~~~~~~~~~~~~~~~~~~~~
+
+A point mass has no surface, so a path through a body would go on as if nothing
+had happened. A multibody run therefore stops where the spacecraft reaches the
+surface of any body in ``point_mass_bodies``. Here it falls to the Moon:
+
+.. jupyter-execute::
+
+    lunar = tell.FrameDescriptor("Moon", "ICRF")
+    falling = tell.pvtcart(([5000, 0, 0]*u.km, [0, 0.5, 0]*u.km/u.s), t0,
+                           frame=lunar)
+    result = tell.propagate(falling, 1*u.day, forceenv=env, frame=lunar)
+    print(result.termination_reason)
+    result.events["collision"]
+
+The event's ``collision`` column has the body's name. To change the limits, give
+``"collision"`` a dictionary from bodies to altitudes. Bodies that aren't in it
+keep the limit at their surface, and ``None`` removes a body's limit:
+
+.. jupyter-execute::
+
+    result = tell.propagate(falling, 1*u.day, forceenv=env, frame=lunar,
+                            events={"collision": {"Moon": 50*u.km, "Sun": None}})
+    print(result.final_state.position_vector)
+
+``"collision": False`` removes them all. The bodies are spheres with the
+equatorial radii recommended by the International Astronomical Union (`Archinal
+et al. 2018 <https://doi.org/10.1007/s10569-017-9805-5>`_), so mountains and
+atmospheres are ignored.
+
+The Earth is not included. Its limit is ``"reentry"``, 125 km above the
+ellipsoid by default if the Earth is one of the bodies, as for Earth orbits.
+
+A run that starts below a limit raises ``ValueError``. The distance to each body
+is checked as often as the spacecraft could fall that far, from once a second to
+once a day. Only a brief dip below a limit, of a few seconds at most, can be
+missed.
 
 Multibody state-transition matrices
 -----------------------------------
