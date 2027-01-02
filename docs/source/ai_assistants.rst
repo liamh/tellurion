@@ -44,7 +44,8 @@ A prompt to paste
      result.pvt(), their positions and velocities.
    - Always name the propagator and the forces. Without forceenv there is no
      J2 and no drag. Use forceenv=tell.setgravity(degree, order), and
-     tell.dragforce(...) to add drag.
+     tell.dragforce(...) to add drag, tell.srpforce(...) for solar radiation
+     pressure.
    - States are in the inertial EME2000 frame unless their .frame says
      otherwise. Never relabel a frame; convert with state.transform_to(frame).
    - Elements are osculating unless they come from a TLE, which needs SGP4.
@@ -132,7 +133,8 @@ Which propagator to use
      - none needed
    * - An accurate orbit, with gravity and drag
      - ``"numerical"``
-     - ``setgravity(20, 20)``, with ``dragforce`` in low orbit
+     - ``setgravity(20, 20)``, with ``dragforce`` in low orbit and ``srpforce``
+       in high orbit
    * - A long span, or mean elements
      - ``"dsst"``
      - ``setgravity(8, 8)``
@@ -184,7 +186,8 @@ first, and AstroPy's ``EarthLocation.from_geodetic`` takes longitude first.
 
 **Using the default spacecraft.** :func:`~tellurion.setgravity` assumes 100 kg,
 and :func:`~tellurion.dragforce` a drag coefficient of 1 and an area of 1 m².
-Give your spacecraft's values, since drag depends on all three.
+:func:`~tellurion.srpforce` assumes a coefficient of 1.5 and its own area of
+1 m². Give your spacecraft's values, since both forces depend on them.
 
 **Mixing up station heights.** A :class:`~tellurion.Station` reads the altitude
 as height above sea level, unless given ``height="ellipsoidal"``. See

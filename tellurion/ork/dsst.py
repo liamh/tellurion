@@ -55,11 +55,15 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
             DSSTAtmosphericDrag(forceenv.drag_force, forceenv.earth_mu.si.value)
         )
 
-    if forceenv.srp_model is not None:
-        srp = DSSTSolarRadiationPressure(
-            forceenv.srp_model, forceenv.crp, forceenv.area, forceenv.mass
+    if forceenv.srp_force is not None:
+        propagator.addForceModel(
+            DSSTSolarRadiationPressure(
+                forceenv.sun,
+                forceenv.earth,
+                forceenv.srp_force.getRadiationSensitiveSpacecraft(),
+                forceenv.earth_mu.si.value,
+            )
         )
-        propagator.addForceModel(srp)
     return ork0, propagator
 
 

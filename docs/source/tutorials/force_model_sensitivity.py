@@ -334,7 +334,8 @@ print(f"after three days: {from_state[-1, 1] / 1000:.1f} km from the state,"
 #
 # ## In practice
 #
-# Parameter Jacobians are available for the drag coefficient and area with
+# Parameter Jacobians are available for the coefficient and area of drag, and
+# of solar radiation pressure ({py:func}`~tellurion.srpforce`), with
 # the numerical propagator, in every mode, with or without the STM. In
 # callback mode, each call's `derivatives` holds them too. As with the STM,
 # they are for osculating states, and at an altitude stop they don't include

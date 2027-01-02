@@ -26,7 +26,7 @@ from tellurion.core.element import (
     statefnval,
     timeelements,
 )
-from tellurion.core.force import DragOptions, ForceEnvironment
+from tellurion.core.force import DragOptions, ForceEnvironment, SRPOptions
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.geodetic import (
     DEFAULT_EARTH_MODEL,
@@ -85,6 +85,7 @@ __all__ = [
     "PropagationEphemeris",
     "PropagationResult",
     "PropagationSample",
+    "SRPOptions",
     "Station",
     "azelrange",
     "circeltma_names",

@@ -1,7 +1,7 @@
 import numpy as np
 
 from tellurion.ork import ensure_orekit_initialized
-from tellurion.ork.force import drag_parameter_columns
+from tellurion.ork.force import parameter_columns
 
 ensure_orekit_initialized()
 
@@ -29,13 +29,14 @@ def stm(harvester, finalstate):
 
 
 def pjac(harvester, finalstate, forceenv):
-    """Return the drag parameters Jacobian and its column names.
+    """Return the force parameters Jacobian and its column names.
 
     The matrix is None if Orekit provides none. Columns are named
-    ``'drag coefficient'`` and ``'drag area'``; see
-    `tellurion.ork.force.drag_parameter_columns`.
+    ``'drag coefficient'``, ``'drag area'``, ``'reflection coefficient'`` and
+    ``'radiation area'``; see
+    `tellurion.ork.force.parameter_columns`.
     """
-    columns = drag_parameter_columns(
+    columns = parameter_columns(
         forceenv, [str(name) for name in harvester.getJacobiansColumnsNames()]
     )
     names = tuple(name for name, _ in columns)

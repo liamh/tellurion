@@ -107,12 +107,72 @@ class DragOptions:
 
 
 @dataclass(frozen=True)
-class ForceEnvironment(Mapping):
-    """The forces on a spacecraft: gravity, drag, or several bodies' gravity.
+class SRPOptions:
+    """Solar radiation pressure settings of a `ForceEnvironment`.
 
-    For an orbit about the Earth, `setgravity` and `dragforce` are the simpler
-    way to make one. Make one directly for point masses, such as the Sun, Earth
-    and Moon.
+    `srpforce` makes these from its arguments, and is the simpler way to add
+    solar radiation pressure.
+
+    Parameters
+    ----------
+    coefficient : float, optional
+        The radiation pressure coefficient, by default 1.5. It is 1 for a
+        surface that absorbs all the light, and 2 for a flat mirror facing the
+        Sun.
+    area : float or `~astropy.units.Quantity`, optional
+        The cross-sectional area facing the Sun, by default 1 m²; a number is in
+        square meters. It is stored as a number in square meters. It is separate
+        from drag's area.
+    coefficient_selected, area_selected : bool, optional
+        Whether numerical propagation also computes the derivatives of the state
+        with respect to that parameter. By default False.
+
+    See Also
+    --------
+    srpforce : Add solar radiation pressure to a force environment.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> srp = tell.SRPOptions(coefficient=1.3, area=20 * u.m**2)
+    >>> forces = tell.ForceEnvironment(8, 8, mass=2000 * u.kg, srp=srp)
+    >>> print(forces.srp.coefficient, forces.srp.area)
+    1.3 20.0
+    """
+
+    coefficient: float | u.Quantity = 1.5
+    area: float | u.Quantity = 1.0
+    coefficient_selected: bool = False
+    area_selected: bool = False
+
+    def __post_init__(self):
+        object.__setattr__(
+            self,
+            "coefficient",
+            _number(self.coefficient, "coefficient", u.dimensionless_unscaled),
+        )
+        object.__setattr__(self, "area", _number(self.area, "area", u.m**2))
+        if not isinstance(self.coefficient_selected, bool) or not isinstance(
+            self.area_selected, bool
+        ):
+            raise ValueError(
+                "solar radiation pressure parameter selection flags must be bool"
+            )
+        if self.area_selected and self.area == 0:
+            raise ValueError(
+                "derivatives with respect to the area need a positive area"
+            )
+
+
+@dataclass(frozen=True)
+class ForceEnvironment(Mapping):
+    """The forces on a spacecraft: gravity, drag and solar radiation pressure, or
+    several bodies' gravity.
+
+    For an orbit about the Earth, `setgravity`, `dragforce` and `srpforce` are
+    the simpler way to make one. Make one directly for point masses, such as the
+    Sun, Earth and Moon.
 
     Parameters
     ----------
@@ -129,8 +189,8 @@ class ForceEnvironment(Mapping):
     point_mass_bodies : sequence of str, optional
         Unique Orekit body names, such as ``("Sun", "Earth", "Moon")``, for
         multibody propagation about the solar system's barycenter. It can't be
-        combined with Earth harmonics or drag. None, the default, is for Earth
-        orbits.
+        combined with Earth harmonics, drag or solar radiation pressure. None,
+        the default, is for Earth orbits.
     earth_model : {"iers2010", "wgs84"}, optional
         The Earth's reference ellipsoid, by default ``"iers2010"``, in any letter
         case. It applies to altitude, eclipse and visibility events and to
@@ -142,11 +202,15 @@ class ForceEnvironment(Mapping):
         attraction center.
     gravity_model : str, optional
         A gravity model's name. It is configuration only, like ``"Moon"``.
+    srp : `SRPOptions`, optional
+        Solar radiation pressure; None, the default, is none. It needs a gravity
+        field, and works with numerical and DSST propagation.
 
     See Also
     --------
     setgravity : The Earth's gravity field.
     dragforce : Add drag.
+    srpforce : Add solar radiation pressure.
 
     Notes
     -----
@@ -171,6 +235,7 @@ class ForceEnvironment(Mapping):
     earth_model: str = DEFAULT_EARTH_MODEL
     central_body: str = "Earth"
     gravity_model: str | None = None
+    srp: SRPOptions | None = None
 
     def __post_init__(self):
         if not isinstance(self.central_body, str) or (
@@ -226,6 +291,8 @@ class ForceEnvironment(Mapping):
             )
         if self.central_body != "Earth" and self.drag is not None:
             raise ValueError("drag is only supported for Earth-centered environments")
+        if self.srp is not None:
+            self._check_srp()
         if self.point_mass_bodies is not None:
             bodies = self.point_mass_bodies
             if isinstance(bodies, str):
@@ -252,6 +319,27 @@ class ForceEnvironment(Mapping):
                     "other than Earth or an explicit gravity model"
                 )
             object.__setattr__(self, "point_mass_bodies", bodies)
+
+    def _check_srp(self):
+        if not isinstance(self.srp, SRPOptions):
+            raise TypeError(
+                "srp must be an SRPOptions instance or None; "
+                "use tell.SRPOptions() or tell.srpforce(tell.setgravity(2, 0))"
+            )
+        if self.point_mass_bodies is not None:
+            raise ValueError(
+                "point-mass bodies cannot be combined with solar radiation pressure"
+            )
+        if self.gravity_degree is None:
+            raise ValueError(
+                "solar radiation pressure requires a gravity field environment; "
+                "set gravity_degree=2 and gravity_order=0"
+            )
+        if self.central_body != "Earth":
+            raise ValueError(
+                "solar radiation pressure is only supported for Earth-centered "
+                "environments"
+            )
 
     @cached_property
     def _resolved_view(self):

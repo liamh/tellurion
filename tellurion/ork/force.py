@@ -6,7 +6,12 @@ from typing import Any, overload
 
 import astropy.units as u
 
-from tellurion.core.force import DragOptions, ForceEnvironment, _warn_legacy
+from tellurion.core.force import (
+    DragOptions,
+    ForceEnvironment,
+    SRPOptions,
+    _warn_legacy,
+)
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 from tellurion.ork import ensure_orekit_initialized
 
@@ -18,6 +23,11 @@ from org.orekit.forces.gravity.potential import (
     GravityFieldFactory,
     NormalizedSphericalHarmonicsProvider,
     UnnormalizedSphericalHarmonicsProvider,
+)
+from org.orekit.forces.radiation import (
+    IsotropicRadiationSingleCoefficient,
+    RadiationSensitive,
+    SolarRadiationPressure,
 )
 from org.orekit.frames import Frame, FramesFactory
 from org.orekit.models.earth.atmosphere import (
@@ -53,7 +63,9 @@ _LEGACY_NAMES = {
     "drag_coefficient": "dragcoef",
     "ballistic_coefficient": "B",
     "atmosphere": "atmdens",
-    "srp_model": "srpmodel",
+    "srp_force": "srpforce",
+    "srp_area": "srparea",
+    "srp_coefficient": "srpcoef",
 }
 
 
@@ -82,9 +94,9 @@ class _ResolvedEnvironment:
     drag_area: float | None = None
     drag_coefficient: float | None = None
     ballistic_coefficient: float | None = None
-    srp_model: object | None = None
-    crp: float | None = None
-    area: float | None = None
+    srp_force: SolarRadiationPressure | None = None
+    srp_area: float | None = None
+    srp_coefficient: float | None = None
     extra: dict[str, object] | None = None
 
     @classmethod
@@ -138,7 +150,8 @@ def setgravity(
 ) -> ForceEnvironment:
     """Make a force environment with the Earth's gravity field.
 
-    Pass it to `propagate` as ``forceenv``, or to `dragforce` to add drag.
+    Pass it to `propagate` as ``forceenv``, or to `dragforce` or `srpforce` to
+    add drag or solar radiation pressure.
 
     Parameters
     ----------
@@ -151,7 +164,7 @@ def setgravity(
         don't depend on longitude.
     mass : `~astropy.units.Quantity` or float, optional
         The spacecraft's mass, by default 100 kg; a number is in kilograms. It
-        affects the orbit only through drag.
+        affects the orbit only through drag and solar radiation pressure.
     earth_model : {"iers2010", "wgs84"}, optional
         The reference ellipsoid, by default ``"iers2010"``, for altitude,
         eclipse and visibility events and for ground stations.
@@ -159,7 +172,7 @@ def setgravity(
     Returns
     -------
     `~tellurion.ForceEnvironment`
-        The environment, with no drag. It is immutable.
+        The environment, with gravity alone. It is immutable.
 
     Raises
     ------
@@ -170,6 +183,7 @@ def setgravity(
     See Also
     --------
     dragforce : Add atmospheric drag.
+    srpforce : Add solar radiation pressure.
     ForceEnvironment : The Sun, Moon and planets as point masses.
 
     Examples
@@ -234,6 +248,8 @@ def _build_environment(environment):
     )
     if environment.drag is not None:
         values = _add_drag(values, environment.drag)
+    if environment.srp is not None:
+        values = _add_srp(values, environment.srp)
     return values
 
 
@@ -327,6 +343,7 @@ def dragforce(
     See Also
     --------
     setgravity : The gravity field and the spacecraft's mass.
+    srpforce : Add solar radiation pressure.
     DragOptions : The drag settings, in the result's ``drag``.
 
     Notes
@@ -344,19 +361,8 @@ def dragforce(
     >>> print(forces.drag.coefficient, forces.drag.area)
     2.2 4.0
     """
-
-    def parameter(value, name):
-        if isinstance(value, (list, tuple)):
-            if len(value) != 2:
-                raise ValueError(
-                    f"{name} must be a value or [value, selected]; "
-                    f"for example, use {name}=[1.0, False]"
-                )
-            return value
-        return value, False
-
-    dc, dcjac = parameter(dragcoef, "dragcoef")
-    da, dajac = parameter(dragarea, "dragarea")
+    dc, dcjac = _value_selected(dragcoef, "dragcoef")
+    da, dajac = _value_selected(dragarea, "dragarea")
     options = DragOptions(atmdensname, dc, da, dcjac, dajac)
     if isinstance(force, ForceEnvironment):
         return replace(force, drag=options)
@@ -366,6 +372,90 @@ def dragforce(
         f"force must be a ForceEnvironment, not {type(force).__name__}; "
         "use tell.dragforce(tell.setgravity(2, 0))"
     )
+
+
+def _value_selected(value, name):
+    """A parameter given as a value or ``[value, selected]``, as a pair."""
+    if isinstance(value, (list, tuple)):
+        if len(value) != 2:
+            raise ValueError(
+                f"{name} must be a value or [value, selected]; "
+                f"for example, use {name}=[1.0, False]"
+            )
+        return value
+    return value, False
+
+
+def srpforce(
+    force: ForceEnvironment,
+    srpcoef: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.5,
+    srparea: float | u.Quantity | Sequence[float | u.Quantity | bool] = 1.0,
+) -> ForceEnvironment:
+    """Add solar radiation pressure to a force environment.
+
+    Sunlight pushes on the spacecraft, away from the Sun, except in the Earth's
+    shadow. Numerical and DSST propagation include it; other propagators raise
+    an error.
+
+    Parameters
+    ----------
+    force : `~tellurion.ForceEnvironment`
+        The environment to add solar radiation pressure to, for example from
+        `setgravity`, which also sets the spacecraft's mass, or from `dragforce`.
+        It isn't changed.
+    srpcoef : float or [float, bool], optional
+        The radiation pressure coefficient, often written C_R, by default 1.5.
+        It is 1 for a surface that absorbs all the light, and 2 for a flat mirror
+        facing the Sun. In a list with True, as in ``[1.3, True]``, the
+        derivatives of the state with respect to it are computed too, in
+        numerical propagation.
+    srparea : float, `~astropy.units.Quantity` or [value, bool], optional
+        The cross-sectional area facing the Sun, by default 1 m²; a number is in
+        square meters. It is separate from drag's area. A list with True asks for
+        derivatives, as for ``srpcoef``.
+
+    Returns
+    -------
+    `~tellurion.ForceEnvironment`
+        A new environment with solar radiation pressure.
+
+    Raises
+    ------
+    ValueError
+        If the coefficient or area is negative or has the wrong kind of unit, or
+        ``force`` has no gravity field.
+
+    See Also
+    --------
+    setgravity : The gravity field and the spacecraft's mass.
+    dragforce : Add atmospheric drag.
+    SRPOptions : The settings, in the result's ``srp``.
+
+    Notes
+    -----
+    In full sunlight the acceleration is ``P C_R A / m``, where ``P`` is the
+    pressure of sunlight on a surface that absorbs it, about 4.56e-6 N/m² at 1
+    au. The spacecraft is a sphere: the area is the same from every direction.
+    Give your spacecraft's own values. Solar panels make the area of many
+    satellites much larger than the body's.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> gravity = tell.setgravity(8, 8, mass=2000 * u.kg)
+    >>> forces = tell.srpforce(gravity, srpcoef=1.3, srparea=20 * u.m**2)
+    >>> print(forces.srp.coefficient, forces.srp.area)
+    1.3 20.0
+    """
+    if not isinstance(force, ForceEnvironment):
+        raise TypeError(
+            f"force must be a ForceEnvironment, not {type(force).__name__}; "
+            "use tell.srpforce(tell.setgravity(2, 0))"
+        )
+    cr, crjac = _value_selected(srpcoef, "srpcoef")
+    area, areajac = _value_selected(srparea, "srparea")
+    return replace(force, srp=SRPOptions(cr, area, crjac, areajac))
 
 
 def _add_drag(force, options):
@@ -380,10 +470,10 @@ def _add_drag(force, options):
     da, dc = options.area, options.coefficient
     df = DragForce(atmdens, IsotropicDrag(da, dc))
     # Orekit has no area driver: the area derivative comes from the global
-    # drag factor's (see `drag_parameter_columns`).
-    area = _drag_driver(df, DragSensitive.GLOBAL_DRAG_FACTOR)
+    # drag factor's (see `parameter_columns`).
+    area = _driver(df, DragSensitive.GLOBAL_DRAG_FACTOR)
     area.setSelected(options.area_selected)
-    _drag_driver(df, DragSensitive.DRAG_COEFFICIENT).setSelected(
+    _driver(df, DragSensitive.DRAG_COEFFICIENT).setSelected(
         options.coefficient_selected
     )
     return replace(
@@ -396,44 +486,82 @@ def _add_drag(force, options):
     )
 
 
-def _drag_driver(drag_force, name):
-    for driver in drag_force.getParametersDrivers():
-        if driver.getName() == name:
-            return driver
-    raise RuntimeError(f"Orekit drag force has no {name!r} parameter")
-
-
-def compute_drag_pjac(forceenv):
-    """Boolean indicating whether the atmospheric drag parameters Jacobian
-    should be calculated.
-    """
-    drag = _view_environment(forceenv).drag_force
-    return drag is not None and any(
-        driver.isSelected() for driver in drag.getParametersDrivers()
+def _add_srp(force, options):
+    model = SolarRadiationPressure(
+        force.sun,
+        force.earth,
+        IsotropicRadiationSingleCoefficient(options.area, options.coefficient),
+    )
+    # As for drag, the area derivative comes from the global factor's
+    _driver(model, RadiationSensitive.GLOBAL_RADIATION_FACTOR).setSelected(
+        options.area_selected
+    )
+    _driver(model, RadiationSensitive.REFLECTION_COEFFICIENT).setSelected(
+        options.coefficient_selected
+    )
+    return replace(
+        force,
+        srp_force=model,
+        srp_area=options.area,
+        srp_coefficient=options.coefficient,
     )
 
 
-def drag_parameter_columns(forceenv, column_names):
+def _driver(model, name):
+    for driver in model.getParametersDrivers():
+        if driver.getName() == name:
+            return driver
+    raise RuntimeError(f"Orekit force model {model} has no {name!r} parameter")
+
+
+def _surface_forces(forceenv):
+    """The drag and solar radiation pressure models that the environment has."""
+    environment = _view_environment(forceenv)
+    models = (environment.drag_force, environment.srp_force)
+    return [model for model in models if model is not None]
+
+
+def compute_pjac(forceenv):
+    """Whether the Jacobian of drag or solar radiation pressure parameters
+    should be calculated.
+    """
+    return any(
+        driver.isSelected()
+        for model in _surface_forces(forceenv)
+        for driver in model.getParametersDrivers()
+    )
+
+
+def parameter_columns(forceenv, column_names):
     """Tellurion names and scale factors for Orekit's parameter Jacobian columns.
 
     Orekit names a column after the driver's time span, e.g.
-    ``'Spandrag coefficient0'``. The drag area has no driver of its own: the
-    acceleration is proportional to the global drag factor times the area,
-    so the area derivative is the drag factor's divided by the area (the
-    factor is 1).
+    ``'Spandrag coefficient0'``. The areas have no drivers of their own: the
+    acceleration is proportional to the force's global factor times the area,
+    so the area derivative is the factor's divided by the area (the factor
+    is 1).
     """
     environment = _view_environment(forceenv)
     names = {}
-    for driver in environment.drag_force.getParametersDrivers():
-        span = driver.getNamesSpanMap().getFirstSpan()
-        while span is not None:
-            names[str(span.getData())] = str(driver.getName())
-            span = span.next()
+    for model in _surface_forces(environment):
+        for driver in model.getParametersDrivers():
+            span = driver.getNamesSpanMap().getFirstSpan()
+            while span is not None:
+                names[str(span.getData())] = str(driver.getName())
+                span = span.next()
+    areas = {
+        str(DragSensitive.GLOBAL_DRAG_FACTOR): ("drag area", environment.drag_area),
+        str(RadiationSensitive.GLOBAL_RADIATION_FACTOR): (
+            "radiation area",
+            environment.srp_area,
+        ),
+    }
     columns = []
     for column in column_names:
         name = names.get(str(column), str(column))
-        if name == DragSensitive.GLOBAL_DRAG_FACTOR:
-            columns.append(("drag area", 1.0 / environment.drag_area))
+        if name in areas:
+            name, area = areas[name]
+            columns.append((name, 1.0 / area))
         else:
             columns.append((name, 1.0))
     return columns

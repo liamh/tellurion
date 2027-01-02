@@ -134,7 +134,7 @@ def test_relative_and_lambert_functions_are_exported(name):
         "unnormcoef",
         "SGP4prep",
         "kaprep",
-        "compute_drag_pjac",
+        "compute_pjac",
         "MOON_FLATTENING",
     ],
 )

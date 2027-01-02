@@ -13,6 +13,7 @@ multiple analytic and numerical methods. It supports:
 * **Analytic propagators**: Keplerian (two-body), Brouwer-Lyddane (J2-J5 perturbations)
 * **Semi-analytical propagator**: DSST (Draper Semi-analytical Satellite Theory) with full gravity model
 * **Numerical integration**: Full gravity model with optional atmospheric drag
+  and solar radiation pressure
 * **Event detection**: Eclipse, altitude termination, ground station visibility
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
 * **One-step workflows**: Direct, callback and reusable ephemeris propagation
@@ -120,7 +121,8 @@ propagation, the stop state is available as ``result.final_state``,
 ``'altitude'`` for a stopping crossing, and remaining requested times are
 in ``unreached_times``. Eclipse and
 visibility transition outputs are in ``result.events``, under
-``'sun transition'`` and ``'visibility'``. If supported STM or drag-parameter Jacobians are enabled,
+``'sun transition'`` and ``'visibility'``. If supported STM or force-parameter
+Jacobians are enabled,
 ``result.derivatives`` aligns with reached samples and
 ``result.final_derivatives`` describes the actual final state. The STM shape
 is ``(6, 6)`` for a scalar request and ``(N, 6, 6)`` for a sequence; parameter
@@ -262,8 +264,9 @@ sampled matrix is relative to the initial epoch, not the previous sample.
 
 Set ``'stm': True`` in ``events`` to request Cartesian state-transition
 matrices for Keplerian, numerical, Brouwer-Lyddane, or multibody propagation.
-To request a drag-parameter Jacobian in a numerical run, select the parameter
-in :func:`~tellurion.dragforce`:
+To request the Jacobian of a drag or solar radiation pressure parameter in a
+numerical run, select the parameter in :func:`~tellurion.dragforce` or
+:func:`~tellurion.srpforce`:
 
 .. jupyter-execute::
 
@@ -309,7 +312,7 @@ support, where available, applies to all three modes.
      - Yes
      - Yes
      - Yes
-     - Selected drag parameters
+     - Selected drag and solar radiation pressure parameters
    * - Brouwer-Lyddane
      - Yes
      - Yes
@@ -337,12 +340,13 @@ returns derivatives for reached samples and permits later bounded queries.
 The two-step workflow instead exposes final derivatives on the prepared
 generator; see :ref:`prop-two-step-stm`.
 
-One-step DSST and SGP4 reject STM and selected drag-parameter Jacobian
+One-step DSST and SGP4 reject STM and selected force-parameter Jacobian
 requests. DSST's currently exposed matrices have not produced reliable
 osculating Cartesian sensitivities in finite-difference checks, and SGP4's
 native matrices require a frame and initial-state sensitivity treatment.
 Keplerian and Brouwer-Lyddane reject selected drag-parameter Jacobians; they
-do not use the numerical drag model. These requests raise ``ValueError``
+do not use the numerical drag model, and they reject solar radiation pressure
+altogether. These requests raise ``ValueError``
 rather than returning misleading matrices.
 
 Matrices are NumPy arrays for Cartesian position and velocity in the
@@ -353,7 +357,8 @@ ordered ``x, y, z, vx, vy, vz``; its 3-by-3 blocks have units of 1, seconds,
 inverse seconds, and 1. Parameter Jacobian rows use the same state order and
 columns follow ``parameter_names`` (Orekit's selected parameter names);
 their units are the state component's SI unit divided by the parameter's
-unit. Only selected drag parameters are supported by this one-step interface.
+unit. Only selected drag and solar radiation pressure parameters are supported
+by this one-step interface.
 These are osculating-state derivatives.
 
 See :doc:`tutorials/state_transition_matrix` for an STM sensitivity check,
@@ -823,10 +828,11 @@ altitude stop:
     phi = gen['final']['stm']
     print(phi.shape)
 
-If drag-parameter partial derivatives are enabled in the force model, the
-final parameter Jacobian is also stored, with one column per selected
-parameter, named ``'drag coefficient'`` or ``'drag area'``. Area derivatives
-are per m²:
+If parameter partial derivatives are enabled in the force model, the final
+parameter Jacobian is also stored, with one column per selected parameter,
+named ``'drag coefficient'``, ``'drag area'``, ``'reflection coefficient'`` or
+``'radiation area'``; the last two are solar radiation pressure's. Area
+derivatives are per m²:
 
 .. jupyter-execute::
 
@@ -838,7 +844,7 @@ are per m²:
     names = gen['final']['parameter names']
     print(names, pjac.shape)
 
-Only the numerical propagator provides drag-parameter derivatives, and the
+Only the numerical propagator provides force-parameter derivatives, and the
 DSST and SGP4 propagators provide no derivatives; requesting them raises
 `ValueError`.
 
@@ -1060,12 +1066,13 @@ Numerical Integration
 ---------------------
 
 Full numerical integration with configurable gravity model and optional
-atmospheric drag.
+atmospheric drag and solar radiation pressure.
 
 **When to use:**
 
 * High accuracy required (short propagation periods)
 * Atmospheric drag significant (low altitude orbits)
+* Solar radiation pressure significant (high orbits, large solar panels)
 * Custom force models
 * All orbit types including circular and equatorial
 
@@ -1073,7 +1080,7 @@ atmospheric drag.
 
 * Highest accuracy
 * Configurable gravity degree/order
-* Optional drag force model
+* Optional drag and solar radiation pressure
 * Handles all singular coordinate cases
 
 **Example:**
@@ -1098,9 +1105,10 @@ atmospheric drag.
 Force Environments
 ==================
 
-``forceenv`` describes Earth gravity, spacecraft mass and optional drag;
-it does not configure integration controls, events or output frames.
-:func:`tellurion.setgravity` and :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
+``forceenv`` describes Earth gravity, spacecraft mass, and optional drag and
+solar radiation pressure; it does not configure integration controls, events or output frames.
+:func:`tellurion.setgravity`, :func:`tellurion.dragforce` and
+:func:`tellurion.srpforce` return immutable :class:`tellurion.ForceEnvironment`
 objects. A configuration can also be constructed directly:
 
 .. jupyter-execute::
@@ -1116,7 +1124,7 @@ Numeric mass and area are interpreted as kg and m². Supported drag models are
 ``'hp'``, ``'dtm'`` and ``'msis'``. ``coefficient_selected`` and
 ``area_selected`` request drag-parameter derivatives where supported.
 To derive a new configuration without changing the original, use
-``dataclasses.replace`` or ``dragforce``. For a ``ForceEnvironment``, each
+``dataclasses.replace``, ``dragforce`` or ``srpforce``. For a ``ForceEnvironment``, each
 propagation builds its own resolved environment of Orekit objects.
 
 Two older forms still work, but are deprecated and give a
@@ -1132,7 +1140,7 @@ in a configuration, along with an optional nonempty ``gravity_model`` name,
 but Moon-centered propagation and explicit gravity model selection are not
 implemented yet. Resolving or propagating with either raises ``ValueError``;
 no Earth gravity model is substituted. Moon configurations cannot request
-Earth atmospheric drag or the separate barycentric ``point_mass_bodies`` mode.
+Earth atmospheric drag, solar radiation pressure or the separate barycentric ``point_mass_bodies`` mode.
 An unset ``gravity_model`` preserves the existing Earth model selection.
 For barycentric point-mass propagation, the default ``central_body`` does not
 select an attraction center; the listed bodies determine the forces.
@@ -1142,6 +1150,110 @@ The default environment corresponds to ``setgravity(0, 0)``. For analytic
 two-body motion, give ``propagator="keplerian"``.
 For multibody propagation, configure ``point_mass_bodies`` instead; see
 :ref:`multibody`.
+
+.. _srp:
+
+Solar radiation pressure
+------------------------
+
+Sunlight pushes on a spacecraft, away from the Sun. In low orbit drag and the
+gravity field usually matter more, but at geostationary height, where there is
+no drag, it is one of the main perturbations. :func:`tellurion.srpforce` adds it
+to a force environment, as :func:`tellurion.dragforce` adds drag, and the two
+can be combined. Its acceleration in sunlight is
+
+.. math::
+
+   a = P\, C_R \frac{A}{m} \left(\frac{1\ \mathrm{au}}{d}\right)^2,
+   \qquad P = 4.56 \times 10^{-6}\ \mathrm{N/m^2}
+
+where :math:`d` is the distance from the Sun, :math:`A` the cross-sectional
+area, :math:`m` the mass, and :math:`C_R` the radiation pressure coefficient.
+The spacecraft is modeled as a sphere, so the area is the same from every
+direction. There is no force in the Earth's shadow; the Moon's shadow isn't
+considered.
+
+The push always points the same way while the satellite goes around, so it
+speeds the satellite up on one side of the orbit and slows it down on the other.
+Over one orbit the semimajor axis hardly changes, but the eccentricity does. For
+a circular orbit of speed :math:`v` with the Sun in its plane, and ignoring
+shadow,
+
+.. math::
+
+   \frac{de}{dt} = \frac{3}{2} \frac{a}{v}
+
+Here is a geostationary satellite of 2000 kg with large solar panels, compared
+with this estimate:
+
+.. jupyter-execute::
+
+    import matplotlib.pyplot as plt
+
+    gravity = tell.setgravity(0, 0, mass=2000*u.kg)  # a point mass
+    sunlight = tell.srpforce(gravity, srpcoef=1.3, srparea=60*u.m**2)
+    days = np.arange(0, 61, 2)*u.day
+    geo = tell.sample_orbit("geo1")
+    with_srp = tell.propagate(geo, days, forceenv=sunlight,
+                              propagator='numerical').pvt()
+
+    acceleration = 4.56e-6*u.N/u.m**2 * 1.3 * 60*u.m**2 / (2000*u.kg)
+    rate = (1.5*acceleration / (3.0747*u.km/u.s)).to(1/u.day)
+    print(acceleration.to(u.m/u.s**2), rate)
+
+    fig, ax = plt.subplots()
+    ax.plot(days, with_srp.kepler().elements["ecc"], label="propagated")
+    ax.plot(days, rate*days, "--", label=r"$\frac{3}{2}\, a\, t / v$")
+    ax.set_xlabel("time (days)")
+    ax.set_ylabel("eccentricity")
+    ax.legend();
+
+The estimate is a little high, because the Sun isn't in the orbit's plane and
+its direction turns by about a degree a day. After half a year the push has
+reversed, and after a year the eccentricity is back near zero.
+
+Numerical and DSST propagation include solar radiation pressure. The Keplerian,
+Brouwer-Lyddane, SGP4 and multibody propagators can't, and raise ``ValueError``.
+In numerical propagation, ``srpcoef=[1.3, True]`` and ``srparea=[60, True]``
+request the derivatives of the state with respect to each; see
+:ref:`prop-one-step-derivatives`. In low orbit, where the satellite crosses the
+edge of the Earth's shadow in seconds, set a short ``max_step``, such as 10 s,
+if millimeters matter, as when checking these derivatives by differences.
+
+**Coefficient conventions.** Tellurion follows Orekit, whose name for
+:math:`C_R` is the *reflection coefficient*. It isn't the fraction of light
+reflected:
+
+* A surface that absorbs all the light has :math:`C_R = 1`.
+* A flat mirror facing the Sun has :math:`C_R = 2`, and one that reflects a
+  fraction :math:`q` of the light and absorbs the rest has :math:`C_R = 1 + q`.
+  Convert a *reflectivity* between 0 and 1 this way before using it.
+* A sphere that reflects like a mirror has :math:`C_R = 1`, because it scatters
+  the light evenly in all directions. One that reflects diffusely has
+  :math:`C_R = 13/9 \approx 1.44`. These are from Orekit's
+  `model of a sphere <https://github.com/CS-SI/Orekit/blob/develop/src/main/java/org/orekit/forces/radiation/IsotropicRadiationClassicalConvention.java>`__.
+
+Other software and standards:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 30 45
+
+   * - Source
+     - Name
+     - In Tellurion
+   * - `GMAT <https://documentation.help/GMAT/SpacecraftBallisticMass.html>`__
+     - ``Cr``, ``SRPArea``
+     - The same scale, from 0 to 2. Its default is 1.8; Tellurion's is 1.5.
+   * - CCSDS orbit messages (`OPM <https://public.ccsds.org/review/CCSDS%20502.0-P-2.1/502x0p21.pdf>`__)
+     - ``SOLAR_RAD_COEFF``, ``SOLAR_RAD_AREA``
+     - ``srpcoef`` and ``srparea``. The standard gives the names :math:`C_R` and
+       :math:`A_R` but no formula.
+   * - CCSDS mean elements (`OMM <https://jochimmaene.github.io/ccsds-ndm/ccsds-books/odm.html>`__)
+     - ``AGOM``
+     - A single number, :math:`A\gamma/m` in m²/kg, with :math:`\gamma` the
+       "reflectivity". It is for the SGP4-XP theory, which Tellurion doesn't
+       have.
 
 .. _earth-model:
 
@@ -1274,6 +1386,22 @@ Use numerical propagation when atmospheric drag is mission-significant:
 ``atmdensname`` can be ``'hp'`` (Harris-Priester), ``'dtm'`` (DTM2000), or
 ``'msis'`` (NRLMSISE00).
 
+Solar Radiation Pressure (GEO)
+------------------------------
+
+Add solar radiation pressure in high orbits, above all for a spacecraft with
+large solar panels for its mass. It works with DSST too:
+
+.. jupyter-execute::
+
+    forceenv = tell.setgravity(8, 8, mass=2000.0)
+    forceenv = tell.srpforce(forceenv, srpcoef=1.3, srparea=60.0)
+    result = tell.propagate(geo, 1.0*u.day,
+                            forceenv=forceenv,
+                            propagator='numerical')
+
+See :ref:`srp` for the model and the coefficient.
+
 .. _propcomp:
 
 Propagator Comparison
@@ -1312,7 +1440,7 @@ Quick reference for choosing a propagator:
    * - Numerical
      - ★★★★★
      - Full (20x20+)
-     - High accuracy, drag
+     - High accuracy, drag, solar radiation pressure
      - Any
 
 Run Time
@@ -2467,8 +2595,8 @@ How it works
   Sun- and Moon-centered ICRF, lunar equator/node and body-oriented frames; see
   :ref:`posvel-frames`.
 * Only point-mass gravity from the listed bodies is modeled: no Earth
-  gravity field, drag, or radiation pressure. Earth harmonics and drag cannot
-  be combined with point masses. STMs are supported; point-mass parameter
+  gravity field, drag, or radiation pressure. Earth harmonics, drag and solar
+  radiation pressure cannot be combined with point masses. STMs are supported; point-mass parameter
   derivatives and mean-state output are not supported.
 * Reentry, altitude crossings, Earth-fixed nodes, eclipses by the Earth and Moon, Earth-station visibility and maximum-elevation events are
   supported. By default the run stops at the surface of any of the bodies, or
@@ -2766,9 +2894,13 @@ API Reference
 
 .. autoclass:: tellurion.DragOptions
 
+.. autoclass:: tellurion.SRPOptions
+
 .. autofunction:: tellurion.setgravity
 
 .. autofunction:: tellurion.dragforce
+
+.. autofunction:: tellurion.srpforce
 
 .. seealso::
 

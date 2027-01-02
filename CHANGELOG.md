@@ -11,6 +11,14 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- `tell.srpforce(forceenv, srpcoef, srparea)` adds solar radiation pressure, with
+  the Earth's shadow, to numerical and DSST propagation (#74). Its settings are
+  `tell.SRPOptions`, in the environment's `srp`. Numerical propagation can give
+  the derivatives with respect to the coefficient and the area. The other
+  propagators raise `ValueError` for it.
+
 ## [0.3.0] - 2027-01-02
 
 Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
