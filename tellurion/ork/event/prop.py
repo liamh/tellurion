@@ -16,6 +16,7 @@ from . import (
     pair,
     util,
     visibility,
+    zone,
 )
 
 ensure_orekit_initialized()
@@ -438,6 +439,7 @@ _EVENT_TYPES = (
     _orbit_event_type("apsis"),
     _orbit_event_type("node"),
     *latlon._event_types,
+    zone._event_type,
     beta._event_type,
     eclipse._event_type,
     eclipse._moon_event_type,

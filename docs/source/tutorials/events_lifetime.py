@@ -66,6 +66,7 @@ import tellurion as tell
 # | `"apsis"` | osculating perigees and apogees | none |
 # | `"node"` | Earth-fixed equator crossings | none |
 # | `"latitude"`, `"longitude"` | crossings of a value, or the limits of a range | none |
+# | `"zone"` | passages over regions, polygons or circles | none |
 # | `"beta angle"` | crossings of an angle between the Sun and the orbit's plane | none |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
 # | `"moon eclipse"` | the same, for the Moon covering the Sun | none |
