@@ -35,6 +35,8 @@ maintainer's instructions differ from either file, follow the maintainer.
   commit. It shows the other agents which issue and files you are working on.
 - **Stay within the issue.** If you find another problem, report it in the pull
   request instead of fixing it there.
+- **Where conventions differ, follow Orekit's and document the others.** See
+  "Conventions that vary" in CONTRIBUTING.md.
 - **Leave decisions about the public API to the maintainer.** Unless the issue
   already settles it, ask before you add, rename, deprecate or remove a public
   name, change a default, or add a dependency.
