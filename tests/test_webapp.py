@@ -331,7 +331,99 @@ def test_oem(monkeypatch):
     same_state(returned(app)[0].state, orbit.state)
 
 
-def test_spacetrack_credentials_are_used_and_not_kept(monkeypatch):
+@pytest.fixture
+def address(monkeypatch):
+    """Sets the address of the app in the user's browser."""
+    from streamlit.runtime.context import ContextProxy
+
+    def set_address(url):
+        monkeypatch.setattr(ContextProxy, "url", url)
+
+    return set_address
+
+
+@pytest.mark.parametrize(
+    ("url", "local"),
+    [
+        ("http://localhost:8501", True),
+        ("http://127.0.0.1:8501/page", True),
+        ("http://[::1]:8501", True),
+        ("http://192.168.1.20:8501", False),
+        ("http://0.0.0.0:8501", False),
+        ("https://tellurion.streamlit.app", False),
+        ("https://localhost.example.com", False),
+        ("https://example.com/?localhost", False),
+        (None, False),
+    ],
+)
+def test_password_is_asked_for_only_on_own_computer(address, url, local):
+    address(url)
+    app = selector()
+    ok(app.button(key="orbits.add").click().run())
+    choose(app, ".source", "provider")
+    keys = [widget.key.rpartition(".")[2] for widget in app.text_input]
+    assert ("password" in keys) == ("identity" in keys) == local
+    assert len(app.info) == (0 if local else 1)
+
+
+def test_spacetrack_elsewhere_without_an_account(address, monkeypatch):
+    def latest(number):
+        raise tell.CredentialsError("set SPACETRACK_PASSWORD")
+
+    monkeypatch.setattr(tell, "spacetrack_latest", latest)
+    address("https://tellurion.streamlit.app")
+    app = selector()
+    add(app, "provider")
+    (error,) = errors(app)
+    assert "no Space-Track account to use" in error
+    assert "doesn't ask for yours" in app.info[0].value
+    assert returned(app) == []
+
+
+def test_an_account_already_set_up(address, monkeypatch):
+    used = []
+
+    def latest(number):
+        from tellurion.core import _credentials
+
+        used.append(_credentials.lookup("spacetrack")["identity"])
+        return {number: tell.MeanElementSetT(tle=TLE)}
+
+    monkeypatch.setattr(tell, "spacetrack_latest", latest)
+    monkeypatch.setenv("SPACETRACK_IDENTITY", "teacher")
+    monkeypatch.setenv("SPACETRACK_PASSWORD", "hunter2")
+    address("http://localhost:8501")
+    app = selector()
+    ok(app.button(key="orbits.add").click().run())
+    choose(app, ".source", "provider")
+    assert field(app, ".identity").placeholder == "teacher"
+    password = field(app, ".password")
+    assert set(password.placeholder) == {"•"}
+    # Nothing sent to the browser has the password
+    assert "hunter2" not in str([widget.proto for widget in app.text_input])
+    assert password.value == ""
+    submit(app)
+    assert used == ["teacher"]
+
+    # Elsewhere, the app uses it without saying whose it is
+    address("https://tellurion.streamlit.app")
+    app = selector()
+    ok(app.button(key="orbits.add").click().run())
+    choose(app, ".source", "provider")
+    assert "the app's own Space-Track account" in app.info[0].value
+    assert "teacher" not in app.info[0].value
+    submit(app)
+    assert used == ["teacher", "teacher"]
+
+
+@pytest.fixture(autouse=True)
+def _no_account(monkeypatch):
+    monkeypatch.delenv("SPACETRACK_IDENTITY", raising=False)
+    monkeypatch.delenv("SPACETRACK_PASSWORD", raising=False)
+
+
+def test_spacetrack_credentials_are_used_and_not_kept(address, monkeypatch):
+    address("http://localhost:8501")
     seen = []
 
     def latest(number):
@@ -444,6 +536,23 @@ def test_tables():
     assert np.isclose(circular["Inclination (°)"][1], 55)
     hx = np.tan(np.radians(28.5 / 2)) * np.cos(np.radians(40))
     assert np.isclose(equinoctial["Inclination, hx"][0], hx)
+
+
+def test_mean_elements():
+    app = selector(default=["leo2"], tables=["mean"])
+    assert len(app.dataframe) == 0
+    assert "Only orbits from TLEs have these, and there are none here." in [
+        caption.value for caption in app.caption
+    ]
+    add(app, "file", tle=TLE)
+    table = app.dataframe[0].value
+    assert list(table["Orbit"]) == ["Orbit 1"]
+    # As they are in the TLE
+    assert table["Inclination (°)"][0] == 98.6216
+    assert table["RAAN (°)"][0] == 143.9843
+    assert table["Eccentricity"][0] == 0.0001241
+    assert np.isclose(table["Mean motion (rev/day)"][0], 14.26736471, rtol=1e-9)
+    assert any("in TEME" in caption.value for caption in app.caption)
 
 
 def test_user_chooses_tables():

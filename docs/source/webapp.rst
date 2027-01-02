@@ -46,7 +46,8 @@ The user can give an orbit as:
 * one of the :ref:`sample orbits <sample-orbits>`.
 
 The orbits are listed with buttons to edit and delete them, above tables of
-their elements and states. The arguments of
+their elements and states. The tables have osculating values; for orbits from
+TLEs, the user can also show the TLE's mean elements, to compare. The arguments of
 :func:`~tellurion.webapp.orbit_selector` limit the number of orbits and the ways
 to give them, and choose the tables.
 
@@ -66,9 +67,21 @@ one Java runtime. Tellurion is untested with threads (`#220
 Selectors hold it for their own calls. Calls then take turns, so cache slow ones
 with ``st.cache_data``.
 
-For Space-Track, users enter their own account, which is used for that request
-and not kept. If they leave it empty, the app's own account is used, if it has
-one; see :doc:`credentials`.
+Passwords
+=========
+
+Space-Track needs an account. The selector asks for the user's own only when the
+app runs on the user's computer: when the address in their browser is
+``localhost``, or another loopback address such as ``127.0.0.1``. What they
+enter is used for that request and not kept. If an account is already set up,
+such as with the ``SPACETRACK_IDENTITY`` and ``SPACETRACK_PASSWORD`` environment
+variables, the form shows its username, with dots for its password, and uses it
+if they leave both empty. The password itself isn't sent to the browser.
+
+Anywhere else, whoever runs the app could read a password typed into it, and so
+could others on the network if the address isn't HTTPS. The selector then
+doesn't ask, and uses the app's own account, if it has one; see
+:doc:`credentials`. Every user of the app shares that account.
 
 API Reference
 =============

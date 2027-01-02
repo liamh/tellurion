@@ -11,8 +11,9 @@ import pandas as pd
 import streamlit as st
 
 import tellurion as tell
+from tellurion.core import _credentials
 
-from .collection import TELLURION_LOCK, FormError, collection
+from .collection import TELLURION_LOCK, FormError, collection, on_own_computer
 
 __all__ = ["SOURCES", "TABLES", "Orbit", "Satellite", "orbit_selector"]
 
@@ -30,6 +31,7 @@ TABLES = {
     "keplerian": "Keplerian",
     "equinoctial": "Equinoctial",
     "circular": "Circular",
+    "mean": "Mean (TLE)",
     "state": "State",
 }
 
@@ -111,7 +113,8 @@ def orbit_selector(
         Whether to offer the satellite's mass, area and drag coefficient.
     tables : sequence of str, optional
         The tables to show below the orbits at first, from `TABLES`: elements
-        of each type, and the position and velocity. Empty for none.
+        of each type, the mean elements of orbits from TLEs, and the position
+        and velocity. Empty for none.
     choose_tables : bool, optional
         Whether the user can show and hide tables, including those not in
         ``tables``. By default, yes.
@@ -544,24 +547,59 @@ def _spacetrack_form(fields):
         "catalog number", "Catalog number", 25544, min_value=1, step=1, format="%d"
     )
     # Not through `fields`, so that the password isn't kept with the orbit
-    columns = st.columns(2)
-    identity = columns[0].text_input("Username or email", key=fields.key("identity"))
-    password = columns[1].text_input(
-        "Password", type="password", key=fields.key("password")
-    )
-    st.caption(
-        "Leave both empty to use the app's own Space-Track account, if it has "
-        "one. What you enter is used for this request only."
-    )
+    # The account from the environment, or set by the app, if there is one
+    try:
+        account = _credentials.lookup("spacetrack")["identity"]
+    except tell.CredentialsError:
+        account = None
+    if on_own_computer():
+        # A password that is already set up is shown only as dots that stand for
+        # it: as the field's value, it would be sent to the browser
+        columns = st.columns(2)
+        identity = columns[0].text_input(
+            "Username or email", key=fields.key("identity"), placeholder=account
+        )
+        password = columns[1].text_input(
+            "Password",
+            type="password",
+            key=fields.key("password"),
+            placeholder="••••••••" if account else None,
+        )
+        st.caption(
+            "An account is already set up. Leave both empty to use it, or enter "
+            "another for this request only."
+            if account
+            else "What you enter is used for this request only. To be able to leave "
+            "these empty, set SPACETRACK_IDENTITY and SPACETRACK_PASSWORD before "
+            "starting the app."
+        )
+    else:
+        identity = password = ""
+        st.info(
+            "This uses the app's own Space-Track account. It doesn't ask for "
+            "yours, because it isn't running on your own computer."
+            if account
+            else "This app has no Space-Track account, and doesn't ask for yours, "
+            "because it isn't running on your own computer. You can paste the TLE "
+            "instead, under File."
+        )
 
     def make():
         if bool(identity) != bool(password):
             raise FormError("Enter both the username and the password, or neither.")
-        if identity:
-            with tell.credentials("spacetrack", identity=identity, password=password):
+        try:
+            if identity:
+                with tell.credentials(
+                    "spacetrack", identity=identity, password=password
+                ):
+                    found = tell.spacetrack_latest(number)
+            else:
                 found = tell.spacetrack_latest(number)
-        else:
-            found = tell.spacetrack_latest(number)
+        except tell.CredentialsError:
+            raise FormError(
+                "There is no Space-Track account to use. You can paste the TLE "
+                "instead, under File."
+            ) from None
         if number not in found:
             raise FormError(f"Space-Track has no elements for object {number}.")
         elset = found[number]
@@ -650,11 +688,14 @@ _COLUMNS = {
     ),
     "equinoctial": ("sma", "ex", "ey", "hx", "hy", "ml"),
     "circular": ("sma", "cex", "cey", "inc", "raan", "mla"),
+    "mean": ("sma", "ecc", "inc", "raan", "argper", "ma", "memo", "period"),
 }
 
 
 def orbit_table(orbits: Sequence[Orbit], table: str) -> pd.DataFrame:
     """The orbits' elements of one type, or their states, a row for each.
+
+    The mean elements have rows only for the orbits from TLEs.
 
     Parameters
     ----------
@@ -665,6 +706,8 @@ def orbit_table(orbits: Sequence[Orbit], table: str) -> pd.DataFrame:
     """
     rows = []
     for orbit in orbits:
+        if table == "mean" and not _is_mean(orbit):
+            continue
         row = {"Orbit": orbit.name, "Epoch (UTC)": orbit.state.time.utc.iso}
         if table == "state":
             position = orbit.state.position_vector.to_value(u.km)
@@ -674,7 +717,10 @@ def orbit_table(orbits: Sequence[Orbit], table: str) -> pd.DataFrame:
                 f"v{name} (km/s)": v for name, v in zip("xyz", velocity, strict=True)
             }
         else:
-            elements = getattr(orbit.state, _METHODS[table])().elements
+            if table == "mean":
+                elements = orbit.given.els
+            else:
+                elements = getattr(orbit.state, _METHODS[table])().elements
             for name in _COLUMNS[table]:
                 if name == "ta":
                     true = orbit.state.kepler(mean_time_element=False).elements
@@ -686,10 +732,15 @@ def orbit_table(orbits: Sequence[Orbit], table: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _is_mean(orbit):
+    return isinstance(orbit.given, tell.MeanElementSetT)
+
+
 _HEADINGS = {
     "keplerian": "Keplerian elements",
     "equinoctial": "Equinoctial elements",
     "circular": "Circular elements",
+    "mean": "Mean elements",
     "state": "Position and velocity",
 }
 _METHODS = {"keplerian": "kepler", "equinoctial": "equinoctial", "circular": "circular"}
@@ -710,20 +761,32 @@ def show_orbits(
     for table in tables:
         with TELLURION_LOCK:
             frame = orbit_table(orbits, table)
+        st.markdown(f"**{_HEADINGS[table]}**")
+        if frame.empty:
+            st.caption("Only orbits from TLEs have these, and there are none here.")
+            continue
         digits = {
             column: st.column_config.NumberColumn(
                 format="%.6f" if "(" not in column or "km/s" in column else "%.3f"
             )
             for column in frame.columns[2:]
         }
-        st.markdown(f"**{_HEADINGS[table]}**")
         st.dataframe(frame, hide_index=True, column_config=digits)
     notes = ["At each orbit's epoch, in EME2000."]
-    if any(isinstance(orbit.given, tell.MeanElementSetT) for orbit in orbits):
-        notes.append(
-            "For a TLE, these are the osculating values that SGP4 gives, not the "
-            "TLE's mean elements."
-        )
+    if any(_is_mean(orbit) for orbit in orbits):
+        if "mean" in tables:
+            notes = [
+                (
+                    "At each orbit's epoch. The mean elements are the TLE's own, for "
+                    "SGP4, in TEME. The other tables are in EME2000, and for a TLE "
+                    "have the osculating values that SGP4 gives."
+                )
+            ]
+        else:
+            notes.append(
+                "For a TLE, these are the osculating values that SGP4 gives, not "
+                "the TLE's mean elements."
+            )
     st.caption(" ".join(notes))
     for orbit in orbits:
         with TELLURION_LOCK:

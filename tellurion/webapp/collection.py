@@ -6,9 +6,11 @@ dialog so that it fits in a sidebar or a narrow column too.
 """
 
 import dataclasses
+import ipaddress
 import threading
 from collections.abc import Callable, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 import streamlit as st
 
@@ -16,6 +18,23 @@ import streamlit as st
 #: its own thread, they all share one Java runtime, and Tellurion is untested
 #: with threads (#220).
 TELLURION_LOCK = threading.RLock()
+
+
+def on_own_computer() -> bool:
+    """Whether the user's browser reached the app on the computer it runs on.
+
+    A form should ask for a password only then. Elsewhere, whoever runs the
+    app could read it, and so could the network if the address isn't HTTPS.
+    The address is the one in the user's browser; if it isn't known, the
+    answer is no.
+    """
+    host = urlsplit(st.context.url or "").hostname or ""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class FormError(ValueError):
