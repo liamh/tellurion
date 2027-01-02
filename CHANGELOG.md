@@ -42,6 +42,9 @@ that heading to the version and date and start a new empty
   have in them: `"troposphere"`, `"refraction"` and `"aberration"`.
   `od.fit(..., reject=5)` leaves out measurements that are more than 5 sigma
   off, and `Fit.rejected` says which (#45).
+- `od.kalman` follows an orbit one measurement at a time, with an extended or
+  unscented Kalman filter and process noise, and can smooth the result. It
+  returns `od.Filtered`, with the state and covariance at each sighting (#46).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local

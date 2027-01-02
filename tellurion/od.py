@@ -15,10 +15,12 @@ with Orekit does.
 
 import astropy.units as u
 
+from tellurion.core.filtered import Filtered
 from tellurion.core.fit import Fit
 from tellurion.core.measurements import Measurements
 
 __all__ = [
+    "Filtered",
     "Fit",
     "Measurements",
     "fit",
@@ -26,6 +28,7 @@ __all__ = [
     "gibbs",
     "gooding",
     "herrick_gibbs",
+    "kalman",
     "laplace",
     "simulate",
 ]
@@ -448,6 +451,125 @@ def herrick_gibbs(positions, *, spacing=None):
     from tellurion.ork import iod  # noqa: PLC0415
 
     return iod.herrick_gibbs(positions, spacing)
+
+
+def kalman(
+    measurements,
+    start,
+    *,
+    sigma=None,
+    noise=None,
+    forceenv=None,
+    corrections=None,
+    reject=None,
+    method="extended",
+    smooth=False,
+):
+    """Follow an orbit with a Kalman filter, one measurement at a time.
+
+    The filter keeps an estimate of the state and of its uncertainty. It
+    propagates both to the next measurement, compares that with the prediction,
+    and corrects the state. The less certain the prediction is, compared with
+    the measurement, the larger the correction.
+
+    Parameters
+    ----------
+    measurements : `Measurements`
+        The measurements, with their uncertainties.
+    start : `Fit`, `Filtered`, `~tellurion.PositionVelocityT` or element set
+        The state to start from, not later than the first measurement. The
+        result of `fit` or of an earlier `kalman` comes with its uncertainty and
+        forces. Leave out the measurements that it has already used.
+    sigma : dict, optional
+        The 1-sigma uncertainty of the starting state, such as
+        ``{"position": 10*u.km, "velocity": 10*u.m/u.s}``, in each component.
+        It is required unless ``start`` has one.
+    noise : `~astropy.units.Quantity`, optional
+        The process noise, which stands for forces that aren't in
+        ``forceenv``: the spectral density of a random acceleration, in units
+        such as m²/s³. In a time t, it adds ``sqrt(noise*t)`` to the
+        uncertainty of each component of velocity. By default there is none.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        The forces on the satellite, as for `fit`. The default is those of
+        ``start``, if it has any, and otherwise two-body motion.
+    corrections : str or sequence of str, optional
+        Effects that the measurements have in them, as for `fit`.
+    reject : float, optional
+        Ignore measurements that are off from their prediction by more than
+        this many times the uncertainty that the filter expects, such as 5. By
+        default, every measurement counts.
+    method : {"extended", "unscented"}, optional
+        How to propagate the uncertainty. The extended filter, the default,
+        linearizes the motion around the estimated orbit. The unscented filter
+        propagates 13 states around it instead. It is slower, and does better
+        from a poor start, such as one that is 100 km off.
+    smooth : bool, optional
+        If True, go back through the measurements from the last one, so that
+        each state uses all of them, later ones included. This is the
+        Rauch-Tung-Striebel smoother. By default, each state uses only the
+        measurements up to its time.
+
+    Returns
+    -------
+    `Filtered`
+        The state at each sighting, with its covariance, and how far each
+        measurement was from its prediction.
+
+    Raises
+    ------
+    ValueError
+        If the measurements lack uncertainties or start before the starting
+        state, or if the filter fails.
+
+    See Also
+    --------
+    fit : Fit one orbit to all of the measurements.
+
+    Notes
+    -----
+    Without process noise the filter gets more certain with every measurement.
+    If the forces aren't quite right, it then trusts its wrong prediction more
+    than the measurements, and drifts away from the true orbit. `Filtered.rms`
+    much larger than 1 is the sign. Some process noise keeps it open to new
+    measurements, and makes the state less certain.
+
+    Only the state is estimated. A drag coefficient that `fit` estimated is used
+    as it is.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> from tellurion import od
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> maui = tell.Station(tell.lla(20.7 * u.deg, -156.3 * u.deg, 3 * u.km), "Maui")
+    >>> tracking = od.simulate(
+    ...     orbit,
+    ...     maui,
+    ...     6 * u.hour,
+    ...     sigma={"angles": 20 * u.arcsec, "range": 10 * u.m},
+    ...     seed=1,
+    ... )
+    >>> first, *later = tracking.passes()
+    >>> fit = od.fit(first, orbit)
+    >>> filtered = od.kalman(later[0], fit)
+    >>> bool(filtered.sigma["position"].max() < 50 * u.m < fit.sigma["position"].max())
+    True
+    """
+    # Imported here: it starts Java
+    from tellurion.ork import kalman  # noqa: PLC0415
+
+    return kalman.kalman(
+        measurements,
+        start,
+        sigma,
+        noise,
+        forceenv,
+        method,
+        smooth,
+        corrections,
+        reject,
+    )
 
 
 def laplace(measurements, *, spacing=None):
