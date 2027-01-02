@@ -62,6 +62,9 @@ that heading to the version and date and start a new empty
 - `events["collision"]` stops a multibody run at the surface of any of its
   bodies but the Earth, or at an altitude you choose, such as
   `{"Moon": 50 * u.km}` (#247).
+- `events["zone"]` finds when a satellite passes over a region: a polygon, with
+  edges straight on a map or along great circles, or a circle around a point
+  (#364).
 
 ### Changed
 

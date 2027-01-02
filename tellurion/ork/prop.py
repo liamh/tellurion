@@ -49,6 +49,7 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'node'``: Record or stop at Earth-fixed equator crossings.
 - ``'latitude'``, ``'longitude'``: Record or stop at crossings of a value, or
   at the limits of a range.
+- ``'zone'``: Record or stop at the edges of regions of the Earth's surface.
 - ``'beta angle'``: Record or stop at an angle between the Sun and the orbit's
   plane.
 - ``'eclipse'``: Find when the satellite is in the Earth's shadow.
@@ -231,7 +232,8 @@ def prepare(
         perturbations can make a nearly circular orbit have more or fewer than
         two apsides per orbit. ``"latitude"`` and ``"longitude"`` take a
         dictionary with ``"at"`` or ``"between"``, as in `propagate`, and are
-        off by default. ``"beta angle"`` takes a dictionary with ``"at"``,
+        off by default. ``"zone"`` takes a dictionary from names to zones, also
+        as in `propagate`. ``"beta angle"`` takes a dictionary with ``"at"``,
         ``"direction"`` and ``"stop"``, and is unsupported for multibody
         propagation. ``"eclipse"`` and ``"moon eclipse"`` take ``[umbra,
         penumbra]`` or True for both. ``"max elevation"`` takes a list of stations
@@ -297,8 +299,8 @@ def prepare(
         event transitions when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
         if none were found, as do ``"visible by eye"``, and
-        ``"condition"``, ``"closest approach"``, ``"line of sight"`` and
-        ``"distance"`` by the names you gave. ``"final"``
+        ``"zone"``, ``"condition"``, ``"closest approach"``,
+        ``"line of sight"`` and ``"distance"`` by the names you gave. ``"final"``
         has the final state transition matrix and Jacobian, if requested.
         Queries past a stop raise ValueError.
 
@@ -1298,6 +1300,16 @@ def propagate(
           and ``"in"``, ``"out"`` or ``"both"`` with ``"between"``, in
           forward time. Latitude is geodetic. A longitude range runs
           eastward from the first value to the second.
+        * ``"zone"``: a dictionary from names to regions of the Earth's
+          surface, for passing over them. A polygon is a dictionary with
+          ``"corners"``, pairs of latitude and longitude such as
+          ``[(-50, -90), (-50, 40), (0, 40), (0, -90)] * u.deg``, and
+          optionally ``"edges"``: ``"map"``, the default, for edges that are
+          straight on an equirectangular map, or ``"great circle"``. A circle
+          has ``"center"``, a latitude and longitude or a `~tellurion.Station`,
+          and ``"within"``, a distance. Each also accepts ``"direction"``
+          (``"in"``, ``"out"`` or ``"both"``, the default, in forward time)
+          and ``"stop"`` (bool, default False).
         * ``"beta angle"``: a dictionary with one angle between -90 and 90
           degrees under ``"at"`` and, optionally, ``"direction"`` (``"up"``,
           ``"down"`` or ``"both"``, the default, in forward time) and
@@ -1376,15 +1388,15 @@ def propagate(
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
           low-altitude stop, ``"collision"``, or ``"altitude"``,
-          ``"apsis"``, ``"node"``, ``"latitude"``, ``"longitude"``, ``"beta angle"``,
-          ``"condition"`` or ``"distance"`` for a stopping event;
+          ``"apsis"``, ``"node"``, ``"latitude"``, ``"longitude"``, ``"zone"``,
+          ``"beta angle"``, ``"condition"`` or ``"distance"`` for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           by the Earth, ``"moon eclipse"``, ``"visibility"``, by station
           name, ``"altitude"`` for requested crossings, ``"max elevation"``
-          and ``"visible by eye"`` by station name, ``"condition"``,
-          ``"closest approach"``, ``"line of sight"`` and ``"distance"`` by
-          the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
+          and ``"visible by eye"`` by station name, ``"zone"``,
+          ``"condition"``, ``"closest approach"``, ``"line of sight"`` and
+          ``"distance"`` by the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
           ``"longitude"`` and ``"beta angle"`` when requested (None if no
           events), and ``"reentry"`` or ``"collision"``, with the body's
           name, when it stopped;

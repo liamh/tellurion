@@ -772,7 +772,8 @@ The generator records the results under these keys:
   ``gen['visibility'][name]``: eclipse and visibility transitions, when
   requested. ``gen['max elevation'][name]``
   contains requested maxima, or ``None`` if there were none, and
-  ``gen['visible by eye'][name]`` and ``gen['condition'][name]`` requested
+  ``gen['visible by eye'][name]``, ``gen['zone'][name]`` and
+  ``gen['condition'][name]`` requested
   transitions likewise. ``gen['closest approach'][name]``,
   ``gen['line of sight'][name]`` and ``gen['distance'][name]`` have the events
   with other satellites.
@@ -1413,13 +1414,13 @@ To detect and record states and events during propagation, pass an
 ``events`` dictionary to :func:`~tellurion.propagate`.
 
 The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'collision'``, ``'apsis'``,
-``'node'``, ``'latitude'``, ``'longitude'``, ``'beta angle'``, ``'eclipse'``,
+``'node'``, ``'latitude'``, ``'longitude'``, ``'zone'``, ``'beta angle'``, ``'eclipse'``,
 ``'moon eclipse'``, ``'visibility'``,
 ``'max elevation'``,
 ``'visible by eye'``, ``'condition'``, ``'closest approach'``,
 ``'line of sight'``, ``'distance'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
-no altitude, latitude, longitude or beta-angle crossings, and no apsis, node, eclipse,
+no altitude, latitude, longitude, zone or beta-angle crossings, and no apsis, node, eclipse,
 visibility, maximum-elevation,
 visible-by-eye, condition or two-satellite events, and no STM. Multibody
 propagation has that reentry limit if the Earth is one of its bodies, and
@@ -1434,8 +1435,8 @@ Events are found by checking each condition at least every 10 s for
 visibility and visibility by eye, every 60 s for eclipse,
 altitude crossings, maximum elevation, closest approach and your own
 conditions, and every 300 s for apsides, nodes and the beta angle. Latitude,
-longitude, eclipses by the Moon, and distance and line of sight to another satellite set their own
-intervals; see :ref:`latitude-longitude`, :ref:`moon-eclipse` and
+longitude, zones, eclipses by the Moon, and distance and line of sight to another satellite set their own
+intervals; see :ref:`latitude-longitude`, :ref:`zones`, :ref:`moon-eclipse` and
 :ref:`two-satellites`. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
@@ -1652,8 +1653,9 @@ when it enters and leaves a range with ``"between"``:
                 "longitude": {"between": [-90, -50]*u.deg}})
     result.events["longitude"]
 
-Each key takes one request. To combine limits, or for several values, write
-:ref:`your own condition <own-condition>`.
+Each key takes one request. For a region with limits in both, use
+:ref:`a zone <zones>`. To combine limits in another way, or for several values,
+write :ref:`your own condition <own-condition>`.
 
 * **Latitude** is geodetic. ``"between"`` takes the southern limit and then the
   northern one. To cover a pole, use 90° or -90° for that limit.
@@ -1684,6 +1686,119 @@ every second. So a narrow range isn't missed, unless it is crossed in less
 than a second. An orbit that passes over a pole sweeps through half of all
 longitudes there almost at once. Those brief crossings are real, but some can
 be missed.
+
+.. _zones:
+
+Geographic Zones
+----------------
+
+Find when the satellite passes over a region with ``"zone"``. Name each zone,
+and describe it as a polygon, by its corners, or as a circle around a point:
+
+.. jupyter-execute::
+
+    box = [(-50, -90), (-50, 40), (0, 40), (0, -90)]*u.deg   # latitude, longitude
+    result = tell.propagate(
+        tell.sample_orbit("leo2"), np.arange(0, 181, 15)*u.min,
+        propagator="keplerian",
+        events={"zone": {
+            "South Atlantic": {"corners": box},
+            "near College Park": {"center": (39, -77)*u.deg, "within": 500*u.km},
+        }})
+    result.events["zone"]["South Atlantic"]
+
+This box is a rough outline of the South Atlantic Anomaly, where the inner
+radiation belt comes closest to the Earth. The anomaly's real limits depend on
+the altitude, the kind of particle and the date.
+
+The satellite is in a zone while the point below it, at its geodetic latitude
+and longitude, is. Its altitude doesn't matter; to limit that too, write
+:ref:`your own condition <own-condition>`.
+
+* **A polygon** has its ``"corners"`` in order around it, in either direction.
+  It can cross the 180° meridian.
+* **A circle** has a ``"center"``, a latitude and longitude or a
+  :class:`~tellurion.Station`, and a radius, ``"within"``. The distance is
+  along the surface of a sphere with the Earth's mean radius, 6371 km, which
+  differs from the distance on the ellipsoid by up to about 0.6%.
+* ``"direction"`` is ``"in"``, ``"out"`` or ``"both"``, the default, in forward
+  time even in a backward run.
+* ``"stop"`` is ``False`` by default. A stop has the termination reason
+  ``"zone"``.
+
+``result.events["zone"]`` has a table for each name, or ``None`` if the
+satellite didn't enter or leave that zone. The labels are ``ny`` on entering and
+``yn`` on leaving, and each sample has ``n`` or ``y`` in ``"<name> zone"``.
+Zones are checked at most every 60 s, and more often near an edge, down to every
+second, so only a visit of about a second or less can be missed.
+
+What is a straight edge?
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+There is more than one way to join two corners, and for a large zone the choice
+matters. ``"edges"`` selects it:
+
+* ``"map"``, the default, draws straight lines on a map with latitude and
+  longitude as its axes, the *equirectangular* projection that
+  :func:`tellurion.plot.plot_groundtrack` uses. Latitude changes in proportion
+  to longitude along an edge, so an edge between two corners at the same
+  latitude follows that parallel.
+* ``"great circle"`` takes the shortest path on the globe.
+
+Here are both for the box above, on that map and on a globe:
+
+.. jupyter-execute::
+    :hide-code:
+
+    import cartopy.crs as ccrs
+    import matplotlib.pyplot as plt
+
+    def great_circle(start, end, steps):
+        """Points between two corners, on the plane through the center."""
+        lat, lon = np.radians([start, end]).T
+        ends = np.stack([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon),
+                         np.sin(lat)], axis=-1)
+        x, y, z = ((1 - steps)*ends[0] + steps*ends[1]).T
+        return np.degrees([np.arctan2(z, np.hypot(x, y)), np.arctan2(y, x)]).T
+
+    outline = np.concatenate([box, box[:1]]).to_value(u.deg)
+    fig = plt.figure(figsize=(10, 4))
+    for position, projection, title in (
+        ((0.07, 0.12, 0.56, 0.78), ccrs.PlateCarree(), "Equirectangular map"),
+        ((0.67, 0.12, 0.32, 0.78), ccrs.Orthographic(-25, -35), "Globe"),
+    ):
+        ax = fig.add_axes(position, projection=projection)
+        ax.coastlines(linewidth=0.6, color="0.6")
+        for n, (start, end) in enumerate(zip(outline[:-1], outline[1:])):
+            steps = np.linspace(0, 1, 101)[:, None]
+            for path, label, style in (
+                (start + steps*(end - start), '"map"', "C0-"),
+                (great_circle(start, end, steps), '"great circle"', "C1--"),
+            ):
+                ax.plot(path[:, 1], path[:, 0], style, linewidth=2,
+                        transform=ccrs.PlateCarree(),
+                        label=label if n == 0 else None)
+        ax.plot(outline[:, 1], outline[:, 0], "ko", markersize=4,
+                transform=ccrs.PlateCarree())
+        ax.set_global()
+        ax.set_title(title)
+        if title != "Globe":
+            ax.set_xticks(range(-180, 181, 60))
+            ax.set_yticks(range(-90, 91, 30))
+            ax.set_xlabel("Longitude (deg)")
+            ax.set_ylabel("Latitude (deg)")
+            ax.legend(loc="lower left");
+
+The edges along the equator and the meridians are the same, because those are
+great circles. But between its corners at 50° south, the great circle reaches
+70° south. Each edge looks straight in its own way: the first on the map, and
+the second from above it on the globe.
+
+The two are nearly the same for a small zone, or for one with many closely
+spaced corners. Use ``"map"`` for limits given as latitudes and longitudes, or
+for a zone drawn on a ground-track plot. Use ``"great circle"`` for a zone
+around a pole, which the map would cut open. Such a polygon must cover less than
+half of the globe, because its inside is taken to be the smaller side.
 
 Ground Station Visibility
 --------------------------
