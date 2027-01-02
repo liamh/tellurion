@@ -57,7 +57,10 @@ that heading to the version and date and start a new empty
   HDF5 (#38).
 - Measurements with two stations, in `od.Measurements`, `od.simulate`, `od.fit` and
   `od.kalman`: `turnaround_range`, `bistatic_range`, `bistatic_rangerate`, `tdoa`
-  and `fdoa`, with the other station as `second_station` (#38). The guide has a table of the names that Orekit, CCSDS, GMAT and ODTK
+  and `fdoa`, with the other station as `second_station` (#38).
+- `od.SpaceObserver`, a satellite with a known orbit, can take the place of a station,
+  as a space telescope does, or to measure the range between satellites. It can also
+  be the relay of `fourway_range`, such as TDRS (#38, #39). The guide has a table of the names that Orekit, CCSDS, GMAT and ODTK
   use.
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).

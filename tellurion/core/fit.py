@@ -21,6 +21,7 @@ _RESIDUAL_UNITS = {
     "twoway_range": u.m,
     "twoway_rangerate": u.m / u.s,
     "turnaround_range": u.m,
+    "fourway_range": u.m,
     "bistatic_range": u.m,
     "bistatic_rangerate": u.m / u.s,
     "tdoa": u.ns,

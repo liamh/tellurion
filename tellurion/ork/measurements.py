@@ -7,7 +7,7 @@ objects. None of it is public; `tellurion.od` has the functions to use.
 import astropy.units as u
 import numpy as np
 
-from tellurion.core.geog import Station, _require_station
+from tellurion.core.geog import Station
 from tellurion.core.measurements import (
     _DIRECTIONS,
     _TWO_STATIONS,
@@ -16,15 +16,24 @@ from tellurion.core.measurements import (
     _fields,
     _mask,
     _merge_stations,
+    _require_station,
     _sigma_by_quantity,
 )
+from tellurion.core.space_observer import SpaceObserver
 from tellurion.ork import convert, ensure_orekit_initialized, force, frame, geog, prop
 from tellurion.ork.corrections import (
     _add_aberration,
     _check_corrections,
+    _delay_toward,
     _earth_velocity,
     _modifiers,
     _remove_aberration,
+)
+from tellurion.ork.space_observer import (
+    _clear_of_earth,
+    _Relay,
+    _Trajectory,
+    _with_reference_date,
 )
 
 ensure_orekit_initialized()
@@ -68,6 +77,7 @@ _UNITS = {
     "twoway_range": u.m,
     "twoway_rangerate": u.m / u.s,
     "turnaround_range": u.m,
+    "fourway_range": u.m,
     "bistatic_range": u.m,
     "bistatic_rangerate": u.m / u.s,
     "tdoa": u.s,
@@ -89,22 +99,8 @@ def _od_environment(forceenv):
 
 
 def _ground_station(station, forceenv, date):
-    """Orekit's estimation station for a `~tellurion.Station`.
-
-    Its Earth-orientation parameters are zero corrections, but Orekit needs a
-    reference date for them to compute any measurement.
-    """
-    ground = GroundStation(geog._topoframe(station, forceenv))
-    for driver in (
-        ground.getPrimeMeridianOffsetDriver(),
-        ground.getPrimeMeridianDriftDriver(),
-        ground.getPolarOffsetXDriver(),
-        ground.getPolarDriftXDriver(),
-        ground.getPolarOffsetYDriver(),
-        ground.getPolarDriftYDriver(),
-    ):
-        driver.setReferenceDate(date)
-    return ground
+    """Orekit's estimation station for a `~tellurion.Station`."""
+    return _with_reference_date(GroundStation(geog._topoframe(station, forceenv)), date)
 
 
 def _orekit_measurement(kind, ground, date, value, sigma, satellite, axes):
@@ -157,7 +153,24 @@ def _orekit_position(date, vectors, sigma, satellite, axes, inertial):
     return PV(date, moved.getPosition(), moved.getVelocity(), *sigma, 1.0, satellite)
 
 
-def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
+def _check_troposphere(measurements, corrections):
+    """Check that Orekit wouldn't put an atmosphere around a satellite."""
+    if "troposphere" not in corrections:
+        return
+    stations = measurements.stations
+    obs = _fields(measurements.obs)
+    for name in _TWO_STATIONS:
+        if name in obs and name not in ("fdoa", "fourway_range"):
+            for row in np.flatnonzero(~_mask(obs[name])):
+                for each in (measurements.station, measurements.second_station):
+                    if isinstance(stations[each[row]], SpaceObserver):
+                        raise ValueError(
+                            f"the 'troposphere' correction can't be used for {name} "
+                            "with an observer in space"
+                        )
+
+
+def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=None):
     """Orekit's measurements, each with its row and quantities.
 
     Returns a list of ``(row, kind, measurement)``, in time order. A sighting
@@ -166,13 +179,25 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
     ``corrections`` names, so Orekit's estimates include them, except for
     aberration, which is removed from the values. ``inertial`` is the Orekit
     frame for positions, which must be the one that the orbit is propagated in.
+
+    A four-way range is a two-way range from the relay. ``relays``, if given, is a
+    dictionary to fill with the `_Relay` of each row that has one.
     """
     if not len(measurements):
         return []
+    _check_troposphere(measurements, corrections)
     dates = convert._abstime_to_okad(measurements.time)
+    stations = measurements.stations
+    trajectories = {
+        name: _Trajectory(station, measurements.time)
+        for name, station in stations.items()
+        if isinstance(station, SpaceObserver)
+    }
     grounds = {
-        name: _ground_station(station, forceenv, dates[0])
-        for name, station in measurements.stations.items()
+        name: trajectories[name].station(dates[0])
+        if name in trajectories
+        else _ground_station(station, forceenv, dates[0])
+        for name, station in stations.items()
     }
     satellite = ObservableSatellite(0)
     axes = measurements.frame and frame.resolve_orekit_frame(measurements.frame)
@@ -194,7 +219,9 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
             _earth_velocity(measurements.time, dates, axes),
         )
     modifiers = {
-        name: _modifiers(corrections, ground.getBaseFrame().getPoint().getAltitude())
+        name: {}
+        if name in trajectories
+        else _modifiers(corrections, ground.getBaseFrame().getPoint().getAltitude())
         for name, ground in grounds.items()
     }
     second = measurements.second_station
@@ -218,7 +245,30 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
                 )
                 result.append((row, has, measurement))
                 continue
-            if kind[0] in _TWO_STATIONS:
+            if kind == ("fourway_range",):
+                relay = _Relay(
+                    grounds[station],
+                    grounds[second[row]],
+                    dates[row],
+                    force._view_environment(forceenv).celestial_frame,
+                    _delay_toward
+                    if "troposphere" in corrections and station not in trajectories
+                    else None,
+                )
+                if relays is not None:
+                    relays[row] = relay
+                measurement = Range(
+                    trajectories[second[row]].station(
+                        dates[row], label=f" {row}", received=relay.received
+                    ),
+                    True,
+                    dates[row],
+                    relay.twoway(float(values[kind[0]][row])),
+                    float(sigmas[kind[0]][row]),
+                    1.0,
+                    satellite,
+                )
+            elif kind[0] in _TWO_STATIONS:
                 measurement = _two_station_measurement(
                     kind[0],
                     (grounds[station], grounds[second[row]]),
@@ -264,9 +314,9 @@ def _computed(measurements, states, forceenv, corrections=()):
             # Also where it wasn't measured, which the mask hides
             result["velocity"][~sighted] = known.velocity_vector
     rows = np.flatnonzero(sighted)
-    spacecraft = {}
+    spacecraft, relays = {}, {}
     for index, kind, measurement in _to_orekit(
-        measurements[sighted], forceenv, corrections
+        measurements[sighted], forceenv, corrections, relays=relays
     ):
         row = rows[index]
         if row not in spacecraft:
@@ -274,6 +324,8 @@ def _computed(measurements, states, forceenv, corrections=()):
         value = measurement.estimateWithoutDerivatives(
             [spacecraft[row]]
         ).getEstimatedValue()
+        if kind == ("fourway_range",):
+            value = [value[0] + relays[index].legs(float(value[0]))]
         for name, number in zip(kind, value, strict=True):
             result[name][row] = float(number) * _UNITS[name]
     if "aberration" in corrections and "rtasc" in result:
@@ -310,19 +362,17 @@ def _add_noise(measurements, rng):
     return noisy
 
 
-def _elevations(states, dates, station, forceenv):
-    """The geometric elevation of each state from a station.
+def _elevations(positions, inertial, dates, station, forceenv):
+    """The geometric elevation from a station of each position, in meters.
 
-    Only that, for speed: most states are below the horizon.
+    Only that, for speed: most of them are below the horizon.
     """
     topocentric = geog._topoframe(station, forceenv)
-    inertial = frame.resolve_orekit_frame(states.frame)
-    positions = states.position_vector.to_value(u.m).tolist()
     return (
         np.array(
             [
                 topocentric.getElevation(Vector3D(*position), inertial, date)
-                for position, date in zip(positions, dates, strict=True)
+                for position, date in zip(positions.tolist(), dates, strict=True)
             ],
             dtype=float,
         )
@@ -365,7 +415,8 @@ def simulate(
     if onboard:
         stations = []
     else:
-        stations = [stations] if isinstance(stations, Station) else list(stations)
+        one = isinstance(stations, (Station, SpaceObserver))
+        stations = [stations] if one else list(stations)
         if not stations:
             raise ValueError("at least one station is required")
     for station in stations:
@@ -395,13 +446,24 @@ def simulate(
     rows, seen = [], []
     dates = convert._abstime_to_okad(states.time)
 
-    def sees(station):
-        elev = _elevations(states, dates, station, forceenv)
+    inertial = frame.resolve_orekit_frame(states.frame)
+    satellite = states.position_vector.to_value(u.m)
+    radius = force._view_environment(forceenv).earth_radius.to_value(u.m)
+
+    def sees(station, positions=satellite):
+        if isinstance(station, SpaceObserver):
+            own = _Trajectory(station, states.time).positions(dates, inertial)
+            return _clear_of_earth(own, positions, radius)
+        elev = _elevations(positions, inertial, dates, station, forceenv)
         return elev >= station.minimum_elevation
 
     both = True if second_station is None else sees(second_station)
-    for station in stations:
-        above = np.flatnonzero(sees(station) & both)
+    target = satellite
+    if "fourway_range" in kinds:
+        # A station needs to see the relay, and not the satellite
+        target = _Trajectory(second_station, states.time).positions(dates, inertial)
+    for station in [] if onboard else stations:
+        above = np.flatnonzero(sees(station, target) & both)
         rows += above.tolist()
         seen += [station] * len(above)
     if onboard:
@@ -452,6 +514,17 @@ def _check_second(second_station, stations, kinds):
             "has none of them"
         )
     _require_station(second_station)
+    if "fourway_range" in kinds:
+        if len(kinds) > 1:
+            raise ValueError(
+                "fourway_range is measured when the station sees the relay, and not "
+                "the satellite; simulate it separately, and add the two"
+            )
+        if not isinstance(second_station, SpaceObserver):
+            raise ValueError(
+                "fourway_range needs a relay in space, an od.SpaceObserver, as its "
+                "second_station"
+            )
     if len(_merge_stations([*stations, second_station])) == len(stations):
         raise ValueError("second_station is one of stations; give another one")
 
