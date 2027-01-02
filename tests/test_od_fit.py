@@ -335,7 +335,7 @@ def test_drag_estimate_errors(tracking, low_tracking):
         od.fit(tracking, TRUTH, estimate="dragcoef")
     with pytest.raises(ValueError, match="forceenv with drag"):
         od.fit(tracking, TRUTH, forceenv=GRAVITY, estimate="dragcoef")
-    with pytest.raises(ValueError, match="'dragcoef' or None, not 'drag'"):
+    with pytest.raises(ValueError, match="'drag' can't be estimated; use 'dragcoef'"):
         od.fit(tracking, TRUTH, forceenv=_drag(2.2), estimate="drag")
     no_area = tell.dragforce(GRAVITY, dragcoef=2.2, dragarea=0.0)
     with pytest.raises(ValueError, match="area of 0"):

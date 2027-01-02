@@ -36,6 +36,8 @@ class Filtered:
         The forces. Pass them to `tellurion.propagate` with ``state``.
     smoothed : bool
         Whether the states are smoothed.
+    bias : dict
+        The biases that the filter allowed for, as in `Fit`.
 
     Examples
     --------
@@ -66,6 +68,8 @@ class Filtered:
         rejected,
         forceenv,
         smoothed,
+        bias,
+        located,
     ):
         self.states = covariances.state
         self.covariances = covariances
@@ -76,6 +80,9 @@ class Filtered:
         self.rejected = rejected
         self.forceenv = forceenv
         self.smoothed = smoothed
+        self.bias = bias
+        # Stations that a fit moved, for the next filter
+        self._located = located
 
     @property
     def state(self):

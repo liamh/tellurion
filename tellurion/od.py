@@ -45,6 +45,7 @@ def fit(
     forceenv=None,
     estimate=None,
     corrections=None,
+    bias=None,
     reject=None,
 ):
     """Fit an orbit to measurements, by batch least squares.
@@ -64,14 +65,28 @@ def fit(
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
-    estimate : {"dragcoef"}, optional
-        What to estimate besides the orbit. ``"dragcoef"`` is the drag
-        coefficient, starting from the one in ``forceenv``, which must have
-        drag. By default, only the orbit.
-    corrections : str or sequence of str, optional
+    estimate : str, sequence of str or dict, optional
+        What to estimate besides the orbit. By default, only the orbit.
+
+        - ``"dragcoef"``: the drag coefficient, starting from the one in
+          ``forceenv``, which must have drag.
+        - ``"range_bias"``, ``"rangerate_bias"`` and so on: a constant error of
+          that quantity, for each station. ``"angles_bias"`` is for azimuth and
+          elevation, and ``"radec_bias"`` for right ascension and declination.
+        - ``"clock_bias"``: the error of a station's clock.
+        - ``"location"``: how far to the east, north and up a station is from
+          where it was said to be.
+
+        Those of stations are for every station. To choose, give a dictionary with
+        the names of stations, such as
+        ``{"range_bias": ["Maui", "Diego"], "location": "Maui"}``.
+    corrections : str, sequence of str or dict, optional
         Effects that the measurements have in them, which the fit allows for,
-        with the names `simulate` uses: ``"troposphere"``, ``"refraction"``
-        and ``"aberration"``. By default, none but light time.
+        as `simulate` takes them, such as ``"troposphere"`` or
+        ``{"ionosphere": 2.2*u.GHz}``. By default, none but light time.
+    bias : dict, optional
+        Biases that are known, as `simulate` takes them, or the ``bias`` of an
+        earlier fit. One that is estimated starts from here.
     reject : float, optional
         Leave out measurements that are off by more than this many times their
         uncertainty, such as 5. By default, every measurement counts.
@@ -80,7 +95,8 @@ def fit(
     -------
     `Fit`
         The fitted state, its covariance, and the residuals. Its ``forceenv``
-        has the fitted drag coefficient.
+        has the fitted drag coefficient, its ``bias`` the biases, its
+        ``stations`` the locations, and its ``parameters`` all of them.
 
     Raises
     ------
@@ -90,8 +106,16 @@ def fit(
 
     Notes
     -----
-    The forces are taken as given, except for a drag coefficient to estimate,
-    and so are the stations' locations.
+    The forces are taken as given, and so are the stations' locations and their
+    clocks, except for what there is to estimate.
+
+    The more a fit estimates, the more and the more varied the measurements it
+    needs. What they can't tell apart gets a large uncertainty in `Fit.sigma`, or
+    the fit fails: for instance, a one-way range is off by the speed of light times
+    the clock's error, so ``"range_bias"`` and ``"clock_bias"`` of one station do
+    nearly the same. Estimate one thing at a time to see what matters. At least
+    one station must have a location and a clock that are known, unless there are
+    right ascensions or positions.
 
     Drag depends on the product of the drag coefficient, the area and the
     density of the atmosphere, divided by the mass. An error in any of these
@@ -144,7 +168,7 @@ def fit(
     from tellurion.ork import leastsquares  # noqa: PLC0415
 
     return leastsquares.fit(
-        measurements, start, forceenv, estimate, corrections, reject
+        measurements, start, forceenv, estimate, corrections, bias, reject
     )
 
 
@@ -465,6 +489,7 @@ def kalman(
     noise=None,
     forceenv=None,
     corrections=None,
+    bias=None,
     reject=None,
     method="extended",
     smooth=False,
@@ -497,8 +522,11 @@ def kalman(
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `fit`. The default is those of
         ``start``, if it has any, and otherwise two-body motion.
-    corrections : str or sequence of str, optional
+    corrections : str, sequence of str or dict, optional
         Effects that the measurements have in them, as for `fit`.
+    bias : dict, optional
+        The stations' biases, as `simulate` takes them. The default is those of
+        ``start``, if it is a fit or an earlier filter.
     reject : float, optional
         Ignore measurements that are off from their prediction by more than
         this many times the uncertainty that the filter expects, such as 5. By
@@ -538,8 +566,9 @@ def kalman(
     much larger than 1 is the sign. Some process noise keeps it open to new
     measurements, and makes the state less certain.
 
-    Only the state is estimated. A drag coefficient that `fit` estimated is used
-    as it is.
+    Only the state is estimated. The drag coefficient, biases and locations of
+    stations that `fit` estimated are used as they are, without their
+    uncertainty.
 
     Examples
     --------
@@ -573,6 +602,7 @@ def kalman(
         method,
         smooth,
         corrections,
+        bias,
         reject,
     )
 
@@ -664,6 +694,7 @@ def simulate(
     transmit_freq=None,
     forceenv=None,
     corrections=None,
+    bias=None,
     seed=None,
 ):
     """Simulate tracking a satellite, from ground stations or on board.
@@ -707,18 +738,29 @@ def simulate(
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
-    corrections : str or sequence of str, optional
+    corrections : str, sequence of str or dict, optional
         Effects to include in the measurements, as real ones have. None is
-        included by default but light time.
+        included by default but light time. ``"ionosphere"`` needs the signal's
+        frequency, in a dictionary, such as
+        ``{"troposphere": True, "ionosphere": 2.2*u.GHz}``.
 
         - ``"troposphere"``: the lower atmosphere slows a radio signal, which
           adds to range and range rate, and to ``tdoa`` as the difference between
           the two stations. It isn't included in ``fdoa``.
+        - ``"ionosphere"``: the electrons of the upper atmosphere delay a radio
+          signal too, the more the lower its frequency. It adds to range and to
+          the differences of arrival, and changes range rate.
         - ``"refraction"``: the atmosphere bends the signal, so the satellite
           looks higher than it is. It adds to elevation.
         - ``"aberration"``: right ascension and declination are measured
           against catalog stars, which the Earth's motion around the Sun
           displaces.
+    bias : dict, optional
+        Constant errors of the measurements, which are measured minus true values,
+        such as ``{"range": 20*u.m}`` for every station, or
+        ``{"Maui": {"range": 20*u.m}}`` for some. Directions have one for each
+        angle, such as ``"azim"``. ``"clock"`` is the time a station's clock shows
+        minus the true time.
     seed : int, optional
         Gives the same random errors each time. By default they differ.
 
@@ -735,8 +777,9 @@ def simulate(
 
     Notes
     -----
-    The errors are Gaussian and independent, with the given uncertainties and
-    no bias. A station's measurements are dated when it receives the signal.
+    The errors are Gaussian and independent, with the given uncertainties, and
+    any ``bias`` is added to them. A station's measurements are dated when it
+    receives the signal.
     They include light time, the time the signal took to arrive, in which a low
     satellite moves tens of meters. `tellurion.state_to_observation` leaves it
     out, so the two differ slightly. ``range`` and ``rangerate`` are from a signal
@@ -749,8 +792,13 @@ def simulate(
     the station's height: Saastamoinen's, as modified in Orekit, for the delay
     of radio signals, and Saemundsson's for refraction, which is for visible
     light. At sea level, radio signals bend about a tenth more. The
-    real atmosphere changes with the weather. The delay of the ionosphere, which
-    depends on the radio frequency, isn't included.
+    real atmosphere changes with the weather. The model of the ionosphere is
+    NeQuick 2, as the ITU recommends, with the Sun's radio flux averaged over 81
+    days. The real one changes from day to day too.
+    The ionosphere delays a signal's modulation, which measures range, and advances
+    its carrier by as much. Range rate and ``fdoa`` are taken to be from the
+    carrier's Doppler shift, so a growing delay makes the range rate smaller.
+    Orekit gives range rate the opposite sign, that of the modulation.
 
     A station sees the satellite when it is geometrically above the minimum
     elevation, with or without refraction.
@@ -793,5 +841,6 @@ def simulate(
         transmit_freq=transmit_freq,
         forceenv=forceenv,
         corrections=corrections,
+        bias=bias,
         seed=seed,
     )

@@ -556,9 +556,9 @@ satellite instead:
                       sigma={"position": 10*u.m})
     print(len(gps), "positions, in", gps.frame.axes)
 
-The atmosphere also bends and delays real signals. That isn't included, and
-nor are biases, which are errors that stay the same from one measurement to
-the next.
+The atmosphere also bends and delays real signals. That is included only if you
+ask for it; see :ref:`od-corrections`. So are biases, which are errors that stay
+the same from one measurement to the next; see :ref:`od-biases`.
 
 .. _od-initial:
 
@@ -812,9 +812,11 @@ on the way:
 
 * ``"troposphere"``: the lower atmosphere slows a radio signal. The satellite
   seems 2.4 m farther away when it is straight overhead, for a station at sea
-  level, and more than 10 m when it is low in the sky. Range rate changes too, and so does ``tdoa``, by the
-  difference between the two stations. ``fdoa`` isn't corrected, because Orekit
-  has no model for it.
+  level, and more than 10 m when it is low in the sky. Range rate changes too,
+  and so does ``tdoa``, by the difference between the two stations. ``fdoa`` isn't
+  corrected, because Orekit has no model for it.
+* ``"ionosphere"``: higher up, the Sun's ultraviolet light frees electrons, which
+  affect radio signals too; see :ref:`od-ionosphere`.
 * ``"refraction"``: the atmosphere bends the signal, so the satellite looks
   higher than it is, by about 1 arcminute at 45° elevation and 5 arcminutes at
   10°.
@@ -823,7 +825,7 @@ on the way:
   sky, by up to 21 arcseconds, but not the satellite, which shares that motion.
 
 Name them in ``corrections``, and :func:`~tellurion.od.simulate` puts them in the
-measurements. Here are two stations with the first two:
+measurements. Here are two stations with two of them:
 
 .. jupyter-execute::
 
@@ -860,9 +862,154 @@ changes with the weather, so a few percent of the effect remains in real
 measurements. That is why many stations don't use measurements from low in the
 sky.
 
-Two more effects are not in the list. Light time, the time the signal takes to
-arrive, is always included. The ionosphere also delays radio signals, by an
-amount that depends on their frequency, and isn't included.
+Light time, the time the signal takes to arrive, isn't in the list, because it is
+always included.
+
+.. _od-ionosphere:
+
+The ionosphere
+~~~~~~~~~~~~~~
+
+The ionosphere delays a radio signal in proportion to the number of electrons on
+its way, and inversely to the square of its frequency. So give the frequency with
+the name, in a dictionary. Here is the delay for a low satellite at two
+frequencies, as it passes over Maui:
+
+.. jupyter-execute::
+
+    def ranges(corrections):
+        return od.simulate(truth, maui, 20*u.min, sigma={"range": 1*u.um},
+                           corrections=corrections, seed=1).obs["range"]
+
+    elev = od.simulate(truth, maui, 20*u.min, sigma={"angles": 1*u.uas}).obs["elev"]
+    fig, ax = plt.subplots(layout="constrained")
+    for frequency in (0.4, 1.5)*u.GHz:
+        delay = ranges({"ionosphere": frequency}) - ranges(None)
+        ax.semilogy(elev, delay.to(u.m), "o-", label=str(frequency))
+    ax.set(xlabel="Elevation (degrees)", ylabel="Delay (m)")
+    ax.legend();
+
+To have the troposphere too, use ``{"troposphere": True, "ionosphere": 1.5*u.GHz}``.
+
+The model is NeQuick 2, which the ITU recommends. It depends on the time of day, the
+season, the place and the Sun's radio flux, and it counts only the electrons below
+the satellite. The ionosphere changes from day to day, so the model removes only
+part of the delay in real measurements. Stations that need better measure at two
+frequencies, and find the delay from the difference.
+
+.. note::
+
+   The ionosphere delays the modulation of a signal, which measures range. It
+   *advances* the carrier by as much, and a Doppler shift is that of the carrier. So
+   as the delay grows, a range rate from a Doppler shift gets smaller. Tellurion
+   takes ``rangerate``, ``twoway_rangerate``, ``bistatic_rangerate`` and ``fdoa``
+   to be from the Doppler shift. Orekit's own correction of range rate has the
+   opposite sign, as for a range rate found from successive ranges.
+
+.. _od-biases:
+
+Biases
+~~~~~~
+
+Random errors average out, as more measurements are made. A *bias* doesn't: it is an
+error that stays the same. A cable whose delay wasn't measured adds the same
+distance to every range, and an antenna that isn't quite level is always off in
+the same direction. :func:`~tellurion.od.simulate` adds biases that you give it, for
+every station, or by the name of a station:
+
+.. jupyter-execute::
+
+    off = {"Canaveral": {"twoway_range": 60*u.m, "elev": -0.02*u.deg}}
+    biased = od.simulate(
+        truth, [diego, canaveral], 24*u.hour, forceenv=gravity, seed=1, bias=off,
+        sigma={"angles": 20*u.arcsec, "twoway_range": 5*u.m},
+    )
+    ignored = od.fit(biased, truth, forceenv=gravity)
+    print(f"rms {ignored.rms:.2f}, error {true_error(ignored.state):.1f}")
+
+The fit can estimate them, as it does the drag coefficient. ``"twoway_range_bias"``
+is the bias of ``twoway_range``, and ``"angles_bias"`` those of azimuth and
+elevation:
+
+.. jupyter-execute::
+
+    found = od.fit(biased, truth, forceenv=gravity,
+                   estimate=["twoway_range_bias", "angles_bias"])
+    print(f"rms {found.rms:.2f}, error {true_error(found.state):.1f}")
+    for name, value in found.parameters.items():
+        print(f"{name:31} {value:7.1f} ± {found.sigma[name]:.1f}")
+
+That found those of every station, since we didn't say which to look for. Diego
+Garcia has none, and the fit agrees, within the uncertainty. ``parameters`` has all that
+was estimated besides the orbit, by the names that ``sigma`` and ``covariance``
+use. To estimate the biases of one station, name it, as in
+``estimate={"angles_bias": "Canaveral"}``.
+
+Once biases are known, they can be used for other measurements. ``found.bias`` has
+them, for ``od.fit(..., bias=found.bias)``. :func:`~tellurion.od.kalman` uses those of
+the fit that it starts from.
+
+.. note::
+
+   A bias is what was measured minus the true value, as in Orekit and GMAT: a
+   positive one makes a range too long. The corrections in a CCSDS Tracking Data
+   Message, such as ``CORRECTION_RANGE``, are to be added to the data, so they have
+   the opposite sign.
+
+A station's clock can be off too. ``"clock"`` is the time that it shows minus the
+true time, and ``"clock_bias"`` estimates it. The satellite then seems to be
+where it is a little earlier or later, which is 7.5 m for each millisecond in a
+low orbit. A one-way ``range`` is the time from the satellite's clock to the
+station's, times the speed of light, so a millisecond is 300 km there. That is why
+one-way ranges need such good clocks, and two-way ranges don't.
+
+.. _od-location:
+
+Where is the station?
+~~~~~~~~~~~~~~~~~~~~~
+
+If the location of a station isn't known well, the satellites that it tracks can
+tell. Suppose someone wrote Canaveral's longitude with a wrong digit:
+
+.. jupyter-execute::
+
+    place = canaveral.location.copy()
+    place["longitude"] += 0.003*u.deg
+    misplaced = tell.Station(place, "Canaveral")
+    seen = od.simulate(
+        truth, [diego, canaveral], 24*u.hour, forceenv=gravity, seed=1,
+        sigma={"angles": 20*u.arcsec, "twoway_range": 5*u.m},
+    )
+    said = seen.stations | {"Canaveral": misplaced}
+    wrong_place = od.Measurements(
+        seen.time, [said[name] for name in seen.station],
+        azim=seen.obs["azim"], elev=seen.obs["elev"],
+        twoway_range=seen.obs["twoway_range"],
+        sigma={"angles": 20*u.arcsec, "twoway_range": 5*u.m},
+    )
+    print(f"rms {od.fit(wrong_place, truth, forceenv=gravity).rms:.2f}")
+    located = od.fit(wrong_place, truth, forceenv=gravity,
+                     estimate={"location": "Canaveral"})
+    print(f"rms {located.rms:.2f}")
+    for name, value in located.parameters.items():
+        print(f"{name:15} {value:7.1f} ± {located.sigma[name]:.1f}")
+
+The fit moved it west, by the 0.003° that it was off. ``located.stations`` has the
+stations with the locations that were found:
+
+.. jupyter-execute::
+
+    moved = located.stations["Canaveral"].location["longitude"]
+    print((moved - canaveral.location["longitude"]).to(u.arcsec).round(2))
+
+At least one station must be known. Otherwise all of them, and the orbit, could be
+turned together around the Earth's axis, and every measurement would be the same.
+Right ascensions, and positions from the satellite, do say how the orbit is turned.
+
+Don't estimate everything at once. Each unknown makes the others less certain, and
+some can't be told apart: an error in a station's longitude looks much like one in
+its clock. Start with the orbit, look at the residuals, and add what would explain
+them.
 
 .. _od-outliers:
 

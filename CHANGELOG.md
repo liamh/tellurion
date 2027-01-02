@@ -60,8 +60,15 @@ that heading to the version and date and start a new empty
   and `fdoa`, with the other station as `second_station` (#38).
 - `od.SpaceObserver`, a satellite with a known orbit, can take the place of a station,
   as a space telescope does, or to measure the range between satellites. It can also
-  be the relay of `fourway_range`, such as TDRS (#38, #39). The guide has a table of the names that Orekit, CCSDS, GMAT and ODTK
-  use.
+  be the relay of `fourway_range`, such as TDRS (#38, #39). The guide has a table
+  of the names that Orekit, CCSDS, GMAT and ODTK use.
+- `od.fit(..., estimate=...)` also finds the constant errors of stations
+  (`"range_bias"`, `"angles_bias"` and so on, and `"clock_bias"`) and their
+  locations (`"location"`). `Fit.parameters` has the values, and `Fit.bias` and
+  `Fit.stations` what to use next. `od.simulate`, `od.fit` and `od.kalman` take known
+  biases as `bias=` (#39, #41, #44, #45).
+- The ionosphere, as `corrections={"ionosphere": 2.2*u.GHz}` with the signal's
+  frequency, in `od.simulate`, `od.fit` and `od.kalman` (#45).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local

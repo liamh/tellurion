@@ -345,6 +345,19 @@ class Measurements:
         new._set(*args)
         return new
 
+    def _at_stations(self, stations):
+        """The same measurements, with these stations instead of those so named."""
+        return self._from_columns(
+            self._time,
+            self._names,
+            _fields(self._obs),
+            _fields(self._sigma),
+            self._stations | stations,
+            self._frame,
+            self._second,
+            self._transmit_freq,
+        )
+
     @property
     def time(self):
         """The `~astropy.time.Time` of each sighting."""
