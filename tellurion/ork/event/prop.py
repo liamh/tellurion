@@ -6,11 +6,22 @@ from jpype import JImplements, JOverride
 
 from tellurion.ork import ensure_orekit_initialized
 
-from . import beta, by_eye, condition, eclipse, latlon, pair, util, visibility
+from . import (
+    beta,
+    by_eye,
+    collision,
+    condition,
+    eclipse,
+    latlon,
+    pair,
+    util,
+    visibility,
+)
 
 ensure_orekit_initialized()
 
 from org.hipparchus.ode.events import Action
+from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.propagation import SpacecraftState
 from org.orekit.propagation.events import (
     AltitudeDetector,
@@ -22,10 +33,11 @@ from org.orekit.propagation.events import (
 from org.orekit.propagation.events.handlers import StopOnIncreasing
 
 
-def _event_options(events, default_altitude=None):
+def _event_options(events, default_altitude=None, bodies=None):
     """Validate an ``events`` dict and fill in missing entries.
 
-    Legacy scalar ``"altitude"`` values configure the reentry limit.
+    Legacy scalar ``"altitude"`` values configure the reentry limit. ``bodies``
+    are the names of a multibody run's bodies, or None for an Earth orbit.
     """
     if events is None:
         events = {}
@@ -56,6 +68,14 @@ def _event_options(events, default_altitude=None):
         )
         for kind in _EVENT_TYPES
     }
+    if bodies is not None:
+        limits = collision._validate(events.get(collision._key, True))
+        options[collision._key] = collision._for_bodies(limits, bodies)
+    elif options[collision._key] is not None:
+        raise ValueError(
+            "collision is only for multibody propagation; set the Earth's altitude "
+            "limit with events={'reentry': 125 * u.km}"
+        )
     options["stm"] = bool(events.get("stm"))
     return options
 
@@ -270,17 +290,24 @@ class _AltitudeInterval:
     A check is cheap for most propagators but not for DSST, which computes
     its short-period terms for each one: checking every minute made up 90 to
     95% of a 30-day DSST run (#119).
+
+    Multibody states have no orbit about the Earth, so the time the spacecraft
+    would need to fall to the limit sets the interval. The limit is nowhere
+    farther from the center than at the equator.
     """
 
     def __init__(self, limit, equatorial_radius):
         self.limit = limit
         self.equatorial_radius = equatorial_radius
+        earth = CelestialBodyFactory.getEarth()
+        self.multibody = util._ApproachInterval(
+            earth, equatorial_radius + limit, float(earth.getGM())
+        )
 
     @JOverride
     def currentInterval(self, state, is_forward):
-        # Multibody states have no orbit about the Earth
         if not state.isOrbitDefined():
-            return util._ALTITUDE_MAX_CHECK
+            return self.multibody.currentInterval(state, is_forward)
         orbit = state.getOrbit()
         eccentricity = orbit.getE()
         if eccentricity >= 1.0:
@@ -394,6 +421,7 @@ _EVENT_TYPES = (
         termination_reason="reentry",
         use_default_altitude=True,
     ),
+    collision._event_type,
     util._EventType(
         "altitude",
         None,
