@@ -22,8 +22,8 @@ class Filtered:
     innovations : `~astropy.units.Quantity`
         Measured minus predicted values, where the prediction uses only earlier
         measurements. It is a structured quantity with the fields of
-        ``measurements.obs``, in arcseconds, meters and m/s. It is masked where
-        a sighting lacks a measurement that others have.
+        ``measurements.obs``, in arcseconds, meters, m/s, nanoseconds and
+        hertz. It is masked where a sighting lacks a measurement that others have.
     innovation_sigma : `~astropy.units.Quantity`
         The 1-sigma uncertainty the filter expects of each innovation, from
         that of the predicted state and of the measurement.

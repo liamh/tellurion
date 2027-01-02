@@ -20,6 +20,11 @@ _RESIDUAL_UNITS = {
     "rangerate": u.m / u.s,
     "twoway_range": u.m,
     "twoway_rangerate": u.m / u.s,
+    "turnaround_range": u.m,
+    "bistatic_range": u.m,
+    "bistatic_rangerate": u.m / u.s,
+    "tdoa": u.ns,
+    "fdoa": u.Hz,
     "position": u.m,
     "velocity": u.m / u.s,
 }
@@ -44,8 +49,8 @@ class Fit:
     residuals : `~astropy.units.Quantity`
         Measured minus computed values, as a structured quantity with the
         fields of ``measurements.obs``. Angles are in arcseconds, distances in
-        meters and speeds in m/s. It is masked where a sighting lacks a
-        measurement that others have.
+        meters, speeds in m/s and time differences in nanoseconds. It is masked
+        where a sighting lacks a measurement that others have.
     iterations : int
         The number of iterations the fit took.
     forceenv : `~tellurion.ForceEnvironment`

@@ -16,8 +16,12 @@ ensure_orekit_initialized()
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.estimation.measurements.modifiers import (
     AngularRadioRefractionModifier,
+    BistaticRangeRateTroposphericDelayModifier,
+    BistaticRangeTroposphericDelayModifier,
     RangeRateTroposphericDelayModifier,
     RangeTroposphericDelayModifier,
+    TDOATroposphericDelayModifier,
+    TurnAroundRangeTroposphericDelayModifier,
 )
 from org.orekit.frames import FramesFactory
 from org.orekit.models.earth import EarthStandardAtmosphereRefraction
@@ -25,7 +29,16 @@ from org.orekit.models.earth.troposphere import ModifiedSaastamoinenModel
 
 # What each correction applies to
 _APPLIES_TO = {
-    "troposphere": ("range", "rangerate", "twoway_range", "twoway_rangerate"),
+    "troposphere": (
+        "range",
+        "rangerate",
+        "twoway_range",
+        "twoway_rangerate",
+        "turnaround_range",
+        "bistatic_range",
+        "bistatic_rangerate",
+        "tdoa",
+    ),
     "refraction": ("elev",),
     "aberration": ("rtasc",),
 }
@@ -44,7 +57,7 @@ def _check_corrections(corrections, quantities):
             )
         if not any(quantity in quantities for quantity in _APPLIES_TO[name]):
             what = {
-                "troposphere": "range or range rate",
+                "troposphere": "range, range rate and time difference of arrival",
                 "refraction": "azimuth and elevation",
                 "aberration": "right ascension and declination",
             }[name]
@@ -67,6 +80,13 @@ def _modifiers(corrections, altitude):
         rate = RangeRateTroposphericDelayModifier(model, False)
         result |= {("range",): delay, ("twoway_range",): delay}
         result |= {("rangerate",): rate, ("twoway_rangerate",): rate}
+        # These add the delay at each station. Orekit has none for FDOA
+        result |= {
+            ("turnaround_range",): TurnAroundRangeTroposphericDelayModifier(model),
+            ("bistatic_range",): BistaticRangeTroposphericDelayModifier(model),
+            ("bistatic_rangerate",): BistaticRangeRateTroposphericDelayModifier(model),
+            ("tdoa",): TDOATroposphericDelayModifier(model),
+        }
     if "refraction" in corrections:
         # Named for radio, but the model decides, and this one is for light.
         # Orekit's radio model (ITU-R P.834) is for low elevations: at 45
