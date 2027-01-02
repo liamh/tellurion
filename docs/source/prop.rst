@@ -14,6 +14,7 @@ multiple analytic and numerical methods. It supports:
 * **Semi-analytical propagator**: DSST (Draper Semi-analytical Satellite Theory) with full gravity model
 * **Numerical integration**: Full gravity model with optional atmospheric drag
 * **Event detection**: Eclipse, altitude termination, ground station visibility
+* **Maneuvers**: Impulsive burns at given times or events (see :ref:`maneuvers`)
 * **Flexible input**: Keplerian, circular, equinoctial, or Cartesian coordinates
 * **One-step workflows**: Direct, callback and reusable ephemeris propagation
 * **Two-step workflow**: Prepare a trajectory once, then sample it (see
@@ -1097,7 +1098,8 @@ atmospheric drag.
 Force Environments
 ==================
 
-``forceenv`` describes Earth gravity, spacecraft mass and optional drag;
+``forceenv`` describes Earth gravity, spacecraft mass, and optionally drag and
+the gravity of the Sun, Moon and planets (see :ref:`third-bodies`);
 it does not configure integration controls, events or output frames.
 :func:`tellurion.setgravity` and :func:`tellurion.dragforce` return immutable :class:`tellurion.ForceEnvironment`
 objects. A configuration can also be constructed directly:
@@ -1138,6 +1140,39 @@ The default environment and automatic propagator selection are unchanged.
 The default environment corresponds to ``setgravity(0, 0)``. For analytic
 two-body motion, give ``propagator="keplerian"``.
 For multibody propagation, configure ``point_mass_bodies`` instead; see
+:ref:`multibody`.
+
+.. _third-bodies:
+
+Gravity of the Sun and Moon
+---------------------------
+
+Numerical and DSST propagation can add the gravity of the Sun, the Moon and the
+planets to the Earth's gravity field and drag. Name them in ``third_bodies``:
+
+.. jupyter-execute::
+
+    earth_only = tell.ForceEnvironment(8, 8)
+    with_bodies = tell.ForceEnvironment(8, 8, third_bodies=("Sun", "Moon"))
+
+    for env in (earth_only, with_bodies):
+        result = tell.propagate(tell.sample_orbit("geo1"), 60*u.day,
+                                forceenv=env, propagator='dsst')
+        print(env.third_bodies, result.final_state.kepler().elements["inc"].to(u.deg))
+
+They matter most in high orbits. Here they tilt a geostationary orbit by 0.17°
+in 60 days, and the Earth's gravity field alone by 0.002°. This is the drift
+that north-south stationkeeping corrects.
+
+The default is none. :func:`~tellurion.dragforce` and ``dataclasses.replace``
+keep them, so you can add drag afterward. The state transition matrix from
+numerical propagation includes them. The Keplerian, Brouwer-Lyddane and SGP4
+propagators raise ``ValueError`` if you ask for them.
+
+``third_bodies`` and ``point_mass_bodies`` are different, and can't be combined.
+``third_bodies`` perturb an orbit about the Earth, and the calculation is
+centered on the Earth. ``point_mass_bodies`` selects multibody propagation about
+the solar system's barycenter, for trajectories that leave the Earth; see
 :ref:`multibody`.
 
 .. _earth-model:
@@ -2055,6 +2090,523 @@ Native :class:`~tellurion.PositionVelocityT` object with methods for coordinate 
     print(pvt.spherical[:2])
     kep = pvt.kepler()
 
+.. _maneuvers:
+
+Maneuvers
+=========
+
+An impulsive burn changes the velocity at once, without changing the position.
+For an engine that takes time, see :ref:`finite-burns`.
+The :doc:`tutorials/maneuvers` tutorial works through a transfer to geostationary
+orbit and a year of holding it.
+Describe each with a :class:`~tellurion.Maneuver`, and give them to
+:func:`~tellurion.propagate` as ``maneuvers``. This Hohmann transfer takes a
+satellite from a circular orbit of 7000 km radius to geosynchronous radius.
+:func:`~tellurion.teach.hohmann` gives the size of the two burns and the time
+between them:
+
+.. jupyter-execute::
+
+    import tellurion.teach as teach
+
+    r1, r2 = 7000*u.km, 42164*u.km
+    start = tell.kepler(
+        {"sma": r1, "ecc": 0, "inc": 0*u.deg,
+         "raan": 0*u.deg, "argper": 0*u.deg, "ma": 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+
+    plan = teach.hohmann(r1, r2)
+    burns = [
+        tell.Maneuver(at=10*u.min, dv=[0, 1, 0]*plan.burns[0], isp=300*u.s),
+        tell.Maneuver(at=10*u.min + plan.time, dv=[0, 1, 0]*plan.burns[1],
+                      isp=300*u.s),
+    ]
+    result = tell.propagate(
+        start, [0, 3, 6, 12]*u.hour, propagator='numerical',
+        forceenv=tell.setgravity(0, 0, mass=1000*u.kg),
+        maneuvers=burns, output='pvt')
+    print(np.linalg.norm(result.pvt().position_vector, axis=1).to(u.km))
+    result.events['maneuver'].ephemeris()['time', 'delta-v', 'mass before', 'mass after']
+
+**When.** ``at`` is a duration from the initial epoch, or an absolute time. The
+state at the time of a burn, in the samples, a trajectory or the final state, is
+the one just after it. For a burn at the initial epoch, ``result.initial_state``
+is the state you gave, before the burn. Burns after the last time requested, or
+after an event that stops the run, aren't applied. One on the other side of the
+initial epoch from the times requested raises ``ValueError``.
+
+**At an event.** ``at`` can also be an event, written as in ``events`` (see
+:ref:`event`), so you don't have to find its time first. This is the same
+transfer, with the second burn at the first apogee after the first burn:
+
+.. jupyter-execute::
+
+    burns = [
+        tell.Maneuver(at=10*u.min, dv=[0, 1, 0]*plan.burns[0], isp=300*u.s),
+        tell.Maneuver(at={'apsis': {'which': 'apogee'}}, dv=[0, 1, 0]*plan.burns[1],
+                      isp=300*u.s),
+    ]
+    result = tell.propagate(
+        start, 12*u.hour, propagator='numerical',
+        forceenv=tell.setgravity(0, 0, mass=1000*u.kg),
+        maneuvers=burns, output='pvt')
+    result.events['maneuver'].ephemeris()['time', 'delta-v']
+
+The events are:
+
+* ``{'apsis': {'which': 'apogee'}}``, or ``'perigee'`` or ``'both'``;
+* ``{'node': {'direction': 'up'}}``, or ``'down'`` or ``'both'``;
+* ``{'altitude': {'at': 500*u.km, 'direction': 'down'}}``;
+* ``{'condition': function}``, your own function of the state, or a dictionary
+  with the function under ``'when'`` and its options.
+
+The burn is at the first such event, and ``count`` burns at that many
+successive events, or at every one if it is ``None``. ``delay`` waits that long
+after each event. If the event doesn't happen, there is no burn.
+
+A maneuver at an event waits for the first burn of the maneuver listed before
+it. Above, the forces could give the circular orbit before the first burn
+apogees of its own, and they wouldn't count. On a nearly circular orbit, apsides
+come from small perturbations, so a burn at one may not be where you expect. An
+event exactly at the initial epoch doesn't count.
+
+A backward run can't have maneuvers at events, and multibody runs can't have them
+at an apsis.
+
+**Direction.** ``dv`` has three components along the axes of ``frame``:
+
+* ``'NTW'``, the default: normal to the velocity in the orbit plane, along the
+  velocity, and along the angular momentum, as in :func:`~tellurion.ntw`. The
+  second component is the one that raises or lowers the orbit, and the third
+  turns its plane.
+* ``'LVLH'``: radially outward, along-track, and along the angular momentum, as
+  in :func:`~tellurion.lvlh`.
+* ``'inertial'``: the axes of EME2000, or of ICRF for multibody propagation.
+
+The first two are about the Earth, also in multibody propagation, and are those
+just before the burn. Several burns at one time are applied in the order you
+give them.
+
+**Mass.** The run starts with the mass in the force environment, 100 kg unless
+you set it with :func:`~tellurion.setgravity`. With a specific impulse, ``isp``,
+each burn uses propellant by the ideal rocket equation, and drag then acts on
+the smaller mass. Without one, the mass stays the same.
+
+**Result.** ``result.events['maneuver']`` has the state after each burn applied,
+with the size of its velocity change, ``'delta-v'``, the ``'mass before'``
+and ``'mass after'`` it, and its ``'duration'``, which is zero for an impulsive
+burn. It is ``None`` if no burn was applied.
+
+**Backward.** Going backward from the initial state undoes the burns. That state
+then comes after them, so the spacecraft has the force environment's mass there
+and was heavier before.
+
+**Propagators.** Keplerian, numerical, Brouwer-Lyddane and multibody propagation
+take maneuvers; DSST, SGP4 and two-step propagation don't. Brouwer-Lyddane must
+find new mean elements after each burn, which fails for some orbits, most often
+nearly circular low ones, and raises ``ValueError``; use numerical propagation
+for those. The state transition matrix and drag derivatives are available with
+numerical and multibody propagation if every burn is ``'inertial'`` and at a
+given time: they don't include how an NTW or LVLH burn turns, or the time of an
+event moves, when the orbit changes.
+
+.. _finite-burns:
+
+Burns with thrust
+-----------------
+
+A real engine takes time to change the velocity. Give its ``thrust``, and the
+burn starts at ``at`` and lasts as long as it must to deliver ``dv``. By the
+rocket equation, with the mass :math:`m` at the start of the burn, specific
+impulse :math:`I_{sp}`, thrust :math:`F` and
+:math:`g_0 = 9.80665\ \mathrm{m/s^2}`, that is
+
+.. math::
+
+    t = \frac{m\, g_0 I_{sp}}{F}
+        \left( 1 - e^{-\Delta v / (g_0 I_{sp})} \right).
+
+So ``isp`` is needed, and the same ``dv`` uses the same propellant as an
+impulsive burn. What differs is the orbit. This compares the two for 500 m/s
+along the velocity, from a 1000 kg spacecraft in a circular orbit of 7000 km
+radius. The impulsive burn is in the middle of each finite one:
+
+.. jupyter-execute::
+
+    dv = [0, 500, 0]*u.m/u.s
+    env = tell.setgravity(0, 0, mass=1000*u.kg)
+
+    def burn_once(**options):
+        burn = tell.Maneuver(dv=dv, isp=300*u.s, **options)
+        return tell.propagate(
+            start, 3*u.hour, propagator='numerical', forceenv=env,
+            maneuvers=[burn], output='pvt')
+
+    for thrust in [4000, 1000, 400, 200]*u.N:
+        finite = burn_once(at=1*u.hour, thrust=thrust)
+        duration = finite.events['maneuver'].aux['duration'][0]
+        impulsive = burn_once(at=1*u.hour + duration/2)
+        sma = [result.final_state.kepler().elements['sma'].to_value(u.km)
+               for result in (finite, impulsive)]
+        print(f'{thrust:6.0f}  {duration:6.0f}  sma {sma[0]:.0f} km, '
+              f'impulsive {sma[1]:.0f} km')
+
+The shorter the burn, the closer it is to the impulsive one. A long burn raises
+the orbit less for the same propellant: this is the **gravity loss**. The
+spacecraft climbs during the burn, so gravity slows it, and the same thrust adds
+less energy to the orbit at a lower speed.
+
+**Direction.** The thrust keeps its direction along the axes of ``frame`` during
+the burn. NTW and LVLH axes turn with the orbit, and the thrust with them;
+``'inertial'`` thrust doesn't turn. ``dv`` is what the burn would add to the
+velocity without gravity if it didn't turn. Thrust across the velocity turns the
+NTW axes too, so a large plane change in NTW axes isn't quite the impulsive one
+even with very high thrust.
+
+**Ramps.** ``ramp`` is how long the thrust takes to rise linearly from zero, and
+to fall back to zero at the end. Two values, such as ``ramp=[20, 40]*u.s``, make
+those differ. The thrust stays at its full value in between for as long as
+``dv`` needs:
+
+.. jupyter-execute::
+
+    ramped = burn_once(at=1*u.hour, thrust=400*u.N, ramp=30*u.s)
+    ramped.events['maneuver'].aux['duration']
+
+If the ramps alone deliver more than ``dv``, it raises ``ValueError``.
+
+.. _thrust-profiles:
+
+Thrust profiles
+~~~~~~~~~~~~~~~
+
+For a thrust that changes in any other way, divide the burn into pieces, and give
+``thrust`` as a list with one pair for each, in order: how long the piece lasts,
+:math:`T`, and its coefficients, :math:`[c_0, c_1, c_2, \dots]`. In a piece that
+starts at time :math:`t_0`, the thrust is the polynomial
+
+.. math::
+
+    F(x) = c_0 + c_1 x + c_2 x^2 + \dots, \qquad x = \frac{t - t_0}{T}.
+
+Here :math:`x` is the fraction of the piece that has passed: 0 at its start and 1
+at its end. So
+
+* :math:`c_0` is the thrust at the start of the piece;
+* the sum of the coefficients, :math:`c_0 + c_1 + c_2 + \dots`, is the thrust at
+  its end;
+* every coefficient is a force, because :math:`x` has no units.
+
+The simplest pieces are ``[F]``, a constant thrust, and ``[F1, F2 - F1]``, a
+straight line from ``F1`` to ``F2``. This burn has three pieces:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Piece
+      - Coefficients (N)
+      - Thrust (N)
+      - At the start, :math:`x = 0`
+      - Halfway, :math:`x = 1/2`
+      - At the end, :math:`x = 1`
+    * - 1: curved rise, 30 s
+      - ``[0, 800, -400]``
+      - :math:`800x - 400x^2`
+      - 0
+      - 300
+      - 400
+    * - 2: flat, 100 s
+      - ``[400]``
+      - :math:`400`
+      - 400
+      - 400
+      - 400
+    * - 3: linear fall, 60 s
+      - ``[400, -400]``
+      - :math:`400 - 400x`
+      - 400
+      - 200
+      - 0
+
+To see the thrust, evaluate each polynomial for :math:`x` from 0 to 1 and plot it
+against time:
+
+.. jupyter-execute::
+
+    import matplotlib.pyplot as plt
+
+    pieces = [
+        (30*u.s, [0, 800, -400]*u.N),
+        (100*u.s, [400]*u.N),
+        (60*u.s, [400, -400]*u.N),
+    ]
+
+    x = np.linspace(0, 1, 50)
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    begin = 0*u.s
+    for number, (duration, c) in enumerate(pieces, 1):
+        force = sum(c[k]*x**k for k in range(len(c)))
+        ax.plot((begin + x*duration).value, force.value, lw=2, color='C0')
+        ax.axvline((begin + duration).value, color='0.8', lw=1, zorder=0)
+        ax.text((begin + duration/2).value, 430, f'piece {number}', ha='center')
+        begin = begin + duration
+    ax.set(xlabel='Time since the burn started (s)', ylabel='Thrust (N)',
+           xlim=(0, 190), ylim=(0, 480))
+    ax.spines[['top', 'right']].set_visible(False)
+    plt.show()
+
+The area under the curve is the total impulse. For each piece it is
+
+.. math::
+
+    \int_{t_0}^{t_0 + T} F \, dt
+        = T \left( c_0 + \frac{c_1}{2} + \frac{c_2}{3} + \dots \right),
+
+which here adds up to
+:math:`30\,(400 - 400/3) + 100\,(400) + 60\,(400 - 200) = 60{,}000\ \mathrm{N\,s}`.
+Divided by :math:`g_0 I_{sp}`, that is the mass of propellant used, and the rocket
+equation then gives the delta-v. Because the profile already fixes the delta-v,
+give ``direction`` in place of ``dv``: three numbers along the axes of ``frame``,
+of any length.
+
+.. jupyter-execute::
+
+    burn = tell.Maneuver(at=1*u.hour, direction=[0, 1, 0], isp=300*u.s,
+                         thrust=pieces)
+    result = tell.propagate(
+        start, 2*u.hour, propagator='numerical', forceenv=env,
+        maneuvers=[burn], output='pvt')
+    done = result.events['maneuver'].aux
+    print('propellant', (done['mass before'] - done['mass after']).round(2))
+    print('delta-v   ', done['delta-v'].round(1))
+    print('duration  ', done['duration'].round(1))
+
+Thrust below zero anywhere raises ``ValueError``, and so does a profile that needs
+more propellant than the spacecraft's whole mass.
+
+.. _low-thrust:
+
+Low thrust, off and on
+~~~~~~~~~~~~~~~~~~~~~~
+
+An electric engine pushes very gently, for weeks. It often has to stop on the way:
+in the Earth's shadow its solar panels give no power, and on parts of the orbit the
+thrust does little good. ``when`` says when the engine may run. The clock of the
+burn stops while the engine is off, so the burn goes on until it has delivered
+``dv``, or has been through the whole profile.
+
+**In sunlight.** With ``when='sunlight'`` the engine is off in the Earth's shadow,
+the penumbra included. Here it pushes a 100 kg satellite along its velocity with
+0.05 N, for half a day of thrust:
+
+.. jupyter-execute::
+
+    electric = tell.setgravity(0, 0, mass=100*u.kg)
+    low = tell.kepler(
+        {'sma': 7000*u.km, 'ecc': 1e-5, 'inc': 30*u.deg,
+         'raan': 0*u.deg, 'argper': 0*u.deg, 'ma': 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+
+    spiral = tell.Maneuver(
+        at=0*u.s, direction=[0, 1, 0], isp=1600*u.s,
+        thrust=[(0.5*u.day, [0.05]*u.N)], when='sunlight')
+    result = tell.propagate(
+        low, np.arange(0, 1201, 5)*u.min, propagator='numerical',
+        forceenv=electric, maneuvers=[spiral],
+        events={'eclipse': [True, True]}, output='pvt')
+
+    hours = (result.pvt().time - result.start_time).to_value(u.hour)
+    sma = result.pvt().kepler().elements['sma'].to_value(u.km)
+    eclipses = result.events['sun transition']
+    edges = (eclipses.time - result.start_time).to_value(u.hour)
+    label = eclipses.aux['eclipse']
+
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    for enter, leave in zip(edges[label == 'sp'], edges[label == 'ps']):
+        ax.axvspan(enter, leave, color='0.88', lw=0)
+    ax.plot(hours, sma, lw=2)
+    ax.set(xlabel='Time (hours); shadow in gray', ylabel='Semimajor axis (km)',
+           xlim=(0, 20))
+    ax.spines[['top', 'right']].set_visible(False)
+    plt.show()
+
+    done = result.events['maneuver']
+    print('engine on', done.aux['duration'][0].to(u.hour).round(2))
+    print('over after', (done.time[0] - result.start_time).to(u.hour).round(2))
+
+The semimajor axis rises in sunlight and stays the same in the shadow. Each orbit of
+such a slow spiral is nearly circular, with speed :math:`\sqrt{\mu/a}`, and that
+speed *falls* by the delta-v as the orbit grows:
+
+.. math::
+
+    \Delta v = \sqrt{\frac{\mu}{a_0}} - \sqrt{\frac{\mu}{a}}.
+
+.. jupyter-execute::
+
+    mu = teach.gravity_coefficients(2).meta['mu']
+    speed = np.sqrt(mu/(7000*u.km)) - done.aux['delta-v'][0]
+    print('from the formula ', (mu/speed**2).to(u.km).round(1))
+    print('from the spiral  ', sma[-1].round(1), 'km')
+
+**On part of the orbit.** Give a function of the state, and the engine runs while it
+is true, or positive. To go from a transfer orbit toward a geostationary one,
+the perigee must rise, and thrust along the velocity does that best near apogee.
+Here is the same burn without a break, and only beyond 35,000 km:
+
+.. jupyter-execute::
+
+    transfer = tell.kepler(
+        {'sma': 24500*u.km, 'ecc': 0.72, 'inc': 7*u.deg,
+         'raan': 0*u.deg, 'argper': 0*u.deg, 'ma': 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+
+    def near_apogee(state):
+        return np.linalg.norm(state.position_vector) > 35000*u.km
+
+    for when in (None, near_apogee):
+        raise_orbit = tell.Maneuver(
+            at=0*u.s, direction=[0, 1, 0], isp=1600*u.s,
+            thrust=[(2*u.day, [0.2]*u.N)], when=when)
+        result = tell.propagate(
+            transfer, 6*u.day, propagator='numerical', forceenv=electric,
+            maneuvers=[raise_orbit], output='pvt')
+        elements = result.final_state.kepler().elements
+        sma, ecc = elements['sma'].to(u.km), elements['ecc']
+        done = result.events['maneuver']
+        print('without a break' if when is None else 'near apogee    ',
+              f"{done.aux['delta-v'][0]:.0f}",
+              f'perigee {sma*(1 - ecc):.0f}', f'apogee {sma*(1 + ecc):.0f}',
+              f'after {(done.time[0] - result.start_time).to(u.day):.1f}')
+
+The delta-v, and so the propellant, is the same. Near apogee it raises the perigee
+more and the apogee less, but takes longer.
+
+The function is checked every minute. If the engine should be on or off for less
+time than that, give a dictionary with a shorter interval:
+``when={'when': near_apogee, 'check every': 10*u.s}``.
+
+**Turning the orbit.** Thrust across the orbit, ``direction=[0, 0, 1]``, turns its
+plane one way in one half of the orbit and back in the other, so without ``when`` it
+does nothing over a whole orbit. Within an angle :math:`w` of the ascending node, on
+a circular orbit, it changes the inclination by
+
+.. math::
+
+    \Delta i = \frac{\Delta v}{v}\, \frac{\sin w}{w}.
+
+The last factor is the average of the cosine of the angle from the node: 1 for a very
+short arc, and 0.83 for :math:`w = 60°`.
+
+**Limits.** Only numerical propagation takes burns with thrust, and only at a
+given time, not at an event. No other burn can start until one with thrust is
+over. If the run ends during the burn, ``result.events['maneuver']`` has the part
+done by then, unless ``when`` hasn't let the engine run yet. A backward run must
+start after the end of the burn. With ``when`` there are no backward runs and no
+derivatives, and no other burn can start while the engine is waiting either.
+
+.. _stationkeeping:
+
+Stationkeeping
+--------------
+
+To hold an orbit against drag or the pull of the Sun and the Moon, each burn must
+fit the orbit at that moment. Give a function as ``dv``. It gets the state just
+before the burn, and returns the change of velocity along the axes of ``frame``,
+or ``None`` for no burn. So ``at`` says when to check the orbit, and the function
+says whether to burn, and how much.
+
+**Altitude.** This satellite in a 400 km orbit loses about 300 m of semimajor axis
+a day to drag. At each ascending node, the function checks how far it is below the
+target, and makes up the difference once that is more than 500 m. For a small
+burn along the velocity of a nearly circular orbit,
+:math:`\Delta v \approx v\, \Delta a / 2a`:
+
+.. jupyter-execute::
+
+    target = 6778*u.km
+    low_orbit = tell.kepler(
+        {"sma": target, "ecc": 1e-4, "inc": 51.6*u.deg,
+         "raan": 0*u.deg, "argper": 0*u.deg, "ma": 0*u.deg},
+        tell.abstime('2025-01-01T00:00:00'))
+    drag = tell.dragforce(tell.setgravity(8, 8, mass=500*u.kg),
+                          dragcoef=2.2, dragarea=4*u.m**2)
+
+    def raise_orbit(state):
+        sma = state.kepler().elements['sma']
+        if sma > target - 500*u.m:
+            return None
+        speed = np.linalg.norm(state.velocity_vector)
+        return [0, 1, 0]*speed*(target - sma)/(2*sma)
+
+    node = {'node': {'direction': 'up'}}
+    keep = tell.Maneuver(at=node, dv=raise_orbit, count=None, isp=220*u.s)
+
+    def semimajor_axis(maneuvers):
+        """The semimajor axis at each ascending node, and the burns."""
+        result = tell.propagate(
+            low_orbit, 10*u.day, propagator='numerical', forceenv=drag,
+            maneuvers=maneuvers, events=node, output='pvt')
+        nodes = result.events['node']
+        return nodes.time, nodes.kepler().elements['sma'], result.events.get('maneuver')
+
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    for label, maneuvers in [('with burns', [keep]), ('without', None)]:
+        time, sma, burns = semimajor_axis(maneuvers)
+        ax.plot((time - time[0]).to_value(u.day), (sma - target).to_value(u.km),
+                label=label)
+        if burns is not None:
+            print(len(burns), 'burns,', burns.aux['delta-v'].sum().round(2))
+    ax.set(xlabel='Time (days)', ylabel='Semimajor axis\nfrom the target (km)')
+    ax.legend(frameon=False)
+    ax.spines[['top', 'right']].set_visible(False)
+    plt.show()
+
+``count=None`` keeps checking to the end of the run. A check that returns ``None``
+isn't a burn: it doesn't count toward ``count``, and isn't in
+``result.events['maneuver']``.
+
+Check at the same point of every orbit. Within an orbit, the Earth's flattening
+moves the semimajor axis up and down by kilometers, which would hide the decay.
+At successive ascending nodes that variation is nearly the same.
+
+**Inclination.** The Sun and the Moon tilt a geostationary orbit by about 0.9° a
+year. Where the satellite crosses the equator, its velocity across it is
+:math:`v \sin i`, so that is the burn that takes the inclination back to zero:
+
+.. jupyter-execute::
+
+    true_equator = tell.FrameDescriptor('Earth', 'TOD')
+    eme2000 = tell.FrameDescriptor('Earth', 'EME2000')
+    geostationary = tell.pvtcart(
+        ([42164.17, 0, 0]*u.km, [0, 3.07466, 0]*u.km/u.s),
+        tell.abstime('2025-01-01T00:00:00'), frame=true_equator,
+    ).transform_to(eme2000)
+
+    def flatten(state):
+        velocity = state.transform_to(true_equator).velocity_vector
+        across = velocity[2]
+        if across < np.linalg.norm(velocity)*np.sin(0.05*u.deg):
+            return None
+        return [0, 0, -1]*across
+
+    keep = tell.Maneuver(at=node, dv=flatten, count=None)
+    result = tell.propagate(
+        geostationary, 90*u.day, propagator='numerical',
+        forceenv=tell.ForceEnvironment(4, 4, third_bodies=('Sun', 'Moon')),
+        maneuvers=[keep], output='pvt')
+    result.events['maneuver'].ephemeris()['time', 'delta-v']
+
+Over a year, this takes about 50 m/s. The function uses ``TOD``, the axes of the
+Earth's true equator, and not ``state.kepler()``, whose inclination is to the
+equator of the year 2000. The axis of the Earth has moved since then, by 0.14° in
+2025, which is more than the limit here.
+
+**Limits.** The burns are impulsive: a function can't be combined with ``thrust``.
+There are no derivatives, and no backward runs, where the state before a burn isn't
+known yet. In multibody propagation, the state the function gets is relative to the
+Solar System's barycenter.
+
 .. _prop-earth-fixed:
 
 Earth-Fixed (ECEF) States and Ground Track
@@ -2593,6 +3145,8 @@ API Reference
 .. autoclass:: tellurion.IntegratorOptions
 
 .. autoclass:: tellurion.MultibodyIntegratorOptions
+
+.. autoclass:: tellurion.Maneuver
 
 .. autoclass:: tellurion.ForceEnvironment
 

@@ -270,3 +270,23 @@ def test_timeorder_is_vectorized():
     pvt = tell.pvtcart(np.ones((count, 6)) * 7000, times)
     ordered = pvt.timeorder()
     assert np.all(np.diff(ordered.time.mjd) > 0)
+
+
+def test_aux_quantities_keep_their_units():
+    """In copies, slices, tables and concatenation (#317)."""
+    times = [0, 1, 2] * u.min
+    series = tell.propagate(tell.sample_orbit("leo1"), times, output="pvt").pvt()
+    series.aux["mass"] = [3, 2, 1] * u.kg
+    assert series.copy().aux["mass"].unit == u.kg
+    assert series[1].aux["mass"] == 2 * u.kg
+    assert series.ephemeris()["mass"].unit == u.kg
+    other = series.copy()
+    other.aux["mass"] = [3000, 2000, 1000] * u.g
+    assert other.aux == series.aux
+    other.aux["mass"] = [3, 2, 1] * u.s
+    assert other.aux != series.aux
+    bare = series.copy()
+    bare.aux = {}
+    joined = series.copy().concatenate(bare).aux["mass"]
+    assert joined.unit == u.kg
+    np.testing.assert_array_equal(joined.value, [3, 2, 1, np.nan, np.nan, np.nan])

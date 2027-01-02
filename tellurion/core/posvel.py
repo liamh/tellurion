@@ -128,16 +128,43 @@ def _data_rows(data):
     return None if _is_scalar_data(data) else data.shape[0]
 
 
+def _aux_array(value):
+    """``value`` as an array, or as a quantity if it is one."""
+    return value if isinstance(value, u.Quantity) else np.asarray(value)
+
+
+def _aux_column(key, parts, rows):
+    """The ``aux`` entries of several states or series, end to end.
+
+    Those without the entry get empty strings, or NaN if it is a quantity.
+    """
+    found = [
+        np.atleast_1d(_aux_array(item.aux[key])) if key in item.aux else None
+        for item in parts
+    ]
+    units = [value.unit for value in found if isinstance(value, u.Quantity)]
+    return np.concatenate(
+        [
+            value
+            if value is not None
+            else np.full(count, np.nan) * units[0]
+            if units
+            else np.full(count, "")
+            for value, count in zip(found, rows, strict=True)
+        ]
+    )
+
+
 def _aux_value(key, value, rows):
     """Normalize one ``aux`` entry for a single state (``rows`` None) or a
     series of ``rows`` states.
 
     A single state holds one label. A series holds a one-dimensional array
-    with one label per state, indexed like ``time``.
+    with one label per state, indexed like ``time``. A quantity keeps its unit.
     """
     if rows is None:
         if isinstance(value, (list, tuple, np.ndarray)):
-            array = np.asarray(value)
+            array = _aux_array(value)
             if array.size != 1:
                 raise ValueError(
                     f"aux[{key!r}] of a single state must be one value, "
@@ -151,7 +178,7 @@ def _aux_value(key, value, rows):
             f"state, not a string; for space-separated labels use "
             f"{key!r}: labels.split()"
         )
-    array = np.array(value)
+    array = _aux_array(value).copy()
     if array.ndim != 1 or array.shape[0] != rows:
         raise ValueError(
             f"aux[{key!r}] has {array.size} value(s) for {rows} states; it "
@@ -165,7 +192,7 @@ def _aux_equal(first, second):
     if first.keys() != second.keys():
         return False
     return all(
-        np.array_equal(np.asarray(first[key]), np.asarray(second[key])) for key in first
+        np.array_equal(_aux_array(first[key]), _aux_array(second[key])) for key in first
     )
 
 
@@ -761,7 +788,7 @@ class PositionBase(abc.ABC):
         Notes
         -----
         An ``aux`` key missing from some of the objects is filled with
-        empty strings for their states.
+        empty strings for their states, or with NaN if it is a quantity.
 
         Examples
         --------
@@ -785,17 +812,7 @@ class PositionBase(abc.ABC):
         rows = [1 if item.isscalar else len(item) for item in parts]
 
         keys = list(dict.fromkeys(key for item in parts for key in item.aux))
-        aux = {
-            key: np.concatenate(
-                [
-                    np.atleast_1d(np.asarray(item.aux[key]))
-                    if key in item.aux
-                    else np.full(count, "")
-                    for item, count in zip(parts, rows, strict=True)
-                ]
-            )
-            for key in keys
-        }
+        aux = {key: _aux_column(key, parts, rows) for key in keys}
         # A single state becomes one row: (3,) -> (1, 3) for positions,
         # () -> (1,) for structured states
         self._cartesian = np.concatenate(

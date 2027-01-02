@@ -85,6 +85,7 @@ class _ResolvedEnvironment:
     srp_model: object | None = None
     crp: float | None = None
     area: float | None = None
+    third_bodies: tuple[str, ...] | None = None
     extra: dict[str, object] | None = None
 
     @classmethod
@@ -170,7 +171,7 @@ def setgravity(
     See Also
     --------
     dragforce : Add atmospheric drag.
-    ForceEnvironment : The Sun, Moon and planets as point masses.
+    ForceEnvironment : Add the gravity of the Sun and Moon, or use several bodies.
 
     Examples
     --------
@@ -230,7 +231,8 @@ def _build_environment(environment):
         gravity_degree_order=(
             (eg.getMaxDegree(), eg.getMaxOrder()) if degree is not None else None
         ),
-        mass=environment.mass if degree is not None else None,
+        mass=environment.mass,
+        third_bodies=environment.third_bodies,
     )
     if environment.drag is not None:
         values = _add_drag(values, environment.drag)

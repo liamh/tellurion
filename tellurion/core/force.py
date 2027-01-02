@@ -10,6 +10,44 @@ import astropy.units as u
 
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, normalize_earth_model
 
+# Orekit's names for the bodies that can perturb an Earth orbit
+_THIRD_BODIES = (
+    "Sun",
+    "Moon",
+    "Mercury",
+    "Venus",
+    "Mars",
+    "Jupiter",
+    "Saturn",
+    "Uranus",
+    "Neptune",
+)
+
+
+def _third_body_names(bodies):
+    """The bodies' names as Orekit spells them, or None if there are none."""
+    if isinstance(bodies, str):
+        raise ValueError(
+            "third_bodies must be a sequence of names; "
+            f"for example, use third_bodies=({bodies!r},)"
+        )
+    names = []
+    for body in bodies:
+        name = body.strip().title() if isinstance(body, str) else body
+        if name == "Earth":
+            raise ValueError(
+                "third_bodies must not include the Earth, whose gravity is always "
+                "included; for example, use third_bodies=('Sun', 'Moon')"
+            )
+        if name not in _THIRD_BODIES:
+            raise ValueError(
+                f"unknown third body {body!r}; use {', '.join(_THIRD_BODIES)}"
+            )
+        if name in names:
+            raise ValueError(f"third_bodies must not contain duplicates: {name}")
+        names.append(name)
+    return tuple(names) or None
+
 
 def _number(value, name, unit, *, positive=False):
     if isinstance(value, u.Quantity):
@@ -124,6 +162,11 @@ class ForceEnvironment(Mapping):
         attraction center.
     gravity_model : str, optional
         A gravity model's name. It is configuration only, like ``"Moon"``.
+    third_bodies : sequence of str, optional
+        Bodies whose gravity perturbs an Earth orbit, in numerical and DSST
+        propagation: ``"Sun"``, ``"Moon"`` or a planet, in any letter case.
+        Unlike ``point_mass_bodies``, it is combined with drag and the Earth's
+        gravity field, which it needs. None, the default, adds no bodies.
 
     See Also
     --------
@@ -143,6 +186,9 @@ class ForceEnvironment(Mapping):
     >>> cislunar = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
     >>> print(cislunar.point_mass_bodies)
     ('Sun', 'Earth', 'Moon')
+    >>> geostationary = tell.ForceEnvironment(8, 8, third_bodies=("Sun", "Moon"))
+    >>> print(geostationary.third_bodies)
+    ('Sun', 'Moon')
     """
 
     gravity_degree: int | None = 0
@@ -153,6 +199,7 @@ class ForceEnvironment(Mapping):
     earth_model: str = DEFAULT_EARTH_MODEL
     central_body: str = "Earth"
     gravity_model: str | None = None
+    third_bodies: Iterable[str] | None = None
 
     def __post_init__(self):
         if not isinstance(self.central_body, str) or (
@@ -208,6 +255,25 @@ class ForceEnvironment(Mapping):
             )
         if self.central_body != "Earth" and self.drag is not None:
             raise ValueError("drag is only supported for Earth-centered environments")
+        if self.third_bodies is not None:
+            object.__setattr__(
+                self, "third_bodies", _third_body_names(self.third_bodies)
+            )
+        if self.third_bodies is not None:
+            if self.point_mass_bodies is not None:
+                raise ValueError(
+                    "third_bodies perturb an Earth orbit and cannot be combined with "
+                    "point_mass_bodies; list every body in point_mass_bodies"
+                )
+            if degree is None:
+                raise ValueError(
+                    "third_bodies need a gravity field environment; "
+                    "set gravity_degree=0 and gravity_order=0 for a point-mass Earth"
+                )
+            if self.central_body != "Earth":
+                raise ValueError(
+                    "third_bodies are only supported for Earth-centered environments"
+                )
         if self.point_mass_bodies is not None:
             bodies = self.point_mass_bodies
             if isinstance(bodies, str):

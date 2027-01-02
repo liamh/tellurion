@@ -175,12 +175,8 @@ class _ApsisHandler:
         return Action.CONTINUE
 
 
-def _add_orbit_event(key, events, propagator, forceenv):
-    options = events[key]
-    if options is None:
-        return None
+def _orbit_event_detector(key, forceenv, handler):
     if key == "apsis":
-        handler = _ApsisHandler(options["direction"], options["stop"])
         settings = EventDetectionSettings(
             util._ORBIT_EVENT_MAX_CHECK,
             util._ORBIT_EVENT_THRESHOLD,
@@ -189,21 +185,34 @@ def _add_orbit_event(key, events, propagator, forceenv):
         detector = ApsideDetector(settings, handler)
     else:
         detector = NodeDetector(forceenv.earth.getBodyFrame())
-        handler = util._crossing_handler(options["direction"], options["stop"])
-    detector = (
+    return (
         detector.withMaxCheck(util._ORBIT_EVENT_MAX_CHECK)
         .withThreshold(util._ORBIT_EVENT_THRESHOLD)
         .withHandler(handler)
     )
+
+
+def _add_orbit_event(key, events, propagator, forceenv):
+    options = events[key]
+    if options is None:
+        return None
+    make_handler = _ApsisHandler if key == "apsis" else util._crossing_handler
+    handler = make_handler(options["direction"], options["stop"])
+    detector = _orbit_event_detector(key, forceenv, handler)
     logger = EventsLogger()
     propagator.addEventDetector(logger.monitorDetector(detector))
     return detector, logger, options
 
 
-def _orbit_event_matches(event, key, options):
-    return util._matches_direction(event.isIncreasing(), options["direction"]) and (
-        key != "apsis" or util._has_nonsingular_apsis(event.getState())
+def _selected(key, options, state, increasing):
+    """Whether an event at ``state`` is one of those ``options`` ask for."""
+    return util._matches_direction(increasing, options["direction"]) and (
+        key != "apsis" or util._has_nonsingular_apsis(state)
     )
+
+
+def _orbit_event_matches(event, key, options):
+    return _selected(key, options, event.getState(), event.isIncreasing())
 
 
 def _post_orbit_event(key, detlogs, generator, reftime, output):
@@ -335,14 +344,19 @@ def _add_reentry(events, propagator, forceenv, log_altitude, backward):
     return altitude_logger
 
 
+def _crossing_detector(options, forceenv, handler):
+    detector = AltitudeDetector(float(options["at"].to_value(u.m)), forceenv.earth)
+    return detector.withMaxCheck(util._ALTITUDE_MAX_CHECK).withHandler(handler)
+
+
 def _add_crossing(events, propagator, forceenv, log_altitude, backward):
     options = events["altitude"]
     if options is None:
         return None
-    detector = AltitudeDetector(float(options["at"].to_value(u.m)), forceenv.earth)
-    detector = detector.withMaxCheck(util._ALTITUDE_MAX_CHECK)
-    detector = detector.withHandler(
-        util._crossing_handler(options["direction"], options["stop"])
+    detector = _crossing_detector(
+        options,
+        forceenv,
+        util._crossing_handler(options["direction"], options["stop"]),
     )
     logger = EventsLogger()
     propagator.addEventDetector(logger.monitorDetector(detector))
@@ -488,6 +502,32 @@ def _with_pass_times(requested, count, detlogs, events, epoch, final):
     return visibility._with_pass_times(
         requested, count, detlogs["visibility"], events, epoch, final
     )
+
+
+_MANEUVER_CONDITION = "maneuver"
+
+
+def _trigger_options(at):
+    """Check the event in a maneuver's ``at``; return its key and options."""
+    ((key, options),) = at.items()
+    if key == "altitude" and not isinstance(options, dict):
+        raise ValueError(
+            "a maneuver at an altitude needs a dictionary with 'at', such as "
+            "at={'altitude': {'at': 500 * u.km}}"
+        )
+    if key == "condition":
+        checked = _event_options({key: {_MANEUVER_CONDITION: options}})[key]
+        return key, checked[_MANEUVER_CONDITION]
+    return key, _event_options({key: options})[key]
+
+
+def _trigger_detector(key, options, forceenv, handler):
+    """The detector of the event that starts a maneuver."""
+    if key == "altitude":
+        return _crossing_detector(options, forceenv, handler)
+    if key == "condition":
+        return condition._detector(_MANEUVER_CONDITION, options, handler)
+    return _orbit_event_detector(key, forceenv, handler)
 
 
 def _event_results(generator):

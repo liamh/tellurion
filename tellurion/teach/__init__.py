@@ -32,15 +32,20 @@ from .station import (
     station_axes,
     station_geometry,
 )
+from .transfers import bielliptic, hohmann, plane_change, propellant
 
 __all__ = [
     "StationAxes",
     "StationGeometry",
     "StationGlobe",
     "astropy_way",
+    "bielliptic",
     "body_position",
     "gravity_coefficients",
+    "hohmann",
     "look_direction",
+    "plane_change",
+    "propellant",
     "siderealtime",
     "solar_illumination",
     "station_axes",

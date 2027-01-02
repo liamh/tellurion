@@ -235,3 +235,35 @@ def test_bad_requests(value, match):
 def test_only_for_multibody():
     with pytest.raises(ValueError, match="only for multibody"):
         tell.propagate(tell.sample_orbit("leo2"), 1 * u.hour, events={COLLISION: True})
+
+
+def _toward_moon(state, speed):
+    """A burn that leaves only ``speed`` (km/s), straight at the Moon."""
+    r = state.position_vector.to_value(u.km)
+    v = state.velocity_vector.to_value(u.km / u.s)
+    return (-speed * r / np.linalg.norm(r) - v) * u.km / u.s
+
+
+@pytest.mark.parametrize("speed", [2.5, 50])
+def test_burn_into_the_moon(speed):
+    """The fast one arrives much sooner than the orbit before it could have."""
+    at = 1 * u.hour
+    before = _run(MISS, at).final_state
+    burn = tell.Maneuver(at=at, dv=_toward_moon(before, speed), frame="inertial")
+    result = _run(MISS, np.arange(1, 25) * u.hour, maneuvers=[burn])
+    assert result.termination_reason == COLLISION
+    assert _distance(result.final_state) == pytest.approx(MOON_RADIUS, abs=1e-5)
+    assert len(result.events["maneuver"]) == 1
+
+
+def test_burn_away_from_the_moon():
+    at = 1 * u.hour
+    before = _run(IMPACT, at).final_state
+    burn = tell.Maneuver(at=at, dv=_toward_moon(before, -2.5), frame="inertial")
+    late = tell.Maneuver(at=12 * u.hour, dv=[0, 1, 0] * u.m / u.s)
+    result = _run(IMPACT, 1 * u.day, maneuvers=[burn])
+    assert result.termination_reason == "completed"
+    # One after the collision isn't applied
+    result = _run(IMPACT, 1 * u.day, maneuvers=[late])
+    assert result.termination_reason == COLLISION
+    assert result.events["maneuver"] is None

@@ -149,6 +149,58 @@ sample:
 
 More: :doc:`tutorials/state_transition_matrix`.
 
+Add the gravity of the Sun and Moon
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Name them in the force environment's ``third_bodies``. They matter most in high
+orbits:
+
+.. jupyter-execute::
+
+    sun_moon = tell.ForceEnvironment(8, 8, third_bodies=("Sun", "Moon"))
+    high = tell.propagate(tell.sample_orbit("geo1"), 10 * u.day,
+                          propagator="numerical", forceenv=sun_moon)
+
+More: :ref:`third-bodies`.
+
+Apply a burn
+~~~~~~~~~~~~
+
+Give :func:`~tellurion.propagate` a :class:`~tellurion.Maneuver`. By default,
+the second component of ``dv`` is along the velocity:
+
+.. jupyter-execute::
+
+    burn = tell.Maneuver(at=30 * u.min, dv=[0, 50, 0] * u.m / u.s, isp=300 * u.s)
+    burned = tell.propagate(orbit, np.arange(0, 91) * u.min, maneuvers=[burn],
+                            output="pvt")
+    print(burned.events["maneuver"].aux["mass after"])
+
+To burn at an apogee, perigee, node or altitude instead of a time, give the event:
+
+.. jupyter-execute::
+
+    at_node = tell.Maneuver(at={"node": {"direction": "up"}},
+                            dv=[0, 0, 50] * u.m / u.s)
+    turned = tell.propagate(orbit, 3 * u.hour, maneuvers=[at_node], output="pvt")
+    print(turned.events["maneuver"].time.iso)
+
+For a burn that takes time, give the engine's thrust and propagate numerically:
+
+.. jupyter-execute::
+
+    engine = tell.Maneuver(at=30 * u.min, dv=[0, 50, 0] * u.m / u.s,
+                           isp=300 * u.s, thrust=10 * u.N)
+    burned = tell.propagate(orbit, 2 * u.hour, maneuvers=[engine],
+                            propagator="numerical", output="pvt")
+    print(burned.events["maneuver"].aux["duration"])
+
+To run an electric engine only in sunlight, add ``when="sunlight"``: see
+:ref:`low-thrust`.
+
+More: :doc:`tutorials/maneuvers`, :ref:`maneuvers` and :ref:`finite-burns`. To hold an orbit with burns worked
+out from the state, see :ref:`stationkeeping`.
+
 Propagate from a TLE
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -309,6 +361,9 @@ transfer orbit's state at each:
     arrival = two_body.pvt()[40].position
     leave, arrive = tell.lambert(departure, arrival)
     print(leave.velocity_vector, arrive.velocity_vector)
+
+With ``corrected=True``, the transfer arrives with all the forces in ``forceenv``
+acting, not only two-body gravity.
 
 More: :doc:`lambert`.
 

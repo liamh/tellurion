@@ -38,6 +38,7 @@ from tellurion.core.geog import Station
 from tellurion.core.geonames import elev, gnuserid, location, userid
 from tellurion.core.horizons import horizons
 from tellurion.core.integrator import IntegratorOptions, MultibodyIntegratorOptions
+from tellurion.core.maneuver import Maneuver
 from tellurion.core.obs import EarthObservationT, azelrange, obsdict1
 from tellurion.core.oem import oempvt
 from tellurion.core.posvel import (

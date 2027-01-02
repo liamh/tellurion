@@ -93,6 +93,7 @@ from tellurion.core import (
     ForceEnvironment,
     FrameDescriptor,
     IntegratorOptions,
+    Maneuver,
     MeanElementSetT,
     MultibodyIntegratorOptions,
     PositionVelocityT,
@@ -110,7 +111,7 @@ from tellurion.ork.element import (
     _keporb_from_components,
 )
 
-from . import convert, force, jacobian, multibody
+from . import convert, force, jacobian, maneuver, multibody
 from .event import prop as event
 from .frame import _validate_pvt_frame, describe_orekit_frame, resolve_orekit_frame
 
@@ -123,6 +124,7 @@ ensure_orekit_initialized()
 import org.orekit.forces.gravity as okgrav
 from org.hipparchus.ode.nonstiff import DormandPrince853Integrator
 from org.orekit.attitudes import FrameAlignedProvider
+from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.errors import OrekitException, OrekitMessages
 from org.orekit.orbits import CartesianOrbit, OrbitType
 from org.orekit.propagation import PropagationType, Propagator, SpacecraftState
@@ -440,7 +442,14 @@ def _check_request(propagator, state_type, integrator_options, events, forceenv)
 
 def _check_environment(propagator, forceenv):
     """Reject force environments a propagator cannot use."""
-    degree_order = force._view_environment(forceenv).gravity_degree_order
+    environment = force._view_environment(forceenv)
+    degree_order = environment.gravity_degree_order
+    if environment.third_bodies and propagator not in ("numerical", "dsst"):
+        raise ValueError(
+            f"third_bodies are not supported for the {propagator} propagator; "
+            "use propagator='numerical' or 'dsst', or a force environment "
+            "without them"
+        )
     if propagator in ("numerical", "dsst") and degree_order is None:
         raise ValueError(
             f"the {propagator} propagator needs a gravity field: use "
@@ -619,11 +628,21 @@ def _cartorb(pvt, forceenv):
     )
 
 
+def _mass(forceenv):
+    """The spacecraft's mass, kg; a legacy dictionary may have none."""
+    return Propagator.DEFAULT_MASS if forceenv.mass is None else forceenv.mass
+
+
 def _build_keplerian(initstate, forceenv):
     """Construct a Keplerian propagator without propagating it."""
     forceenv = force._view_environment(forceenv)
     ork0 = _convert_to_orbit(initstate, forceenv)
-    propagator = KeplerianPropagator(ork0, forceenv.earth_mu.si.value)
+    propagator = KeplerianPropagator(
+        ork0,
+        FrameAlignedProvider.of(ork0.getFrame()),
+        forceenv.earth_mu.si.value,
+        _mass(forceenv),
+    )
     return ork0, propagator
 
 
@@ -656,7 +675,7 @@ def _build_brouwer_lyddane(initstate, forceenv, options):
         return BrouwerLyddanePropagator(
             ork0,
             FrameAlignedProvider.of(ork0.getFrame()),
-            Propagator.DEFAULT_MASS,
+            _mass(forceenv),
             provider.getAe(),
             provider.getMu(),
             *zonal,
@@ -738,6 +757,33 @@ def _with_mean_conversion(options, build, offset=None):
         "a smaller mean_conversion_damping such as 0.25; otherwise use the "
         "numerical or DSST propagator"
     ) from failure
+
+
+def _explain_burn_conversion(func):
+    """Raise Orekit's failure to convert to Brouwer-Lyddane mean elements
+    after a burn as a `ValueError` that says what to try.
+
+    Orekit does this conversion undamped, whatever `IntegratorOptions` says,
+    so it fails for some orbits, most often nearly circular low ones
+    (Orekit 13.1.9).
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args):
+        try:
+            return func(*args)
+        except OrekitException as exc:
+            if not exc.getSpecifier().equals(
+                OrekitMessages.UNABLE_TO_COMPUTE_MEAN_PARAMETERS
+            ):
+                raise
+            raise ValueError(
+                "the conversion to Brouwer-Lyddane mean elements after a maneuver "
+                "did not converge; it fails most often for nearly circular low orbits; "
+                "use propagator='numerical'"
+            ) from exc
+
+    return wrapper
 
 
 def _warn_loose_mean_conversion(result, offset):
@@ -856,6 +902,10 @@ def _build_numerical(initstate, forceenv, options):
     )
     if forceenv.drag_force is not None:
         propagator.addForceModel(forceenv.drag_force)
+    for name in forceenv.third_bodies or ():
+        propagator.addForceModel(
+            okgrav.ThirdBodyAttraction(CelestialBodyFactory.getBody(name))
+        )
     return ork0, propagator
 
 
@@ -1107,6 +1157,7 @@ def propagate(
     ]
     | None = None,
     frame: FrameDescriptor | None = None,
+    maneuvers: Iterable[Maneuver] | None = None,
 ) -> PropagationResult: ...
 
 
@@ -1131,6 +1182,7 @@ def propagate(
     ]
     | None = None,
     frame: FrameDescriptor | None = None,
+    maneuvers: Iterable[Maneuver] | None = None,
 ) -> PositionVelocityT | TimeSeries: ...
 
 
@@ -1155,6 +1207,7 @@ def propagate(
     ]
     | None = None,
     frame: FrameDescriptor | None = None,
+    maneuvers: Iterable[Maneuver] | None = None,
 ) -> PropagationResult: ...
 
 
@@ -1179,6 +1232,7 @@ def propagate(
     ]
     | None = None,
     frame: FrameDescriptor | None = None,
+    maneuvers: Iterable[Maneuver] | None = None,
 ) -> PositionVelocityT | TimeSeries: ...
 
 
@@ -1203,6 +1257,7 @@ def propagate(
     ]
     | None = None,
     frame: FrameDescriptor | None = None,
+    maneuvers: Iterable[Maneuver] | None = None,
 ) -> PropagationResult | PositionVelocityT | TimeSeries:
     """Propagate an orbit to the times requested.
 
@@ -1348,7 +1403,8 @@ def propagate(
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces, from `setgravity` and `dragforce`. The default has the
-        Earth's point mass only: no J2 and no drag.
+        Earth's point mass only: no J2 and no drag. Its ``third_bodies`` add the
+        gravity of the Sun and Moon, in numerical and DSST propagation.
     state_type : {"osculating", "mean"}, optional
         The kind of state returned. The default is ``"mean"`` for DSST and
         ``"osculating"`` for the others. Only DSST and Brouwer-Lyddane support
@@ -1366,6 +1422,13 @@ def propagate(
     frame : `~tellurion.FrameDescriptor`, optional
         Output frame, for multibody propagation only. The default is
         barycentric ICRF.
+    maneuvers : sequence of `~tellurion.Maneuver`, optional
+        Burns to apply, impulsive or with thrust. Those at a given time can be
+        in any order; one at an event waits for the first burn of the maneuver
+        listed before it.
+        The state at the time of a burn is the one just after it. Those after
+        the last time requested aren't applied. Not for DSST or SGP4, and those
+        with thrust only for numerical propagation.
 
     Returns
     -------
@@ -1387,7 +1450,10 @@ def propagate(
           the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
           ``"longitude"`` and ``"beta angle"`` when requested (None if no
           events), and ``"reentry"`` or ``"collision"``, with the body's
-          name, when it stopped;
+          name, when it stopped. With ``maneuvers``, ``"maneuver"`` has the
+          state after each burn applied (None if there were none), its
+          ``"delta-v"`` and ``"duration"``, and the ``"mass before"`` and
+          ``"mass after"`` it;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 
@@ -1407,6 +1473,7 @@ def propagate(
     See Also
     --------
     setgravity, dragforce : The forces.
+    Maneuver : A burn.
     kepler, pvtcart : The initial orbit.
     earth_fixed_to_geodetic : Ground track of the states.
     prepare : The first step of two-step propagation.
@@ -1475,6 +1542,7 @@ def propagate(
             or state_type is not None
             or integrator_options is not None
             or callback is not None
+            or maneuvers is not None
         ):
             raise ValueError(
                 "construction options cannot be used with a prepared generator; "
@@ -1535,6 +1603,7 @@ def propagate(
             mode,
             callback,
             frame,
+            maneuvers,
         )
     if frame is not None:
         raise ValueError(
@@ -1554,6 +1623,7 @@ def propagate(
         integrator_options,
         mode,
         callback,
+        maneuvers,
     )
 
 
@@ -1567,11 +1637,15 @@ class _SampleCollector:
     can fail to converge (#119); one run with this handler converts once.
     An exception raised by ``sink`` is kept in ``error`` and stops further
     calls; the caller re-raises it when the run ends.
+
+    With ``burns``, a `maneuver._Burns`, the state at the time of a burn is
+    the one after it.
     """
 
-    def __init__(self, dates, sink):
+    def __init__(self, dates, sink, burns=None):
         self.dates = dates
         self.sink = sink
+        self.burns = burns
         self.count = 0
         self.error = None
 
@@ -1595,7 +1669,14 @@ class _SampleCollector:
             self.count < len(self.dates)
             and sign * self.dates[self.count].durationFrom(end) <= 0
         ):
-            self._pass(interpolator.getInterpolatedState(self.dates[self.count]))
+            date = self.dates[self.count]
+            if self.burns is not None and (
+                self.burns.pending(date)
+                or (self.burns.triggers and abs(date.durationFrom(end)) <= 1e-6)
+            ):
+                break  # this step ends, or may end, at a burn: wait for the next
+            after = self.burns.after(date) if self.burns is not None else None
+            self._pass(after or interpolator.getInterpolatedState(date))
 
     @JOverride
     def finish(self, final_state):
@@ -1626,6 +1707,7 @@ def _propagate_one_step(
     integrator_options,
     mode,
     callback,
+    maneuvers=None,
 ):
     if output not in ("pvt", "et"):
         raise ValueError(f"output must be 'pvt' or 'et', not {output!r}")
@@ -1634,6 +1716,16 @@ def _propagate_one_step(
     if propagator == "auto":
         propagator = _select_propagator(initstate, forceenv)
     _check_request(propagator, state_type, integrator_options, events, forceenv)
+    maneuvers = maneuver._validate(maneuvers)
+    if maneuvers and propagator in ("dsst", "sgp4"):
+        raise ValueError(
+            f"maneuvers aren't supported for the {propagator} propagator; use "
+            "'numerical', 'keplerian', 'brouwer-lyddane' or 'multibody'"
+        )
+    maneuver._check_thrust(maneuvers, propagator)
+    maneuver._check_derivatives(
+        maneuvers, propagator, events["stm"] or force.compute_drag_pjac(forceenv)
+    )
     sample_passes = event._samples_passes(events, mode)
 
     selected_type = state_type or ("mean" if propagator == "dsst" else "osculating")
@@ -1722,15 +1814,28 @@ def _propagate_one_step(
     if propagator == "sgp4":
         generator["event output frame"] = output_frame
         generator["event frame descriptor"] = frame
-    detlogs, harvester, compute_pjac = _configure_propagation(
-        events, engine, forceenv, log_altitude=True, backward=not forward
-    )
-    event._register_detectors(detlogs, events, generator)
     initial = (
         engine.propagate(orbit.getDate())
         if propagator == "brouwer-lyddane"
         else engine.getInitialState()
     )
+    burns = None
+    if maneuvers:
+        burns = maneuver._Burns(
+            maneuvers,
+            orbit.getDate(),
+            convert._abstime_to_okad(requested[-1]),
+            not forward,
+            forceenv,
+        )
+        started = burns.start(initial)
+        if burns.at_start:
+            _explain_burn_conversion(engine.resetInitialState)(started)
+        burns.add_to(engine)
+    detlogs, harvester, compute_pjac = _configure_propagation(
+        events, engine, forceenv, log_altitude=True, backward=not forward
+    )
+    event._register_detectors(detlogs, events, generator)
     event._check_initial_altitude(events, initial, forceenv.earth)
     mean_initial = None
     if mean_engine is not None:
@@ -1758,6 +1863,18 @@ def _propagate_one_step(
 
     initial_pvt = make_pvt([initial], True)
     initial_pvt.frame = frame
+
+    def event_results():
+        results = event._event_results(generator)
+        if burns is not None:
+
+            def burn_pvt(after):
+                pvt = convert._pvt(after)
+                pvt.frame = frame
+                return pvt
+
+            results["maneuver"] = burns.table(burn_pvt, output)
+        return results
 
     def derivatives(samples, sample_times, is_scalar):
         if harvester is None:
@@ -1811,6 +1928,8 @@ def _propagate_one_step(
             selected_type,
             mean_engine,
             make_pvt,
+            burns,
+            event_results,
             mode,
             sample_passes,
         )
@@ -1832,27 +1951,30 @@ def _propagate_one_step(
             sample_derivatives,
         )
 
-    if propagator == "dsst":
+    one_run = propagator == "dsst" or burns is not None
+    if one_run:
         # One run, sampled by a step handler, rather than one run per
-        # requested time, each of which would convert to mean elements
-        # again (#119).
+        # requested time. Each of those would convert to mean elements
+        # again for DSST (#119), and could end at a burn.
         dates = [convert._abstime_to_okad(when) for when in requested]
-        collector = _SampleCollector(dates, deliver)
+        collector = _SampleCollector(dates, deliver, burns)
         engine.getMultiplexer().add(collector)
         try:
-            final = engine.propagate(dates[-1])
+            final = _explain_burn_conversion(engine.propagate)(dates[-1])
         finally:
             engine.getMultiplexer().remove(collector)
+        terminated = event._termination_reason(detlogs)
+        if burns is not None:
+            final = burns.finish(final, bool(terminated))
         collector.at_end(final)
         if collector.error is not None:
             raise collector.error
-        terminated = event._termination_reason(detlogs)
         stop_index = collector.count
         if not terminated and stop_index < len(requested):
             raise RuntimeError(
                 "propagator stopped before the requested time without an altitude event"
             )
-    for index, when in enumerate(requested if propagator != "dsst" else ()):
+    for index, when in enumerate(() if one_run else requested):
         target = convert._abstime_to_okad(when)
         final = engine.propagate(target)
         reached_target = abs(final.getDate().durationFrom(target)) <= 1e-6
@@ -1892,7 +2014,7 @@ def _propagate_one_step(
         mode=mode,
         state_type=selected_type,
         frame=frame,
-        events=event._event_results(generator),
+        events=event_results(),
         derivatives=derivatives(reached, sample_times, scalar) if reached else None,
         final_derivatives=derivatives([final], final_time, True),
         _sample_pvt=(pvt[0] if scalar and not pvt.isscalar else pvt)
@@ -1919,18 +2041,22 @@ def _generate_ephemeris(
     state_type,
     mean_engine,
     make_pvt,
+    burns,
+    event_results,
     mode,
     sample_passes,
 ):
     start_date = orbit.getDate()
     target = convert._abstime_to_okad(requested[-1])
     ephgen = engine.getEphemerisGenerator()
-    final = engine.propagate(target)
+    final = _explain_burn_conversion(engine.propagate)(target)
     terminated = event._termination_reason(detlogs)
     if not terminated and abs(final.getDate().durationFrom(target)) > 1e-6:
         raise RuntimeError(
             "propagator stopped before the requested time without an altitude event"
         )
+    if burns is not None:
+        final = burns.finish(final, bool(terminated))
     end_date = final.getDate()
     span = end_date.durationFrom(start_date)
     # Earliest and latest dates of the run, which may go backward
@@ -1975,8 +2101,11 @@ def _generate_ephemeris(
             date = convert._abstime_to_okad(when)
             if date.durationFrom(low) < -1e-6 or date.durationFrom(high) > 1e-6:
                 raise ValueError("requested time is outside the ephemeris bounds")
+            after = burns.after(date) if burns is not None else None
             if abs(date.durationFrom(end_date)) <= 1e-6:
                 sample = final
+            elif after is not None:
+                sample = after
             elif abs(date.durationFrom(start_date)) <= 1e-6:
                 sample = bounded.propagate(start_date)
             else:
@@ -2035,7 +2164,7 @@ def _generate_ephemeris(
         mode=mode,
         state_type=state_type,
         frame=frame,
-        events=event._event_results(generator),
+        events=event_results(),
         derivatives=samples.derivatives if samples else None,
         final_derivatives=derivatives([final], end_time, True),
         trajectory=ephemeris if mode == "ephemeris" else None,

@@ -9,6 +9,7 @@ from tellurion.ork.prop import (
 
 ensure_orekit_initialized()
 
+from org.orekit.bodies import CelestialBodyFactory
 from org.orekit.propagation import PropagationType, SpacecraftState
 from org.orekit.propagation.semianalytical.dsst import DSSTPropagator
 from org.orekit.propagation.semianalytical.dsst.forces import (
@@ -16,6 +17,7 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
     DSSTJ2SquaredClosedForm,
     DSSTSolarRadiationPressure,
     DSSTTesseral,
+    DSSTThirdBody,
     DSSTZonal,
     ZeisModel,
 )
@@ -53,6 +55,13 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     if forceenv.drag_force is not None:
         propagator.addForceModel(
             DSSTAtmosphericDrag(forceenv.drag_force, forceenv.earth_mu.si.value)
+        )
+
+    for name in forceenv.third_bodies or ():
+        propagator.addForceModel(
+            DSSTThirdBody(
+                CelestialBodyFactory.getBody(name), forceenv.earth_mu.si.value
+            )
         )
 
     if forceenv.srp_model is not None:

@@ -35,6 +35,32 @@ that heading to the version and date and start a new empty
   cylindrical shadow test and, with a station, the solar phase angle (#303).
 - `events["apsis"]` and `events["node"]` record or stop at osculating
   perigees and apogees and Earth-fixed equator crossings (#310).
+- `tellurion.teach` provides Hohmann and bi-elliptic transfers, plane changes,
+  and the ideal rocket equation without starting Java (#318).
+- `tell.propagate(..., maneuvers=[tell.Maneuver(...)])` applies impulsive burns
+  at given times in Keplerian, numerical, Brouwer-Lyddane and multibody
+  propagation. `result.events["maneuver"]` has the delta-v and mass of each
+  (#317).
+- `tell.ForceEnvironment(..., third_bodies=("Sun", "Moon"))` adds the gravity
+  of the Sun, the Moon and the planets to numerical and DSST propagation (#319).
+- `tell.Maneuver(at={"apsis": {"which": "apogee"}}, ...)` burns at an event: an
+  apsis, a node, an altitude crossing or your own condition, with an optional
+  `delay` and `count` (#335).
+- `tell.Maneuver(..., thrust=400 * u.N)` is a burn that takes time, in
+  numerical propagation, with optional linear `ramp`s. A list of polynomial
+  pieces gives any other thrust profile, with a `direction` in place of `dv`.
+  `result.events["maneuver"]` has each burn's `"duration"` (#336).
+- Documentation: a maneuvers tutorial, from a low orbit to geostationary orbit and
+  a year of holding it (#316).
+- `tell.Maneuver(..., when="sunlight")` turns an engine with `thrust` off in the
+  Earth's shadow, and a function of the state as `when` runs it only on part of
+  the orbit. The burn goes on until it has delivered what was asked (#354).
+- `dv` of a `tell.Maneuver` can be a function of the state, for burns worked out
+  from the orbit during the run, as in stationkeeping (#348).
+- `tell.lambert(..., corrected=True)` adjusts the departure velocity so that the
+  transfer arrives with all the forces in `forceenv` acting (#337).
+- `aux` entries of states and positions can be quantities, and keep their units
+  (#317).
 - `events["max elevation"]` records elevation maxima above ground stations'
   minimum elevations (#320).
 - `events["visible by eye"]` finds when a satellite can be seen from a station
