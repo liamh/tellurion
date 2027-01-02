@@ -57,6 +57,8 @@ Events are configured in the ``events`` dictionary using the following keys:
 - ``'visibility'``: Calculate visibility from a sequence of `~tellurion.Station`.
 - ``'max elevation'``: Record elevation maxima above station limits.
 - ``'visible by eye'``: Find when stations can see the satellite by eye.
+- ``'sun near'``, ``'moon near'``: Find when the Sun or Moon is close to the
+  satellite in a station's sky.
 - ``'condition'``: Record or stop at transitions of your own conditions.
 - ``'closest approach'``: Record the closest approaches to another satellite.
 - ``'line of sight'``: Find when the Earth blocks the view of another satellite.
@@ -244,11 +246,13 @@ def prepare(
         ``"stations"`` and ``"dark below"`` (a length, default 35 km), and
         finds when the satellite is sunlit and above the minimum elevation
         while the station and the line of sight up to that height are in the
-        Earth's shadow. ``"condition"`` takes a dictionary from names to
-        functions of the state, as in `propagate`. ``"closest approach"``,
-        ``"line of sight"`` and ``"distance"`` take dictionaries from names
-        to other satellites, also as in `propagate`. Other defaults are no
-        beta-angle, eclipse, visibility, maximum-elevation, visible-by-eye,
+        Earth's shadow. ``"sun near"`` and ``"moon near"`` take a dictionary
+        with ``"stations"`` and ``"within"``, as in `propagate`.
+        ``"condition"`` takes a dictionary from names to functions of the
+        state, as in `propagate`. ``"closest approach"``, ``"line of sight"``
+        and ``"distance"`` take dictionaries from names to other satellites,
+        also as in `propagate`. Other defaults are no beta-angle, eclipse,
+        visibility, maximum-elevation, visible-by-eye, Sun-near, Moon-near,
         condition or two-satellite events, and no STM.
     forceenv : `~tellurion.ForceEnvironment` or dict, optional
         Force environment configuration. Legacy dictionaries are also accepted.
@@ -298,8 +302,8 @@ def prepare(
         ``"sun transition"``, ``"moon eclipse"`` and ``"visibility"`` have
         event transitions when applicable;
         ``"max elevation"`` has maxima by station name, or None per station
-        if none were found, as do ``"visible by eye"``, and
-        ``"zone"``, ``"condition"``, ``"closest approach"``,
+        if none were found, as do ``"visible by eye"``, ``"sun near"`` and
+        ``"moon near"``, and ``"zone"``, ``"condition"``, ``"closest approach"``,
         ``"line of sight"`` and ``"distance"`` by the names you gave. ``"final"``
         has the final state transition matrix and Jacobian, if requested.
         Queries past a stop raise ValueError.
@@ -1336,6 +1340,11 @@ def propagate(
           finds when the satellite is above the minimum elevation and outside
           the Earth's umbra, while the station and the line of sight up to
           the ``"dark below"`` height are in the Earth's shadow.
+        * ``"sun near"``, ``"moon near"``: a dictionary with ``"stations"`` and
+          ``"within"``, an angle. Each finds when the Sun or Moon is within
+          that angle of the satellite, seen from the station, while the
+          satellite is above the minimum elevation and the Sun or Moon is
+          above the horizon. They do not stop.
         * ``"condition"``: a dictionary from names to functions, or to
           dictionaries with the function under ``"when"`` and, optionally,
           ``"direction"`` (``"up"``, when it becomes true, ``"down"`` or
@@ -1394,7 +1403,8 @@ def propagate(
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
           by the Earth, ``"moon eclipse"``, ``"visibility"``, by station
           name, ``"altitude"`` for requested crossings, ``"max elevation"``
-          and ``"visible by eye"`` by station name, ``"zone"``,
+          ``"visible by eye"``, ``"sun near"`` and ``"moon near"`` by station
+          name, ``"zone"``,
           ``"condition"``, ``"closest approach"``, ``"line of sight"`` and
           ``"distance"`` by the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
           ``"longitude"`` and ``"beta angle"`` when requested (None if no
