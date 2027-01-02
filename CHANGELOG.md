@@ -19,6 +19,12 @@ that heading to the version and date and start a new empty
   the derivatives with respect to the coefficient and the area. The other
   propagators raise `ValueError` for it.
 
+### Fixed
+
+- The credentials guide and the help for `tell.set_credentials` no longer suggest
+  one Space-Track account for all of a web app's users: Space-Track accounts
+  aren't to be shared.
+
 ## [0.3.0] - 2027-01-02
 
 Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
