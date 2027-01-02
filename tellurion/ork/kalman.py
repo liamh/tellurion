@@ -30,6 +30,12 @@ from tellurion.ork.measurements import (
     _to_orekit,
 )
 from tellurion.ork.noise import _density, _process_noise
+from tellurion.ork.parameters import (
+    _bias_quantities,
+    _check_bias,
+    _measured,
+    _still_measured,
+)
 
 ensure_orekit_initialized()
 
@@ -48,7 +54,16 @@ from org.orekit.utils import CartesianDerivativesFilter
 
 
 def kalman(
-    measurements, start, sigma, noise, forceenv, method, smooth, corrections, reject
+    measurements,
+    start,
+    sigma,
+    noise,
+    forceenv,
+    method,
+    smooth,
+    corrections,
+    bias,
+    reject,
 ):
     """See `tellurion.od.kalman`."""
     if not isinstance(measurements, Measurements):
@@ -61,6 +76,17 @@ def kalman(
     corrections = _check_corrections(corrections, _fields(measurements.obs))
     reject = _check_reject(reject)
     density = _density(noise)
+    placed, located, given = measurements, {}, None
+    measured = _measured(measurements)
+    if isinstance(start, (Fit, Filtered)):
+        # A fit can have found the locations and biases of the same stations
+        located = start._located
+        placed = measurements._at_stations(located)
+        if bias is None:
+            # All of them are kept, for a later filter
+            given = start.bias
+            bias = _still_measured(given, placed.stations, measured)
+    bias = _check_bias(bias, placed.stations, measured)
     start, covariance, forceenv = _start(start, sigma, forceenv)
     forceenv = force._selecting(_od_environment(forceenv), False)
     resolved = force._resolve_environment(forceenv)
@@ -80,7 +106,7 @@ def kalman(
             "earlier time"
         )
 
-    entries = _to_orekit(measurements, resolved, corrections, orbit.getFrame())
+    entries = _to_orekit(placed, resolved, corrections, orbit.getFrame(), bias=bias)
     if method == "extended":
         builder = KalmanEstimatorBuilder()
     else:
@@ -146,13 +172,15 @@ def kalman(
         innovations=_quantity(innovations, measurements),
         innovation_sigma=_quantity(spread, measurements),
         residuals=_residuals(
-            measurements, _computed(measurements, states, resolved, corrections)
+            placed, _computed(placed, states, resolved, corrections, bias)
         ),
         rejected=np.rec.fromarrays(list(rejected.values()), names=list(rejected)).view(
             np.ndarray
         ),
         forceenv=forceenv,
         smoothed=bool(smooth),
+        bias=_bias_quantities(bias) if given is None else given,
+        located=located,
     )
 
 

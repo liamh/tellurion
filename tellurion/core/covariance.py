@@ -4,6 +4,7 @@ import astropy.units as u
 import numpy as np
 from astropy.timeseries import TimeSeries
 
+from tellurion.core.fit import _parameter_unit, _si
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.posvel import PositionVelocityT
 
@@ -148,7 +149,8 @@ class Covariance:
 
         They are the square roots of the diagonal. The fields are ``position``
         and ``velocity``, each with three components, or the names of the
-        elements. A fitted drag coefficient adds ``dragcoef``.
+        elements. What else a fit estimated adds its name, such as ``dragcoef`` or
+        ``Maui range_bias``.
         """
         # Rounding can leave a tiny negative variance
         deviations = np.sqrt(
@@ -168,7 +170,8 @@ class Covariance:
                 "velocity": (deviations[..., 3:6] * u.m / u.s, u.m / u.s),
             }
         for index, name in enumerate(self._parameters, start=6):
-            columns[name] = (deviations[..., index] * u.one, u.one)
+            unit = _parameter_unit(name)
+            columns[name] = (deviations[..., index] * _si(unit), unit)
         values = np.empty(
             deviations.shape[:-1],
             dtype=[

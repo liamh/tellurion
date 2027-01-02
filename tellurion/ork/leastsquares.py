@@ -6,8 +6,7 @@ import astropy.units as u
 import numpy as np
 
 from tellurion.core.covariance import Covariance
-from tellurion.core.fit import Fit, _residuals
-from tellurion.core.force import ForceEnvironment
+from tellurion.core.fit import Fit, _parameter_unit, _residuals, _si
 from tellurion.core.integrator import IntegratorOptions
 from tellurion.core.measurements import _VECTORS, Measurements, _fields, _mask
 from tellurion.ork import convert, ensure_orekit_initialized, force, prop
@@ -17,6 +16,15 @@ from tellurion.ork.measurements import (
     _computed,
     _od_environment,
     _to_orekit,
+)
+from tellurion.ork.parameters import (
+    _AXES,
+    _bias_quantities,
+    _check_bias,
+    _check_estimate,
+    _measured,
+    _moved,
+    _name,
 )
 
 ensure_orekit_initialized()
@@ -57,34 +65,57 @@ _WITHOUT_DRAG = (
 _ROUNDS = 10
 
 
-def fit(measurements, start, forceenv, estimate, corrections, reject):
+def fit(measurements, start, forceenv, estimate, corrections, bias, reject):
     """See `tellurion.od.fit`."""
     if not isinstance(measurements, Measurements):
         raise TypeError("fit takes od.Measurements, such as od.simulate gives")
     forceenv = _od_environment(forceenv)
-    drag = _estimates_drag(estimate, forceenv)
+    drag, estimated = _check_estimate(estimate, forceenv, measurements)
+    bias = _check_bias(bias, measurements.stations, _measured(measurements))
     corrections = _check_corrections(corrections, _fields(measurements.obs))
     reject = _check_reject(reject)
-    unknowns = 7 if drag else 6
+    unknowns = 6 + drag + len(estimated)
     _check_measurements(measurements, unknowns)
+    # With the stations where the fit has them, and how far each has moved
+    placed, offsets = measurements, {}
     sigma = _fields(measurements.sigma)
     # By name, whether each sighting's value is rejected
     rejected = {name: np.zeros(len(measurements), bool) for name in sigma}
     iterations = rounds = 0
     while True:
-        state, covariance, forceenv, count = _solve(
-            measurements, rejected, start, forceenv, drag, corrections
+        state, covariance, forceenv, fitted, count = _solve(
+            placed, rejected, start, forceenv, drag, corrections, bias, estimated
         )
         iterations += count
+        bias = {name: dict(values) for name, values in bias.items()}
+        moves = {}
+        for (station, quantity), value in fitted.items():
+            if quantity in _AXES:
+                moves.setdefault(station, []).append(value)
+            else:
+                bias.setdefault(station, {})[quantity] = value
         # With nothing selected, for speed
         forces = force._selecting(forceenv, False)
+        resolved = force._resolve_environment(forces)
+        if moves:
+            placed = placed._at_stations(
+                {
+                    name: _moved(placed.stations[name], offset, resolved)
+                    for name, offset in moves.items()
+                }
+            )
+            offsets = {
+                name: np.add(offset, offsets.get(name, 0))
+                for name, offset in moves.items()
+            }
         residuals = _residuals(
-            measurements,
+            placed,
             _computed(
-                measurements,
-                _states(state, measurements.time, forces),
-                force._resolve_environment(forces),
+                placed,
+                _states(state, placed.time, forces),
+                resolved,
                 corrections,
+                bias,
             ),
         )
         if reject is None:
@@ -99,8 +130,14 @@ def fit(measurements, start, forceenv, estimate, corrections, reject):
         start = state
     return Fit(
         covariance=Covariance(
-            state, covariance, _parameters=("dragcoef",) if drag else ()
+            state,
+            covariance,
+            _parameters=("dragcoef",) * drag
+            + tuple(_name(*each) for each in estimated),
         ),
+        parameters=_parameters(forceenv, drag, estimated, bias, offsets),
+        bias=_bias_quantities(bias),
+        stations=placed.stations,
         measurements=measurements,
         residuals=residuals,
         iterations=iterations,
@@ -111,11 +148,26 @@ def fit(measurements, start, forceenv, estimate, corrections, reject):
     )
 
 
-def _solve(measurements, rejected, start, forceenv, drag, corrections):
+def _parameters(forceenv, drag, estimated, bias, offsets):
+    """The values of what was estimated besides the orbit, by name."""
+    result = {"dragcoef": forceenv.drag.coefficient * u.one} if drag else {}
+    for station, quantity in estimated:
+        if quantity in _AXES:
+            value = offsets[station][_AXES.index(quantity)]
+        else:
+            value = bias[station][quantity]
+        name = _name(station, quantity)
+        unit = _parameter_unit(name)
+        result[name] = (float(value) * _si(unit)).to(unit)
+    return result
+
+
+def _solve(measurements, rejected, start, forceenv, drag, corrections, bias, estimated):
     """Fit the measurements that aren't rejected.
 
     Returns the state, the covariance, the forces with any fitted drag
-    coefficient, and the number of iterations.
+    coefficient, the other parameters in SI units by station and name, and the
+    number of iterations.
     """
     resolved = force._resolve_environment(force._selecting(forceenv, drag))
     orbit = OrbitType.CARTESIAN.convertType(prop._convert_to_orbit(start, resolved))
@@ -124,7 +176,12 @@ def _solve(measurements, rejected, start, forceenv, drag, corrections):
         _propagator_builder(orbit, resolved),
     )
     for row, kind, measurement in _to_orekit(
-        measurements, resolved, corrections, orbit.getFrame()
+        measurements,
+        resolved,
+        corrections,
+        orbit.getFrame(),
+        bias=bias,
+        estimated=estimated,
     ):
         if not rejected[kind[0]][row]:
             estimator.addMeasurement(measurement)
@@ -137,15 +194,23 @@ def _solve(measurements, rejected, start, forceenv, drag, corrections):
         raise ValueError(
             "the fit did not converge; use a better starting state, or fit "
             "measurements closer to its time first, such as one pass, and start "
-            "from the result" + (_WITHOUT_DRAG if drag else "")
+            "from the result" + _without(drag, estimated)
         ) from exc
-    covariance = _covariance(estimator, drag)
+    # Orekit sorts the parameters in its own way
+    drivers = {
+        str(driver.getName()): float(driver.getValue())
+        for driver in estimator.getMeasurementsParametersDrivers(True).getDrivers()
+    }
+    names = [_orekit_name(*each) for each in estimated]
+    order = [*range(6 + drag), *(6 + drag + list(drivers).index(n) for n in names)]
+    covariance = _covariance(estimator, drag, estimated)[np.ix_(order, order)]
     if drag:
         forceenv = _with_coefficient(forceenv, _fitted_coefficient(estimator))
     return (
         convert._pvt(propagator.getInitialState().getOrbit()),
         covariance,
         forceenv,
+        {each: drivers[name] for each, name in zip(estimated, names, strict=True)},
         int(estimator.getIterationsCount()),
     )
 
@@ -214,30 +279,35 @@ def _check_measurements(measurements, unknowns, rejected=None):
             known &= ~rejected[name]
         count += int(np.sum(known)) * (3 if name in _VECTORS else 1)
     if count < unknowns:
-        what, least = {
-            6: ("an orbit has six unknowns", "six"),
-            7: ("an orbit and a drag coefficient are seven unknowns", "seven"),
-        }[unknowns]
+        what = "an orbit has six unknowns"
+        if unknowns > 6:
+            what += f", and estimate adds {unknowns - 6}"
+        least = {6: "six", 7: "seven", 8: "eight", 9: "nine"}.get(unknowns, unknowns)
         raise ValueError(
             f"{what}, so the fit needs at least {least} measured values, not "
             f"{count}; azimuth and elevation count as two, and a position as three"
         )
 
 
-def _estimates_drag(estimate, forceenv):
-    """Whether to estimate the drag coefficient, which needs drag."""
-    if estimate is None:
-        return False
-    if estimate != "dragcoef":
-        raise ValueError(f"estimate must be 'dragcoef' or None, not {estimate!r}")
-    if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
-        raise ValueError(
-            "to estimate the drag coefficient, give a forceenv with drag, such as "
-            "tell.dragforce(tell.setgravity(8, 8), dragcoef=2.2)"
-        )
-    if forceenv.drag.area == 0:
-        raise ValueError("the drag coefficient has no effect with a drag area of 0")
-    return True
+def _without(drag, estimated):
+    """What else to try when a fit that estimates more than the orbit fails."""
+    if not estimated:
+        return _WITHOUT_DRAG if drag else ""
+    return (
+        "; or the measurements may not determine everything in estimate: fit the "
+        "orbit alone first, and then add one of them at a time"
+    )
+
+
+def _orekit_name(station, quantity):
+    """The name of a parameter's driver, by which Orekit tells them apart."""
+    suffix = {
+        "clock": "-offset-clock",
+        "east": "-offset-East",
+        "north": "-offset-North",
+        "up": "-offset-Zenith",
+    }.get(quantity)
+    return _name(station, quantity) if suffix is None else station + suffix
 
 
 def _with_coefficient(forceenv, coefficient):
@@ -280,15 +350,15 @@ def _propagator_builder(orbit, forceenv):
     return builder
 
 
-def _covariance(estimator, drag):
-    """The covariance of the Cartesian state and any drag coefficient, in SI."""
+def _covariance(estimator, drag, estimated):
+    """The covariance of the Cartesian state and the other parameters, in SI."""
     try:
         matrix = estimator.getPhysicalCovariances(1e-15)
     except (OrekitException, MathRuntimeException) as exc:
         raise ValueError(
             "these measurements don't determine the orbit; add some at other "
             "times, from other stations or of other quantities"
-            + (_WITHOUT_DRAG if drag else "")
+            + _without(drag, estimated)
         ) from exc
     covariance = np.array(matrix.getData(), dtype=float)
     # Rounding leaves it very slightly asymmetric

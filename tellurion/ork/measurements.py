@@ -22,12 +22,21 @@ from tellurion.core.measurements import (
 from tellurion.core.space_observer import SpaceObserver
 from tellurion.ork import convert, ensure_orekit_initialized, force, frame, geog, prop
 from tellurion.ork.corrections import (
+    _APPLIES_TO,
     _add_aberration,
     _check_corrections,
     _delay_toward,
     _earth_velocity,
+    _Ionosphere,
+    _ionosphere_delay,
     _modifiers,
     _remove_aberration,
+)
+from tellurion.ork.parameters import (
+    _AXES,
+    _bias_modifiers,
+    _check_bias,
+    _station_drivers,
 )
 from tellurion.ork.space_observer import (
     _clear_of_earth,
@@ -153,24 +162,32 @@ def _orekit_position(date, vectors, sigma, satellite, axes, inertial):
     return PV(date, moved.getPosition(), moved.getVelocity(), *sigma, 1.0, satellite)
 
 
-def _check_troposphere(measurements, corrections):
-    """Check that Orekit wouldn't put an atmosphere around a satellite."""
-    if "troposphere" not in corrections:
-        return
+def _check_atmosphere(measurements, corrections):
+    """Check that this wouldn't put an atmosphere around a satellite."""
     stations = measurements.stations
     obs = _fields(measurements.obs)
-    for name in _TWO_STATIONS:
-        if name in obs and name not in ("fdoa", "fourway_range"):
+    for correction in {"troposphere", "ionosphere"} & set(corrections):
+        for name in set(_TWO_STATIONS) & set(_APPLIES_TO[correction]) & set(obs):
+            if name == "fourway_range":
+                continue
             for row in np.flatnonzero(~_mask(obs[name])):
                 for each in (measurements.station, measurements.second_station):
                     if isinstance(stations[each[row]], SpaceObserver):
                         raise ValueError(
-                            f"the 'troposphere' correction can't be used for {name} "
+                            f"the {correction!r} correction can't be used for {name} "
                             "with an observer in space"
                         )
 
 
-def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=None):
+def _to_orekit(
+    measurements,
+    forceenv,
+    corrections=(),
+    inertial=None,
+    relays=None,
+    bias=None,
+    estimated=(),
+):
     """Orekit's measurements, each with its row and quantities.
 
     Returns a list of ``(row, kind, measurement)``, in time order. A sighting
@@ -182,10 +199,14 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=Non
 
     A four-way range is a two-way range from the relay. ``relays``, if given, is a
     dictionary to fill with the `_Relay` of each row that has one.
+
+    ``bias`` has biases by station and quantity, in SI units, which are in Orekit's
+    estimates too. ``estimated`` has the station and name of each parameter to
+    estimate, as `_check_estimate` gives them.
     """
     if not len(measurements):
         return []
-    _check_troposphere(measurements, corrections)
+    _check_atmosphere(measurements, corrections)
     dates = convert._abstime_to_okad(measurements.time)
     stations = measurements.stations
     trajectories = {
@@ -199,6 +220,17 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=Non
         else _ground_station(station, forceenv, dates[0])
         for name, station in stations.items()
     }
+    bias = {} if bias is None else bias
+    biases = {}
+    for name, ground in grounds.items():
+        chosen = {quantity for station, quantity in estimated if station == name}
+        drivers = _station_drivers(ground)
+        for each in chosen & {"clock", *_AXES}:
+            drivers[each].setSelected(True)
+        values = bias.get(name, {})
+        if "clock" in values:
+            drivers["clock"].setValue(values["clock"])
+        biases[name] = _bias_modifiers(name, values, chosen)
     satellite = ObservableSatellite(0)
     axes = measurements.frame and frame.resolve_orekit_frame(measurements.frame)
     obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
@@ -229,6 +261,13 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=Non
     if freq is not None:
         freq = getattr(freq, "unmasked", freq).to_value(u.Hz).tolist()
     result = []
+
+    def toward_relay(*leg):
+        delay = _delay_toward(*leg) if "troposphere" in corrections else 0.0
+        if "ionosphere" in corrections:
+            delay += _ionosphere_delay(*leg, corrections["ionosphere"])
+        return delay
+
     for row, station in enumerate(measurements.station):
         for kind in _KINDS:
             has = tuple(name for name in kind if name in values and present[name][row])
@@ -251,9 +290,7 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=Non
                     grounds[second[row]],
                     dates[row],
                     force._view_environment(forceenv).celestial_frame,
-                    _delay_toward
-                    if "troposphere" in corrections and station not in trajectories
-                    else None,
+                    None if station in trajectories else toward_relay,
                 )
                 if relays is not None:
                     relays[row] = relay
@@ -290,11 +327,28 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None, relays=Non
                 )
             if kind in modifiers[station]:
                 measurement.addModifier(modifiers[station][kind])
+            if (
+                "ionosphere" in corrections
+                and kind[0] in _APPLIES_TO["ionosphere"]
+                and kind != ("fourway_range",)
+                and station not in trajectories
+            ):
+                pair = [station, second[row]] if kind[0] in _TWO_STATIONS else [station]
+                measurement.addModifier(
+                    _Ionosphere(
+                        kind[0],
+                        [grounds[name] for name in pair],
+                        corrections["ionosphere"],
+                        freq and freq[row],
+                    )
+                )
+            if kind in biases[station]:
+                measurement.addModifier(biases[station][kind])
             result.append((row, kind, measurement))
     return result
 
 
-def _computed(measurements, states, forceenv, corrections=()):
+def _computed(measurements, states, forceenv, corrections=(), bias=None):
     """What would be measured without noise, by quantity.
 
     ``states`` has the satellite's state at each measurement's time, when the
@@ -316,7 +370,7 @@ def _computed(measurements, states, forceenv, corrections=()):
     rows = np.flatnonzero(sighted)
     spacecraft, relays = {}, {}
     for index, kind, measurement in _to_orekit(
-        measurements[sighted], forceenv, corrections, relays=relays
+        measurements[sighted], forceenv, corrections, relays=relays, bias=bias
     ):
         row = rows[index]
         if row not in spacecraft:
@@ -351,15 +405,21 @@ def _add_noise(measurements, rng):
         name: column + rng.standard_normal(column.shape) * sigma[name]
         for name, column in obs.items()
     }
+    return _within_sky(noisy)
+
+
+def _within_sky(columns):
+    """The columns, with directions past the zenith on the other side of the sky.
+
+    An error can carry a direction past the zenith, or a celestial pole.
+    """
     for around, up in _DIRECTIONS.values():
-        if up in noisy:
-            # An error that carries the direction past the zenith, or a
-            # celestial pole, comes down on the other side of the sky
-            pole = np.sign(noisy[up]) * 90 * u.deg
-            over = np.abs(noisy[up]) > 90 * u.deg
-            noisy[up][over] = 2 * pole[over] - noisy[up][over]
-            noisy[around][over] += 180 * u.deg
-    return noisy
+        if up in columns:
+            pole = np.sign(columns[up]) * 90 * u.deg
+            over = np.abs(columns[up]) > 90 * u.deg
+            columns[up][over] = 2 * pole[over] - columns[up][over]
+            columns[around][over] += 180 * u.deg
+    return columns
 
 
 def _elevations(positions, inertial, dates, station, forceenv):
@@ -391,6 +451,7 @@ def simulate(
     transmit_freq,
     forceenv,
     corrections,
+    bias,
     seed,
 ):
     """See `tellurion.od.simulate`."""
@@ -432,6 +493,11 @@ def simulate(
     if any(np.ndim(value) for value in kinds.values()):
         raise ValueError("each sigma must be a single value, for every sighting")
     corrections = _check_corrections(corrections, kinds)
+    bias = _check_bias(
+        bias,
+        {station.name: station for station in stations},
+        {station.name: set(kinds) for station in stations},
+    )
     duration, step = _seconds("duration", duration), _seconds("step", step)
     if step > duration:
         raise ValueError("step must not be longer than duration")
@@ -493,7 +559,7 @@ def simulate(
         states.time,
         seen,
         **others,
-        **_computed(blank, states, forceenv, corrections),
+        **_within_sky(_computed(blank, states, forceenv, corrections, bias)),
         sigma=sigma,
     )
     return Measurements(

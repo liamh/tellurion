@@ -67,7 +67,9 @@ def propagate(state, matrix, parameters, times, forceenv, noise):
     """The states and covariance matrices at other times."""
     density = _density(noise)
     forceenv = force.deffe if forceenv is None else forceenv
-    if parameters:
+    # Biases and station locations don't affect the motion
+    drag = "dragcoef" in parameters
+    if drag:
         if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
             raise ValueError(
                 "this covariance includes the drag coefficient, so give a forceenv "
@@ -89,8 +91,8 @@ def propagate(state, matrix, parameters, times, forceenv, noise):
     transition = np.zeros((*derivatives.stm.shape[:-2], size, size))
     transition[...] = np.eye(size)
     transition[..., :6, :6] = derivatives.stm
-    if parameters:
-        transition[..., :6, 6:] = derivatives.parameter_jacobian
+    if drag:
+        transition[..., :6, 6:7] = derivatives.parameter_jacobian
     matrices = transition @ matrix @ np.swapaxes(transition, -1, -2)
     if density:
         elapsed = np.atleast_1d((states.time - state.time).to_value(u.s))

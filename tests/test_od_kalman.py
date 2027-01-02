@@ -352,7 +352,7 @@ def test_errors(tracking):
     with pytest.raises(ValueError, match="before the starting state"):
         run(start=od.kalman(tracking, TRUTH, sigma=LOOSE))
     with pytest.raises(ValueError, match="not a correction"):
-        run(corrections="ionosphere")
+        run(corrections="weather")
     with pytest.raises(ValueError, match="reject must be a number"):
         run(reject=0)
     unsure = od.Measurements(

@@ -22,7 +22,7 @@ def _covariance_to_hdf5(self, hdf5_handle):
     to_hdf5(self._state, hdf5_handle.create_group("state"))
     hdf5_handle["own"] = self._own
     hdf5_handle["matrix"] = self._matrix
-    hdf5_handle.attrs["parameters"] = " ".join(self._parameters)
+    hdf5_handle.attrs["parameters"] = "\n".join(self._parameters)
     if isinstance(self._form, FrameDescriptor):
         to_hdf5(self._form, hdf5_handle.create_group("frame"))
     else:
@@ -42,7 +42,7 @@ class _CovarianceDeserializer:
         new = Covariance(
             from_hdf5(hdf5_handle["state"]),
             np.array(hdf5_handle["own"]),
-            _parameters=tuple(hdf5_handle.attrs["parameters"].split()),
+            _parameters=tuple(hdf5_handle.attrs["parameters"].splitlines()),
         )
         # Not computed again, so that it is the same to the last digit
         new._matrix = np.array(hdf5_handle["matrix"])

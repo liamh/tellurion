@@ -174,8 +174,8 @@ def test_one_correction_as_a_string():
 
 
 def test_correction_errors(real):
-    with pytest.raises(ValueError, match="'ionosphere' is not a correction"):
-        od.fit(real, TRUTH, corrections="ionosphere")
+    with pytest.raises(ValueError, match="'weather' is not a correction"):
+        od.fit(real, TRUTH, corrections="weather")
     with pytest.raises(ValueError, match="'refraction' correction is for azimuth"):
         _simulate(sigma={"range": 5 * u.m}, corrections="refraction")
     angles = _simulate(sigma={"angles": 20 * u.arcsec})

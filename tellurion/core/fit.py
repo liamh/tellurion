@@ -4,6 +4,7 @@ import astropy.units as u
 import numpy as np
 
 from tellurion.core.measurements import (
+    _VECTORS,
     _fields,
     _present,
     _sighting_series,
@@ -29,6 +30,12 @@ _RESIDUAL_UNITS = {
     "position": u.m,
     "velocity": u.m / u.s,
 }
+# What a station's bias can be in, which includes the error of its clock
+_BIAS_UNITS = {
+    name: unit for name, unit in _RESIDUAL_UNITS.items() if name not in _VECTORS
+} | {"clock": u.ms}
+# How far a station is from where it was said to be
+_AXES = ("east", "north", "up")
 
 
 class Fit:
@@ -43,8 +50,8 @@ class Fit:
     covariance : `Covariance`
         The covariance of ``state``. Its ``to`` method gives it in other axes or
         as orbital elements, and ``propagate`` at other times. Its ``matrix`` is
-        6×6, in meters and meters per second. If the fit estimated the drag
-        coefficient, that is a seventh row and column.
+        6×6, in meters and meters per second. What else the fit estimated, such as
+        the drag coefficient, adds rows and columns.
     measurements : `Measurements`
         The measurements the orbit was fitted to.
     residuals : `~astropy.units.Quantity`
@@ -61,6 +68,17 @@ class Fit:
         Which measurements the fit rejected, as a structured array of booleans
         with the fields of ``measurements.obs``, such as ``rejected["range"]``.
         They are still in ``measurements`` and ``residuals``.
+    parameters : dict
+        What the fit estimated besides the orbit: each value by its name, which is
+        ``"dragcoef"``, the name of a station and a bias, such as
+        ``"Maui range_bias"``, or the name of a station and ``east``, ``north`` or
+        ``up``, for how far the fit moved it. ``covariance`` and ``sigma`` use the
+        same names.
+    bias : dict
+        The biases of each station, given and fitted, such as
+        ``bias["Maui"]["range"]``. Pass it to another `fit` or `kalman`.
+    stations : dict
+        The stations by name, with the locations that the fit estimated.
 
     Examples
     --------
@@ -85,6 +103,9 @@ class Fit:
         iterations,
         forceenv,
         rejected,
+        parameters,
+        bias,
+        stations,
     ):
         self.state = covariance.state
         self.covariance = covariance
@@ -93,6 +114,9 @@ class Fit:
         self.iterations = iterations
         self.forceenv = forceenv
         self.rejected = rejected
+        self.parameters = parameters
+        self.bias = bias
+        self.stations = stations
 
     @property
     def dragcoef(self):
@@ -102,14 +126,23 @@ class Fit:
         return self.forceenv.drag.coefficient
 
     @property
+    def _located(self):
+        """The stations whose location the fit estimated, by name."""
+        return {
+            name: station
+            for name, station in self.stations.items()
+            if f"{name} {_AXES[0]}" in self.parameters
+        }
+
+    @property
     def sigma(self):
         """The 1-sigma uncertainty of the result, as a structured Quantity.
 
         Its ``position`` and ``velocity`` have the uncertainty of each
         component of `state`, in m and m/s: the square roots of the
-        covariance's diagonal. If the fit estimated the drag coefficient,
-        ``dragcoef`` has its uncertainty. They come from the uncertainties of
-        the measurements, and assume that the forces are right.
+        covariance's diagonal. What else the fit estimated has the names of
+        ``parameters``, such as ``sigma["dragcoef"]``. They come from the
+        uncertainties of the measurements, and assume that the forces are right.
         """
         return self.covariance.sigma
 
@@ -165,13 +198,25 @@ class Fit:
             f"residual {self.rms:.3g} after {self.iterations} iterations\n"
             f"{self.state}\n"
             f"1-sigma uncertainty: position {position:.3g}, velocity {velocity:.3g}"
-            + (
-                ""
-                if self.dragcoef is None
-                else f"\ndrag coefficient {self.dragcoef:.4g}, with 1-sigma "
-                f"uncertainty {sigma['dragcoef'].value:.2g}"
+            + "".join(
+                f"\n{'drag coefficient' if name == 'dragcoef' else name} {value:.4g}, "
+                f"with 1-sigma uncertainty {sigma[name]:.2g}"
+                for name, value in self.parameters.items()
             )
         )
+
+
+def _parameter_unit(name):
+    """The unit of something a fit estimates, by its name in the covariance."""
+    what = name.rpartition(" ")[2]
+    if what == "dragcoef":
+        return u.one
+    return u.m if what in _AXES else _BIAS_UNITS[what.removesuffix("_bias")]
+
+
+def _si(unit):
+    """The SI unit without a scale: radians for arcseconds."""
+    return u.CompositeUnit(1, unit.si.bases, unit.si.powers)
 
 
 def _rejected_text(rejected):
