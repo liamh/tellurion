@@ -7,7 +7,7 @@
 - [ ] Refresh the bundled Orekit data: run `scripts/update_orekit_data.sh` and commit `tellurion/ork/_orekit_data` (see its `README.md`). The Earth orientation predictions in the snapshot last about a year.
 - [ ] Update `CHANGELOG.md` or release notes with new features, fixes, and breaking changes
 - [ ] Add the total number of tests to the release's `CHANGELOG.md` section, counted on the release commit: `python -m pytest --collect-only -q` gives the total, and `-m "not slow"`, `-m "slow and not browser"` and `-m browser` the quick, slow and browser tests
-- [ ] Commit these changes to `develop` with message: `"Bump version to X.Y.Z"`
+- [ ] Commit these changes on a branch from `develop`, and squash-merge it into `develop` through a pull request titled `Bump version to X.Y.Z`. The "Squash only" ruleset rejects a direct push
 - [ ] Create a pull request from `develop` to `production` for review
 
 ## Release (on `production`)
@@ -45,13 +45,16 @@
 
 ## Docs-Only Update (no release)
 
-Documentation or metadata changes that don't affect code can be applied to `production` without tagging a release.
+Documentation or metadata changes that don't affect code can be applied to `production` without tagging a release. The "Merge commits only" ruleset rejects a direct push to `production`, so use a pull request:
 
 ```bash
-git checkout production
-git merge develop        # or cherry-pick specific commits
-git push origin production
+gh pr create --base production --head develop --title "Update the documentation"
+gh pr merge N --merge    # N is the pull request's number
 ```
+
+To bring only specific commits, cherry-pick them onto a branch from `production`, and give that branch as `--head`.
+
+Afterwards, bring `develop` up to date with `production` as in the first three Post-Release steps, with `origin/production` in place of the tag.
 
 **Important notes:**
 - The workflow only runs on `v*` tags, so no PyPI publish occurs.
