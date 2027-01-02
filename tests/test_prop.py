@@ -1,6 +1,7 @@
 # test_prop.py
 """Propagation tests using shared orbit fixtures."""
 
+import contextlib
 import warnings
 
 import astropy.units as u
@@ -456,7 +457,7 @@ class TestBrouwerLyddanePropagator:
     def test_state_type_and_initial_state(self, ell2):
         from org.orekit.propagation.analytical import BrouwerLyddanePropagator
 
-        from tellurion.ork import convert
+        from tellurion.ork import convert, force
 
         forceenv = tell.setgravity(5, 0)
         assert isinstance(forceenv, tell.ForceEnvironment)
@@ -485,7 +486,7 @@ class TestBrouwerLyddanePropagator:
 
         date = gens["mean"]["epoch"].shiftedBy(600.0)
         physical = gens["mean"]["osculating propfn"](date)
-        provider = forceenv["gravity-unnorm"]
+        provider = force._resolve_environment(forceenv).gravity_unnormalized
         expected = BrouwerLyddanePropagator.computeMeanOrbit(
             physical.getOrbit(), provider, provider.onDate(date), 0.0, 1e-10, 500
         )
@@ -1248,14 +1249,18 @@ class TestDSSTPropagator:
         typed = tell.dragforce(tell.setgravity(2, 0), "hp", 2.2, 20.0)
         legacy = force._resolve_environment(typed).to_legacy()
         results = []
-        for environment in (typed, legacy):
-            gen = tell.prepare(
-                leo1["pvt"],
-                10 * u.min,
-                forceenv=environment,
-                propagator="dsst",
-                state_type="osculating",
-            )
+        for environment, warns in (
+            (typed, contextlib.nullcontext()),
+            (legacy, pytest.warns(DeprecationWarning, match="a dictionary as")),
+        ):
+            with warns:
+                gen = tell.prepare(
+                    leo1["pvt"],
+                    10 * u.min,
+                    forceenv=environment,
+                    propagator="dsst",
+                    state_type="osculating",
+                )
             results.append(
                 tell.propagate(gen, 10 * u.min, include_init=False, output="pvt")
             )

@@ -106,6 +106,11 @@ that heading to the version and date and start a new empty
 - Six Astropy additions: `Quantity.to_array`, `Quantity.tovector`,
   `Time.to_array`, `TimeSeries.fromtime`, `TimeSeries.components` and `u.rev`;
   see the Astropy extensions guide for replacements (#300).
+- Dictionaries as force environments, in `forceenv=` and `tell.dragforce`, and
+  reading a `ForceEnvironment` as a dictionary, such as
+  `forceenv["gravity-degree-order"]`. Make environments with `tell.setgravity`,
+  `tell.dragforce` or `tell.ForceEnvironment`, and read their attributes. The
+  Orekit objects that some keys gave have no public replacement (#218).
 
 ### Fixed
 
