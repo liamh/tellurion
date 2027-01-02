@@ -568,11 +568,28 @@ def _circular(object, forceenv=force.deffe, mean_time_element=True):
 
 
 def pvt(object, forceenv=force.deffe):
-    """The Cartesian state of an element set with an epoch.
+    """Convert an element set with an epoch to a Cartesian state.
 
-    A series of element sets gives a state series. The state is in the
-    force environment's celestial frame (EME2000 by default), which supplies
-    the gravitational parameter, and is tagged with that frame.
+    This is the element set's method, ``orbit.pvt()``; use that.
+
+    Parameters
+    ----------
+    object : `~tellurion.ElementSetT`
+        The element set, or a series of them.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the gravitational parameter and the celestial frame, EME2000 by
+        default.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The state at the same epoch, or a series, tagged with the celestial
+        frame.
+
+    Raises
+    ------
+    ValueError
+        If ``object`` isn't an element set with an epoch.
     """
     forceenv = force._view_environment(forceenv)
     if element.iskepels(object, True):
@@ -619,7 +636,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
     if isinstance(input, u.Quantity):
         quant = u.Quantity(input)
     else:
-        quant = input * 1.0 * u.rev / u.sday
+        quant = input * 1.0 * units.rev / u.sday
     pdim = u.get_physical_type(quant)
     if pdim == "angular speed":
         s1 = np.cbrt(mu / quant**2)
@@ -629,7 +646,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
         else:
             return s
     elif pdim == "time":
-        return sma(u.rev / quant, altitude, forceenv, unitlookup)
+        return sma(units.rev / quant, altitude, forceenv, unitlookup)
     elif pdim == "specific energy":
         return (-mu / (2 * quant)).to(unitlookup["length"])
     elif pdim == "length":

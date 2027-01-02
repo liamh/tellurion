@@ -16,6 +16,12 @@ maintainer's instructions differ from either file, follow the maintainer.
 - **Check that nobody else has it.** Read the issue's assignees and comments,
   and look for an open pull request that refers to it. If there is one, stop
   and ask.
+- **Claim it before you start.** Comment on the issue, before you write any
+  code, to say which agent you are and which branch you will use. All agents
+  post from the maintainer's account, so the name matters. Then read the
+  comments again: if another agent claimed it first, stop and ask. If you stop
+  work without finishing, comment to release it. An issue assigned to Copilot
+  counts as claimed by Copilot.
 - **Check for overlap.** Look at the files changed in the open pull requests.
   If you need to change the same files, ask the maintainer which work goes
   first. `CHANGELOG.md` is the exception: everyone adds to it, so if it
@@ -29,6 +35,8 @@ maintainer's instructions differ from either file, follow the maintainer.
   commit. It shows the other agents which issue and files you are working on.
 - **Stay within the issue.** If you find another problem, report it in the pull
   request instead of fixing it there.
+- **Where conventions differ, follow Orekit's and document the others.** See
+  "Conventions that vary" in CONTRIBUTING.md.
 - **Leave decisions about the public API to the maintainer.** Unless the issue
   already settles it, ask before you add, rename, deprecate or remove a public
   name, change a default, or add a dependency.

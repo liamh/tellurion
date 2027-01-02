@@ -1,6 +1,10 @@
 """Orbital elements user interface."""
 
+from __future__ import annotations
+
 import importlib
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, overload
 
 import astropy.units as u
 import numpy as np
@@ -10,6 +14,9 @@ from astropy.time import Time
 from tellurion.astro import quantity_utils as quant, units as tunits
 from tellurion.core.force import ForceEnvironment
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
+
+if TYPE_CHECKING:
+    from tellurion.core.posvel import PositionVelocityT
 
 # ----------------------------
 # State function values
@@ -39,7 +46,15 @@ def statefnval(orbstate, quantname, sfdict, constants=None):
             orkval = getter(orbstate)
         orkunit = lookup["orkunit"]
         value = u.Quantity(orkval, orkunit).to(tunits.prefunits[lookup["phystype"]])
-        if lookup["phystype"] == "angle" and quantname not in _UNWRAPPED_ANGLES:
+        hyperbolic_ma = quantname == "ma" and (
+            sfdict["ecc"]["getter"](orbstate) > 1
+            or sfdict["sma"]["getter"](orbstate) < 0
+        )
+        if (
+            lookup["phystype"] == "angle"
+            and quantname not in _UNWRAPPED_ANGLES
+            and not hyperbolic_ma
+        ):
             value = _wrap_angle(value)
         return value
 
@@ -87,9 +102,12 @@ class ElementSetT:
         The epoch associated with the element set.
     """
 
-    def __init__(self, elements, time):
+    def __init__(self, elements: u.Quantity, time: Time) -> None:
         if not isinstance(time, Time):
-            raise TypeError(f"time must be an astropy Time, got {type(time)}")
+            raise TypeError(
+                f"time must be an astropy Time, got {type(time)}; "
+                "use tell.abstime('2025-01-01')"
+            )
         shape = np.shape(elements)
         if time.shape != shape:
             have = "a scalar time" if time.isscalar else f"{time.size} time(s)"
@@ -135,7 +153,9 @@ class ElementSetT:
     def __getitem__(self, idx):
         return (self.elements, self.time)[idx]
 
-    def pvt(self, forceenv=None):
+    def pvt(
+        self, forceenv: ForceEnvironment | Mapping[str, Any] | None = None
+    ) -> PositionVelocityT:
         """
         Convert this element set to a Cartesian state.
 
@@ -221,7 +241,8 @@ def _plane_constants(forceenv):
     if isinstance(forceenv, ForceEnvironment):
         if forceenv.central_body != "Earth":
             raise ValueError(
-                "orbit size and shape can only be computed for Earth orbits"
+                "orbit size and shape can only be computed for Earth orbits; "
+                "use an Earth-centered force environment"
             )
         return DEFAULT_EARTH_MU.si.value, earth_model_parameters(forceenv.earth_model)[
             0
@@ -265,7 +286,7 @@ def _plane(given, mu, radius):
         raise ValueError(
             "an orbit's size and shape need two independent quantities from: "
             "sma (or memo or period), ecc, radper (or altper), radapo (or altapo); "
-            f"got {sorted(given) or 'none'}"
+            f"got {sorted(given) or 'none'}; for example, give sma and ecc"
         )
     if a is not None and e is not None:
         pass
@@ -282,15 +303,19 @@ def _plane(given, mu, radius):
 
     a, e = np.asarray(a, dtype=float), np.asarray(e, dtype=float)
     if np.any(e < 0):
-        raise ValueError("eccentricity is negative; is perigee above apogee?")
+        raise ValueError(
+            "eccentricity is negative; use a nonnegative ecc and "
+            "ensure perigee is not above apogee"
+        )
     if np.any(e == 1) or not np.all(np.isfinite(a)):
-        raise ValueError("parabolic orbits are not supported")
+        raise ValueError("parabolic orbits are not supported; use ecc below or above 1")
     hyperbolic = e > 1
     if np.any(hyperbolic) and a_from == "period":
-        raise ValueError("a hyperbolic orbit has no period")
+        raise ValueError("a hyperbolic orbit has no period; give sma or memo instead")
     if np.any(hyperbolic & (a > 0)) or np.any(~hyperbolic & (a < 0)):
         raise ValueError(
-            "sma must be positive for an ellipse and negative for a hyperbola"
+            "sma must be positive for an ellipse and negative for a hyperbola; "
+            "choose its sign to match ecc"
         )
 
     out = {"sma": a, "ecc": e, "radper": a * (1 - e)}
@@ -313,7 +338,7 @@ def _plane(given, mu, radius):
                 shown, implied = shown.to(u.km), implied.to(u.km)
             raise ValueError(
                 f"inconsistent orbit size and shape: {name} = {shown} but "
-                f"the other values given imply {implied}"
+                f"the other values given imply {implied}; remove or correct {name}"
             )
     return out
 
@@ -328,22 +353,28 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     if isinstance(oes, u.Quantity) and oes.dtype.names is not None:
         oes = {name: oes[name] for name in oes.dtype.names}
     if not isinstance(oes, dict):
-        raise TypeError(f"{kind} elements must be a dict or a structured Quantity")
+        raise TypeError(
+            f"{kind} elements must be a dict or a structured Quantity; "
+            "pass a dict of element names and values"
+        )
     unknown = sorted(set(oes) - set(phystypes))
     if unknown:
         raise ValueError(
             f"unknown {kind} element(s) {unknown}; the known ones "
-            f"are {sorted(phystypes)}"
+            f"are {sorted(phystypes)}; correct or remove the unknown names"
         )
     given_time = [name for name in time_names if name in oes]
     if len(given_time) != 1:
         raise ValueError(
             f"{kind} elements need exactly one of {' or '.join(time_names)}; "
-            f"got {' and '.join(given_time) if given_time else 'neither'}"
+            f"got {' and '.join(given_time) if given_time else 'neither'}; "
+            f"give only one of {' or '.join(time_names)}"
         )
     missing = [name for name in required if name not in oes]
     if missing:
-        raise ValueError(f"missing {kind} element(s) {missing}")
+        raise ValueError(
+            f"missing {kind} element(s) {missing}; add them to the elements dict"
+        )
 
     values = {}
     for name, value in oes.items():
@@ -354,8 +385,8 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
             if not value.unit.is_equivalent(default):
                 example = default.to_string() or "a plain number"
                 raise ValueError(
-                    f"{kind} element {name!r} must be of type {phystype}, such as "
-                    f"{example}, not {value.unit}"
+                    f"{kind} element {name!r} must be of type {phystype}, "
+                    f"not {value.unit}; use {example} for {name}"
                 )
         else:
             value = u.Quantity(value, default)
@@ -364,15 +395,27 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     try:
         shape = np.broadcast_shapes(*(value.shape for value in values.values()))
     except ValueError:
-        raise ValueError(f"{kind} element arrays have different lengths") from None
+        raise ValueError(
+            f"{kind} element arrays have different lengths; "
+            "use scalars or arrays of the same length"
+        ) from None
     if len(shape) > 1:
-        raise ValueError(f"{kind} elements must be scalars or one-dimensional arrays")
+        raise ValueError(
+            f"{kind} elements must be scalars or one-dimensional arrays; "
+            "pass one value per element set"
+        )
     if time is not None and not time.isscalar:
         if shape not in ((), (len(time),)):
-            raise ValueError(f"{shape[0]} {kind} element set(s) for {len(time)} times")
+            raise ValueError(
+                f"{shape[0]} {kind} element set(s) for {len(time)} times; "
+                "give one time per element set"
+            )
         shape = (len(time),)
     elif time is not None and shape != ():
-        raise ValueError(f"a scalar time for {shape[0]} {kind} element sets")
+        raise ValueError(
+            f"a scalar time for {shape[0]} {kind} element sets; "
+            "give one time per element set"
+        )
     values = {
         name: np.broadcast_to(value, shape, subok=True).copy()
         for name, value in values.items()
@@ -380,38 +423,131 @@ def _element_values(oes, time, phystypes, required, time_names, kind, unitlookup
     if "inc" in values:
         inc = values["inc"].to_value(u.deg)
         if np.any((inc < 0) | (inc > 180)):
-            raise ValueError("inclination must be in [0°, 180°]")
+            raise ValueError(
+                "inclination must be in [0°, 180°]; "
+                "supply inc between 0 and 180 degrees"
+            )
     return values, shape == ()
 
 
-def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
-    """Make a Kepler orbital element set with either mean (``ma``) or true
-    (``ta``) anomaly as the time element. Units not specified default to
-    those given in unitlookup.
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> u.Quantity: ...
 
-    The orbit's size and shape may be given by any two independent
-    quantities from: semimajor axis ``sma`` (or mean motion ``memo``, or
-    ``period``), eccentricity ``ecc``, perigee radius ``radper`` (or altitude
-    ``altper``), and apogee radius ``radapo`` (or altitude ``altapo``). All
-    of them are computed and stored in the result. More may be given, such
-    as a complete set from another element set, if they agree to a relative
-    tolerance of 1e-9; otherwise ValueError is raised.
 
-    Altitudes are measured from the equatorial radius of the Earth model;
-    mean motion and period use Earth's gravitational parameter. Both are
-    taken from ``forceenv`` when given, and are otherwise the defaults
-    (`DEFAULT_EARTH_MU` and the IERS 2010 ellipsoid). The JVM is started only
-    if ``forceenv`` is a resolved or legacy environment.
-    A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
-    ``altapo`` and ``period``.
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT: ...
 
-    Exactly one of ``ma`` and ``ta`` is required, with ``inc``, ``raan`` and
-    ``argper``; unknown names, and values of the wrong physical type, such
-    as an inclination in meters, raise ValueError. Plain numbers get the
-    units of ``unitlookup``. Values may be scalars or one-dimensional
-    arrays, broadcast together, with one value per time when ``time`` is a
-    series. ``raan``, ``argper`` and the anomaly are returned in
-    [0°, 360°); ``inc`` is not wrapped.
+
+@overload
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT | u.Quantity: ...
+
+
+def kepler(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+    *,
+    forceenv: ForceEnvironment | Mapping[str, Any] | None = None,
+) -> ElementSetT | u.Quantity:
+    """Make a Keplerian element set.
+
+    Give the elements as a dictionary. The result has the six elements, and the
+    perigee and apogee, mean motion and period that follow from them.
+
+    Parameters
+    ----------
+    oes : dict or structured Quantity
+        The elements by name. ``inc``, ``raan`` and ``argper`` (inclination,
+        right ascension of the ascending node and argument of perigee) are
+        required, and exactly one of ``ma`` and ``ta`` (mean and true
+        anomaly). So are two independent quantities for the orbit's size and
+        shape, from:
+
+        * ``sma``, or ``memo`` or ``period``: semimajor axis, mean motion or
+          period;
+        * ``ecc``: eccentricity;
+        * ``radper`` or ``altper``: perigee radius or altitude;
+        * ``radapo`` or ``altapo``: apogee radius or altitude.
+
+        More may be given, such as a complete set from another element set, if
+        they agree to a relative tolerance of 1e-9. Values may be scalars or
+        one-dimensional arrays, broadcast together, with one value per time
+        when ``time`` is a series.
+    time : `~astropy.time.Time`, optional
+        Epoch or epochs, for example from `abstime`. Without it, the result has
+        no epoch, and can't be propagated.
+    unitlookup : dict, optional
+        Units for plain numbers and for the computed values. The default is km,
+        degrees, seconds and rad/s.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the Earth's gravitational parameter, for mean motion and
+        period, and its equatorial radius, for altitudes. The defaults are
+        `DEFAULT_EARTH_MU` and the IERS 2010 ellipsoid.
+
+    Returns
+    -------
+    `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
+        An element set if ``time`` is given, and otherwise only the elements.
+        ``raan``, ``argper``, ``ta`` and elliptical ``ma`` are in [0°, 360°);
+        ``inc`` and hyperbolic ``ma`` are not wrapped. Hyperbolic mean anomaly
+        is negative before perigee. A hyperbolic orbit has a negative ``sma``
+        and infinite ``radapo``, ``altapo`` and ``period``.
+
+    Raises
+    ------
+    ValueError
+        If an element is missing or unknown, has the wrong kind of unit, such
+        as an inclination in meters, or conflicts with the others.
+
+    See Also
+    --------
+    equinoctial, circular : Element sets for near-circular orbits.
+    pvtcart : A state from its position and velocity.
+    sample_orbit : Ready-made element sets.
+
+    Notes
+    -----
+    The elements are osculating: they describe the orbit at the epoch. Those of
+    a TLE are SGP4 mean elements, and give a different orbit here; propagate
+    them with SGP4 instead (see `spacetrack_latest`).
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.kepler(
+    ...     {
+    ...         "altper": 410 * u.km,
+    ...         "altapo": 420 * u.km,
+    ...         "inc": 51.6 * u.deg,
+    ...         "raan": 0 * u.deg,
+    ...         "argper": 0 * u.deg,
+    ...         "ma": 0 * u.deg,
+    ...     },
+    ...     tell.abstime("2027-01-01T00:00:00"),
+    ... )
+    >>> print(f"{orbit.elements['sma']:.1f}")
+    6793.1 km
+    >>> print(f"{orbit.elements['period'].to(u.min):.2f}")
+    92.87 min
     """
     oes, isscalar = _element_values(
         oes,
@@ -456,7 +592,12 @@ def kepler(oes, time=None, unitlookup=tunits.prefunits, *, forceenv=None):
     kepsq = quant.make_quantity(
         values, {name: _keppt[name] for name in values}, isscalar, unitlookup
     )
-    kepsqn = tunits.normalizeangle(kepsq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES))
+    kepsqn = tunits.normalizeangle(
+        kepsq, 360 * u.deg, sorted(_UNWRAPPED_ANGLES | {"ma"})
+    )
+    if "ma" in names:
+        hyperbolic = (kepsq["ecc"] > 1) | (kepsq["sma"] < 0 * u.km)
+        kepsqn["ma"] = np.where(hyperbolic, kepsq["ma"], _wrap_angle(kepsq["ma"]))
     if time is None:
         return kepsqn
     else:
@@ -510,20 +651,89 @@ _circpt = {
 }
 
 
-def equinoctial(oes, time=None, unitlookup=tunits.prefunits):
-    """Make an equinoctial orbital element set.
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> u.Quantity: ...
+
+
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT: ...
+
+
+@overload
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity: ...
+
+
+def equinoctial(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity:
+    """Make an equinoctial element set, for near-circular or equatorial orbits.
 
     Parameters
     ----------
     oes : dict or structured Quantity
-        Keys: sma, ex, ey, hx, hy, and one of ml (mean longitude) or tl
-        (true longitude).
-    time : `~astropy.time.Time`, optional
-        Epoch; if supplied, returns an ``ElementSetT``.
+        The elements by name, all required, with e, i, ω and Ω the
+        eccentricity, inclination, argument of perigee and right ascension of
+        the ascending node:
 
-    All of sma, ex, ey, hx and hy, and exactly one of ml and tl, are
-    required; values are checked as for `kepler`. The longitude is returned
-    in [0°, 360°).
+        * ``sma``: semimajor axis;
+        * ``ex``, ``ey``: e cos(ω + Ω) and e sin(ω + Ω);
+        * ``hx``, ``hy``: tan(i/2) cos Ω and tan(i/2) sin Ω;
+        * ``ml`` or ``tl``, exactly one: mean or true longitude, the mean or
+          true anomaly plus ω + Ω.
+
+        Values may be scalars or one-dimensional arrays, as for `kepler`.
+    time : `~astropy.time.Time`, optional
+        Epoch or epochs. Without it, the result has no epoch.
+    unitlookup : dict, optional
+        Units for plain numbers. The default is km and degrees.
+
+    Returns
+    -------
+    `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
+        An element set if ``time`` is given, and otherwise only the elements.
+        The longitude is in [0°, 360°).
+
+    Raises
+    ------
+    ValueError
+        If an element is missing or unknown, or has the wrong kind of unit.
+
+    See Also
+    --------
+    kepler : Keplerian elements.
+    circular : Elements that keep the inclination and node.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.equinoctial(
+    ...     {
+    ...         "sma": 42164 * u.km,
+    ...         "ex": 0.001,
+    ...         "ey": 0.0,
+    ...         "hx": 0.0,
+    ...         "hy": 0.0,
+    ...         "ml": 75 * u.deg,
+    ...     },
+    ...     tell.abstime("2027-01-01T00:00:00"),
+    ... )
+    >>> print(f"{orbit.pvt().kepler().elements['ecc']:.4f}")
+    0.0010
     """
     oes, isscalar = _element_values(
         oes,
@@ -555,20 +765,93 @@ def isequels(obj, est=True):
     )
 
 
-def circular(oes, time=None, unitlookup=tunits.prefunits):
-    """Make a circular orbital element set.
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> u.Quantity: ...
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT: ...
+
+
+@overload
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity: ...
+
+
+def circular(
+    oes: dict[str, Any] | u.Quantity,
+    time: Time | None = None,
+    unitlookup: Mapping[str, Any] = tunits.prefunits,
+) -> ElementSetT | u.Quantity:
+    """Make a circular element set, for near-circular orbits.
+
+    Unlike `equinoctial` elements, these keep the inclination and node, so they
+    don't suit equatorial orbits.
 
     Parameters
     ----------
     oes : dict or structured Quantity
-        Keys: sma, cex, cey, inc, raan, and one of mla (mean latitude
-        argument) or tla (true latitude argument).
-    time : `~astropy.time.Time`, optional
-        Epoch; if supplied, returns an ``ElementSetT``.
+        The elements by name, all required, with e and ω the eccentricity and
+        argument of perigee:
 
-    All of sma, cex, cey, inc and raan, and exactly one of mla and tla, are
-    required; values are checked as for `kepler`. ``raan`` and the latitude
-    argument are returned in [0°, 360°); ``inc`` is not wrapped.
+        * ``sma``: semimajor axis;
+        * ``cex``, ``cey``: e cos ω and e sin ω;
+        * ``inc``: inclination;
+        * ``raan``: right ascension of the ascending node;
+        * ``mla`` or ``tla``, exactly one: mean or true argument of latitude,
+          the mean or true anomaly plus ω.
+
+        Values may be scalars or one-dimensional arrays, as for `kepler`.
+    time : `~astropy.time.Time`, optional
+        Epoch or epochs. Without it, the result has no epoch.
+    unitlookup : dict, optional
+        Units for plain numbers. The default is km and degrees.
+
+    Returns
+    -------
+    `~tellurion.ElementSetT` or structured `~astropy.units.Quantity`
+        An element set if ``time`` is given, and otherwise only the elements.
+        ``raan`` and the argument of latitude are in [0°, 360°); ``inc`` is
+        not wrapped.
+
+    Raises
+    ------
+    ValueError
+        If an element is missing or unknown, or has the wrong kind of unit.
+
+    See Also
+    --------
+    kepler : Keplerian elements.
+    equinoctial : Elements that also suit equatorial orbits.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> orbit = tell.circular(
+    ...     {
+    ...         "sma": 7000 * u.km,
+    ...         "cex": 0.0,
+    ...         "cey": 0.001,
+    ...         "inc": 98 * u.deg,
+    ...         "raan": 30 * u.deg,
+    ...         "mla": 0 * u.deg,
+    ...     },
+    ...     tell.abstime("2027-01-01T00:00:00"),
+    ... )
+    >>> print(f"{orbit.pvt().kepler().elements['argper']:.1f}")
+    90.0 deg
     """
     oes, isscalar = _element_values(
         oes,

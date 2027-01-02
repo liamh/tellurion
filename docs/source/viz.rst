@@ -44,7 +44,7 @@ minute:
     initial = tell.sample_orbit("leo2").pvt()
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
-                            forceenv=tell.setgravity(5, 0), output="pvt")
+                            forceenv=tell.setgravity(5, 0))
     viewer = viz.show(result, name="leo2", color="#7b3294")
     viewer
 
@@ -67,7 +67,7 @@ it as in Jupyter:
     _initial = tell.sample_orbit("leo2").pvt()
     _result = tell.propagate(_initial, np.arange(0, 290)*u.min,
                              propagator="brouwer-lyddane",
-                             forceenv=tell.setgravity(5, 0), output="pvt")
+                             forceenv=tell.setgravity(5, 0))
     _viewer = viz.show(_result, name="leo2", color="#7b3294",
                        title="Three revolutions of leo2")
     # conf.py names the folder the docs build copies to the site; run
@@ -99,8 +99,7 @@ What you can show
 :func:`~tellurion.viz.show`, :func:`~tellurion.viz.czml` and
 ``viewer.add`` take any of these, as many as you like:
 
-- a :class:`~tellurion.PropagationResult`, from ``output="pvt"``: its
-  samples, named after its propagator. When it stopped early, at an
+- a :class:`~tellurion.PropagationResult`: its samples, named after its propagator. When it stopped early, at an
   altitude event for example, the trajectory ends at the stop, not at the
   last sample before it. A result from ``mode="callback"`` keeps no samples
   to show.
@@ -167,8 +166,7 @@ A result propagated with eclipse and visibility events (see
     college_park = tell.Station(tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m),
                                 "College Park")
     events = {"eclipse": [True, True], "visibility": [kokee, college_park]}
-    passes = tell.propagate(initial, np.arange(0, 290)*u.min, events=events,
-                            output="pvt")
+    passes = tell.propagate(initial, np.arange(0, 290)*u.min, events=events)
     viz.show(passes, name="leo2", stations=[kokee, college_park])
 
 The satellite's point is yellow in sunlight, orange in the Earth's
@@ -389,7 +387,7 @@ several, into a document with a clock, and
     initial = tell.sample_orbit("leo2").pvt()
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
-                            forceenv=tell.setgravity(5, 0), output="pvt")
+                            forceenv=tell.setgravity(5, 0))
     packets = viz.czml(result, name="leo2", color="#7b3294")
     document = viz.czml_document(packets, name="Three revolutions of leo2")
     orbit = document.packets[1]

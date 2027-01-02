@@ -80,9 +80,9 @@ period = leo.elements["period"]
 times = np.linspace(0, 5, 5 * 60 + 1)[1:] * period  # five orbits
 gravity = tell.setgravity(8, 8)
 
-stays = tell.propagate(release, times, propagator="numerical", forceenv=gravity, output="pvt")
+stays = tell.propagate(release, times, propagator="numerical", forceenv=gravity)
 moves = tell.propagate(
-    pushed(release, push), times, propagator="numerical", forceenv=gravity, output="pvt"
+    pushed(release, push), times, propagator="numerical", forceenv=gravity
 )
 relative = tell.lvlh(moves.pvt(), stays.pvt()).position_vector.to(u.km)
 
@@ -138,10 +138,10 @@ target, day = 100 * u.km, 1 * u.day
 needed = (target / (3 * day)).to(u.m / u.s)
 one_day = [1] * u.day
 reference_day = tell.propagate(
-    release, one_day, propagator="numerical", forceenv=gravity, output="pvt", include_init=False
+    release, one_day, propagator="numerical", forceenv=gravity, include_init=False
 )
 pushed_day = tell.propagate(
-    pushed(release, needed), one_day, propagator="numerical", forceenv=gravity, output="pvt",
+    pushed(release, needed), one_day, propagator="numerical", forceenv=gravity,
     include_init=False,
 )
 apart = np.linalg.norm(pushed_day.final_state.position_vector - reference_day.final_state.position_vector)
@@ -167,8 +167,8 @@ def drag_on(area):
 
 
 days = np.linspace(0, 10, 241)[1:] * u.day  # hourly for ten days
-small = tell.propagate(release, days, propagator="numerical", forceenv=drag_on(1 * u.m**2), output="pvt")
-large = tell.propagate(release, days, propagator="numerical", forceenv=drag_on(2 * u.m**2), output="pvt")
+small = tell.propagate(release, days, propagator="numerical", forceenv=drag_on(1 * u.m**2))
+large = tell.propagate(release, days, propagator="numerical", forceenv=drag_on(2 * u.m**2))
 drift = tell.lvlh(large.pvt(), small.pvt()).position_vector.to(u.km)[1:]
 
 elapsed = days.to_value(u.day)
@@ -214,10 +214,10 @@ hours = np.arange(1, 20 * 24 + 1) * u.hour
 lifetimes, decays = {}, {}
 for name, area in (("payload", 1 * u.m**2), ("stage", 4 * u.m**2)):
     decays[name] = tell.propagate(
-        low, hours, forceenv=drag_on(area), propagator="numerical", output="pvt",
+        low, hours, forceenv=drag_on(area), propagator="numerical",
         include_init=False,
     )
-    assert decays[name].termination_reason == "altitude"
+    assert decays[name].termination_reason == "reentry"
     lifetimes[name] = (decays[name].final_state.time - low.time).to(u.hour)
     print(f"{name}: reaches 125 km after {lifetimes[name]:.1f}")
 
@@ -233,7 +233,7 @@ assert 3.5 < ratio < 4.5
 # %%
 stage_end = decays["stage"].final_state
 payload_then = tell.propagate(
-    low, stage_end.time, forceenv=drag_on(1 * u.m**2), propagator="numerical", output="pvt",
+    low, stage_end.time, forceenv=drag_on(1 * u.m**2), propagator="numerical",
     include_init=False,
 ).final_state
 distance = np.linalg.norm(stage_end.position_vector - payload_then.position_vector).to(u.km)

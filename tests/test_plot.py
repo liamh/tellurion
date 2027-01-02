@@ -1206,6 +1206,135 @@ def test_plot_access_options_and_errors(day_of_passes):
         tplot.plot_access(day_of_passes, [])
 
 
+# --- passes visible by eye -------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def night_passes():
+    """Ten hours of leo2: two of Kokee Park's passes are partly visible by eye."""
+    never = tell.Station(
+        tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "Never", 89 * u.deg
+    )
+    result = tell.propagate(
+        tell.sample_orbit("leo2").pvt(),
+        np.arange(0, 601) * u.min,
+        propagator="brouwer-lyddane",
+        forceenv=tell.setgravity(5, 0),
+        events={
+            "visibility": {"stations": [KOKEE_PARK, never], "sample every": 10 * u.s},
+            "visible by eye": [KOKEE_PARK, never],
+        },
+        output="pvt",
+    )
+    return result, never
+
+
+def _by_eye_seconds(result):
+    table = result.events["visible by eye"]["Kokee Park"]
+    times = (table.time - result.pvt().time[0]).to_value(u.s)
+    assert list(table.aux["Kokee Park visible by eye"]) == ["ny", "yn"] * 2
+    return times.reshape(-1, 2)
+
+
+def test_plot_skytrack_by_eye(night_passes):
+    result, _ = night_passes
+    plain = tplot.plot_skytrack(result, KOKEE_PARK)
+    assert plain.get_legend() is None
+    ax = tplot.plot_skytrack(result, KOKEE_PARK, by_eye=True)
+    wide = [line for line in ax.lines if line.get_gid() == "by-eye"]
+    thin = [line for line in _pass_lines(ax) if line.get_gid() != "by-eye"]
+    assert len(wide) == 2
+    assert len(thin) == len(_pass_lines(plain))
+    assert wide[0].get_linewidth() == pytest.approx(3 * thin[0].get_linewidth())
+    # Each in its own pass's shade
+    assert [line.get_color() for line in wide] == [
+        line.get_color() for line in thin[-2:]
+    ]
+    # Each begins and ends where the event does
+    edges = result.events["visible by eye"]["Kokee Park"]
+    seen = tell.state_to_observation(edges.position, KOKEE_PARK).obs
+    ends = np.array([[line.get_ydata()[0], line.get_ydata()[-1]] for line in wide])
+    np.testing.assert_allclose(
+        ends.ravel(), 90 - seen["elev"].to_value(u.deg), atol=0.05
+    )
+    labels = [text.get_text() for text in ax.get_legend().get_texts()]
+    assert labels == ["Visible by eye", "In view only"]
+
+
+def test_plot_access_by_eye(night_passes):
+    result, never = night_passes
+    ax = tplot.plot_access(result, [KOKEE_PARK, never], by_eye=True)
+    pale, full, none_pale, none_full = ax.collections
+    _, unit = elapsed(result.pvt().time)
+    spans = _by_eye_seconds(result) / (1 * unit).to_value(u.s)
+    starts = [path.vertices[:, 0].min() for path in full.get_paths()]
+    stops = [path.vertices[:, 0].max() for path in full.get_paths()]
+    np.testing.assert_allclose(starts, spans[:, 0])
+    np.testing.assert_allclose(stops, spans[:, 1])
+    assert pale.get_facecolor()[0][3] == pytest.approx(0.3)
+    assert full.get_facecolor()[0][3] == 1
+    np.testing.assert_allclose(pale.get_facecolor()[0][:3], full.get_facecolor()[0][:3])
+    assert not none_pale.get_paths() and not none_full.get_paths()
+    labels = [tick.get_text() for tick in ax.get_yticklabels()]
+    total = np.diff(_by_eye_seconds(result)).sum() / 60
+    assert labels[1].endswith(f"\n{total:.1f} min by eye")
+    assert labels[0].endswith("\n0 s by eye")
+    legend = [text.get_text() for text in ax.get_legend().get_texts()]
+    assert legend == ["Visible by eye", "In view only"]
+
+
+def test_by_eye_within_part_of_a_pass(night_passes):
+    """Without a transition, the samples say whether it is visible."""
+    from tellurion.plot._states import by_eye_intervals
+
+    start, stop = _by_eye_seconds(night_passes[0])[1]
+    for first, last, expected in (
+        (start + 30, stop - 30, [(0, stop - start - 60)]),
+        (start + 30, stop + 30, [(0, stop - start - 30)]),
+        (stop + 5, stop + 60, []),
+    ):
+        part = tell.propagate(
+            tell.sample_orbit("leo2").pvt(),
+            [first, last] * u.s,
+            include_init=False,
+            propagator="brouwer-lyddane",
+            forceenv=tell.setgravity(5, 0),
+            events={"visible by eye": [KOKEE_PARK]},
+        )
+        states = part.pvt()
+        seconds = (states.time - states.time[0]).to_value(u.s)
+        spans = by_eye_intervals(part, states, KOKEE_PARK, seconds)
+        assert len(spans) == len(expected)
+        np.testing.assert_allclose(spans, expected, atol=1e-3)
+    # In view by eye throughout, with no transition at all
+    whole = tell.propagate(
+        tell.propagate(
+            tell.sample_orbit("leo2").pvt(),
+            (start + 30) * u.s,
+            propagator="brouwer-lyddane",
+            forceenv=tell.setgravity(5, 0),
+        ).final_state,
+        [0, 60] * u.s,
+        propagator="keplerian",
+        events={"visible by eye": [KOKEE_PARK]},
+    )
+    assert whole.events["visible by eye"]["Kokee Park"] is None
+    assert by_eye_intervals(whole, whole.pvt(), KOKEE_PARK, np.array([0.0, 60.0])) == [
+        (0, 60)
+    ]
+
+
+def test_by_eye_needs_the_event(night_passes, kokee_passes):
+    result, _ = night_passes
+    for source in (kokee_passes, result.pvt()):
+        with pytest.raises(ValueError, match="by_eye needs.*Kokee Park"):
+            tplot.plot_skytrack(source, KOKEE_PARK, by_eye=True)
+        with pytest.raises(ValueError, match="by_eye needs.*Kokee Park"):
+            tplot.plot_access(source, KOKEE_PARK, by_eye=True)
+    with pytest.raises(ValueError, match="by_eye needs.*McDonald"):
+        tplot.plot_access(result, [KOKEE_PARK, MCDONALD], by_eye=True)
+
+
 # --- animate_skytrack, animate_tracks and pass slowdown --------------------------
 
 

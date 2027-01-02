@@ -47,15 +47,31 @@ def _body(name):
     raise ValueError(f"Unknown celestial body {name!r}") from last_error
 
 
+def _event_options(events, env):
+    """Validated events; the Earth has its usual limit if it is a body here."""
+    from tellurion.ork.prop import defev  # noqa: PLC0415
+
+    bodies = env.point_mass_bodies
+    earth = any(name.casefold() == "earth" for name in bodies)
+    return event._event_options(events, defev["altitude"] if earth else None, bodies)
+
+
 def _validate(env, events, state_type, options):
 
     if not isinstance(env, ForceEnvironment) or env.point_mass_bodies is None:
         raise ValueError(
-            "multibody propagation requires point_mass_bodies in ForceEnvironment"
+            "multibody propagation requires point_mass_bodies in ForceEnvironment; "
+            "use forceenv=tell.ForceEnvironment("
+            "point_mass_bodies=('Sun', 'Earth', 'Moon'))"
         )
     if state_type not in (None, "osculating"):
         raise ValueError("multibody supports only osculating states")
-    event._event_options(events)
+    requested = _event_options(events, env)
+    for key in ("apsis", event.beta._key, *event.pair._keys):
+        if requested[key] is not None:
+            raise ValueError(
+                f"{key} events are not supported for multibody propagation"
+            )
     if options is None:
         return MultibodyIntegratorOptions()
     if not isinstance(options, MultibodyIntegratorOptions):
@@ -105,12 +121,11 @@ def _configure_events(engine, start, events, backward, frame, env):
         "event output frame": resolve_orekit_frame(frame),
         "event frame descriptor": frame,
     }
-    if not (
-        events["altitude"] is not None or any(events["eclipse"]) or events["visibility"]
-    ):
+    if not any(kind.enabled(events[kind.key]) for kind in event._EVENT_TYPES):
         return context, None
     environment = force._resolve_environment(env)
     event._check_initial_altitude(events, start, environment.earth)
+    event.collision._check_start(events[event.collision._key], start)
     logs = event._add_pre(
         events, engine, environment, log_altitude=True, backward=backward
     )
@@ -119,15 +134,16 @@ def _configure_events(engine, start, events, backward, frame, env):
 
 
 def _stopped(logs):
-    return bool(logs and logs["altitude"] and logs["altitude"].getLoggedEvents())
+    return event._termination_reason(logs)
 
 
 def _collect_events(context, logs, events, reftime, output):
     if logs is not None:
         event._add_post(logs, events, context, reftime, output)
-    return {
-        key: context[key] for key in ("sun transition", "visibility") if key in context
-    }
+    results = event._event_results(context)
+    if not events["visibility"]["stations"]:
+        results.pop("visibility", None)
+    return results
 
 
 def _build(initial, env, options):
@@ -159,7 +175,9 @@ def _times(values, reference):
         values, "size", 1
     ) == 0:
         raise ValueError("times must not be empty")
-    times = atime.abstime(values, reference)
+    from tellurion.ork.prop import _propagation_times  # noqa: PLC0415
+
+    times = _propagation_times(values, reference)
     if times.ndim > 1:
         raise ValueError("times must be scalar or one-dimensional")
     scalar = times.isscalar and not isinstance(values, (list, tuple))
@@ -203,7 +221,8 @@ def _output(pvt, output):
 
 def _prepare(initial, duration, env, events, state_type, options, output, reftime):
     options = _validate(env, events, state_type, options)
-    events = event._event_options(events)
+    events = _event_options(events, env)
+    event._samples_passes(events, "prepare")
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     engine, start = _build(initial, env, options)
@@ -244,6 +263,7 @@ def _prepare(initial, duration, env, events, state_type, options, output, reftim
         "event detectors": context["event detectors"],
         "final": {"state": final, "pvt": _pvt([final], True, SSB_ICRF, context)},
         "ephemeris": bounded,
+        "termination_reason": _stopped(logs),
     }
     if harvester is not None:
         result["final"]["stm"] = _derivatives(
@@ -280,6 +300,20 @@ def _prepared(generator, times, include_init, reftime, output, frame):
     if include_init:
         requested = atime.time_concat(epoch, requested)
         scalar = False
+    reason = generator.get("termination_reason")
+    if reason:
+        final = generator["final"]["state"].getDate()
+        direction = 1 if final.durationFrom(generator["epoch"]) >= 0 else -1
+        if any(
+            direction * convert._abstime_to_okad(when).durationFrom(final) > 1e-6
+            for when in requested
+        ):
+            side = "later" if direction > 0 else "earlier"
+            time = convert._abstime_from_okad(final).isot
+            raise ValueError(
+                f"the prepared propagation stopped at event {reason!r} at {time}; "
+                f"{side} times are outside its bounds"
+            )
     sample, _ = _evaluate(
         generator["ephemeris"],
         generator["initial_state"],
@@ -309,7 +343,7 @@ def _one_step(
     frame,
 ):
     options = _validate(env, events, state_type, options)
-    events = event._event_options(events)
+    events = _event_options(events, env)
     if output not in ("pvt", "et"):
         raise ValueError("output must be 'pvt' or 'et'")
     target_frame = SSB_ICRF if frame is None else frame
@@ -325,13 +359,15 @@ def _one_step(
     backward = np.all(offsets <= 1e-6) and np.all(np.diff(offsets) <= 0)
     if not (forward or backward):
         raise ValueError(
-            "multibody times must be monotonic and on one side of the epoch"
+            "multibody times must be monotonic and on one side of the epoch; "
+            "order each sequence and propagate forward and backward in separate calls"
         )
     if include_init is None:
         include_init = not scalar
     if include_init and abs(offsets[0]) > 1e-6:
         requested = atime.time_concat(epoch, requested)
     scalar = scalar and not include_init
+    sample_passes = event._samples_passes(events, mode)
     context, logs = _configure_events(
         engine, start, events, not forward, target_frame, env
     )
@@ -340,7 +376,7 @@ def _one_step(
     final = start
     trajectory = None
     retained = []
-    if mode == "ephemeris":
+    if mode == "ephemeris" or sample_passes:
         end = convert._abstime_to_okad(requested[-1])
         if abs(end.durationFrom(start.getDate())) > 1e-6:
             generator = engine.getEphemerisGenerator()
@@ -389,11 +425,17 @@ def _one_step(
                 else convert._abstime_to_okad(when).durationFrom(actual_end) >= -1e-6
             )
         ]
-        if reached:
+        sampled = Time(reached) if reached else requested[:0]
+        if sample_passes:
+            sampled = event._with_pass_times(
+                requested, len(reached), logs, events, start.getDate(), final
+            )
+            scalar = False
+        if len(sampled):
             sample, pvt = _evaluate(
                 bounded,
                 start,
-                reached[0] if scalar else Time(reached),
+                sampled[0] if scalar else sampled,
                 epoch,
                 low,
                 high,
@@ -446,7 +488,7 @@ def _one_step(
         final_state=_pvt([final], True, target_frame, context),
         start_time=epoch,
         requested_end_time=requested[-1],
-        termination_reason="altitude" if _stopped(logs) else "completed",
+        termination_reason=_stopped(logs) or "completed",
         unreached_times=requested[len(reached) :],
         propagator="multibody",
         mode=mode,
@@ -457,6 +499,6 @@ def _one_step(
         final_derivatives=_derivatives(
             harvester, [final], True, start.getDate(), target_frame
         ),
-        trajectory=trajectory,
+        trajectory=trajectory if mode == "ephemeris" else None,
         _sample_pvt=pvt,
     )

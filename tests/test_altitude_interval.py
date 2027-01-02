@@ -75,7 +75,7 @@ def test_decay_stops_when_it_did_with_a_fixed_interval(monkeypatch):
             forceenv=tell.dragforce(tell.setgravity(8, 0), "hp"),
             output="pvt",
         )
-        assert result.termination_reason == "altitude"
+        assert result.termination_reason == "reentry"
         return result.final_state.time
 
     adaptive = stop_time()

@@ -95,7 +95,10 @@ def resolve_orekit_frame(descriptor):
       east, north and zenith axes, on the descriptor's Earth model.
     """
     if not isinstance(descriptor, FrameDescriptor):
-        raise TypeError("descriptor must be a FrameDescriptor")
+        raise TypeError(
+            "descriptor must be a FrameDescriptor; "
+            "use tell.FrameDescriptor('Earth', 'EME2000')"
+        )
     if descriptor.kind is FrameKind.TOPOCENTRIC:
         from tellurion.ork.geog import _topoframe_on  # noqa: PLC0415 - imports this
 
@@ -126,7 +129,8 @@ def resolve_orekit_frame(descriptor):
         )
     if descriptor.kind is not FrameKind.INERTIAL:
         raise ValueError(
-            f"Orekit resolution is not supported for {descriptor.kind.value!r} frames"
+            f"Orekit resolution is not supported for {descriptor.kind.value!r} frames; "
+            "choose a supported inertial, body-fixed, or station frame"
         )
 
     if origin in _EARTH and axes in {"eme2000", "j2000"}:
@@ -145,9 +149,17 @@ def resolve_orekit_frame(descriptor):
         return _moon_icrf()
     if origin == "sun" and axes == "icrf":
         return _sun_icrf()
+    if origin in _EARTH and (axes in {"itrf", "itrs"} or _ITRF_VERSION.fullmatch(axes)):
+        raise ValueError(
+            "Unsupported inertial frame descriptor "
+            f"(origin={descriptor.origin!r}, axes={descriptor.axes!r}); "
+            "for Earth-fixed ITRF use "
+            "tell.FrameDescriptor('Earth', 'ITRF', tell.FrameKind.BODY_FIXED)"
+        )
     raise ValueError(
         "Unsupported inertial frame descriptor "
-        f"(origin={descriptor.origin!r}, axes={descriptor.axes!r})"
+        f"(origin={descriptor.origin!r}, axes={descriptor.axes!r}); "
+        "use tell.FrameDescriptor('Earth', 'EME2000') for an Earth inertial frame"
     )
 
 
@@ -160,7 +172,9 @@ def _itrf_version(axes):
     try:
         version = ITRFVersion.getITRFVersion(f"ITRF-{digits}")
     except Exception as exc:
-        raise ValueError(f"Unknown ITRF realization {axes.upper()!r}") from exc
+        raise ValueError(
+            f"Unknown ITRF realization {axes.upper()!r}; use 'ITRF' or 'ITRF2014'"
+        ) from exc
     return FramesFactory.getITRF(version, IERSConventions.IERS_2010, True)
 
 
@@ -217,11 +231,22 @@ def transform_state(state, target_frame):
     if not isinstance(state, (PositionT, PositionVelocityT)):
         raise TypeError("state must be a PositionT or PositionVelocityT")
     if state.frame is None:
-        raise ValueError("state must have a frame descriptor")
+        raise ValueError(
+            "state must have a frame descriptor; give the frame the coordinates "
+            "are in when constructing the state, for example "
+            "tell.FrameDescriptor('Earth', 'EME2000')"
+        )
     if state.time is None:
-        raise ValueError("state must have an epoch")
+        raise ValueError(
+            "state must have an epoch; supply a time such as "
+            "tell.abstime('2025-01-01') when constructing the state"
+        )
     if not isinstance(target_frame, FrameDescriptor):
-        raise TypeError("target_frame must be a FrameDescriptor")
+        raise TypeError(
+            "target_frame must be a FrameDescriptor; give the frame to convert to, "
+            "for example tell.FrameDescriptor('Earth', 'ITRF', "
+            "tell.FrameKind.BODY_FIXED)"
+        )
     return _transform_between(
         state,
         resolve_orekit_frame(state.frame),
@@ -280,7 +305,7 @@ def _transform_between(state, source, target, target_frame):
     if len(state) == 1:
         result = PositionVelocityT(
             time=state.time,
-            cartesian=result.cartesian.tovector(),
+            cartesian=np.atleast_1d(result.cartesian),
             frame=target_frame,
             aux=state.aux.copy(),
         )

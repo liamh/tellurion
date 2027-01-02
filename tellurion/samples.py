@@ -20,8 +20,8 @@ from typing import NamedTuple
 
 import astropy.units as u
 
-from tellurion.astro import abstime
-from tellurion.core import kepler
+from tellurion.astro import abstime, rev
+from tellurion.core import ElementSetT, kepler
 
 __all__ = ["SAMPLE_ORBITS", "sample_orbit"]
 
@@ -83,7 +83,7 @@ _SAMPLES = {
         "A geostationary orbit: one revolution per sidereal day, equatorial",
         "2026-01-01 20:30:00",
         lambda: {
-            "memo": 1.0 * u.rev / u.sday,
+            "memo": 1.0 * rev / u.sday,
             "ecc": 0.0,
             "inc": 0.0 * u.deg,
             "argper": 120.0 * u.deg,
@@ -147,7 +147,7 @@ SAMPLE_ORBITS = MappingProxyType(
 )
 
 
-def sample_orbit(name):
+def sample_orbit(name: str) -> ElementSetT:
     """Return a sample orbit as a Keplerian element set.
 
     Parameters
@@ -166,11 +166,23 @@ def sample_orbit(name):
     ValueError
         If ``name`` is not a sample orbit.
 
+    See Also
+    --------
+    SAMPLE_ORBITS : The samples' names and descriptions.
+    kepler : Make another orbit.
+
     Notes
     -----
     ``ell1`` and ``gps1`` are defined using Orekit's Earth model (the
     geosynchronous altitude, and the semimajor axis for two revolutions per
     sidereal day), so building them needs Orekit; the others do not.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> print(orbit.elements["altper"], orbit.elements["inc"])
+    525.0 km 28.5 deg
     """
     try:
         sample = _SAMPLES[name]

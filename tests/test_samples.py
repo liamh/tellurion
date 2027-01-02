@@ -88,7 +88,7 @@ def test_fixtures_use_the_samples(leo2, ell2):
     """The orbit fixtures in conftest.py are built from the samples."""
     for fixture, name in ((leo2, "leo2"), (ell2, "ell2")):
         np.testing.assert_array_equal(
-            fixture["kep"].elements.to_array(),
-            tell.sample_orbit(name).elements.to_array(),
+            tell.quantity_to_array(fixture["kep"].elements),
+            tell.quantity_to_array(tell.sample_orbit(name).elements),
         )
         assert fixture["kep"].time == tell.sample_orbit(name).time

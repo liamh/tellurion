@@ -11,6 +11,129 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
+Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
+
+### Added
+
+- `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local
+  sidereal time from a longitude, without making a `Station` (#294).
+- `tell.MeanElementSetT(tle=text)` makes an element set from a TLE you already
+  have, with its epoch, elements and catalog data. Several TLEs of one object
+  give a time series (#295).
+- A PEP 561 typing marker and type annotations for selected public APIs (#141).
+- Documentation: a "How do I…?" page of short recipes from a goal to a call; a
+  "Using Tellurion with an AI Assistant" page with Tellurion's conventions and
+  a prompt to paste into an assistant; and `llms.txt` and `llms-full.txt`,
+  generated with the docs (#137).
+- `tools/assistant_eval`: twelve goals with known answers, and a script that
+  scores the Tellurion code an AI assistant writes for them (#142).
+- `events["altitude"]` accepts a crossing height, direction and optional stop;
+  `events["reentry"]` independently sets or disables the low-altitude stop
+  (#305).
+- `tellurion.teach.body_position(body, time, frame="GCRF")` gives the
+  geometric position of the Sun, the Moon or a planet from the Earth's center,
+  in the frame you choose (#302).
+- `tellurion.teach.solar_illumination(state, station=None)` shows the
+  cylindrical shadow test and, with a station, the solar phase angle (#303).
+- `events["apsis"]` and `events["node"]` record or stop at osculating
+  perigees and apogees and Earth-fixed equator crossings (#310).
+- `events["max elevation"]` records elevation maxima above ground stations'
+  minimum elevations (#320).
+- `events["visible by eye"]` finds when a satellite can be seen from a station
+  without instruments: the satellite sunlit, and the station and the air along
+  the line of sight in the Earth's shadow (#186).
+- `events["condition"]` records or stops at the transitions of conditions you
+  write as Python functions of the state (#327). A condition that stays exactly
+  zero, such as z on an equatorial orbit, counts as false.
+- `events={"visibility": {"stations": stations, "sample every": 5 * u.s}}`
+  adds close samples to the result during each pass, so that pass plots show
+  the true peak (#174).
+- `plot_skytrack` and `plot_access` take `by_eye=True` to show which parts of
+  the passes can be seen by eye (#121).
+- `events["closest approach"]`, `events["line of sight"]` and
+  `events["distance"]` find events between two satellites: the least distance,
+  when the Earth blocks the view, and crossings of a distance, optionally
+  stopping there. Give the other satellite's orbit, or its result from
+  `mode="ephemeris"` (#343).
+- `events["latitude"]` and `events["longitude"]` record or stop at crossings of
+  a latitude or longitude, or at the limits of a range (#349).
+- `events["moon eclipse"]` finds when the Moon covers part or all of the Sun,
+  seen from the satellite, and `events["beta angle"]` records or stops at an
+  angle between the Sun and the orbit's plane. `True` means both umbra and
+  penumbra in `events["eclipse"]` too (#353).
+- `events["collision"]` stops a multibody run at the surface of any of its
+  bodies but the Earth, or at an altitude you choose, such as
+  `{"Moon": 50 * u.km}` (#247).
+- `events["zone"]` finds when a satellite passes over a region: a polygon, with
+  edges straight on a map or along great circles, or a circle around a point
+  (#364).
+- `events["sun near"]` and `events["moon near"]` find when the Sun or the Moon is
+  within an angle of the satellite, seen from a station: Sun outages, transits,
+  and when it isn't safe to point a telescope (#369).
+
+### Changed
+
+- Event handling uses a shared internal event-type path across propagation modes
+  (#296).
+- The multibody guide explains why runs near the Earth need the planets in
+  `point_mass_bodies`, with an example.
+- The position, velocity and time guide plots its example states with
+  `tellurion.plot`, and links to the plotting guide (#333).
+- Document all current Astropy extensions and correct the astro contributor
+  note (#282).
+- Internal code no longer relies on Tellurion's Astropy unit and method
+  patches; they remain available to users (#283).
+- Main-path argument errors explain the expected input and how to correct
+  the call, including units where validated (#139).
+- The docstrings of the core functions, such as `help(tell.propagate)`, give
+  units, defaults, returned objects, errors and an example, which the tests
+  now run (#138).
+- The documentation's warning about Orekit's Brouwer-Lyddane propagator also
+  covers its velocities, and says that Orekit 14.0 still has the bug (#109).
+- `make_quantity` rejects existing quantities with incompatible requested
+  units instead of silently ignoring the mismatch (#288).
+- **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
+  including when configured with the legacy scalar `"altitude"` option.
+  Code comparing it with `"altitude"` must change (#305).
+- `AGENTS.md`: an agent comments on its issue to claim it before it writes any
+  code, so that two agents don't do the same work.
+- **Breaking:** multibody propagation stops at 125 km above the Earth and at the
+  surfaces of its other bodies by default. It used to pass through them. Runs that start
+  below a limit raise `ValueError`. Use
+  `events={"reentry": None, "collision": False}` for the old behavior (#247).
+- The documentation's examples use `tell.propagate`'s default output, a table,
+  and ask for `output="pvt"` only where they need it. `result.pvt()` gives the
+  states either way (#334).
+
+### Deprecated
+
+- Six Astropy additions: `Quantity.to_array`, `Quantity.tovector`,
+  `Time.to_array`, `TimeSeries.fromtime`, `TimeSeries.components` and `u.rev`;
+  see the Astropy extensions guide for replacements (#300).
+- Dictionaries as force environments, in `forceenv=` and `tell.dragforce`, and
+  reading a `ForceEnvironment` as a dictionary, such as
+  `forceenv["gravity-degree-order"]`. Make environments with `tell.setgravity`,
+  `tell.dragforce` or `tell.ForceEnvironment`, and read their attributes. The
+  Orekit objects that some keys gave have no public replacement (#218).
+
+### Fixed
+
+- Orekit event helpers support stopping handlers, detector wrappers, and fixed
+  labels for filtered transitions (#296).
+- `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples
+  and rejects tuple parts with invalid or mismatched shapes (#292).
+- Structured quantity unit conversion and angle normalization handle nested
+  fields; empty stacking inputs and empty value dictionaries give clear errors
+  (#280).
+- `pvtcart` rejects position and velocity Quantities with incompatible units
+  instead of carrying the incorrect units into the state (#273).
+- `abstime` accepts UTC date strings as reference times; time utility
+  docstrings now include runnable examples and describe array precision (#281).
+- Hyperbolic mean anomalies retain their sign and are no longer wrapped,
+  preserving approaching orbits in element and state conversions (#314).
+
 ## [0.2.3] - 2026-12-30
 
 Tests: 1846 in all, of which 1793 are quick, 40 slow and 13 browser tests.

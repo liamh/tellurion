@@ -823,7 +823,8 @@ class TestQuantityExtension:
         """Test tovector() on scalar Quantity."""
         scalar_q = 5.0 * u.km
 
-        vector_q = scalar_q.tovector()
+        with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+            vector_q = scalar_q.tovector()
 
         assert vector_q.shape == (1,)
         assert vector_q[0] == scalar_q
@@ -832,7 +833,8 @@ class TestQuantityExtension:
         """Test tovector() on already-vector Quantity."""
         vector_q = np.array([1.0, 2.0, 3.0]) * u.km
 
-        result = vector_q.tovector()
+        with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+            result = vector_q.tovector()
 
         assert np.all(result == vector_q)
         assert result.shape == vector_q.shape
@@ -1212,6 +1214,183 @@ class TestArrayInputAndRoundTrip:
         assert_allclose(
             pvt.velocity_vector.to_value(u.km / u.s), [[0, 7.5, 0], [-7.5, 0, 0]]
         )
+
+    @pytest.mark.parametrize(
+        ("data", "field", "unit"),
+        [
+            (np.array([7000, 0, 0]) * u.s, "position", "s"),
+            (np.array([7000, 0, 0]) * u.one, "position", "dimensionless"),
+            ((np.array([7000, 0, 0]) * u.s,), "position", "s"),
+            ((np.array([7000, 0, 0]) * u.km, np.ones(3) * u.km), "velocity", "km"),
+            ((np.ones(3), np.ones(3) * u.one), "velocity", "dimensionless"),
+            ((np.ones(3) * u.s, np.ones(3)), "position", "s"),
+            ((np.ones(3) * u.km / u.s, np.ones(3) * u.km), "position", "km / s"),
+            (np.ones((2, 3)) * u.s, "position", "s"),
+            ([1 * u.s, 2 * u.s, 3 * u.s], "position", "s"),
+            ([1 * u.km] * 6, "velocity", "km"),
+            ([np.ones(3) * u.km, np.ones(3) * u.s], "position", "s"),
+            ([(np.ones(3) * u.km,), (np.ones(3) * u.s,)], "position", "s"),
+            (
+                [
+                    (np.ones(3) * u.km, np.ones(3) * u.km / u.s),
+                    (np.ones(3) * u.km, np.ones(3) * u.km),
+                ],
+                "velocity",
+                "km",
+            ),
+        ],
+    )
+    def test_wrong_quantity_units_raise(self, data, field, unit):
+        with pytest.raises(ValueError) as exc:
+            posvel.pvtcart(data, None)
+        message = str(exc.value)
+        assert field in message
+        assert unit in message
+        example = (
+            "[7000, 0, 0] * u.km" if field == "position" else "[0, 7.5, 0] * u.km / u.s"
+        )
+        assert example in message
+
+    @pytest.mark.parametrize("unit", [u.m, u.au, u.imperial.mile])
+    def test_position_units_of_length(self, unit):
+        pt = posvel.pvtcart(np.array([1, 0, 0]) * unit, None)
+        assert_allclose(pt.position_vector.to_value(unit), [1, 0, 0])
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            (np.array([7000, 0, 0]) * u.km, np.array([0, 7500, 0])),
+            (np.array([7000000, 0, 0]), np.array([0, 7500, 0]) * u.m / u.s),
+            (np.array([7000000, 0, 0]), np.array([0, 7500, 0])),
+            np.array([7000000, 0, 0, 0, 7500, 0]),
+        ],
+    )
+    def test_plain_and_mixed_inputs_use_specunits(self, data):
+        pvt = posvel.pvtcart(data, None, specunits=tell_units.siunits)
+        assert_allclose(pvt.position_vector.to_value(u.km), [7000, 0, 0])
+        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s), [0, 7.5, 0])
+
+    def test_message_examples_work(self):
+        assert_allclose(
+            posvel.pvtcart([7000, 0, 0] * u.km, None).position_vector.to_value(u.km),
+            [7000, 0, 0],
+        )
+        pvt = posvel.pvtcart(([7000, 0, 0] * u.km, [0, 7.5, 0] * u.km / u.s), None)
+        assert_allclose(pvt.velocity_vector.to_value(u.km / u.s), [0, 7.5, 0])
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            ([7000, 0, 0], [0, 7.5, 0]),
+            ((7000, 0, 0), (0, 7.5, 0)),
+            ([7000, 0, 0], [0, 7500, 0] * u.m / u.s),
+            (
+                [7000 * u.km, 0 * u.m, 0 * u.km],
+                [0 * u.m / u.s, 7500 * u.m / u.s, 0 * u.m / u.s],
+            ),
+            (np.array([7000, 0, 0]), np.array([0, 7.5, 0])),
+            (np.array([7000, 0, 0]) * u.km, np.array([0, 7500, 0]) * u.m / u.s),
+        ],
+    )
+    def test_tuple_parts_match_flat_state(self, data):
+        time = astropy.time.Time("2027-01-01")
+        actual = posvel.pvtcart(data, time)
+        expected = posvel.pvtcart(self.STATE, time)
+        assert actual.isscalar
+        assert actual.time == expected.time
+        assert_allclose(
+            actual.position_vector.to_value(u.km),
+            expected.position_vector.to_value(u.km),
+        )
+        assert_allclose(
+            actual.velocity_vector.to_value(u.km / u.s),
+            expected.velocity_vector.to_value(u.km / u.s),
+        )
+
+    @pytest.mark.parametrize(
+        "data", [([7000, 0, 0],), ((7000, 0, 0),), (np.array([7000, 0, 0]),)]
+    )
+    def test_tuple_position_only(self, data):
+        actual = posvel.pvtcart(data, None)
+        assert not actual.has_velocity
+        assert actual.isscalar
+        assert_allclose(actual.position_vector.to_value(u.km), [7000, 0, 0])
+
+    @pytest.mark.parametrize("quantities", [False, True])
+    def test_tuple_nested_rows_and_list_of_tuples(self, quantities):
+        positions = [[7000, 0, 0], [0, 7000, 0]]
+        velocities = [[0, 7.5, 0], [-7.5, 0, 0]]
+        times = astropy.time.Time(["2027-01-01", "2027-01-02"])
+        if quantities:
+            positions = [[x * u.km for x in row] for row in positions]
+            velocities = [[x * u.km / u.s for x in row] for row in velocities]
+        expected = posvel.pvtcart(
+            (
+                np.array([[7000, 0, 0], [0, 7000, 0]]),
+                np.array([[0, 7.5, 0], [-7.5, 0, 0]]),
+            ),
+            times,
+        )
+        for data in (
+            (positions, velocities),
+            list(zip(positions, velocities, strict=True)),
+        ):
+            actual = posvel.pvtcart(data, times)
+            assert not actual.isscalar
+            assert np.all(actual.time == times)
+            assert_allclose(
+                actual.position_vector.to_value(u.km),
+                expected.position_vector.to_value(u.km),
+            )
+            assert_allclose(
+                actual.velocity_vector.to_value(u.km / u.s),
+                expected.velocity_vector.to_value(u.km / u.s),
+            )
+
+    def test_tuple_plain_parts_use_specunits(self):
+        actual = posvel.pvtcart(
+            ([7000000, 0, 0], [0, 7500, 0]), None, tell_units.siunits
+        )
+        assert_allclose(actual.position_vector.to_value(u.km), [7000, 0, 0])
+        assert_allclose(actual.velocity_vector.to_value(u.km / u.s), [0, 7.5, 0])
+
+    @pytest.mark.parametrize(
+        ("data", "field"),
+        [
+            (([1 * u.s, 2 * u.s, 3 * u.s], [0, 7.5, 0]), "position"),
+            (([7000, 0, 0], [1 * u.km, 2 * u.km, 3 * u.km]), "velocity"),
+        ],
+    )
+    def test_tuple_quantity_scalars_keep_unit_errors(self, data, field):
+        with pytest.raises(ValueError, match=f"Invalid {field} unit"):
+            posvel.pvtcart(data, None)
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            (),
+            ([1, 2, 3], [4, 5, 6], [7, 8, 9]),
+            (np.ones(2), np.ones(2)),
+            ([1, 2, 3], [1, 2]),
+            ([[1, 2, 3], [4, 5, 6]], [[1, 2, 3]]),
+            ([1, 2, 3], [[1, 2, 3]]),
+            (np.ones((1, 1, 3)),),
+            ([[1, 2, 3], [4, 5]],),
+        ],
+    )
+    def test_invalid_tuple_shape_suggests_working_example(self, data):
+        with pytest.raises(ValueError, match=r"\(\[7000, 0, 0\], \[0, 7.5, 0\]\)"):
+            posvel.pvtcart(data, None)
+
+    def test_flat_tuple_suggests_list(self):
+        with pytest.raises(ValueError, match=r"\[7000, 0, 0, 0, 7.5, 0\]"):
+            posvel.pvtcart((7000, 0, 0, 0, 7.5, 0), None)
+
+    def test_tuple_error_examples_work(self):
+        for data in (([7000, 0, 0], [0, 7.5, 0]), [7000, 0, 0, 0, 7.5, 0]):
+            actual = posvel.pvtcart(data, None)
+            assert_allclose(actual.position_vector.to_value(u.km), [7000, 0, 0])
+            assert_allclose(actual.velocity_vector.to_value(u.km / u.s), [0, 7.5, 0])
 
 
 # --- Frame descriptors in ephemeris tables (#102) ---

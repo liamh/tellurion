@@ -60,6 +60,21 @@ finish without warnings.
 Write documentation, comments and messages in US English: *meter*,
 *center*, *behavior*, *maneuver*, *organize*.
 
+## Conventions that vary
+
+Astrodynamics software, standards and books often differ in a sign, a factor,
+a frame or a name. Where they do:
+
+- **Follow Orekit's convention.**
+- **Document how others differ**, in the user guide, where the quantity is
+  explained. Say which convention Tellurion uses, which ones others use, such as
+  CCSDS, GMAT or ODTK, and how to convert from them. Check each against its
+  source.
+
+For example, two-way range is half of the round trip in Orekit, and so in
+Tellurion, but the whole of it in GMAT. A student who doesn't know that is wrong
+by a factor of two.
+
 ## Where examples go
 
 Everything runnable is a Jupytext percent-format `.py` file, or code in the

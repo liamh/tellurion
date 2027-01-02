@@ -28,8 +28,7 @@ objects with valid epochs:
     )
 
     tof = 45.0 * u.minute
-    pvtf = tell.propagate(pvt0, tof, propagator="keplerian",
-                          output="pvt").final_state
+    pvtf = tell.propagate(pvt0, tof, propagator="keplerian").final_state
 
     pvt1_lambert, pvt2_lambert = tell.lambert(pvt0.position, pvtf.position)
     print(pvt1_lambert.velocity_vector - pvt0.velocity_vector)

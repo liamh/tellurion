@@ -104,7 +104,7 @@ def test_prepared_queries_respect_the_altitude_stop(propagator):
         generator, [10, 60] * u.min, include_init=False, output="pvt"
     )
     assert np.allclose((states.time - T0).to_value(u.min), [10, 60])
-    with pytest.raises(ValueError, match="altitude limit"):
+    with pytest.raises(ValueError, match="reentry"):
         tell.propagate(generator, 150 * u.min, include_init=False, output="pvt")
 
 
@@ -155,7 +155,7 @@ def test_altitude_none_turns_the_limit_off():
     "events, error",
     [
         ({"eclipses": [True, True]}, "unsupported event option"),
-        ({"altitude": 125}, "altitude"),
+        ({"altitude": 125}, "reentry"),
         ({"eclipse": [True]}, "eclipse"),
         ({"visibility": ["Kickapoo"]}, "visibility"),
         ([], "dictionary"),
@@ -194,9 +194,9 @@ BELOW_LIMIT = tell.kepler(
 def test_initial_state_below_the_altitude_limit_is_rejected(propagator, forceenv):
     """As for multibody runs: a run starting below the limit would never stop."""
     options = {} if forceenv is None else {"forceenv": forceenv}
-    with pytest.raises(ValueError, match="below the altitude threshold"):
+    with pytest.raises(ValueError, match="below the reentry threshold"):
         tell.prepare(BELOW_LIMIT, 10 * u.min, propagator=propagator, **options)
-    with pytest.raises(ValueError, match="below the altitude threshold"):
+    with pytest.raises(ValueError, match="below the reentry threshold"):
         tell.propagate(BELOW_LIMIT, [5, 10] * u.min, propagator=propagator, **options)
     tell.prepare(
         BELOW_LIMIT, 10 * u.min, {"altitude": None}, propagator=propagator, **options

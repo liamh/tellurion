@@ -69,7 +69,7 @@ day = np.arange(0, 24 * 60 + 1, 2) * u.min
 results, elements = {}, {}
 for state_type in ("osculating", "mean"):
     results[state_type] = tell.propagate(
-        leo, day, propagator="dsst", forceenv=zonal, state_type=state_type, output="pvt"
+        leo, day, propagator="dsst", forceenv=zonal, state_type=state_type
     )
     elements[state_type] = results[state_type].pvt().kepler().elements
 
@@ -154,7 +154,7 @@ np.testing.assert_allclose(fitted.value, predicted.value, rtol=5e-3)
 # %%
 two_months = np.linspace(0, 60, 241) * u.day
 vector = tell.propagate(
-    leo, two_months, propagator="dsst", forceenv=zonal, state_type="mean", output="pvt",
+    leo, two_months, propagator="dsst", forceenv=zonal, state_type="mean",
 )
 ax = tplot.plot_parametric(vector, "cex", "cey", time_ticks=10 * u.day)
 ax.set_aspect("equal")
@@ -221,7 +221,6 @@ theories = {}
 for propagator in ("dsst", "brouwer-lyddane"):
     start = tell.propagate(
         leo1, [0, 1] * u.min, propagator=propagator, forceenv=zonal, state_type="mean",
-        output="pvt",
     )
     theories[propagator] = start.pvt()[0].kepler().elements
 
@@ -253,10 +252,9 @@ assert 10 * u.m < difference < 1 * u.km
 month = np.arange(0, 30 * 24 + 1, 1) * u.hour
 drag = tell.dragforce(tell.setgravity(8, 0), "hp")
 
-numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag, output="pvt")
+numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag)
 semianalytic = tell.propagate(
     leo, month, propagator="dsst", forceenv=drag, state_type="mean", mode="ephemeris",
-    output="pvt",
 )
 osculating_sma = numerical.pvt().kepler().elements["sma"]
 mean_sma = semianalytic.pvt().kepler().elements["sma"]
@@ -297,7 +295,6 @@ assert np.all(np.diff(mean_sma) <= 0 * u.m)
 try:
     tell.propagate(
         leo, day, propagator="brouwer-lyddane", forceenv=zonal, state_type="mean",
-        output="pvt",
     )
 except ValueError as error:
     failure = str(error)
@@ -310,7 +307,7 @@ print(failure)
 more_iterations = tell.IntegratorOptions(mean_conversion_max_iterations=2000)
 converged = tell.propagate(
     leo, day, propagator="brouwer-lyddane", forceenv=zonal, state_type="mean",
-    output="pvt", integrator_options=more_iterations,
+    integrator_options=more_iterations,
 )
 brouwer_mean = converged.pvt().kepler().elements
 print(f"Brouwer-Lyddane mean semimajor axis {brouwer_mean['sma'].min():.3f} to"

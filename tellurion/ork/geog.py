@@ -2,10 +2,14 @@
 and conversions between states and azimuth/elevation/range observations.
 """
 
+from __future__ import annotations
+
 import sys
 import warnings
+from collections.abc import Mapping
 from functools import cache, lru_cache
 from pathlib import Path
+from typing import Any
 
 import astropy.coordinates as coord
 import astropy.units as u
@@ -20,8 +24,8 @@ from tellurion.core.geodetic import (
     EARTH_MODELS,
     normalize_earth_model,
 )
-from tellurion.core.geog import _require_station
-from tellurion.core.posvel import PositionT
+from tellurion.core.geog import Station, _require_station
+from tellurion.core.posvel import PositionBase, PositionT
 from tellurion.ork import convert, ensure_orekit_initialized, force, frame
 
 ensure_orekit_initialized()
@@ -330,15 +334,54 @@ def site_state(station, times, unitlookup=units.prefunits, forceenv=force.deffe)
 
 
 def observation_to_position(
-    observation, unitlookup=units.prefunits, forceenv=force.deffe
-):
-    """Convert azimuth, elevation and range observations to positions.
+    observation: obs.EarthObservationT,
+    unitlookup: Mapping[str, Any] = units.prefunits,
+    forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
+) -> PositionT:
+    """Find a satellite's position from its azimuth, elevation and range.
 
-    The result is a scalar or series `~tellurion.PositionT` in the
-    environment's celestial frame. Range is required. Observations must
-    have a scalar epoch or a one-dimensional series of matching epochs;
-    scalar angles and range may be broadcast across a series. Any range
-    rate is not used: it does not determine the full velocity.
+    Parameters
+    ----------
+    observation : `~tellurion.EarthObservationT`
+        An observation with azimuth, elevation and range, at one time or a
+        one-dimensional series of times. Scalar angles and range are broadcast
+        across a series. Any range rate is ignored, since it doesn't determine
+        the velocity.
+    unitlookup : dict, optional
+        Units of the result, by default km; pass ``tell.siunits`` for meters.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the result's celestial frame, and the Earth model that a station
+        given in LLA is placed on.
+
+    Returns
+    -------
+    `~tellurion.PositionT`
+        The position or positions, in the environment's celestial frame, EME2000
+        by default, and tagged with it.
+
+    Raises
+    ------
+    ValueError
+        If the azimuth, elevation or range is missing, or their number doesn't
+        match the times.
+
+    See Also
+    --------
+    state_to_observation : The inverse.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import numpy as np
+    >>> import tellurion as tell
+    >>> station = tell.Station(
+    ...     tell.lla(38.9 * u.deg, -77.0 * u.deg, 50 * u.m), "Washington"
+    ... )
+    >>> state = tell.sample_orbit("leo1").pvt()
+    >>> look = tell.state_to_observation(state, station)
+    >>> position = tell.observation_to_position(look)
+    >>> bool(np.allclose(position.position_vector, state.position_vector))
+    True
     """
     forceenv = force._view_environment(forceenv)
     tf = _topoframe(observation.station, forceenv)
@@ -390,14 +433,54 @@ def observation_to_position(
     return result
 
 
-def state_to_observation(state, station, forceenv=force.deffe):
-    """Find geometric azimuth, elevation, range and optional range rate.
+def state_to_observation(
+    state: PositionBase,
+    station: Station,
+    forceenv: force.ForceEnvironment | dict[str, Any] = force.deffe,
+) -> obs.EarthObservationT:
+    """Find a satellite's azimuth, elevation, range and range rate from a station.
 
-    A declared frame is resolved by Orekit. An untagged position is assumed
-    to use the environment's celestial frame, for backward compatibility.
-    Azimuth is clockwise from north and elevation is above the local horizon.
-    A position-velocity input adds ``rangerate``, positive for increasing
-    range; observer motion and Earth rotation are included.
+    Parameters
+    ----------
+    state : `~tellurion.PositionVelocityT` or `~tellurion.PositionT`
+        The satellite's state, or a series of them, in any supported frame. One
+        without a frame descriptor is taken to be in the environment's celestial
+        frame, EME2000 by default.
+    station : `~tellurion.Station`
+        The station.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the Earth model that a station given in LLA is placed on.
+
+    Returns
+    -------
+    `~tellurion.EarthObservationT`
+        Its ``obs`` has the fields ``azim``, clockwise from north, ``elev``,
+        above the horizon, ``range`` and, if the state has a velocity,
+        ``rangerate``, positive when the satellite is moving away. ``time`` and
+        ``station`` are the state's and the station.
+
+    See Also
+    --------
+    observation_to_position : The inverse, for a position.
+    Station.frame : The station's frame, for transforming states to it.
+
+    Notes
+    -----
+    The values are geometric: they don't include light time or refraction, and
+    the elevation is negative for a satellite below the horizon. Range rate
+    includes the station's motion with the rotating Earth.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> station = tell.Station(
+    ...     tell.lla(38.9 * u.deg, -77.0 * u.deg, 50 * u.m), "Washington"
+    ... )
+    >>> state = tell.sample_orbit("leo1").pvt()
+    >>> look = tell.state_to_observation(state, station)
+    >>> print(look.obs.dtype.names)
+    ('azim', 'elev', 'range', 'rangerate')
     """
     _require_station(station)
     forceenv = force._view_environment(forceenv)

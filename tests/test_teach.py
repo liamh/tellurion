@@ -1,5 +1,6 @@
 """The teaching tools in tellurion.teach (#227)."""
 
+import doctest
 import subprocess
 import sys
 
@@ -281,3 +282,246 @@ def test_show_and_the_tickboxes(geometry):
     assert "fix" not in viewer._ids()
     assert "direction" in viewer._ids()
     assert abs(viewer.current_time - start) < 1 * u.ms
+
+
+def test_siderealtime_published_example():
+    # Vallado, Fundamentals of Astrodynamics and Applications, example 3-5:
+    # 1992 August 20, 12:14 UT1, at 104 degrees west. This time is in UTC; UT1
+    # is within a second of it, which is 0.004 degrees.
+    time = "1992-08-20 12:14:00"
+    greenwich = teach.siderealtime(time)
+    local = teach.siderealtime(time, -104 * u.deg)
+    assert greenwich.to_value(u.deg) == pytest.approx(152.578788, abs=0.004)
+    assert local.to_value(u.deg) == pytest.approx(48.578788, abs=0.004)
+
+
+@pytest.mark.parametrize("longitude", [-159.67, 0.0, 76.5, 179.9])
+def test_siderealtime_matches_station(longitude):
+    time = tell.abstime("2025-03-20 09:00:00")
+    station = tell.Station(tell.lla(35 * u.deg, longitude * u.deg, 500 * u.m), "S")
+    expected = tell.siderealtime(time, station)
+    angle = teach.siderealtime(time, longitude * u.deg)
+    assert angle.unit == u.deg
+    assert 0 <= angle.value < 360
+    assert abs((angle - expected).wrap_at(180 * u.deg)) < 1e-9 * u.deg
+
+
+def test_siderealtime_longitude_forms():
+    time = tell.abstime("2025-03-20 09:00:00")
+    expected = teach.siderealtime(time, -76.94 * u.deg).value
+    # A number is in degrees; other angle units convert; 360 degrees more is
+    # the same meridian
+    for longitude in (-76.94, np.radians(-76.94) * u.rad, 283.06 * u.deg):
+        assert teach.siderealtime(time, longitude).value == pytest.approx(expected)
+    assert teach.siderealtime(time) == tell.siderealtime(time)
+    with pytest.raises(u.UnitsError):
+        teach.siderealtime(time, 5 * u.km)
+
+
+def test_siderealtime_many_times():
+    times = tell.abstime("2025-03-20 09:00:00") + [0, 6, 12] * u.hour
+    angles = teach.siderealtime(times, 10 * u.deg)
+    assert angles.shape == (3,)
+    for time, angle in zip(times, angles, strict=True):
+        assert angle.value == pytest.approx(teach.siderealtime(time, 10).value)
+    # The Earth turns 15.041 degrees an hour relative to the equinox
+    assert (angles[1] - angles[0]).to_value(u.deg) % 360 == pytest.approx(
+        6 * 15.04107, abs=1e-3
+    )
+
+
+def test_siderealtime_docstring_example():
+    examples = doctest.DocTestFinder().find(teach.siderealtime, "siderealtime")
+    results = [doctest.DocTestRunner().run(example) for example in examples]
+    assert sum(result.attempted for result in results) > 0
+    assert sum(result.failed for result in results) == 0
+
+
+@pytest.mark.parametrize("body", ["sun", "moon", "mars"])
+def test_body_position_default_is_orekits(body):
+    time = tell.abstime("2025-03-20 09:00:00")
+    position = teach.body_position(body, time)
+    expected = teach.astropy_way.orekit_body_position(body, time)
+    assert isinstance(position, tell.PositionT)
+    assert position.frame == tell.FrameDescriptor("Earth", "GCRF")
+    assert np.all(position.position_vector == expected.position_vector)
+
+
+@pytest.mark.parametrize(
+    ("name", "descriptor"),
+    [
+        ("TEME", tell.FrameDescriptor("Earth", "TEME")),
+        ("eme2000", tell.FrameDescriptor("Earth", "EME2000")),
+        ("ITRF", tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)),
+    ],
+)
+def test_body_position_frame(name, descriptor):
+    time = tell.abstime("2025-03-20 09:00:00")
+    expected = teach.body_position("sun", time).transform_to(descriptor)
+    for frame in (name, descriptor):
+        position = teach.body_position("sun", time, frame=frame)
+        assert position.frame == descriptor
+        assert np.all(position.position_vector == expected.position_vector)
+
+
+def test_body_position_from_a_station():
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "UMD")
+    time = tell.abstime("2025-03-20 17:00:00")
+    sun = teach.body_position("sun", time, frame=station.frame)
+    expected = teach.body_position("sun", time).transform_to(station.frame)
+    assert np.all(sun.position_vector == expected.position_vector)
+    # Near noon at an equinox, the Sun's elevation is about 90 - latitude
+    assert sun.spherical["elev"].to_value(u.deg) == pytest.approx(51, abs=0.3)
+
+
+def test_body_position_published_example():
+    # Vallado, Fundamentals of Astrodynamics and Applications, example 5-1: the
+    # Sun on 2006 April 2, 00:00 UTC, in the mean-of-date frame, from a formula
+    # good to 0.01 degrees and for the apparent Sun, 0.006 degrees away
+    sun = teach.body_position("sun", "2006-04-02 00:00:00", frame="MOD")
+    ra, dec = sun.spherical["rtasc"], sun.spherical["decl"]
+    assert ra.to_value(u.deg) == pytest.approx(11.140899, abs=0.02)
+    assert dec.to_value(u.deg) == pytest.approx(4.788425, abs=0.02)
+
+
+def test_body_position_times():
+    text = ["2025-03-20 09:00:00", "2025-03-21 09:00:00"]
+    times = Time(text, scale="utc")
+    for frame in ("GCRF", "TEME"):
+        moon = teach.body_position("Moon", times, frame=frame)
+        assert moon.position_vector.shape == (2, 3)
+        same = teach.body_position("moon", text, frame=frame)
+        assert np.all(same.position_vector == moon.position_vector)
+        for i in range(2):
+            one = teach.body_position("moon", text[i], frame=frame)
+            assert u.allclose(
+                one.position_vector, moon.position_vector[i], atol=1 * u.mm, rtol=0
+            )
+
+
+@pytest.mark.parametrize("body", ["earth", "vulcan", "", None])
+def test_body_position_unknown_body(body):
+    with pytest.raises(ValueError, match="sun, moon, mercury.*neptune"):
+        teach.body_position(body, "2025-03-20 09:00:00")
+
+
+def test_body_position_unknown_frame():
+    with pytest.raises(ValueError, match="NOPE"):
+        teach.body_position("sun", "2025-03-20 09:00:00", frame="nope")
+
+
+def test_body_position_docstring_example():
+    examples = doctest.DocTestFinder().find(teach.body_position, "body_position")
+    results = [doctest.DocTestRunner().run(example) for example in examples]
+    assert sum(result.attempted for result in results) > 0
+    assert sum(result.failed for result in results) == 0
+
+
+def test_solar_illumination_shadow_cylinder(monkeypatch):
+    from tellurion.teach import illumination
+
+    times = Time(["2025-03-20", "2025-03-21", "2025-03-22", "2025-03-23"])
+    frame = tell.FrameDescriptor("Earth", "GCRF")
+    radius = 6378.1366  # IERS 2010 equatorial radius, in km
+    positions = np.array(
+        [[7000, 0, 0], [-7000, 0, 0], [-7000, radius + 1, 0], [-7000, radius, 0]]
+    )
+    state = tell.PositionT(time=times, cartesian=positions * u.km, frame=frame)
+    monkeypatch.setattr(
+        illumination,
+        "body_position",
+        lambda body, time: tell.PositionT(
+            time=time, cartesian=np.tile([1, 0, 0], (len(time), 1)) * u.km, frame=frame
+        ),
+    )
+    result = teach.solar_illumination(state)
+    assert result.colnames == ["time", "along_sun", "cross_sun", "sunlit"]
+    assert np.all(result["time"] == times)
+    assert u.allclose(result["along_sun"], positions[:, 0] * u.km)
+    assert u.allclose(result["cross_sun"], positions[:, 1] * u.km)
+    assert result["sunlit"].tolist() == [True, False, True, True]
+
+
+def test_solar_illumination_phase_and_frames():
+    times = Time(["2025-03-20 09:00:00", "2025-03-21 09:00:00"])
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "UMD")
+    gcrf = tell.FrameDescriptor("Earth", "GCRF")
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    state = tell.PositionT(
+        time=times,
+        cartesian=np.array([[7000, 1000, 2000], [-5000, 4000, 3000]]) * u.km,
+        frame=gcrf,
+    )
+    result = teach.solar_illumination(state, station)
+    station_position = (
+        tell.site_state(station, times).transform_to(gcrf).position_vector
+    )
+    to_station = (station_position - state.position_vector).to_value(u.km)
+    sun = teach.body_position("sun", times).position_vector.to_value(u.km)
+    cos_angle = np.sum(sun * to_station, axis=1) / (
+        np.linalg.norm(sun, axis=1) * np.linalg.norm(to_station, axis=1)
+    )
+    expected = np.degrees(np.arccos(np.clip(cos_angle, -1, 1))) * u.deg
+    assert u.allclose(result["phase_angle"], expected, atol=1e-10 * u.deg)
+    transformed = teach.solar_illumination(state.transform_to(itrf), station)
+    for column in ("along_sun", "cross_sun", "phase_angle"):
+        assert u.allclose(
+            transformed[column], result[column], rtol=0, atol=1e-8 * result[column].unit
+        )
+    assert np.array_equal(transformed["sunlit"], result["sunlit"])
+    one = teach.solar_illumination(state[0], station)
+    assert len(one) == 1
+    assert one["time"][0] == times[0]
+    assert u.allclose(one["phase_angle"], result["phase_angle"][:1])
+    assert len(teach.solar_illumination(state[0])) == 1
+    topocentric = teach.solar_illumination(state.transform_to(station.frame), station)
+    assert u.allclose(topocentric["along_sun"], result["along_sun"], atol=1e-8 * u.km)
+    assert u.allclose(
+        topocentric["phase_angle"], result["phase_angle"], atol=1e-8 * u.deg
+    )
+
+
+def test_solar_illumination_phase_known_angles(monkeypatch):
+    from tellurion.teach import illumination
+
+    times = Time(["2025-03-20", "2025-03-21", "2025-03-22"])
+    station = tell.Station(tell.lla(0 * u.deg, 0 * u.deg, 0 * u.m), "Origin")
+    frame = tell.FrameDescriptor("Earth", "GCRF")
+    site = tell.site_state(station, times).transform_to(frame).position_vector
+    offsets = np.array([[-1000, 0, 0], [0, -1000, 0], [1000, 0, 0]]) * u.km
+    state = tell.PositionT(time=times, cartesian=site + offsets, frame=frame)
+    monkeypatch.setattr(
+        illumination,
+        "body_position",
+        lambda body, time: tell.PositionT(
+            time=time, cartesian=np.tile([1, 0, 0], (len(time), 1)) * u.km, frame=frame
+        ),
+    )
+    angles = teach.solar_illumination(state, station)["phase_angle"]
+    assert u.allclose(angles, [0, 90, 180] * u.deg, atol=1e-10 * u.deg)
+
+
+def test_solar_illumination_phase_coincident_station():
+    time = Time("2025-03-20")
+    station = tell.Station(tell.lla(38.99 * u.deg, -76.94 * u.deg, 50 * u.m), "UMD")
+    gcrf = tell.FrameDescriptor("Earth", "GCRF")
+    site = tell.site_state(station, time).transform_to(gcrf)
+    position = site.position_vector
+    for state in (
+        site,
+        tell.PositionT(time=time, cartesian=np.zeros(3) * u.km, frame=station.frame),
+    ):
+        assert np.isnan(teach.solar_illumination(state, station)["phase_angle"][0])
+    nearby = tell.PositionT(
+        time=time, cartesian=position + [0.001, 0, 0] * u.m, frame=gcrf
+    )
+    assert np.isfinite(teach.solar_illumination(nearby, station)["phase_angle"][0])
+
+
+def test_solar_illumination_docstring_example():
+    examples = doctest.DocTestFinder().find(
+        teach.solar_illumination, "solar_illumination"
+    )
+    results = [doctest.DocTestRunner().run(example) for example in examples]
+    assert sum(result.attempted for result in results) > 0
+    assert sum(result.failed for result in results) == 0

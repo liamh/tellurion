@@ -32,7 +32,8 @@ def abstime(ratimes, reftime="now"):
     ratimes :  `str` as ISO8601 date/time, `int`, `float`, `~astropy.time.Time`, `~astropy.units.Quantity` with ``unit`` having physical dimension of ``time`` e.g., ``u.s``, `datetime`, :class:`numpy.datetime64`, or iterable
         The relative or absolute time(s) to convert.
     reftime : str or `~astropy.time.Time`, optional
-        The reference time for relative times. Default is ``"now"``.
+        The reference time for relative times. A date string is interpreted
+        in UTC. Default is ``"now"``.
 
     Returns
     -------
@@ -46,19 +47,31 @@ def abstime(ratimes, reftime="now"):
     >>> import numpy as np
     >>> newyear = tell.abstime("2025-01-01T00:00:00")
     >>> prop5m1h = np.linspace(5.0*u.minute, 60.0*u.minute, 12)
-    >>> tell.abstime(["2025-01-01T00:00:00", "2025-01-02T00:00:00"])
-    >>> tell.abstime(prop5m1h, newyear)
-    >>> tell.abstime(5*u.hour, newyear)
-    >>> tell.abstime("12d 17hr 23min 33.1s", newyear)
-    >>> tell.abstime([5*u.hour, "12d 17hr 23min 33.1s"], newyear)
+    >>> tell.abstime(["2025-01-01T00:00:00", "2025-01-02T00:00:00"]).isot.tolist()
+    ['2025-01-01T00:00:00.000', '2025-01-02T00:00:00.000']
+    >>> tell.abstime(prop5m1h, newyear).isot[[0, -1]].tolist()
+    ['2025-01-01T00:05:00.000', '2025-01-01T01:00:00.000']
+    >>> tell.abstime(5*u.hour, "2025-01-01T00:00:00").isot
+    '2025-01-01T05:00:00.000'
+    >>> tell.abstime("12d 17hr 23min 33.1s", newyear).isot
+    '2025-01-13T17:23:33.100'
+    >>> tell.abstime([5*u.hour, "12d 17hr 23min 33.1s"], newyear).isot.tolist()
+    ['2025-01-01T05:00:00.000', '2025-01-13T17:23:33.100']
 
     Using datetime objects:
 
     >>> import datetime
-    >>> tell.abstime(datetime.datetime(2025, 4, 17, 22, 54, 8, 684006))
+    >>> tell.abstime(datetime.datetime(2025, 4, 17, 22, 54, 8, 684006)).isot
+    '2025-04-17T22:54:08.684'
     """
-    if reftime=="now":
-        reftime = astropy.time.Time(datetime.datetime.now(datetime.UTC), scale="utc")
+    if isinstance(reftime, str):
+        if reftime=="now":
+            reftime = astropy.time.Time(datetime.datetime.now(datetime.UTC), scale="utc")
+        else:
+            try:
+                reftime = astropy.time.Time(reftime, scale="utc")
+            except ValueError:
+                raise ValueError(f"Cannot interpret reftime {reftime!r} as a date") from None
     if ratimes is None:  # no time, e.g. an untimed state
         return None
     if isinstance(ratimes, astropy.time.Time):
@@ -111,7 +124,26 @@ def time_concat(time1, time2):
                            for time in (time1, time2)])
 
 def timesec(t):
-    """Convert a u.Quantity to seconds as a Python float"""
+    """Convert time quantities to seconds, or treat plain numbers as seconds.
+
+    Parameters
+    ----------
+    t : number, `~astropy.units.Quantity`, or iterable
+        A number in seconds, a time quantity, or an iterable of these.
+
+    Returns
+    -------
+    float or list
+        Seconds as a Python number, or a list of converted values for an
+        iterable or array quantity.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> import astropy.units as u
+    >>> tell.timesec([2*u.min, 3])
+    [120.0, 3.0]
+    """
     if type(t) is u.Quantity and u.get_physical_type(t) == "time":
         pt = t.si.value.tolist() # convert to seconds and get the value_unit
     elif isinstance(t, collections.abc.Iterable):
@@ -141,7 +173,7 @@ def tc(t):
     >>> import astropy.units as u
     >>> tell.tc(tell.tq('12d 17hr 23min 33.1s'))
     '12d 17hr 23min 33.1s'
-    >>> tell. tc(123456*u.s)
+    >>> tell.tc(123456*u.s)
     '1d 10hr 17min 36.0s'
     """
     return astropy.time.TimeDelta(t).quantity_str
@@ -164,10 +196,10 @@ def tq(compstr):
     Examples
     --------
     >>> import tellurion as tell
-    >>> import astropy. units as u
-    >>> tell. tq('12d 17hr 23min 33.1s')
+    >>> import astropy.units as u
+    >>> tell.tq('12d 17hr 23min 33.1s')
     <Quantity 1099413.1 s>
-    >>> tell.tq(tell.tc(123456*u. s))
+    >>> tell.tq(tell.tc(123456*u.s))
     <Quantity 123456. s>
     """
     return astropy.time.TimeDelta(compstr).to_value("sec")*u.s
@@ -176,8 +208,14 @@ def tq(compstr):
 ## Time
 ################################################################################
 
-astropy.time.Time.to_array = lambda self, format=prefnumabstime, scale=None: to_array(
-    self, format, scale)
+def _time_to_array_method(self, format=prefnumabstime, scale=None):
+    warnings.warn(
+        "Time.to_array is deprecated; use t.to_value(format), or t.mjd for the default.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return to_array(self, format, scale)
+
+astropy.time.Time.to_array = _time_to_array_method
 
 def to_array(tms, format=prefnumabstime, scale=None):
     """Convert the absolute time(s) to a Numpy array using the
@@ -205,15 +243,22 @@ def to_array(tms, format=prefnumabstime, scale=None):
     numpy.ndarray
         Array of time values in the specified format.
 
+    Notes
+    -----
+    Each value is one float, whereas `~astropy.time.Time` uses two. A
+    round trip through `from_array` can lose precision: for example, MJD
+    may be off by a fraction of a microsecond. Keep the `~astropy.time.Time`
+    when that precision matters.
+
     Examples
     --------
     >>> import tellurion as tell
     >>> import astropy.time
     >>> t = astropy.time.Time('2025-01-01T00:00:00')
     >>> tell.to_array(t, format='mjd')
-    array([60310.])
+    array([60676.])
     >>> tell.to_array(t, format='jd')
-    array([2460310.5])
+    array([2460676.5])
     """
     if scale is not None:
         tms = getattr(tms, scale)
@@ -247,6 +292,13 @@ def from_array(array, format=prefnumabstime, scale="utc"):
         The time(s), in ``scale``, shown in ISO format. The values are
         used as given, with no rounding.
 
+    Notes
+    -----
+    Values from `to_array` have only one float per time, unlike the two
+    used by `~astropy.time.Time`. A round trip in MJD can therefore be off
+    by a fraction of a microsecond. Keep the original `~astropy.time.Time`
+    when that precision matters.
+
     Examples
     --------
     >>> import tellurion as tell
@@ -265,22 +317,90 @@ def from_array(array, format=prefnumabstime, scale="utc"):
 ################################################################################
 
 def striptime(ts):
-    """Remove the time column from a TimeSeries and return a plain Table"""
+    """Remove the time column from a TimeSeries and return a plain Table.
+
+    Parameters
+    ----------
+    ts : astropy.timeseries.TimeSeries
+        Time series whose non-time columns are retained.
+
+    Returns
+    -------
+    astropy.table.Table
+        Table containing the non-time columns.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> from astropy.timeseries import TimeSeries
+    >>> ts = TimeSeries(time=['2025-01-01'], data={'value': [1]})
+    >>> tell.striptime(ts).colnames
+    ['value']
+    """
     return astropy.table.Table([ts[k] for k in ts.keys()[1:None]])
 
 def hcat(ts1, ts2):
-    """Concatenate timeseries by adding columns from another time series
+    """Concatenate time series by adding columns from another time series.
+
+    Parameters
+    ----------
+    ts1, ts2 : astropy.timeseries.TimeSeries
+        Series to combine horizontally, with the same number of rows.
+
+    Returns
+    -------
+    astropy.table.Table
+        Combined columns, using the times from ``ts1``.
 
     Warns
     -----
-    If times are not all equal in both timeseries
+    UserWarning
+        If the times are not all equal.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> from astropy.timeseries import TimeSeries
+    >>> first = TimeSeries(time=['2025-01-01'], data={'a': [1]})
+    >>> second = TimeSeries(time=['2025-01-01'], data={'b': [2]})
+    >>> tell.hcat(first, second).colnames
+    ['time', 'a', 'b']
     """
     if not(all(ts1['time'].__eq__(ts2['time']))):
         warnings.warn("Times are not all equal; using times from first set")
     return astropy.table.hstack([ts1, striptime(ts2)])
 
 def fromtime(ts, reftime='now', label = 'from now', copy = True):
-    """The time series `ts` starting at the specified reference time `reftime` (default is the current time) and new column showing the elapsed time from the reference time. Make a new series if `copy` is ``True`` (the default); otherwise, modify the original time series."""
+    """Select rows at or after a reference time and add elapsed durations.
+
+    Parameters
+    ----------
+    ts : astropy.timeseries.TimeSeries
+        Time series sorted by time.
+    reftime : astropy.time.Time or str, optional
+        Reference time, ``'now'`` (the default), or ``'epoch'`` for the
+        first time in the series.
+    label : str, optional
+        Name of the elapsed-time column, default ``'from now'``. The
+        ``'epoch'`` reference overrides this with ``'from epoch'``.
+    copy : bool, optional
+        If true (default), return a copy; otherwise modify ``ts`` in place.
+
+    Returns
+    -------
+    astropy.timeseries.TimeSeries
+        Selected rows with a duration-string column after the time column.
+        An existing column with the same label is replaced.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> from astropy.timeseries import TimeSeries
+    >>> ts = TimeSeries(time=['2025-01-01', '2025-01-02'], data={'value': [1, 2]})
+    >>> result = tell.fromtime(ts, reftime='epoch')
+    >>> result['from epoch'].tolist()
+    ['0.0s', '1d']
+    """
     if reftime=='now':
         reftime = abstime(0)
     elif reftime=='epoch':
@@ -318,15 +438,25 @@ def _fromtime_method(self, reltime):
 
     Examples
     --------
-    Get time series starting 1 day from the beginning:
+    Get time series starting 12 hours from the beginning:
 
+    >>> import tellurion as tell
     >>> import astropy.units as u
-    >>> simorb.ephemeris().fromtime(1*u.day)
+    >>> from astropy.timeseries import TimeSeries
+    >>> ts = TimeSeries(time=['2025-01-01', '2025-01-02', '2025-01-03'])
+    >>> tell.fromtime(ts, reftime=ts.time[0] + 12*u.hour).time.isot.tolist()
+    ['2025-01-02T00:00:00.000', '2025-01-03T00:00:00.000']
 
     Get time series starting 1 hour before the end:
 
-    >>> simorb.ephemeris().fromtime(-1*u.h)
+    >>> tell.fromtime(ts, reftime=ts.time[-1] - 1*u.h).time.isot.tolist()
+    ['2025-01-03T00:00:00.000']
     """
+    warnings.warn(
+        "TimeSeries.fromtime is deprecated; use ts[ts.time >= start], or tell.fromtime "
+        "to keep the elapsed-time column.",
+        DeprecationWarning, stacklevel=2,
+    )
     if reltime > 0:
         return fromtime(self, abstime(reltime, self.time[0]),
                        'from start+' + reltime.to_string())
@@ -354,10 +484,16 @@ def _components_method(self, column, remove=True):
 
     Examples
     --------
-    >>> lasthour = simorb.ephemeris().fromtime(-1*u.h)
-    >>> lasthour.components('position')
-    >>> lasthour.components('velocity')
+    >>> import tellurion
+    >>> from astropy.timeseries import TimeSeries
+    >>> ts = TimeSeries(time=['2025-01-01'], data={'position': [[1, 2, 3]]})
+    >>> ts['position'][:, 0].tolist()
+    [1]
     """
+    warnings.warn(
+        'TimeSeries.components is deprecated; index the column, e.g. ts["position"][:, 0].',
+        DeprecationWarning, stacklevel=2,
+    )
     # Split the 3-vector into three separate columns
     self[column[0:3]+' x'] = self[column][:, 0]
     self[column[0:3]+' y'] = self[column][:, 1]

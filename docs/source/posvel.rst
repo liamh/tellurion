@@ -569,8 +569,7 @@ For a single state, each value is one entry. Here an orbit is sampled every
 
     initial = tell.sample_orbit("leo1").pvt()
     times = np.arange(0, 100, 5) * u.min
-    sampled = tell.propagate(initial, times, events={"eclipse": [True, True]},
-                             output="pvt").pvt()
+    sampled = tell.propagate(initial, times, events={"eclipse": [True, True]}).pvt()
     print(sampled.aux["eclipse"])
     print(sampled[0].aux["eclipse"])
     print(sampled[10:14].aux["eclipse"])
@@ -622,15 +621,16 @@ Example creating and plotting states
 
 Here's a complete example. The states are written in SI units, meters,
 meters per second and MJD, so ``tell.siunits`` tells
-:func:`~tellurion.pvtcart` how to read them:
+:func:`~tellurion.pvtcart` how to read them. The ``frame`` says which axes
+the coordinates are in, which the plots below need to place the orbit over
+the Earth:
 
 .. jupyter-execute::
 
    import numpy as np
-   import matplotlib.pyplot as plt
    import tellurion as tell
 
-   # Satellite states (m, m/s, MJD)
+   # Satellite states every 5 minutes (m, m/s, MJD)
    states = np.array([
    [ 5740132.683490001, 3314067.150000001, -0.00000000000000006, -2750.8268400000006, 4764.5718400000005, 5501.65367,60676.],
    [ 4581815.808644368, 4512263.175312268, 1616826.6335879106, -4891.448994499806, 3141.5916389405356, 5166.42266339148, 60676.00347222222],
@@ -647,20 +647,47 @@ meters per second and MJD, so ``tell.siunits`` tells
    [-1034645.9485367368, -5247728.383318046, -4027343.1166760908, 7112.606686790984, 830.5532761846525, -2837.0231062026755, 60676.041666666664]])
 
    # Create position-velocity-time object
-   pvt = tell.pvtcart(states, None, tell.siunits)
+   pvt = tell.pvtcart(states, None, tell.siunits,
+                      frame=tell.FrameDescriptor("Earth", "EME2000"))
 
-   # Extract positions
-   pos = pvt.position_vector.to('km').value
+A series of states has Tellurion's plots as methods of its ``plot``
+attribute; the :ref:`plotting section <plotting>` of this guide describes
+them all. They need the ``plot`` extra, installed with
+``pip install "tellurion[plot]"``. Here is the orbit in 3D, which you can
+turn with the mouse and zoom with the scroll wheel:
 
-   # Plot orbit in 3D
-   fig = plt.figure(figsize=(8, 8))
-   ax = fig.add_subplot(111, projection='3d')
-   ax.plot(pos[:, 0], pos[:, 1], pos[:, 2], 'b.-', linewidth=2, markersize=8)
-   ax.scatter([0], [0], [0], c='yellow', s=200, marker='o')  # Earth
-   ax.set_xlabel('X (km)')
-   ax.set_ylabel('Y (km)')
-   ax.set_zlabel('Z (km)')
-   ax.set_title('Satellite Orbit');
+.. jupyter-execute::
+   :hide-code:
+
+   import plotly.io as pio
+   pio.renderers.default = "notebook_connected"
+
+.. jupyter-execute::
+
+   fig = pvt.plot.orbit3d(name="satellite")
+   fig
+
+The same states give the ground track, with a circle at the first state and
+a square at the last:
+
+.. jupyter-execute::
+
+   ax = pvt.plot.groundtrack()
+
+The plots join the states with straight lines, so five minutes apart they
+show corners. To draw a smooth curve, use states closer together, for
+example by propagating the first one (see :doc:`prop`):
+
+.. jupyter-execute::
+
+   import astropy.units as u
+
+   smooth = tell.propagate(pvt[0], np.arange(0, 61)*u.min,
+                           propagator="keplerian")
+   ax = smooth.plot.groundtrack()
+
+See :ref:`plotting` for more: orbital elements over time, passes over a
+ground station, and animations.
 
 .. _posvel-relative-frames:
 

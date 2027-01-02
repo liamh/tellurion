@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tellurion"
-version = "0.2.3"
+version = "0.3.0"
 description = "Astrodynamics and satellite navigation using Orekit and AstroPy"
 authors = [{name = "Liam Healy"}]
 readme = "README.md"
@@ -79,6 +79,7 @@ docs = [
     "sphinx-changelog",
     "sphinx-copybutton",
     "sphinx-design",
+    "sphinx-llms-txt",
     "sphinxcontrib-globalsubs",
     "myst-nb",
     "jupytext",
@@ -121,6 +122,7 @@ where = ["."]
 include = ["tellurion*"]
 
 [tool.setuptools.package-data]
+"tellurion" = ["py.typed"]
 "tellurion.ork" = ["_orekit_data/**/*"]
 "tellurion.plot" = ["data/*.csv", "data/*.LICENSE"]
 "tellurion.viz" = ["static/*"]

@@ -1,14 +1,20 @@
+from __future__ import annotations
+
 import datetime
 import hashlib
 import importlib
+import re
 import sys
 import warnings
+from collections.abc import Sequence
+from typing import Any
 
 import astropy.units as u
 import numpy as np
 from astropy.time import Time
 
 import tellurion.astro.time as atime
+from tellurion.astro.units import rev as _rev
 from tellurion.core import _credentials
 
 # Example with Sentinel 3A
@@ -37,7 +43,14 @@ def _spacetrack(module="spacetrack"):
 
 
 class MeanElementSetT:
-    """Mean elements, usually defined by fetching from space-track.org.
+    """Mean elements, from a TLE or from space-track.org.
+
+    Give a TLE by itself, and the rest is read from it::
+
+        satellite = tell.MeanElementSetT(tle=text)
+
+    `~tellurion.spacetrack_latest`, `~tellurion.spacetrack_history` and
+    `~tellurion.spacetrack_query` fetch element sets from space-track.org.
 
     The object is either a single element set or a time series for one
     object.  For a time series, ``time`` is a vector `~astropy.time.Time`,
@@ -45,17 +58,94 @@ class MeanElementSetT:
     ``tle`` is ``[line1s, line2s]`` where each is a list of strings.
     For a single set, ``tle`` is ``[line1, line2]``.
 
+    Parameters
+    ----------
+    els : dict, optional
+        The elements by name, as quantities. Without it, the elements, time
+        and catalog data are read from ``tle``.
+    time : `~astropy.time.Time`, optional
+        The epoch, if ``els`` is given.
+    tle : str or sequence of str
+        The TLE: a string, or a list of its lines. A name line before the two
+        lines is optional. Several TLEs of one object give a time series, in
+        order of epoch.
+    model : str, optional
+        The theory the elements belong to, by default ``"SGP4"``.
+    scdata : dict, optional
+        Catalog data about the object. A TLE gives ``catid``, its catalog
+        number; ``intldes``, its international designator; and ``name``, if
+        there is a name line. Give others here, such as
+        ``{"name": "SENTINEL 3A", "type": "PAYLOAD"}``: they are added to the
+        TLE's, and used instead of them where both have a value.
+
+    Raises
+    ------
+    ValueError
+        If ``tle`` can't be read: a line is missing, has the wrong length or
+        checksum, or has a field that isn't a number, or the lines are of
+        different objects.
+    TypeError
+        If ``tle`` is missing or isn't text, or ``time`` is given without
+        ``els``.
+
+    See Also
+    --------
+    propagate : Propagates the element set, with SGP4.
+    spacetrack_latest : Fetches the latest element sets by catalog number.
+
+    Notes
+    -----
+    The elements are for SGP4. Don't give them to `~tellurion.kepler`, which
+    takes osculating elements.
+
+    A TLE has no semimajor axis, period or altitudes. ``sma``, ``period``,
+    ``peralt`` and ``apoalt`` are computed from its mean motion and
+    eccentricity by two-body formulas, with the WGS 72 constants of SGP4, as
+    Orekit's ``TLE`` does: mu = 398600.8 km³/s² and a radius of 6378.135 km.
+    Space-track.org's own values can differ from them by a few meters.
+
     ``els["memod"]`` and ``els["memodd"]`` are the TLE fields as
     space-track gives them: ṅ/2 and n̈/6, not the derivatives of mean
     motion themselves.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> satellite = tell.MeanElementSetT(
+    ...     tle='''SENTINEL 3A
+    ... 1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998
+    ... 2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815'''
+    ... )
+    >>> print(satellite.time.iso, satellite.els["inc"])
+    2026-03-16 07:03:57.236 98.6216 deg
+    >>> result = tell.propagate(satellite, 90 * u.min)
+    >>> print(result.propagator)
+    sgp4
     """
 
-    def __init__(self, els, time, tle, model, scdata):
+    def __init__(
+        self,
+        els: dict[str, u.Quantity] | None = None,
+        time: Time | None = None,
+        tle: str | Sequence[Any] | None = None,
+        model: str = "SGP4",
+        scdata: dict[str, Any] | None = None,
+    ) -> None:
+        if els is None:
+            if time is not None:
+                raise TypeError(
+                    "time was given without els. To read a TLE, give it alone, as "
+                    "MeanElementSetT(tle=...): the epoch comes from the TLE."
+                )
+            parsed = _meanelset(_tle_records(tle), scalar=True)
+            els, time, tle = parsed.els, parsed.time, parsed.tle
+            scdata = {**parsed.scdata, **(scdata or {})}
         self.els = els
         self.time = time
         self.tle = tle
         self.model = model
-        self.scdata = scdata
+        self.scdata = {} if scdata is None else scdata
 
     def __repr__(self):
         n = "" if self.time.isscalar else ", n=" + str(self.time.size)
@@ -123,10 +213,10 @@ def satdata(stdict):
         "raan": _num(stdict, "RA_OF_ASC_NODE", u.deg),
         "argper": _num(stdict, "ARG_OF_PERICENTER", u.deg),
         "ma": _num(stdict, "MEAN_ANOMALY", u.deg),
-        "memo": _num(stdict, "MEAN_MOTION", u.rev / u.day),
+        "memo": _num(stdict, "MEAN_MOTION", _rev / u.day),
         # The TLE fields: ṅ/2 and n̈/6, not the derivatives themselves
-        "memod": _num(stdict, "MEAN_MOTION_DOT", u.rev / (u.day * u.day)),
-        "memodd": _num(stdict, "MEAN_MOTION_DDOT", u.rev / (u.day * u.day * u.day)),
+        "memod": _num(stdict, "MEAN_MOTION_DOT", _rev / (u.day * u.day)),
+        "memodd": _num(stdict, "MEAN_MOTION_DDOT", _rev / (u.day * u.day * u.day)),
         "period": _num(stdict, "PERIOD", u.min),
         "peralt": _num(stdict, "PERIAPSIS", u.km),  # was PERIGEE in tle_latest
         "apoalt": _num(stdict, "APOAPSIS", u.km),  # was APOGEE in tle_latest
@@ -136,12 +226,173 @@ def satdata(stdict):
 
 
 def stscdata(stdata):
-    return {
+    data = {
         "name": stdata["OBJECT_NAME"],
         "type": stdata["OBJECT_TYPE"],
         "catid": int(stdata["NORAD_CAT_ID"]),  # was OBJECT_NUMBER in tle_latest
         "intldes": stdata["OBJECT_ID"],
     }
+    # Records made from a TLE leave out what it doesn't give
+    return {k: v for k, v in data.items() if v is not _ABSENT}
+
+
+_ABSENT = object()
+
+# SGP4's constants, from WGS 72, as in Orekit's TLEConstants (MU, EARTH_RADIUS),
+# with which its TLE class also computes a semimajor axis from the mean motion.
+_SGP4_MU = 398600.8  # km3/s2
+_SGP4_RADIUS = 6378.135  # km
+
+_TLE_EXAMPLE = (
+    "Give the two lines of the TLE, with or without its name line before them, as "
+    "one string or a list of lines."
+)
+# Letters that stand for the first two digits of catalog numbers over 99999
+_ALPHA5 = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def _tle_lines(tle):
+    """The lines of a TLE, or of several, as a flat list without blanks."""
+    if isinstance(tle, str):
+        tle = [tle]
+    elif (
+        isinstance(tle, (list, tuple))
+        and len(tle) == 2
+        and all(isinstance(part, (list, tuple)) for part in tle)
+        and len(tle[0]) == len(tle[1])
+    ):
+        # As a series holds them: all the first lines, then all the second
+        tle = [line for pair in zip(*tle, strict=True) for line in pair]
+    if not isinstance(tle, (list, tuple)) or not all(isinstance(x, str) for x in tle):
+        raise TypeError(
+            f"tle must be a string or a list of lines, not {type(tle).__name__}. "
+            f"{_TLE_EXAMPLE}"
+        )
+    lines = [line.strip() for text in tle for line in text.splitlines()]
+    return [line for line in lines if line]
+
+
+def _is_tle_line(line, number):
+    return re.match(rf"{number} [ \dA-Z][ \d]{{3}}\d", line) is not None
+
+
+def _check_tle_line(line):
+    if len(line) != 69:
+        raise ValueError(
+            f"a TLE line has 69 characters, but this has {len(line)}: {line!r}"
+        )
+    total = sum(int(c) if c.isdecimal() else c == "-" for c in line[:68]) % 10
+    if line[68] != str(total):
+        raise ValueError(
+            f"wrong checksum in a TLE line: the digits add up to {total}, but it ends "
+            f"with {line[68]!r}. Check that the line was copied exactly: {line!r}"
+        )
+
+
+def _tle_year(digits):
+    """The year of two digits in a TLE: 1957 to 2056."""
+    year = int(digits)
+    return year + (1900 if year >= 57 else 2000)
+
+
+def _tle_exponential(field):
+    """A TLE number such as `` 67121-4``, for 0.67121e-4."""
+    mantissa, exponent = field[:6].strip(), field[6:].strip()
+    if not mantissa:
+        return 0.0
+    sign = "-" if mantissa[0] == "-" else ""
+    return float(f"{sign}0.{mantissa.lstrip('+-')}e{exponent or 0}")
+
+
+def _tle_catid(field):
+    if field[0] in _ALPHA5:
+        return (10 + _ALPHA5.index(field[0])) * 10000 + int(field[1:])
+    return int(field)
+
+
+def _tle_record(name, line1, line2):
+    """The gp record, as space-track gives it, of one TLE."""
+    for line in (line1, line2):
+        _check_tle_line(line)
+    if line1[2:7] != line2[2:7]:
+        raise ValueError(
+            "the two lines of a TLE are of different objects: catalog numbers "
+            f"{line1[2:7].strip()} and {line2[2:7].strip()}"
+        )
+    try:
+        # Days of the year are UTC days, which Time counts right across a leap
+        # second; adding a duration wouldn't
+        year = _tle_year(line1[18:20])
+        start = Time(f"{year}-01-01", scale="utc")
+        day = int(line1[20:23]) - 1
+        epoch = Time(
+            start.jd1 + day, start.jd2 + float(line1[23:32]), format="jd", scale="utc"
+        )
+        epoch.precision = 6  # exact, as 1e-8 day is 864 microseconds
+        ecc = float("0." + line2[26:33].replace(" ", "0"))
+        motion = float(line2[52:63])  # rev/day
+        sma = (_SGP4_MU * (86400 / (2 * np.pi * motion)) ** 2) ** (1 / 3)
+        launch = line1[9:17].strip()
+        return {
+            "EPOCH": epoch.isot,
+            "SEMIMAJOR_AXIS": sma,
+            "ECCENTRICITY": ecc,
+            "INCLINATION": float(line2[8:16]),
+            "RA_OF_ASC_NODE": float(line2[17:25]),
+            "ARG_OF_PERICENTER": float(line2[34:42]),
+            "MEAN_ANOMALY": float(line2[43:51]),
+            "MEAN_MOTION": motion,
+            "MEAN_MOTION_DOT": float(line1[33:43].replace(" ", "") or 0),
+            "MEAN_MOTION_DDOT": _tle_exponential(line1[44:52]),
+            "BSTAR": _tle_exponential(line1[53:61]),
+            "PERIOD": 1440 / motion,
+            "PERIAPSIS": sma * (1 - ecc) - _SGP4_RADIUS,
+            "APOAPSIS": sma * (1 + ecc) - _SGP4_RADIUS,
+            "OBJECT_NAME": _ABSENT if name is None else name,
+            "OBJECT_TYPE": _ABSENT,
+            "NORAD_CAT_ID": _tle_catid(line1[2:7]),
+            # 16011A in a TLE is 2016-011A at space-track
+            "OBJECT_ID": f"{_tle_year(launch[:2])}-{launch[2:]}" if launch else _ABSENT,
+            "TLE_LINE1": line1,
+            "TLE_LINE2": line2,
+        }
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError(
+            f"a field of this TLE isn't a valid number ({exc}):\n{line1}\n{line2}"
+        ) from exc
+
+
+def _tle_records(tle):
+    """The gp records of the TLEs in ``tle``, which must be of one object."""
+    if tle is None:
+        raise TypeError(f"MeanElementSetT needs a TLE. {_TLE_EXAMPLE}")
+    records, name, line1 = [], None, None
+    for line in _tle_lines(tle):
+        if line1 is not None:
+            if not _is_tle_line(line, 2):
+                raise ValueError(f"line 2 of a TLE must follow {line1!r}, not {line!r}")
+            records.append(_tle_record(name, line1, line))
+            name = line1 = None
+        elif _is_tle_line(line, 1):
+            line1 = line
+        elif _is_tle_line(line, 2) and len(line) == 69:
+            raise ValueError(f"line 1 of a TLE is missing before {line!r}")
+        elif name is not None:
+            raise ValueError(f"line 1 of a TLE must follow its name, not {line!r}")
+        else:
+            name = line.removeprefix("0 ").strip()
+    if line1 is not None:
+        raise ValueError(f"line 2 of a TLE is missing after {line1!r}")
+    if name is not None or not records:
+        found = "nothing" if name is None else repr(name)
+        raise ValueError(f"no TLE lines found in {found}. {_TLE_EXAMPLE}")
+    numbers = sorted({record["NORAD_CAT_ID"] for record in records})
+    if len(numbers) > 1:
+        raise ValueError(
+            f"these TLEs are of different objects: catalog numbers {numbers}. "
+            "Make a MeanElementSetT for each."
+        )
+    return records
 
 
 def _meanelset(records, scalar=False):

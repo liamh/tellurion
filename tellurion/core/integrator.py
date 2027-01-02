@@ -66,6 +66,23 @@ class IntegratorOptions:
     controls not used by the selected propagator are rejected; Keplerian and
     SGP4 reject the options object altogether. See :ref:`prop-numerical-controls`
     for tuning guidance and examples.
+
+    Examples
+    --------
+    >>> import astropy.units as u
+    >>> import tellurion as tell
+    >>> options = tell.IntegratorOptions(
+    ...     max_step=5 * u.min, position_tolerance=1 * u.mm
+    ... )
+    >>> result = tell.propagate(
+    ...     tell.sample_orbit("leo1"),
+    ...     1 * u.hour,
+    ...     propagator="numerical",
+    ...     forceenv=tell.setgravity(8, 8),
+    ...     integrator_options=options,
+    ... )
+    >>> print(result.termination_reason)
+    completed
     """
 
     min_step: u.Quantity | None = None
