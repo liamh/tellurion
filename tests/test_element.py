@@ -257,6 +257,103 @@ def test_kepler_hyperbolic():
     )
 
 
+def _hyperbolic_orbit(anomaly, name="ma"):
+    return tell.kepler(
+        {
+            "sma": -20000 * u.km,
+            "ecc": 1.4,
+            "inc": 40 * u.deg,
+            "raan": 0 * u.deg,
+            "argper": 30 * u.deg,
+            name: anomaly * u.deg,
+        },
+        tell.abstime("2025-01-01"),
+    )
+
+
+def _assert_same_state(first, second):
+    for name in ("position", "velocity"):
+        np.testing.assert_allclose(
+            first.cartesian[name].si.value,
+            second.cartesian[name].si.value,
+            rtol=1e-10,
+            atol=1e-7,
+        )
+
+
+@pytest.mark.parametrize("anomaly", [-60, 60])
+def test_hyperbolic_mean_anomaly_distance_and_direction(anomaly):
+    state = _hyperbolic_orbit(anomaly).pvt()
+    position = state.position_vector.to_value(u.km)
+    velocity = state.velocity_vector.to_value(u.km / u.s)
+    assert np.linalg.norm(position) == pytest.approx(34359, abs=1)
+    assert np.sign(np.dot(position, velocity)) == np.sign(anomaly)
+
+
+@pytest.mark.parametrize("anomaly", [-420, -60, 60, 200, 300, 420])
+def test_hyperbolic_mean_anomaly_round_trip(anomaly):
+    orbit = _hyperbolic_orbit(anomaly)
+    assert orbit.elements["ma"].to_value(u.deg) == pytest.approx(anomaly)
+    state = orbit.pvt()
+    assert tell.elementval(state, "ma").to_value(u.deg) == pytest.approx(anomaly)
+    assert state.kepler().elements["ma"].to_value(u.deg) == pytest.approx(anomaly)
+    _assert_same_state(state, state.kepler().pvt())
+
+
+def test_hyperbolic_true_anomaly_round_trip():
+    orbit = _hyperbolic_orbit(-60, "ta")
+    assert orbit.elements["ta"].to_value(u.deg) == pytest.approx(300)
+    state = orbit.pvt()
+    assert np.dot(state.position_vector.value, state.velocity_vector.value) < 0
+    assert tell.elementval(state, "ta").to_value(u.deg) == pytest.approx(300)
+    assert tell.elementval(state, "ma") < 0 * u.deg
+    _assert_same_state(state, state.kepler().pvt())
+
+
+def test_mixed_orbits_wrap_only_closed_mean_anomaly():
+    values = {
+        "sma": [20000, -20000] * u.km,
+        "ecc": [0.4, 1.4],
+        "inc": 40 * u.deg,
+        "raan": -10 * u.deg,
+        "argper": -30 * u.deg,
+        "ma": -60 * u.deg,
+    }
+    times = tell.abstime(["2025-01-01", "2025-01-01"])
+    orbit = tell.kepler(values, times)
+    np.testing.assert_allclose(orbit.elements["ma"].to_value(u.deg), [300, -60])
+    np.testing.assert_allclose(tell.kepler(values)["ma"].to_value(u.deg), [300, -60])
+    np.testing.assert_allclose(orbit.elements["raan"].to_value(u.deg), [350, 350])
+    np.testing.assert_allclose(orbit.elements["argper"].to_value(u.deg), [330, 330])
+    np.testing.assert_allclose(
+        tell.elementval(orbit, "ma").to_value(u.deg), [300, -60], atol=1e-10
+    )
+    np.testing.assert_allclose(
+        tell.elementval(orbit.pvt(), "ma").to_value(u.deg), [300, -60], atol=1e-10
+    )
+    np.testing.assert_allclose(
+        tell.elementval(orbit.pvt(), ["ma", "ta"])["ma"].to_value(u.deg),
+        [300, -60],
+        atol=1e-10,
+    )
+
+
+def test_hyperbolic_keplerian_propagation_passes_perigee():
+    states = tell.propagate(
+        _hyperbolic_orbit(-60),
+        [0, 1.3, 2.6] * u.hour,
+        propagator="keplerian",
+        output="pvt",
+    ).pvt()
+    distances = np.linalg.norm(states.position_vector.to_value(u.km), axis=1)
+    assert distances[1] < distances[0]
+    assert distances[1] < distances[2]
+    radial_motion = np.sum(
+        states.position_vector.value * states.velocity_vector.value, axis=1
+    )
+    assert radial_motion[0] < 0 < radial_motion[2]
+
+
 @pytest.mark.parametrize(
     "plane, message",
     [
@@ -625,14 +722,14 @@ class TestEquinoctialRoundTrip:
 
     def test_round_trip_elliptical(self, ell2):
         eq_est = _make_eq_from_pvt(ell2["pvt"])
-        recovered = tell.pvt(eq_est)
+        recovered = eq_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(ell2["pvt"]), rtol=1e-9
         )
 
     def test_round_trip_geo(self, geo1):
         eq_est = _make_eq_from_pvt(geo1["pvt"])
-        recovered = tell.pvt(eq_est)
+        recovered = eq_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(geo1["pvt"]), rtol=1e-9
         )
@@ -778,14 +875,14 @@ class TestCircularRoundTrip:
 
     def test_round_trip_elliptical(self, ell2):
         circ_est = _make_circ_from_pvt(ell2["pvt"])
-        recovered = tell.pvt(circ_est)
+        recovered = circ_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(ell2["pvt"]), rtol=1e-9
         )
 
     def test_round_trip_gps(self, gps1):
         circ_est = _make_circ_from_pvt(gps1["pvt"])
-        recovered = tell.pvt(circ_est)
+        recovered = circ_est.pvt()
         np.testing.assert_allclose(
             self._pvt_array(recovered), self._pvt_array(gps1["pvt"]), rtol=1e-9
         )

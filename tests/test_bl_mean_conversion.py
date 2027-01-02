@@ -29,7 +29,10 @@ def _vector(pvt):
 
 def test_undamped_conversion_fails_for_leo2(leo2):
     options = tell.IntegratorOptions(mean_conversion_damping=1.0)
-    with pytest.raises(ValueError, match="did not converge with damping 1 in 500"):
+    with pytest.raises(
+        ValueError,
+        match="did not converge with damping 1 at tolerance 1e-10 and 1e-05 in 500",
+    ):
         tell.prepare(
             leo2["pvt"],
             1 * u.hour,
@@ -107,4 +110,65 @@ def test_unconverged_state_reports_value_error():
         tell.abstime("2026-01-01T09:30:00"),
     )
     with pytest.raises(ValueError, match="numerical or DSST"):
-        tell.prepare(tell.pvt(kepler), 30 * u.min, forceenv=_gravity(), **BL)
+        tell.prepare(kepler.pvt(), 30 * u.min, forceenv=_gravity(), **BL)
+
+
+# Default mean-conversion tolerance (#72)
+
+
+def _near_equatorial():
+    """A near-circular, near-equatorial orbit that converges at 1e-5 but not at
+    1e-10, with any damping.
+    """
+    return tell.kepler(
+        {
+            "sma": 6918 * u.km,
+            "ecc": 0.0005,
+            "inc": 0.5 * u.deg,
+            "raan": 40 * u.deg,
+            "argper": 40 * u.deg,
+            "ma": 330 * u.deg,
+        },
+        tell.abstime("2026-01-01T00:00:00"),
+    ).pvt()
+
+
+def _offset_at_epoch(initstate, options=None):
+    result = tell.propagate(
+        initstate,
+        0 * u.s,
+        forceenv=_gravity(),
+        integrator_options=options,
+        output="pvt",
+        **BL,
+    )
+    gap = result.final_state.position_vector - initstate.position_vector
+    return np.linalg.norm(gap.to_value(u.m))
+
+
+def test_default_tolerance_reproduces_the_initial_state():
+    assert tell.IntegratorOptions().mean_conversion_tolerance is None
+    state = tell.sample_orbit("leo1").pvt()
+    assert _offset_at_epoch(state) < 1e-2
+    loose = tell.IntegratorOptions(mean_conversion_tolerance=1e-5)
+    assert _offset_at_epoch(state, loose) > 1
+
+
+def test_default_tolerance_falls_back_with_a_warning():
+    state = _near_equatorial()
+    with pytest.warns(UserWarning, match=r"converged at 1e-05, and the result is"):
+        offset = _offset_at_epoch(state)
+    loose = tell.IntegratorOptions(mean_conversion_tolerance=1e-5)
+    assert offset == pytest.approx(_offset_at_epoch(state, loose))
+
+
+def test_a_set_tolerance_is_used_alone():
+    options = tell.IntegratorOptions(mean_conversion_tolerance=1e-10)
+    with pytest.raises(ValueError, match="at tolerance 1e-10 in"):
+        _offset_at_epoch(_near_equatorial(), options)
+
+
+@pytest.mark.parametrize("tolerance", [0, -1e-10, float("nan"), True, "1e-10"])
+def test_mean_conversion_tolerance_validated(tolerance):
+    with pytest.raises(ValueError, match="finite and positive, or None"):
+        tell.IntegratorOptions(mean_conversion_tolerance=tolerance)

@@ -115,13 +115,13 @@ radius, speed
 
 # %% [markdown]
 # A structured Quantity can also be read as a dictionary, or as a plain
-# array of numbers in its preferred units:
+# array of numbers in the quantity's own units:
 
 # %%
 state.cartesian.to_dict()
 
 # %%
-state.cartesian.to_array()
+tell.quantity_to_array(state.cartesian)
 
 # %% [markdown]
 # ## Units
@@ -285,11 +285,11 @@ for name, description in tell.SAMPLE_ORBITS.items():
 
 # %% [markdown]
 # {py:func}`~tellurion.sample_orbit` gives a sample as orbital elements,
-# which the next tutorial explains, and {py:func}`~tellurion.pvt` converts
-# them to a state. This is the state we started with:
+# which the next tutorial explains, and their `.pvt()` method converts them to
+# a state. This is the state we started with:
 
 # %%
-ell2 = tell.pvt(tell.sample_orbit("ell2"))
+ell2 = tell.sample_orbit("ell2").pvt()
 np.testing.assert_allclose(
     ell2.position_vector.to_value(u.km), state.position_vector.to_value(u.km)
 )

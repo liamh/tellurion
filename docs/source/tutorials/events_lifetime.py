@@ -19,7 +19,7 @@
 # enters the Earth's shadow, or drag brings it down to the top of the
 # atmosphere. Tellurion finds these *events* during propagation. This
 # tutorial records eclipse transitions, combines them with regular samples,
-# checks their timing against a formula, and then uses the altitude event to
+# checks their timing against a formula, and then uses the reentry stop to
 # find how long a low orbit lasts. It follows the
 # {doc}`Working with results <working_with_results>` and
 # {doc}`Numerical propagation and perturbations <numerical_propagation>`
@@ -60,14 +60,29 @@ import tellurion as tell
 #
 # | Key | Value | Default |
 # | --- | --- | --- |
-# | `"altitude"` | stop when the altitude falls to this | 125 km |
+# | `"altitude"` | crossings of a requested height | none |
+# | `"reentry"` | stop when the altitude falls to this | 125 km |
+# | `"collision"` | multibody only: stop at the surface of the Moon or another body | every body |
+# | `"apsis"` | osculating perigees and apogees | none |
+# | `"node"` | Earth-fixed equator crossings | none |
+# | `"latitude"`, `"longitude"` | crossings of a value, or the limits of a range | none |
+# | `"zone"` | passages over regions, polygons or circles | none |
+# | `"beta angle"` | crossings of an angle between the Sun and the orbit's plane | none |
 # | `"eclipse"` | `[umbra, penumbra]`: which shadow transitions to find | none |
+# | `"moon eclipse"` | the same, for the Moon covering the Sun | none |
 # | `"visibility"` | ground stations whose passes to find | none |
+# | `"max elevation"` | ground stations whose elevation maxima to find | none |
+# | `"visible by eye"` | ground stations in the dark, satellite in sunlight | none |
+# | `"sun near"`, `"moon near"` | the Sun or Moon within an angle of the satellite, from ground stations | none |
+# | `"condition"` | your own conditions, as functions of the state | none |
+# | `"closest approach"` | other satellites, whose closest approaches to find | none |
+# | `"line of sight"` | other satellites: when the Earth blocks the view | none |
+# | `"distance"` | crossings of a distance from other satellites | none |
 # | `"stm"` | whether to compute the state transition matrix | `False` |
 #
 # A missing key takes its default, so `{"eclipse": [True, True]}` adds
 # eclipses to an otherwise default run. Every propagation already has the
-# altitude limit: a spacecraft that reaches 125 km is coming down, and
+# reentry limit: a spacecraft that reaches 125 km is coming down, and
 # propagation stops there. Visibility of ground stations belongs with
 # observations, in a later tutorial.
 
@@ -126,7 +141,7 @@ umbra, penumbra
 # direction:
 
 # %%
-initial = tell.pvt(leo)
+initial = leo.pvt()
 sun = get_body("sun", initial.time).transform_to(GCRS(obstime=initial.time))
 sun_direction = sun.cartesian.xyz / np.linalg.norm(sun.cartesian.xyz)
 normal = np.cross(initial.position_vector, initial.velocity_vector)
@@ -171,9 +186,42 @@ assert len(merged) == len(samples) + len(transitions)
 # third of every orbit.
 
 # %% [markdown]
+# ## Altitude crossings
+#
+# Request crossings independently of the reentry stop. Here `ab` means
+# descending from above to below 5000 km; `ba` means rising:
+
+# %%
+crossings = tell.propagate(
+    tell.sample_orbit("ell1"), [0, 24] * u.hour, propagator="keplerian",
+    events={"altitude": {"at": 5000 * u.km}}, output="pvt",
+)
+assert set(crossings.events["altitude"].aux["altitude"]) == {"ab", "ba"}
+crossings.events["altitude"].ephemeris()
+
+# %% [markdown]
+# ## Apsides and nodes
+#
+# Find both osculating apsides and ascending nodes:
+
+# %%
+orbit_events = tell.propagate(
+    tell.sample_orbit("ell1"), [0, 24] * u.hour, propagator="keplerian",
+    events={"apsis": True, "node": {"direction": "up"}}, output="pvt",
+)
+assert set(orbit_events.events["apsis"].aux["apsis"]) == {"perigee", "apogee"}
+assert set(orbit_events.events["node"].aux["node"]) == {"sn"}
+print(orbit_events.events["apsis"].aux["apsis"], orbit_events.events["node"].aux["node"])
+
+# %% [markdown]
+# Apsides are osculating: perturbations move them around on nearly circular
+# orbits, which can have more or fewer than two per orbit. Set `"stop": True`
+# in either event's options to stop at the first selected event.
+
+# %% [markdown]
 # ## Altitude and lifetime
 #
-# The altitude event stops propagation when the spacecraft comes down to the
+# The reentry event stops propagation when the spacecraft comes down to the
 # limit. With drag, that is how long the orbit lasts, its *lifetime*. The
 # sample orbit `leo3` is a circular orbit at about 220 km, low enough for drag
 # to bring it down within days. Ask for a sample every hour for 20 days, with
@@ -198,7 +246,7 @@ decay.termination_reason, tell.tc(lifetime.to(u.s))
 # in `unreached_times`, and the state at the stop itself is `final_state`:
 
 # %%
-assert decay.termination_reason == "altitude"
+assert decay.termination_reason == "reentry"
 print(f"{len(decay.pvt())} samples reached, {len(decay.unreached_times)} not")
 final_altitude = tell.earth_fixed_to_geodetic(
     decay.final_state.transform_to(
@@ -254,11 +302,13 @@ np.testing.assert_allclose(ratio, 2.2, rtol=0.02)
 #
 # ## In practice
 #
-# - The conditions are checked at least every 60 seconds, and every 10
-#   seconds for visibility, then each transition is located precisely. A
-#   state lasting less than the check interval can be missed.
+# - Crossings, eclipses, maximum elevations and your own conditions are checked at
+#   least every 60 seconds, visibility, by eye or not, every 10 seconds, and
+#   apsides, nodes and beta angles every 300 seconds.
+#   The reentry check adapts to perigee.
+#   A state lasting less than the check interval can be missed.
 # - The altitude is geodetic, above the force environment's Earth model.
-#   Set `"altitude"` to `None` to propagate without a limit; an initial
+#   Set `"reentry"` to `None` to propagate without a limit; an initial
 #   state already below the limit is an error.
 # - Events work in every mode, with the Keplerian, Brouwer–Lyddane, DSST
 #   and numerical propagators. The altitude limit stops an orbit only if

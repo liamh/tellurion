@@ -43,7 +43,7 @@ def test_output_frame_tags(leo_eci):
 
 def test_gcrf_input_and_output(leo_eci):
     frame = tell.FrameDescriptor("Earth", "GCRF")
-    initial = tell.transform_pvt(leo_eci, frame)
+    initial = leo_eci.transform_to(frame)
     gen = tell.prepare(initial, 1 * u.hour, forceenv=ENV)
     out = tell.propagate(
         gen, [30 * u.minute], include_init=True, frame=frame, output="pvt"
@@ -261,7 +261,7 @@ def test_unsupported_multibody_events_are_rejected(leo_eci, events):
 )
 @pytest.mark.parametrize("direction", [1, -1])
 def test_multibody_stm_matches_finite_differences(leo_eci, target, direction):
-    base = tell.transform_pvt(leo_eci, target)
+    base = leo_eci.transform_to(target)
     state = np.r_[
         base.position_vector.to_value(u.m), base.velocity_vector.to_value(u.m / u.s)
     ]
@@ -420,7 +420,7 @@ def test_multibody_stm_altitude_stop(mode):
         frame=EARTH_EME2000,
         **kwargs,
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert result.states is result.derivatives is None
     assert result.final_derivatives.time == result.final_state.time
     fixed_time = tell.propagate(
@@ -511,7 +511,7 @@ def test_multibody_events_match_prepared_and_sample_labels(leo_eci, direction, m
         np.testing.assert_allclose(
             (result.events[key].time - gen[key].time).to_value(u.s), 0, atol=0.01
         )
-        converted = tell.transform_pvt(gen[key], EARTH_EME2000)
+        converted = gen[key].transform_to(EARTH_EME2000)
         np.testing.assert_allclose(
             result.events[key].position_vector.to_value(u.m),
             converted.position_vector.to_value(u.m),
@@ -571,7 +571,7 @@ def test_multibody_altitude_stop_and_bounds(direction, mode):
         frame=EARTH_EME2000,
         **kwargs,
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     assert len(result.unreached_times) > 0
     stop_time = (result.final_state.time - EPOCH).to_value(u.s)
     assert 0 < direction * stop_time < 8 * 60
@@ -644,7 +644,7 @@ def test_altitude_stop_uses_selected_ellipsoid(model, propagator):
         output="pvt",
         **kwargs,
     )
-    assert result.termination_reason == "altitude"
+    assert result.termination_reason == "reentry"
     stop = convert._tspvc(result.final_state)
     position = stop.getPosition()
     point = earth.transform(position, FramesFactory.getEME2000(), stop.getDate())
@@ -742,7 +742,7 @@ def test_multibody_disabled_events_and_no_reached_samples(leo_eci):
         )
         assert result.states is None
         assert len(result.unreached_times) == 2
-        assert result.termination_reason == "altitude"
+        assert result.termination_reason == "reentry"
         assert samples == []
         if mode == "ephemeris":
             assert (
@@ -827,7 +827,10 @@ def test_single_transition_for_earth_propagator(leo_eci, output):
 def test_multibody_configuration_validation(leo_eci):
     with pytest.raises(ValueError, match="duplicates"):
         tell.ForceEnvironment(point_mass_bodies=("Moon", "moon"))
-    with pytest.raises(ValueError, match="legacy dictionaries"):
+    with (
+        pytest.warns(DeprecationWarning, match="reading a ForceEnvironment"),
+        pytest.raises(ValueError, match="legacy dictionaries"),
+    ):
         dict(ENV)
     with pytest.raises(ValueError, match="harmonics or drag"):
         tell.ForceEnvironment(gravity_degree=2, point_mass_bodies=("Earth",))

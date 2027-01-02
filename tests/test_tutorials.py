@@ -149,6 +149,7 @@ def test_pin_needs_one_install():
 
 
 @pytest.mark.tutorials
+@pytest.mark.slow
 @pytest.mark.parametrize("path", PUBLISHED, ids=NAMES)
 def test_tutorial_runs(path):
     """Each tutorial runs as a plain script without errors."""

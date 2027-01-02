@@ -35,7 +35,8 @@ def test_tovector_is_defined_once():
     from tellurion.astro import units
 
     assert inspect.getsourcefile(u.Quantity.tovector) == inspect.getsourcefile(units)
-    assert (3 * u.m).tovector().shape == (1,)
+    with pytest.warns(DeprecationWarning, match="np.atleast_1d"):
+        assert (3 * u.m).tovector().shape == (1,)
 
 
 # --- Unit tables --------------------------------------------------------------
@@ -73,7 +74,11 @@ def test_read_only_tables_still_work_as_unit_lookups():
 def test_prompted_client_is_kept_without_touching_main(monkeypatch):
     main = sys.modules["__main__"]
     monkeypatch.delattr(main, "stclient", raising=False)
-    monkeypatch.setattr(spacetrack, "_prompted_client", None)
+    monkeypatch.delenv("SPACETRACK_IDENTITY", raising=False)
+    monkeypatch.delenv("SPACETRACK_PASSWORD", raising=False)
+    monkeypatch.setattr(spacetrack, "_clients", {})
+    monkeypatch.setattr(spacetrack._credentials, "_process", {})
+    monkeypatch.setattr(spacetrack._credentials, "_interactive", lambda: True)
     client_class = mock.Mock()
     fake = mock.Mock(SpaceTrackClient=client_class)
     with (
@@ -91,7 +96,8 @@ def test_prompted_client_is_kept_without_touching_main(monkeypatch):
 def test_session_stclient_is_used(monkeypatch):
     client = object()
     monkeypatch.setattr(sys.modules["__main__"], "stclient", client, raising=False)
-    assert spacetrack.get_stclient() is client
+    with pytest.warns(DeprecationWarning, match="stclient defined in __main__"):
+        assert spacetrack.get_stclient() is client
 
 
 def test_spacetrack_is_imported_only_when_used():

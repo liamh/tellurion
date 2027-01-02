@@ -49,7 +49,7 @@ def _geo1_est():
     """GEO orbit element set (uses memo instead of sma)."""
     return tell.kepler(
         {
-            "memo": 1.0 * u.rev / u.sday,
+            "memo": 1.0 * tell.rev / u.sday,
             "ecc": 0.0,
             "inc": 0.0 * u.deg,
             "argper": 120.0 * u.deg,
@@ -187,8 +187,8 @@ class TestElementSetTHdf5:
         """The PVT derived from the loaded element set should match the original."""
         est = _leo1_est()
         loaded = _roundtrip(est)
-        pvt_orig = tell.pvt(est)
-        pvt_loaded = tell.pvt(loaded)
+        pvt_orig = est.pvt()
+        pvt_loaded = loaded.pvt()
         np.testing.assert_allclose(
             pvt_loaded.cartesian["position"].si.value,
             pvt_orig.cartesian["position"].si.value,

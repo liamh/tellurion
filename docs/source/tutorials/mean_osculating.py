@@ -51,6 +51,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import tellurion as tell
+import tellurion.plot as tplot
 
 # %% [markdown]
 # ## Osculating and mean elements
@@ -65,20 +66,16 @@ leo = tell.sample_orbit("leo2")
 zonal = tell.setgravity(5, 0)
 day = np.arange(0, 24 * 60 + 1, 2) * u.min
 
-elements = {}
+results, elements = {}, {}
 for state_type in ("osculating", "mean"):
-    result = tell.propagate(
-        leo, day, propagator="dsst", forceenv=zonal, state_type=state_type, output="pvt"
+    results[state_type] = tell.propagate(
+        leo, day, propagator="dsst", forceenv=zonal, state_type=state_type
     )
-    elements[state_type] = result.pvt().kepler().elements
+    elements[state_type] = results[state_type].pvt().kepler().elements
 
-fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7, 6))
-for state_type, values in elements.items():
-    axes[0].plot(day.to_value(u.hour), values["sma"].to_value(u.km), label=state_type)
-    axes[1].plot(day.to_value(u.hour), values["ecc"], label=state_type)
-axes[0].set_ylabel("Semimajor axis (km)")
-axes[1].set_ylabel("Eccentricity")
-axes[1].set_xlabel("Hours")
+axes = None  # the first run makes the panels, and the second draws on them
+for state_type, result in results.items():
+    axes = tplot.plot_elements(result, ["sma", "ecc"], ax=axes, label=state_type)
 axes[0].legend()
 plt.show()
 
@@ -126,10 +123,13 @@ predicted = (-1.5 * n * J2 * (R / (a * (1 - e**2))) ** 2 * np.cos(i)).to(u.deg /
 residual = node.to(u.deg) - (node[0] + fitted * day).to(u.deg)
 print(f"node rate: mean elements {fitted:.4f}, J2 formula {predicted:.4f};"
       f" largest departure from a line {np.abs(residual).max().to(u.arcsec):.2f}")
-np.testing.assert_allclose(fitted.value, predicted.value, rtol=1e-3)
+np.testing.assert_allclose(fitted.value, predicted.value, rtol=5e-3)
 
 # %% [markdown]
-# The osculating node follows the same drift, with a wobble on top.
+# They agree to a quarter of a percent. The formula is first order in $J_2$;
+# DSST also includes the second-order $J_2^2$ terms and the higher zonal
+# terms, which make up the rest. The osculating node follows the same drift,
+# with a wobble on top.
 #
 # The argument of perigee is a different story for this orbit. Its mean
 # rate from $J_2$ alone would be $\tfrac32 n J_2 (R/p)^2 (2 - \tfrac52
@@ -137,6 +137,77 @@ np.testing.assert_allclose(fitted.value, predicted.value, rtol=1e-3)
 # much as $J_2$ does, and the perigee of a nearly circular orbit is barely
 # defined. Mean elements are averaged, not simplified: they keep every
 # long-term effect of the force model.
+
+# %% [markdown]
+# ## The eccentricity vector
+#
+# When the perigee is barely defined, follow the eccentricity vector
+# instead: its components $e\cos\omega$ and $e\sin\omega$, the circular
+# elements `cex` and `cey`, stay well defined however small $e$ is.
+# {func}`~tellurion.plot.plot_parametric` plots one element against the
+# other, with a tick across the curve every 10 days.
+#
+# Two months is long for a two-minute step, but DSST integrates the slowly
+# changing mean elements, so it takes steps of hours rather than minutes:
+# by default up to a day, where numerical propagation stops at 1000 s.
+
+# %%
+two_months = np.linspace(0, 60, 241) * u.day
+vector = tell.propagate(
+    leo, two_months, propagator="dsst", forceenv=zonal, state_type="mean",
+)
+ax = tplot.plot_parametric(vector, "cex", "cey", time_ticks=10 * u.day)
+ax.set_aspect("equal")
+plt.show()
+
+# %% [markdown]
+# The vector goes round a circle at a steady rate, the $J_2$ rate of the
+# argument of perigee, $\dot\omega = \tfrac34 n J_2 (R/p)^2 (5\cos^2 i - 1)$.
+# But the circle isn't centered on the origin: $J_3$ moves its center to
+# $\omega = 90°$, at an eccentricity of about
+# $-\tfrac{J_3}{2 J_2} \tfrac{R}{a} \sin i$. The perigee is measured from the
+# origin, so it turns unevenly, fast on the near side of the circle and
+# slowly on the far side. That is the uneven perigee motion above. Fit a
+# circle to the vector and compare:
+
+# %%
+rows = [tell.elementval(state, ["cex", "cey"]) for state in vector.pvt()]
+cex, cey = (u.Quantity(column).value for column in zip(*rows))
+# A circle x² + y² + Dx + Ey + F = 0, fitted by least squares
+D, E, F = np.linalg.lstsq(np.column_stack([cex, cey, np.ones_like(cex)]),
+                          -(cex**2 + cey**2), rcond=None)[0]
+center = np.array([-D / 2, -E / 2])
+radius = np.sqrt(center @ center - F)
+turning = np.unwrap(np.arctan2(cey - center[1], cex - center[0])) * u.rad
+rate = np.polyfit(two_months.to_value(u.day), turning.to_value(u.deg), 1)[0] * u.deg / u.day
+
+J3 = -2.5327e-6
+a, e, i = mean["sma"][0], mean["ecc"][0], mean["inc"][0]
+predicted_rate = (0.75 * n * J2 * (R / (a * (1 - e**2))) ** 2
+                  * (5 * np.cos(i) ** 2 - 1)).to(u.deg / u.day)
+frozen = (-J3 / (2 * J2) * R / a * np.sin(i)).decompose()
+print(f"rate: fitted {rate:.2f}, J2 formula {predicted_rate:.2f}")
+print(f"center: ({center[0]:.1e}, {center[1]:.1e}), J3 formula (0, {frozen:.1e});"
+      f" radius {radius:.1e}")
+print(f"eccentricity: {np.hypot(cex, cey).min():.5f} to {np.hypot(cex, cey).max():.5f}")
+np.testing.assert_allclose(rate.value, predicted_rate.value, rtol=0.01)
+assert abs(center[0]) < 1e-5
+np.testing.assert_allclose(center[1], frozen, rtol=0.15)
+
+# %% [markdown]
+# The rate agrees with the formula. The center is a little closer to the
+# origin than the formula says, which is only the first-order effect of
+# $J_3$; $J_5$ and higher-order terms move it a little.
+#
+# An orbit started at the center would keep its eccentricity and perigee:
+# a *frozen orbit*, used for missions that want the same altitude over the
+# same latitude on every pass. This orbit started well away from it, so its
+# eccentricity, the vector's length, changes by a factor of three over each
+# turn.
+#
+# Plotted from osculating elements, the vector would sweep a loop wider
+# than this whole circle once every revolution, which is why the plot uses
+# mean ones.
 
 # %% [markdown]
 # ## Mean elements depend on the theory
@@ -150,7 +221,6 @@ theories = {}
 for propagator in ("dsst", "brouwer-lyddane"):
     start = tell.propagate(
         leo1, [0, 1] * u.min, propagator=propagator, forceenv=zonal, state_type="mean",
-        output="pvt",
     )
     theories[propagator] = start.pvt()[0].kepler().elements
 
@@ -175,31 +245,23 @@ assert 10 * u.m < difference < 1 * u.km
 # $J_8$ and drag, `leo2`'s osculating semimajor axis is dominated by its
 # twice-an-orbit swing; the mean semimajor axis shows the decay.
 #
-# DSST integrates the slowly changing mean elements, so it can take steps
-# of hours rather than minutes. The step limits of `IntegratorOptions` are
-# chosen for numerical propagation, a maximum of 1000 s, so give DSST
-# longer ones. Use ephemeris mode, which integrates once and then
+# Propagate DSST in ephemeris mode, which integrates once and then
 # interpolates, for many output times:
 
 # %%
 month = np.arange(0, 30 * 24 + 1, 1) * u.hour
 drag = tell.dragforce(tell.setgravity(8, 0), "hp")
-long_steps = tell.IntegratorOptions(max_step=1 * u.day, initial_step=1 * u.hour, min_step=1 * u.min)
 
-numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag, output="pvt")
+numerical = tell.propagate(leo, month, propagator="numerical", forceenv=drag)
 semianalytic = tell.propagate(
     leo, month, propagator="dsst", forceenv=drag, state_type="mean", mode="ephemeris",
-    output="pvt", integrator_options=long_steps,
 )
 osculating_sma = numerical.pvt().kepler().elements["sma"]
 mean_sma = semianalytic.pvt().kepler().elements["sma"]
 
-fig, ax = plt.subplots()
-ax.plot(month.to_value(u.day), osculating_sma.to_value(u.km), ".", markersize=2,
-        label="osculating (numerical, hourly)")
-ax.plot(month.to_value(u.day), mean_sma.to_value(u.km), label="mean (DSST)")
-ax.set_xlabel("Days")
-ax.set_ylabel("Semimajor axis (km)")
+ax = tplot.plot_elements(numerical, "sma", linestyle="none", marker=".", markersize=2,
+                         label="osculating (numerical, hourly)")
+tplot.plot_elements(semianalytic, "sma", ax=ax, label="mean (DSST)")
 ax.legend()
 plt.show()
 
@@ -217,9 +279,8 @@ assert np.all(np.diff(mean_sma) <= 0 * u.m)
 # {doc}`Events and lifetime <events_lifetime>` tutorial.
 #
 # How fast DSST is compared with numerical propagation depends on the force
-# model: the tesseral harmonics, which depend on longitude, are expensive
-# in DSST, and Tellurion's defaults weren't chosen for it. Time both for
-# your own case.
+# model and the orbit: the tesseral harmonics, which depend on longitude,
+# are the expensive part of DSST. Time both for your own case.
 
 # %% [markdown]
 # ## When the conversion fails
@@ -234,7 +295,6 @@ assert np.all(np.diff(mean_sma) <= 0 * u.m)
 try:
     tell.propagate(
         leo, day, propagator="brouwer-lyddane", forceenv=zonal, state_type="mean",
-        output="pvt",
     )
 except ValueError as error:
     failure = str(error)
@@ -247,7 +307,7 @@ print(failure)
 more_iterations = tell.IntegratorOptions(mean_conversion_max_iterations=2000)
 converged = tell.propagate(
     leo, day, propagator="brouwer-lyddane", forceenv=zonal, state_type="mean",
-    output="pvt", integrator_options=more_iterations,
+    integrator_options=more_iterations,
 )
 brouwer_mean = converged.pvt().kepler().elements
 print(f"Brouwer-Lyddane mean semimajor axis {brouwer_mean['sma'].min():.3f} to"
@@ -255,15 +315,18 @@ print(f"Brouwer-Lyddane mean semimajor axis {brouwer_mean['sma'].min():.3f} to"
 assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 
 # %% [markdown]
-# Its mean semimajor axis isn't quite constant: the conversion stops at a
-# tolerance, which leaves tens of meters, as the user guide describes.
+# Its mean semimajor axis isn't quite constant, but varies by about 20 m: for
+# about a third of the samples, the conversion converges only at a looser
+# tolerance, as the warning says, which leaves tens of meters; the user guide
+# describes this.
 # Where conversion fails whatever the settings, use DSST or numerical
 # propagation.
 #
 # Brouwer-Lyddane's osculating states also differ from numerical
-# propagation by kilometers within an orbit, more than expected; that is being investigated
-# ([#109](https://github.com/liamh/tellurion/issues/109)), so check it
-# against numerical propagation before relying on it.
+# propagation by kilometers within an orbit. That is a bug in Orekit, which
+# also causes many of these conversion failures, and is not yet fixed
+# ([#109](https://github.com/liamh/tellurion/issues/109)), so check
+# Brouwer-Lyddane against numerical propagation before relying on it.
 #
 # ## In practice
 #
@@ -273,8 +336,7 @@ assert np.ptp(brouwer_mean["sma"]) < 0.5 * u.km
 #   states.
 # - Compare osculating states with other trajectories; compare mean states
 #   only with mean states of the same theory.
-# - For DSST, set longer integration steps and use ephemeris mode for many
-#   output times.
+# - For DSST, use ephemeris mode for many output times.
 #
 # ## Next
 #

@@ -4,16 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tellurion"
-version = "0.2.0"
+version = "0.3.0"
 description = "Astrodynamics and satellite navigation using Orekit and AstroPy"
 authors = [{name = "Liam Healy"}]
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 # Classifiers help PyPI index and search your license correctly
 classifiers = [
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Education"
@@ -52,6 +52,24 @@ horizons = [
     "astroquery>=0.4.7",
 ]
 
+# Plots (tellurion.plot)
+plot = [
+    "matplotlib>=3.7",
+    "plotly>=6.0",
+]
+
+# Orbits in 3D in CesiumJS, through CZML (tellurion.viz)
+viz = [
+    "czml3>=4.0",
+    "anywidget>=0.10",
+]
+
+# Plots, with ground tracks drawn on maps with coastlines
+maps = [
+    "tellurion[plot]",
+    "cartopy>=0.22",
+]
+
 # Documentation dependencies
 docs = [
     "sphinx>=7.0",
@@ -61,6 +79,7 @@ docs = [
     "sphinx-changelog",
     "sphinx-copybutton",
     "sphinx-design",
+    "sphinx-llms-txt",
     "sphinxcontrib-globalsubs",
     "myst-nb",
     "jupytext",
@@ -78,11 +97,12 @@ docs = [
 
 # Development dependencies (includes hdf5 so tests can cover it)
 dev = [
-    "tellurion[hdf5,spacetrack]",
+    "tellurion[hdf5,oem,spacetrack,maps,viz]",
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells
     "munch",  # demos/obsdemo.py
+    "playwright>=1.40",  # tests/test_viz_browser.py, with -m browser
     "ruff==0.16.0",
     "pre-commit",
 ]
@@ -102,7 +122,10 @@ where = ["."]
 include = ["tellurion*"]
 
 [tool.setuptools.package-data]
+"tellurion" = ["py.typed"]
 "tellurion.ork" = ["_orekit_data/**/*"]
+"tellurion.plot" = ["data/*.csv", "data/*.LICENSE"]
+"tellurion.viz" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -111,9 +134,12 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-p no:faulthandler -v --tb=short"
 markers = [
+    "browser: open saved viewer pages in headless Firefox with Playwright; skipped unless run with -m browser",
     "hdf5: tests requiring astropy-hdf5io (deselect with '-m not hdf5')",
     "propagation_fast: short propagation refactor and regression tests",
+    "slow: tests over about 5 s, the tutorial runs included; a quick check is -m 'not slow'",
     "tutorials: run each published tutorial as a script (slow)",
+    "user_guide: run the user guide's executed examples",
 ]
 
 # Check, fix and format one file, or everything CI checks:
@@ -124,6 +150,7 @@ markers = [
 # Astropy's configuration (astropy main, 2026-12-24), adapted. Rules
 # Tellurion intends to fix are ignored temporarily in .ruff.toml, which
 # extends this file; remove them there as they are fixed (#53).
+target-version = "py311"
 line-length = 88
 extend-exclude = [
     "tellurion/ork/_orekit_data",  # vendored orekitdata package

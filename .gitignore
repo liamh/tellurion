@@ -18,6 +18,7 @@ docs/build/
 docs/_build/
 docs/source/_autosummary/
 docs/source/_generated/
+docs/source/_pages/
 docs/source/api/
 
 # IDEs

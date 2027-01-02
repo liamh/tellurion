@@ -95,7 +95,7 @@ len(orion), orion.time[[0, -1]].isot, orion.time.scale, orion.frame
 
 # %%
 moon_frame = tell.FrameDescriptor("Moon", "ICRF")
-from_moon = tell.transform_pvt(orion, moon_frame)
+from_moon = orion.transform_to(moon_frame)
 moon_distance = np.linalg.norm(from_moon.position_vector, axis=1)
 earth_distance = np.linalg.norm(orion.position_vector, axis=1)
 days = (orion.time - orion.time[0]).to_value(u.day)
@@ -109,7 +109,7 @@ ax.legend()
 plt.show()
 
 # %% [markdown]
-# The Moon-centred states come from {py:func}`~tellurion.transform_pvt`,
+# The Moon-centred states come from `.transform_to()`,
 # which takes the Moon's position and velocity from the ephemerides Orekit
 # uses. Orion's closest approach to the Moon:
 
@@ -161,12 +161,14 @@ def flyby(bodies):
     """Propagate Orion across the flyby with the given bodies' gravity."""
     return tell.propagate(
         orion[start], elapsed, forceenv=tell.ForceEnvironment(point_mass_bodies=bodies),
-        frame=gcrf, output="pvt", include_init=False,
+        frame=gcrf, include_init=False,
     ).pvt()
 
 
 propagated = flyby(("Sun", "Earth", "Moon"))
-error = tell.magdiff(propagated.position_vector, published.position_vector)
+error = np.linalg.norm(
+    propagated.position_vector - published.position_vector, axis=-1
+)
 hours = elapsed.to_value(u.hour)
 
 fig, ax = plt.subplots()
@@ -245,7 +247,7 @@ unexplained = []
 for k in range(len(orion) - 1):
     step = (orion.time[k + 1] - orion.time[k]).to(u.s)
     next_state = tell.propagate(
-        orion[k], step, forceenv=environment, frame=gcrf, output="pvt"
+        orion[k], step, forceenv=environment, frame=gcrf
     ).final_state
     unexplained.append(orion[k + 1].velocity_vector - next_state.velocity_vector)
 change = u.Quantity(unexplained).to(u.m / u.s)  # one vector per 10-minute step
@@ -304,7 +306,7 @@ print(f"cosine of the angle between them: {cosine:.6f}")
 # %%
 result = tell.propagate(
     orion[start], elapsed[-1], forceenv=environment, frame=gcrf,
-    events={"stm": True}, output="pvt",
+    events={"stm": True},
 )
 phi = result.final_derivatives.stm
 result.final_derivatives.frame, phi.shape
@@ -325,7 +327,7 @@ nudged = tell.pvtcart(
     frame=gcrf,
 )
 actual = (
-    tell.propagate(nudged, elapsed[-1], forceenv=environment, frame=gcrf, output="pvt")
+    tell.propagate(nudged, elapsed[-1], forceenv=environment, frame=gcrf)
     .final_state.position_vector
     - result.final_state.position_vector
 ).to_value(u.m)

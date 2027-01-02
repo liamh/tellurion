@@ -15,7 +15,9 @@ Basic Usage
 ===========
 
 Use top-level Tellurion imports and pass two :class:`tellurion.PositionT`
-objects with valid epochs::
+objects with valid epochs:
+
+.. jupyter-execute::
 
     import astropy.units as u
     import tellurion as tell
@@ -26,10 +28,10 @@ objects with valid epochs::
     )
 
     tof = 45.0 * u.minute
-    gen = tell.prepare(pvt0, tof, propagator="keplerian")
-    pvtf = tell.propagate(gen, [tof], output="pvt")[-1]
+    pvtf = tell.propagate(pvt0, tof, propagator="keplerian").final_state
 
     pvt1_lambert, pvt2_lambert = tell.lambert(pvt0.position, pvtf.position)
+    print(pvt1_lambert.velocity_vector - pvt0.velocity_vector)
 
 The function returns a two-row :class:`~tellurion.PositionVelocityT`, which
 unpacks into the transfer state at the initial epoch and the transfer state at
@@ -46,10 +48,23 @@ frame descriptor is taken to be in the force environment's celestial frame,
 EME2000 by default. The result is tagged with the frame it was solved in.
 
 Positions in the Earth-fixed ITRF, or in lunar or barycentric frames, raise
-``ValueError``. Transform them first::
+``ValueError``:
+
+.. jupyter-execute::
+   :raises: ValueError
+
+    itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
+    p2_itrf = pvtf.position.transform_to(itrf)
+    tell.lambert(pvt0.position, p2_itrf)
+
+Transform them first:
+
+.. jupyter-execute::
 
     eme2000 = tell.FrameDescriptor("Earth", "EME2000")
-    p1 = tell.transform_state(p1_itrf, eme2000)
+    p2 = p2_itrf.transform_to(eme2000)
+    transfer = tell.lambert(pvt0.position, p2)
+    print(transfer.frame)
 
 Transfer Direction and Revolutions
 ==================================
@@ -59,10 +74,17 @@ Control transfer geometry with:
 * ``shortway`` (default ``True``): short-way vs long-way branch.
 * ``n_rev`` (default ``0``): number of complete revolutions.
 
-Example::
+Example:
 
+.. jupyter-execute::
+
+    p1 = pvt0.position
     pvt_short = tell.lambert(p1, p2, shortway=True, n_rev=0)
     pvt_long = tell.lambert(p1, p2, shortway=False, n_rev=0)
+
+    # The long way round starts in the opposite direction
+    print(pvt_short[0].velocity_vector)
+    print(pvt_long[0].velocity_vector)
 
 Current Multi-Revolution Limitation
 ===================================

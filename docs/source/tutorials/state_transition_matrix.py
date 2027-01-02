@@ -71,7 +71,7 @@ leo = tell.sample_orbit("leo1")
 period = leo.elements["period"]
 sixths = np.linspace(0, 1, 7)[1:] * period
 result = tell.propagate(
-    leo, sixths, propagator="keplerian", events={"stm": True}, output="pvt"
+    leo, sixths, propagator="keplerian", events={"stm": True}
 )
 states = result.pvt()
 derivatives = result.derivatives
@@ -133,7 +133,7 @@ np.linalg.norm(predicted[:3]) * u.m
 # times the error.
 
 # %%
-initial = tell.pvt(leo)
+initial = leo.pvt()
 final = states[-1]
 errors = []
 for d in (1, 10, 100, 1000, 10000):
@@ -143,7 +143,7 @@ for d in (1, 10, 100, 1000, 10000):
         frame=initial.frame,
     )
     moved_final = tell.propagate(
-        moved, period, propagator="keplerian", output="pvt"
+        moved, period, propagator="keplerian"
     ).final_state
     actual = (moved_final.position_vector - final.position_vector).to_value(u.m)
     error = np.linalg.norm(actual - (phi @ (d * delta_x0))[:3])
@@ -268,7 +268,6 @@ trajectory = tell.propagate(
     propagator="keplerian",
     events={"stm": True},
     mode="ephemeris",
-    output="pvt",
 ).trajectory
 minutes = np.arange(0, 2 * period.to_value(u.min)) * u.min
 sample = trajectory.at(minutes)

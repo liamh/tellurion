@@ -32,9 +32,14 @@ _EARTH = {"earth"}
 _SSB = {"solar system barycenter", "solar-system barycenter", "ssb"}
 
 
-class _MoonTranslation:
-    def __init__(self):
-        self.body = CelestialBodyFactory.getMoon()
+class _BodyTranslation:
+    """An Orekit TransformProvider from the ICRF to a body-centered frame.
+
+    The frame has ICRF axes and its origin at ``body``.
+    """
+
+    def __init__(self, body):
+        self.body = body
         self.parent = FramesFactory.getICRF()
 
     def getTransform(self, date):
@@ -43,11 +48,27 @@ class _MoonTranslation:
             return FieldTransform(date, pv)
         return Transform(date, pv)
 
+    def getStaticTransform(self, date):
+        # TransformProvider's default getStaticTransform is a Java default
+        # method, which a JPype proxy doesn't inherit; Orekit calls it, for
+        # example in TopocentricFrame.getAzimuth. A Transform is also a
+        # StaticTransform, as a FieldTransform is a FieldStaticTransform.
+        return self.getTransform(date)
+
+
+def _body_icrf(body, name):
+    provider = jpype.JProxy(TransformProvider, inst=_BodyTranslation(body))
+    return Frame(FramesFactory.getICRF(), provider, name, True)
+
 
 @lru_cache(maxsize=1)
 def _moon_icrf():
-    provider = jpype.JProxy(TransformProvider, inst=_MoonTranslation())
-    return Frame(FramesFactory.getICRF(), provider, "Moon/ICRF", True)
+    return _body_icrf(CelestialBodyFactory.getMoon(), "Moon/ICRF")
+
+
+@lru_cache(maxsize=1)
+def _sun_icrf():
+    return _body_icrf(CelestialBodyFactory.getSun(), "Sun/ICRF")
 
 
 def _key(value):
@@ -66,11 +87,22 @@ def resolve_orekit_frame(descriptor):
       same frame as the force environment's Earth), and named ITRF
       realizations such as ``ITRF2014`` or ``ITRF-93``, as used in OEM
       files;
-    * barycentric ICRF, Moon-centered ICRF-aligned axes, Orekit's lunar
-      equator/node frame, and its Moon body-oriented frame.
+    * barycentric ICRF, Sun- and Moon-centered ICRF-aligned axes, Orekit's
+      lunar equator/node frame, and its Moon body-oriented frame;
+    * a station's topocentric frame, from `Station.frame
+      <tellurion.Station.frame>` or `Station.frame_on
+      <tellurion.Station.frame_on>`: Orekit's ``TopocentricFrame``, with
+      east, north and zenith axes, on the descriptor's Earth model.
     """
     if not isinstance(descriptor, FrameDescriptor):
-        raise TypeError("descriptor must be a FrameDescriptor")
+        raise TypeError(
+            "descriptor must be a FrameDescriptor; "
+            "use tell.FrameDescriptor('Earth', 'EME2000')"
+        )
+    if descriptor.kind is FrameKind.TOPOCENTRIC:
+        from tellurion.ork.geog import _topoframe_on  # noqa: PLC0415 - imports this
+
+        return _topoframe_on(descriptor.station, descriptor.earth_model)
 
     origin = _key(descriptor.origin)
     axes = _key(descriptor.axes)
@@ -91,9 +123,14 @@ def resolve_orekit_frame(descriptor):
             return FramesFactory.getITRF(IERSConventions.IERS_2010, True)
         if _ITRF_VERSION.fullmatch(axes):
             return _itrf_version(axes)
+        raise ValueError(
+            f"Unsupported Earth-fixed frame {descriptor.axes!r}: use 'ITRF', or "
+            "a named realization such as 'ITRF2014'"
+        )
     if descriptor.kind is not FrameKind.INERTIAL:
         raise ValueError(
-            f"Orekit resolution is not supported for {descriptor.kind.value!r} frames"
+            f"Orekit resolution is not supported for {descriptor.kind.value!r} frames; "
+            "choose a supported inertial, body-fixed, or station frame"
         )
 
     if origin in _EARTH and axes in {"eme2000", "j2000"}:
@@ -110,9 +147,19 @@ def resolve_orekit_frame(descriptor):
         return FramesFactory.getICRF()
     if origin == "moon" and axes in {"icrf", "icrf/earth-equator"}:
         return _moon_icrf()
+    if origin == "sun" and axes == "icrf":
+        return _sun_icrf()
+    if origin in _EARTH and (axes in {"itrf", "itrs"} or _ITRF_VERSION.fullmatch(axes)):
+        raise ValueError(
+            "Unsupported inertial frame descriptor "
+            f"(origin={descriptor.origin!r}, axes={descriptor.axes!r}); "
+            "for Earth-fixed ITRF use "
+            "tell.FrameDescriptor('Earth', 'ITRF', tell.FrameKind.BODY_FIXED)"
+        )
     raise ValueError(
         "Unsupported inertial frame descriptor "
-        f"(origin={descriptor.origin!r}, axes={descriptor.axes!r})"
+        f"(origin={descriptor.origin!r}, axes={descriptor.axes!r}); "
+        "use tell.FrameDescriptor('Earth', 'EME2000') for an Earth inertial frame"
     )
 
 
@@ -125,7 +172,9 @@ def _itrf_version(axes):
     try:
         version = ITRFVersion.getITRFVersion(f"ITRF-{digits}")
     except Exception as exc:
-        raise ValueError(f"Unknown ITRF realization {axes.upper()!r}") from exc
+        raise ValueError(
+            f"Unknown ITRF realization {axes.upper()!r}; use 'ITRF' or 'ITRF2014'"
+        ) from exc
     return FramesFactory.getITRF(version, IERSConventions.IERS_2010, True)
 
 
@@ -140,6 +189,7 @@ def _known_descriptors():
         FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED),
         FrameDescriptor("Solar System Barycenter", "ICRF"),
         FrameDescriptor("Moon", "ICRF"),
+        FrameDescriptor("Sun", "ICRF"),
         FrameDescriptor("Moon", "Orekit Moon equator", FrameKind.CUSTOM),
         FrameDescriptor("Moon", "IAU Moon", FrameKind.BODY_FIXED),
     )
@@ -181,14 +231,34 @@ def transform_state(state, target_frame):
     if not isinstance(state, (PositionT, PositionVelocityT)):
         raise TypeError("state must be a PositionT or PositionVelocityT")
     if state.frame is None:
-        raise ValueError("state must have a frame descriptor")
+        raise ValueError(
+            "state must have a frame descriptor; give the frame the coordinates "
+            "are in when constructing the state, for example "
+            "tell.FrameDescriptor('Earth', 'EME2000')"
+        )
     if state.time is None:
-        raise ValueError("state must have an epoch")
+        raise ValueError(
+            "state must have an epoch; supply a time such as "
+            "tell.abstime('2025-01-01') when constructing the state"
+        )
     if not isinstance(target_frame, FrameDescriptor):
-        raise TypeError("target_frame must be a FrameDescriptor")
+        raise TypeError(
+            "target_frame must be a FrameDescriptor; give the frame to convert to, "
+            "for example tell.FrameDescriptor('Earth', 'ITRF', "
+            "tell.FrameKind.BODY_FIXED)"
+        )
+    return _transform_between(
+        state,
+        resolve_orekit_frame(state.frame),
+        resolve_orekit_frame(target_frame),
+        target_frame,
+    )
 
-    source = resolve_orekit_frame(state.frame)
-    target = resolve_orekit_frame(target_frame)
+
+def _transform_between(state, source, target, target_frame):
+    """Transform a state or series from the Orekit frame ``source`` to
+    ``target``, tagging the result with the descriptor ``target_frame``.
+    """
 
     def transform_one(state):
         date = convert._abstime_to_okad(state.time)
@@ -235,7 +305,7 @@ def transform_state(state, target_frame):
     if len(state) == 1:
         result = PositionVelocityT(
             time=state.time,
-            cartesian=result.cartesian.tovector(),
+            cartesian=np.atleast_1d(result.cartesian),
             frame=target_frame,
             aux=state.aux.copy(),
         )

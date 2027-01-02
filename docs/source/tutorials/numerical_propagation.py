@@ -77,9 +77,10 @@ with_drag
 # which suits long arcs; by default it returns *mean* states, the subject
 # of the {doc}`Mean and osculating elements <mean_osculating>` tutorial, so pass
 # `state_type="osculating"` to compare it with the others. Brouwer–Lyddane
-# is a closed-form theory for the zonal harmonics; its accuracy is under
-# investigation in [#109](https://github.com/liamh/tellurion/issues/109),
-# so it isn't compared here.
+# is a closed-form theory for the zonal harmonics; Orekit's version has a bug
+# that puts it kilometers off within an orbit
+# ([#109](https://github.com/liamh/tellurion/issues/109)), so it isn't
+# compared here.
 #
 # Here are the other three for one day of the ISS-like sample orbit `leo1`,
 # with the gravity field to degree 5 and no tesseral terms, against a
@@ -90,7 +91,7 @@ with_drag
 leo = tell.sample_orbit("leo1")
 zonal = tell.setgravity(5, 0)
 day = np.arange(1, 1441) * u.min
-tight = tell.IntegratorOptions(position_tolerance=0.01 * u.mm)
+tight = tell.IntegratorOptions(position_tolerance=1 * u.nm)
 
 reference = tell.propagate(
     leo, day, forceenv=zonal, propagator="numerical", integrator_options=tight,
@@ -107,7 +108,9 @@ runs = {
     ),
 }
 largest = {
-    name: tell.magdiff(run.ephemeris()["position"], reference["position"]).max()
+    name: np.linalg.norm(
+        run.ephemeris()["position"] - reference["position"], axis=-1
+    ).max()
     for name, run in runs.items()
 }
 for name, difference in largest.items():
@@ -119,7 +122,7 @@ assert largest["numerical"] < 1 * u.mm
 
 # %% [markdown]
 # Ignoring the Earth's shape puts the spacecraft over 600 km from where it
-# really is after a day. DSST is within a few hundred meters, and the
+# really is after a day. DSST is within about 150 m, and the
 # numerical propagator with its default tolerances within a millimeter.
 
 # %% [markdown]
@@ -143,7 +146,10 @@ def leo_day(degree):
 field_reference = leo_day(70)["position"]
 degrees = [0, 2, 4, 8, 12, 20, 30, 40, 60]
 field_difference = u.Quantity(
-    [tell.magdiff(leo_day(d)["position"], field_reference).max() for d in degrees]
+    [
+        np.linalg.norm(leo_day(d)["position"] - field_reference, axis=-1).max()
+        for d in degrees
+    ]
 )
 
 fig, ax = plt.subplots()
@@ -183,7 +189,6 @@ vang = tell.sample_orbit("vang1")
 ten_days = np.arange(0, 10 * 1440 + 1, 5) * u.min
 j2_only = tell.propagate(
     vang, ten_days, forceenv=tell.setgravity(2, 0), propagator="numerical",
-    output="pvt",
 )
 elements = j2_only.pvt().kepler().elements
 elapsed = ten_days.to_value(u.day)
@@ -242,10 +247,10 @@ for name in predicted:
 # %%
 three_days = np.arange(0, 3 * 1440 + 1) * u.min
 no_drag = tell.propagate(
-    leo, three_days, forceenv=gravity, propagator="numerical", output="pvt"
+    leo, three_days, forceenv=gravity, propagator="numerical"
 ).pvt()
 dragged = tell.propagate(
-    leo, three_days, forceenv=with_drag, propagator="numerical", output="pvt"
+    leo, three_days, forceenv=with_drag, propagator="numerical"
 ).pvt()
 seconds = three_days.to_value(u.s)
 sma_change = (dragged.kepler().elements["sma"] - no_drag.kepler().elements["sma"]).to(u.m)
@@ -261,7 +266,7 @@ rates = {}
 for model in ("hp", "dtm", "msis"):
     one_day = tell.propagate(
         leo, three_days[:1441], forceenv=tell.dragforce(gravity, model),
-        propagator="numerical", output="pvt",
+        propagator="numerical",
     ).pvt()
     change = (one_day.kepler().elements["sma"] - no_drag[:1441].kepler().elements["sma"]).to(u.m)
     rates[model] = (np.polyfit(seconds[:1441], change.value, 1)[0] * u.m / u.s).to(u.m / u.day)
@@ -324,14 +329,14 @@ np.testing.assert_allclose(offset[-1, 0], radial, rtol=0.05)
 # `position_tolerance`, along with the minimum, maximum and initial steps.
 # The tolerance is a per-step setting, not a bound on the final error, so
 # check what a choice gives: tighten it until the result stops changing.
-# Here is one day of `leo1` with drag, compared with a tolerance of 1 µm:
+# Here is one day of `leo1` with drag, compared with the default tolerance,
+# 1 µm:
 
 # %%
 def one_day(tolerance):
     return tell.propagate(
         leo, 1 * u.day, forceenv=with_drag, propagator="numerical",
         integrator_options=tell.IntegratorOptions(position_tolerance=tolerance),
-        output="pvt",
     ).final_state
 
 
@@ -353,14 +358,15 @@ assert errors[-1] < 1 * u.cm
 
 # %% [markdown]
 # The error falls steadily as the tolerance tightens, at a little cost in
-# run time. Here the default, 1 mm, leaves a few centimeters after a day,
-# but how much it leaves depends on the orbit, the forces and the time
-# span: with a 20 × 20 field instead, it leaves about a meter. So set the
-# tolerance explicitly when the accuracy matters, and check it this way;
-# the defaults are under review in
-# [#72](https://github.com/liamh/tellurion/issues/72). A
-# tighter tolerance reduces only the integration error: the force model,
-# here the atmosphere's density, is usually far less certain.
+# run time. How much a tolerance leaves depends on the orbit, the forces and
+# the time span: here 1 mm, the default before Tellurion 0.2.3, leaves a few
+# centimeters after a day, and with a 20 × 20 field instead about a meter,
+# where 1 µm leaves less than a tenth of a millimeter. With drag, though,
+# tightening below about 0.1 mm stops helping: the results then differ by a
+# few millimeters however tight the tolerance. So set the tolerance
+# explicitly when the accuracy matters, and check it this way. A tighter
+# tolerance reduces only the integration error: the force model, here the
+# atmosphere's density, is usually far less certain.
 #
 # ## Next
 #
@@ -371,6 +377,8 @@ assert errors[-1] < 1 * u.cm
 #   orbit down.
 # - {doc}`Mean and osculating elements <mean_osculating>`: DSST, mean elements
 #   and the slow changes they reveal.
+# - {doc}`Normalized gravity coefficients <gravity_coefficients>`: the
+#   coefficients behind the gravity field's degree and order.
 #
 # The [Force Environments](https://tellurion.readthedocs.io/en/production/prop.html#force-environments)
 # and [Numerical Controls](https://tellurion.readthedocs.io/en/production/prop.html#prop-numerical-controls)

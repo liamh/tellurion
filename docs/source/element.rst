@@ -30,7 +30,9 @@ Creating a Keplerian Element Set
 The :func:`~tellurion.kepler` factory function accepts a
 dictionary of element values.  Any element whose value is not already an
 :class:`~astropy.units.Quantity` is given the default unit for its physical
-type (see :ref:`units`)::
+type (see :ref:`units`):
+
+.. jupyter-execute::
 
     import astropy.units as u
     import tellurion as tell
@@ -41,16 +43,41 @@ type (see :ref:`units`)::
          "raan": 217.4*u.deg, "ma": 7.25*u.deg},
         tell.abstime('2023-09-14T08:30:00'))
 
-    print(kep)               # ElementSetT(elements=..., time=...)
+    print(kep)               # an ElementSetT
     print(kep.elements)      # structured Quantity
     print(kep.time)          # astropy Time
 
 The epoch argument is optional.  Without it, :func:`~tellurion.kepler`
-returns the structured :class:`~astropy.units.Quantity` alone::
+returns the structured :class:`~astropy.units.Quantity` alone:
+
+.. jupyter-execute::
 
     els_only = tell.kepler({"sma": 8000.0*u.km, "ecc": 0.1,
                             "inc": 42.0*u.deg, "argper": 66.0*u.deg,
                             "raan": 217.4*u.deg, "ma": 7.25*u.deg})
+    els_only
+
+Field Order
+-----------
+
+An element set's fields are always in the same order, whatever order the
+dictionary gives them in, and the same as the conversions from a state give.
+Two element sets for the same orbit then compare equal, and stack:
+
+.. jupyter-execute::
+
+    shuffled = tell.kepler({"ma": 7.25*u.deg, "raan": 217.4*u.deg,
+                            "argper": 66.0*u.deg, "inc": 42.0*u.deg,
+                            "ecc": 0.1, "sma": 8000.0*u.km})
+    print(shuffled.dtype.names)
+    print(shuffled == els_only)
+
+The orders are:
+
+- **Keplerian:** ``sma, ecc, inc, argper, raan``, then ``ma`` or ``ta``,
+  then ``radper, radapo, altper, altapo, memo, period``;
+- **equinoctial:** ``sma, ex, ey, hx, hy``, then ``ml`` or ``tl``;
+- **circular:** ``sma, cex, cey, inc, raan``, then ``mla`` or ``tla``.
 
 Defining Orbits by Altitude
 ----------------------------
@@ -79,7 +106,9 @@ Two names for the same row, such as ``sma`` and ``memo``, are not
 independent. More than two quantities may be given, for example a complete
 set copied from another element set, as long as they agree to a relative
 tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
-:class:`ValueError` naming the quantity that disagrees::
+:class:`ValueError` naming the quantity that disagrees:
+
+.. jupyter-execute::
 
     # GEO transfer orbit defined by perigee and apogee altitudes
     gto = tell.kepler(
@@ -87,23 +116,26 @@ tolerance of 1e-9; otherwise :func:`~tellurion.kepler` raises
          "inc": 0.0*u.deg, "argper": 120.0*u.deg,
          "raan": 0.0*u.deg, "ma": 90.0*u.deg},
         tell.abstime('2026-01-01T05:55:00'))
-    gto.elements["ecc"]      # <Quantity 0.72477...>
+    print(gto.elements["ecc"])
 
     # Geosynchronous orbit defined by mean motion
     geo = tell.kepler(
-        {"memo": 1.0*u.rev/u.sday, "ecc": 0.0,
+        {"memo": 1.0*tell.rev/u.sday, "ecc": 0.0,
          "inc": 0.0*u.deg, "argper": 120.0*u.deg,
          "raan": 0.0*u.deg, "ma": 0.0*u.deg},
         tell.abstime('2026-01-01T20:30:00'))
-    geo.elements["sma"]      # <Quantity 42164.16962 km>
+    print(geo.elements["sma"])
 
-    # Low orbit by perigee altitude and eccentricity
+    # Low orbit by perigee altitude and eccentricity; with no epoch, the
+    # result is the structured Quantity alone
     leo = tell.kepler({"altper": 400*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
                        "argper": 0*u.deg, "raan": 0*u.deg, "ma": 0*u.deg})
+    print(leo["sma"])
 
 A hyperbolic orbit has a negative ``sma`` and infinite ``radapo``,
-``altapo`` and ``period``. See also :func:`~tellurion.sma`, which converts
-mean motion, period, specific energy or altitude to a semimajor axis.
+``altapo`` and ``period``. Its mean anomaly is not wrapped and is negative
+before perigee. See also :func:`~tellurion.sma`, which converts mean motion,
+period, specific energy or altitude to a semimajor axis.
 
 Mean motion and period use Earth's gravitational parameter,
 ``tell.DEFAULT_EARTH_MU`` (the value in Orekit's gravity field), so
@@ -140,21 +172,26 @@ Attributes
 Accessing Individual Elements
 ------------------------------
 
-Fields of the structured Quantity are accessed by name::
+Fields of the structured Quantity are accessed by name:
 
-    print(kep.elements['sma'])    # <Quantity 8000. km>
-    print(kep.elements['ecc'])    # <Quantity 0.1>
-    print(kep.elements['inc'])    # <Quantity 42. deg>
+.. jupyter-execute::
+
+    print(kep.elements['sma'])
+    print(kep.elements['ecc'])
+    print(kep.elements['inc'])
 
 Unpacking
 ---------
 
 For compatibility with code that expects a two-tuple, :class:`ElementSetT`
-supports iteration and indexing::
+supports iteration and indexing:
+
+.. jupyter-execute::
 
     els, t = kep          # unpack
     els = kep[0]          # first element → els
     t   = kep[1]          # second element → t
+    print(t)
 
 Element Types
 =============
@@ -361,19 +398,22 @@ Validation, Angle Ranges and Series
 * a value of the wrong physical type, such as an inclination in meters;
 * an inclination outside [0°, 180°].
 
-**Angle ranges.** Every angle except the inclination is returned in
-[0°, 360°): ``raan``, ``argper``, the anomalies, the longitudes and the
-latitude arguments. This holds whether the set is built directly or
-converted from a state, and for :func:`~tellurion.elementval` and
-:func:`~tellurion.tselements`. (Orekit itself has no single range: its
-Cartesian-to-Keplerian conversion gives (−180°, 180°], and its circular and
-equinoctial conversions don't wrap at all.) The range matches TLEs and CCSDS
-OMM messages.
+**Angle ranges.** Angles are returned in [0°, 360°): ``raan``, ``argper``,
+the true anomaly, elliptical mean anomaly, longitudes and latitude arguments.
+The inclination and hyperbolic mean anomaly are not wrapped; hyperbolic mean
+anomaly is negative before perigee. This holds whether the set is built
+directly or converted from a state, and for :func:`~tellurion.elementval`.
+(Orekit itself has no single range: its Cartesian-to-Keplerian conversion
+gives (−180°, 180°] on an ellipse, and its circular and equinoctial
+conversions don't wrap at all.) The wrapped range matches TLEs and CCSDS OMM
+messages.
 
 **Series.** Element values may be one-dimensional arrays, and scalars are
 broadcast against them. With a time series, there must be one value (or a
 scalar) per time. Without a time, the result has the same layout: a
-structured Quantity with one row per set::
+structured Quantity with one row per set:
+
+.. jupyter-execute::
 
     times = tell.abstime(["2026-01-01T00:00:00", "2026-01-01T01:00:00"])
     kep = tell.kepler({"sma": 7000*u.km, "ecc": 0.01, "inc": 51.6*u.deg,
@@ -381,28 +421,28 @@ structured Quantity with one row per set::
                        "ma": [350, 10]*u.deg}, times)
     states = kep.pvt()        # a two-state series
     kep2 = states.kepler()    # a two-set series again
+    print(kep2.elements["ma"])
 
-Predicates
-==========
+Element Set Types
+=================
 
-Three predicate functions identify the type of an element set object.  Each
-takes an optional ``est`` keyword that controls whether the argument is
-expected to be a full :class:`ElementSetT` (``est=True``, the default) or
-just the structured :class:`~astropy.units.Quantity` without an epoch
-(``est=False``)::
+:func:`~tellurion.element_type` says which type an element set is:
+``"keplerian"``, ``"equinoctial"`` or ``"circular"``. It takes an
+:class:`ElementSetT` or just its elements, the structured
+:class:`~astropy.units.Quantity` without an epoch, and gives ``None`` for
+anything else:
 
-    tell.iskepels(kep)            # True  — ElementSetT with Keplerian els
-    tell.iskepels(kep.els, est=False)  # True  — structured Quantity only
+.. jupyter-execute::
 
-    eq  = pvt.equinoctial()
-    tell.isequels(eq)             # True
-    tell.iskepels(eq)             # False  — predicates are mutually exclusive
+    print(tell.element_type(kep))
+    print(tell.element_type(kep.elements))   # the structured Quantity only
 
-    circ = pvt.circular()
-    tell.iscircels(circ)          # True
+    pvt = kep.pvt()
+    print(tell.element_type(pvt.equinoctial()))
+    print(tell.element_type(pvt.circular()))
+    print(tell.element_type(pvt))            # a state, not an element set
 
-The three predicates are mutually exclusive: for any :class:`ElementSetT`,
-exactly one will return ``True``.
+To check for one type, compare: ``tell.element_type(kep) == "keplerian"``.
 
 Conversions
 ===========
@@ -410,13 +450,10 @@ Conversions
 Between Element Sets and Cartesian State
 -----------------------------------------
 
-To convert between :class:`ElementSetT <tellurion.ElementSetT>` and :class:`PositionVelocityT <tellurion.PositionVelocityT>`.
+To convert between :class:`ElementSetT <tellurion.ElementSetT>` and
+:class:`PositionVelocityT <tellurion.PositionVelocityT>`, use their methods:
 
-
- Use the top-level functions
-:func:`~tellurion.kepler`, :func:`~tellurion.equinoctial`,
-:func:`~tellurion.circular`, and :func:`~tellurion.pvt` as constructors or
-generic adapters::
+.. jupyter-execute::
 
     # Keplerian → Cartesian → Keplerian
     pvt   = kep.pvt()
@@ -433,6 +470,7 @@ generic adapters::
 
     # Circular → Cartesian
     pvt3  = circ.pvt()
+    print(pvt3.position_vector - pvt.position_vector)
 
 .. note::
    The instance conversion methods
@@ -441,8 +479,7 @@ generic adapters::
    :meth:`~tellurion.PositionVelocityT.equinoctial`, and
    :meth:`~tellurion.PositionVelocityT.circular` are distinct from the top-level
    constructor functions :func:`~tellurion.kepler`,
-   :func:`~tellurion.equinoctial`, :func:`~tellurion.circular`, and
-   :func:`~tellurion.pvt`.
+   :func:`~tellurion.equinoctial` and :func:`~tellurion.circular`.
    Use the instance methods when you already have an
    :class:`~tellurion.ElementSetT` or :class:`~tellurion.PositionVelocityT`.
    The :class:`~tellurion.PositionVelocityT` conversion methods accept an
@@ -454,8 +491,8 @@ Frames
 
 Element sets have no frame of their own: they are in the force environment's
 celestial frame, EME2000 by default, which also supplies the gravitational
-parameter. :meth:`~tellurion.ElementSetT.pvt` and :func:`~tellurion.pvt`
-take an optional ``forceenv`` and return a state tagged with that frame.
+parameter. :meth:`~tellurion.ElementSetT.pvt`
+takes an optional ``forceenv`` and returns a state tagged with that frame.
 
 :meth:`~tellurion.PositionVelocityT.kepler`,
 :meth:`~tellurion.PositionVelocityT.equinoctial` and
@@ -473,47 +510,74 @@ Reading Individual Element Values
 
 :func:`~tellurion.elementval` extracts one or more element values
 from any orbital state representation and returns them as
-:class:`~astropy.units.Quantity` in the preferred units::
+:class:`~astropy.units.Quantity` in the preferred units:
+
+.. jupyter-execute::
+
+    import numpy as np
+    import astropy.units as u
+    import tellurion as tell
+
+    kep = tell.sample_orbit("leo2")
+    pvt = kep.pvt()
 
     # From a Keplerian ElementSetT
-    tell.elementval(kep, 'altper')           # <Quantity 821.86 km>
+    print(tell.elementval(kep, 'altper'))
 
     # From an equinoctial ElementSetT
-    tell.elementval(pvt.equinoctial(), 'sma')
+    print(tell.elementval(pvt.equinoctial(), 'sma'))
 
     # Multiple elements at once
-    tell.elementval(kep, ['sma', 'ecc', 'inc'])   # returns a list
+    print(tell.elementval(kep, ['sma', 'ecc', 'inc']))   # returns a list
 
-    # From a Cartesian PVT — dispatches to Keplerian automatically
-    tell.elementval(pvt, 'altper')
+    # From a Cartesian PVT
+    print(tell.elementval(pvt, 'altper'))
+    print(tell.elementval(pvt, ['ex', 'ey']))
+
+An element set gives elements of its own type. A Cartesian state gives
+Keplerian elements and derived quantities, or equinoctial or circular
+elements when the names need them, such as ``'ex'`` or ``'cex'``. Names
+that the types share, ``sma``, ``inc`` and ``raan``, give the same values
+whichever type is used. Names from more than one type in one request, such
+as ``['ecc', 'ex']``, raise ``ValueError``; request them separately.
 
 Time Series of Elements
 ------------------------
 
-:func:`~tellurion.tselements` builds an AstroPy
-:class:`~astropy.timeseries.TimeSeries` of selected elements from a
-propagated ephemeris::
+Given a series, :func:`~tellurion.elementval` computes the elements of each
+state. A list of names gives an AstroPy
+:class:`~astropy.timeseries.TimeSeries` with a column for each, and a single
+name gives a :class:`~astropy.units.Quantity` with a value for each state. The
+series can be states, element sets, a propagation result, or the table from
+an ``ephemeris()`` method:
 
-    ephem = tell.propagate(gen, times, include_init=True)
+.. jupyter-execute::
+
+    times = np.linspace(0, 90, 7)*u.min
+    ephem = tell.propagate(pvt, times, include_init=True).states
+
+    # One element: a Quantity
+    print(tell.elementval(ephem, "altper"))
 
     # Keplerian derived quantities
-    ts = tell.tselements(ephem, ["altper", "altapo"])
+    ts = tell.elementval(ephem, ["altper", "altapo"])
 
     # Equinoctial components
-    ts = tell.tselements(ephem, ["sma", "ex", "ey", "hx", "hy", "ml"])
+    ts = tell.elementval(ephem, ["sma", "ex", "ey", "hx", "hy", "ml"])
 
     # Circular components
-    ts = tell.tselements(ephem, ["sma", "cex", "cey", "inc", "raan", "mla"])
-
-The dispatcher inside :func:`~tellurion.tselements` selects the
-correct element dictionary automatically based on the names requested.
+    ts = tell.elementval(ephem, ["sma", "cex", "cey", "inc", "raan", "mla"])
+    ts
 
 Example: Complete Workflow
 ===========================
 
 Here's a complete example converting between all three element types for a
-GPS-like semisynchronous orbit::
+GPS-like semisynchronous orbit:
 
+.. jupyter-execute::
+
+    import numpy as np
     import astropy.units as u
     import tellurion as tell
 
@@ -539,10 +603,9 @@ GPS-like semisynchronous orbit::
     pvt_from_circ = circ.pvt()
 
     # Propagate and extract equinoctial elements over time
-    gen  = tell.prepare(pvt, 1*u.day)
-    ephem = tell.propagate(gen, np.linspace(5*u.minute, 60*u.minute, 12),
-                           include_init=True)
-    ts = tell.tselements(ephem, ["sma", "ex", "ey", "ml"])
+    ephem = tell.propagate(pvt, np.linspace(5*u.minute, 60*u.minute, 12),
+                           include_init=True).states
+    ts = tell.elementval(ephem, ["sma", "ex", "ey", "ml"])
     print(ts)
 
 Choosing an Element Type
@@ -591,9 +654,12 @@ describes each one:
     leo2.elements.to_dict()
 
 Each call returns a new element set, which converts to a state and propagates
-like any other::
+like any other:
 
-    pvt = tell.pvt(tell.sample_orbit("ell2"))
+.. jupyter-execute::
+
+    pvt = tell.sample_orbit("ell2").pvt()
+    pvt
 
 API Reference
 =============
@@ -631,9 +697,9 @@ Helpers
 
 .. autofunction:: tellurion.elementval
 
-.. autofunction:: tellurion.sma
+.. autofunction:: tellurion.element_type
 
-.. autofunction:: tellurion.tselements
+.. autofunction:: tellurion.sma
 
 .. seealso::
    :ref:`posvel` — position, velocity, and time representation.

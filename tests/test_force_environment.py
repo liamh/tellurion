@@ -1,3 +1,5 @@
+import pickle
+import warnings
 from dataclasses import FrozenInstanceError, replace
 
 import astropy.units as u
@@ -5,6 +7,9 @@ import numpy as np
 import pytest
 
 import tellurion as tell
+
+READ = "reading a ForceEnvironment as a dictionary is deprecated"
+DICTIONARY = "a dictionary as a force environment is deprecated"
 
 
 def test_force_environment_validation_and_copy():
@@ -101,12 +106,13 @@ def test_force_constructors_and_legacy_access():
     assert isinstance(env, tell.ForceEnvironment)
     assert env.drag is None
     assert drag.drag == tell.DragOptions("hp", 2.2, 3, True, False)
-    assert env["gravity-degree-order"] == [2, 0]
+    with pytest.warns(DeprecationWarning, match=READ):
+        assert env["gravity-degree-order"] == [2, 0]
     with pytest.raises(TypeError):
         env["mass"] = 20
-    assert tell.kepleranalytic().gravity_degree is None
+    assert tell.ForceEnvironment(None, None).gravity_degree is None
     assert tell.setgravity(0, 0, earth_model="wgs84").earth_model == "wgs84"
-    assert tell.kepleranalytic(earth_model="wgs84").earth_model == "wgs84"
+    assert tell.ForceEnvironment(None, None, earth_model="wgs84").earth_model == "wgs84"
 
 
 def test_independent_orekit_force_models():
@@ -134,7 +140,10 @@ def test_unimplemented_environment_cannot_resolve_or_propagate(leo1, env, messag
 
     with pytest.raises(ValueError, match=message):
         force._resolve_environment(env)
-    with pytest.raises(ValueError, match=message):
+    with (
+        pytest.warns(DeprecationWarning, match=READ),
+        pytest.raises(ValueError, match=message),
+    ):
         dict(env)
     with pytest.raises(ValueError, match=message):
         tell.prepare(leo1["pvt"], 2 * u.min, forceenv=env)
@@ -146,6 +155,51 @@ def test_unimplemented_environment_cannot_resolve_or_propagate(leo1, env, messag
             tell.propagate(leo1["pvt"], 2 * u.min, forceenv=env, mode=mode, **kwargs)
 
 
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda env: env["gravity-degree-order"],
+        lambda env: env.get("gravity-degree-order"),
+        lambda env: "earthmu" in env,
+        dict,
+        len,
+        lambda env: list(env.items()),
+    ],
+    ids=["item", "get", "in", "dict", "len", "items"],
+)
+def test_reading_as_a_dictionary_warns_at_the_callers_line(read):
+    with pytest.warns(DeprecationWarning, match=READ) as record:
+        assert read(tell.setgravity(2, 0))
+    assert {w.filename for w in record} == {__file__}
+
+
+def test_dictionary_environments_warn_at_the_callers_line(leo1):
+    from tellurion.ork import force
+
+    env = tell.setgravity(2, 0)
+    legacy = force._resolve_environment(env).to_legacy()
+    for use in (
+        lambda: tell.propagate(leo1["pvt"], 1 * u.min, forceenv=legacy),
+        lambda: tell.prepare(leo1["pvt"], 1 * u.min, forceenv=legacy),
+        lambda: tell.dragforce(legacy),
+        lambda: tell.sma(700 * u.km, forceenv=legacy),
+    ):
+        with pytest.warns(DeprecationWarning, match=DICTIONARY) as record:
+            use()
+        assert {w.filename for w in record} == {__file__}
+
+
+def test_force_environments_do_not_warn(leo1):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        env = tell.dragforce(tell.setgravity(2, 0))
+        tell.propagate(leo1["pvt"], 1 * u.min, forceenv=env)
+        assert pickle.loads(pickle.dumps(env)) == env
+        assert replace(env, mass=200) != env
+        assert "gravity_degree=2" in repr(env)
+
+
+@pytest.mark.filterwarnings("ignore:.*dictionary:DeprecationWarning")
 def test_legacy_resolution_preserves_overrides_and_extras():
     from tellurion.ork import force
 
@@ -181,6 +235,7 @@ def test_typed_propagation_does_not_convert_to_legacy_dict(leo1, monkeypatch, pr
     assert np.isfinite(pvt.position_vector.value).all()
 
 
+@pytest.mark.filterwarnings("ignore:a dictionary as:DeprecationWarning")
 @pytest.mark.parametrize("mode", ["prepared", "direct", "callback", "ephemeris"])
 def test_typed_and_legacy_environments_produce_same_states(leo1, mode):
     from tellurion.ork import force
@@ -234,4 +289,28 @@ def test_typed_and_legacy_environments_produce_same_states(leo1, mode):
         old.velocity_vector.to_value(u.m / u.s),
         rtol=0,
         atol=1e-9,
+    )
+
+
+@pytest.mark.filterwarnings("ignore:reading a ForceEnvironment:DeprecationWarning")
+@pytest.mark.parametrize("legacy_first", [False, True], ids=["fresh", "after legacy"])
+def test_force_environment_pickles(leo1, legacy_first):
+    """A force environment pickles, also once a legacy lookup has cached
+    Orekit objects on it, and the copy resolves and propagates the same (#28)."""
+    env = tell.dragforce(tell.setgravity(4, 4, mass=500), "hp", [2.2, True], [3, False])
+    if legacy_first:
+        assert env["gravity-degree-order"] == [4, 4]
+        assert "_resolved_view" in env.__dict__
+    copy = pickle.loads(pickle.dumps(env))
+    assert copy == env
+    assert "_resolved_view" not in copy.__dict__
+    assert copy["gravity-degree-order"] == [4, 4]
+    assert dict(copy).keys() == dict(env).keys()
+    states = [
+        tell.propagate(leo1["pvt"], 2 * u.min, forceenv=e, output="pvt").pvt()
+        for e in (env, copy)
+    ]
+    np.testing.assert_array_equal(
+        states[0].position_vector.to_value(u.m),
+        states[1].position_vector.to_value(u.m),
     )

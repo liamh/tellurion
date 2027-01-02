@@ -228,7 +228,7 @@ except ValueError as error:
 leo = tell.sample_orbit("leo1")
 period = leo.elements["period"]
 times = np.linspace(0, 3, 3 * 60 + 1)[1:] * period  # 60 steps per orbit
-reference = tell.propagate(leo, times, propagator="keplerian", output="pvt").pvt()
+reference = tell.propagate(leo, times, propagator="keplerian").pvt()
 period.to(u.min)
 
 # %% [markdown]
@@ -246,7 +246,7 @@ follower = tell.kepler(
     orbit_elements | {"ma": leo.elements["ma"] - 0.05 * u.deg}, leo.time
 )
 follower_states = tell.propagate(
-    follower, times, propagator="keplerian", output="pvt"
+    follower, times, propagator="keplerian"
 ).pvt()
 follower_relative = tell.lvlh(follower_states, reference)
 start = follower_relative[0].position_vector.to_value(u.km)
@@ -271,9 +271,9 @@ lvlh_frame = tell.FrameDescriptor(
 above = tell.pvtcart(
     ([1.0, 0.0, 0.0] * u.km, [0.0, 0.0, 0.0] * u.km / u.s), leo.time, frame=lvlh_frame
 )
-above_initial = tell.inv_lvlh(above, tell.pvt(leo))
+above_initial = tell.inv_lvlh(above, leo.pvt())
 above_states = tell.propagate(
-    above_initial, times, propagator="keplerian", output="pvt"
+    above_initial, times, propagator="keplerian"
 ).pvt()
 above_relative = tell.lvlh(above_states, reference)
 
@@ -377,12 +377,12 @@ period_a.to(u.s)
 
 # %%
 np.testing.assert_allclose(
-    tell.pvt(orbit_a).position_vector.to_value(u.km),
+    orbit_a.pvt().position_vector.to_value(u.km),
     a.position_vector.to_value(u.km),
     atol=0.05,
 )
 np.testing.assert_allclose(
-    tell.pvt(orbit_b).velocity_vector.to_value(u.km / u.s),
+    orbit_b.pvt().velocity_vector.to_value(u.km / u.s),
     b.velocity_vector.to_value(u.km / u.s),
     atol=1e-4,
 )
@@ -395,10 +395,10 @@ np.testing.assert_allclose(
 # %%
 span = 60 * period_a
 trajectory_a = tell.propagate(
-    orbit_a, span, propagator="keplerian", mode="ephemeris", output="pvt"
+    orbit_a, span, propagator="keplerian", mode="ephemeris"
 ).trajectory
 trajectory_b = tell.propagate(
-    orbit_b, span, propagator="keplerian", mode="ephemeris", output="pvt"
+    orbit_b, span, propagator="keplerian", mode="ephemeris"
 ).trajectory
 
 

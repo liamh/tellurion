@@ -60,8 +60,7 @@ pvt0 = tell.pvtcart(
 )
 
 tof = 45.0 * u.minute
-pvtf_truth = tell.propagate(pvt0, tof, propagator="keplerian",
-                            output="pvt").final_state
+pvtf_truth = tell.propagate(pvt0, tof, propagator="keplerian").final_state
 
 
 # %% [markdown]
@@ -87,8 +86,7 @@ print("Solved final velocity [m/s]:", pvt2_short.velocity_vector.si.value)
 #
 
 # %%
-pvtf_check = tell.propagate(pvt1_short, tof, propagator="keplerian",
-                            output="pvt").final_state
+pvtf_check = tell.propagate(pvt1_short, tof, propagator="keplerian").final_state
 
 pos_err_m = np.linalg.norm(
     pvtf_check.position_vector.si.value - pvtf_truth.position_vector.si.value

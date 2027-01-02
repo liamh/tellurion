@@ -7,6 +7,13 @@ every function and class, see the :doc:`api`.
 
 .. toctree::
    :maxdepth: 1
+   :caption: Recipes
+
+   howto
+   ai_assistants
+
+.. toctree::
+   :maxdepth: 1
    :caption: States, frames and elements
 
    posvel
@@ -32,6 +39,8 @@ every function and class, see the :doc:`api`.
 
    spacetrack
    hdf5_serialization
+   pickling
+   credentials
 
 States from JPL Horizons and from CCSDS OEM files are covered in
 :ref:`horizons-queries` and :ref:`oem-files`, and propagating from them in
@@ -42,3 +51,17 @@ States from JPL Horizons and from CCSDS OEM files are covered in
    :caption: AstroPy integration
 
    astropy_extensions
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Plotting
+
+   plot
+   viz
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Teaching
+
+   teach
+   astropy_way

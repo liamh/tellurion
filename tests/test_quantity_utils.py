@@ -9,11 +9,16 @@ These tests cover:
 - Edge cases and error conditions
 """
 
+import doctest
+
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.coordinates import Angle, Distance
+from astropy.coordinates import Angle, Distance, Latitude, Longitude
 from numpy.testing import assert_array_equal
+
+import tellurion as tell
+from tellurion.astro import quantity_utils
 
 # Import the functions to test
 from tellurion.astro.quantity_utils import (
@@ -51,6 +56,81 @@ class TestMakeQuantity:
         q = make_quantity(q_input, "m")
         # Should preserve the input quantity
         assert q.unit == u.km  # Unit from input takes precedence
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            5 * u.km,
+            Angle(5, u.deg),
+            Longitude(5, u.deg),
+            Latitude(5, u.deg),
+            Distance(5, u.km),
+        ],
+    )
+    def test_existing_quantity_incompatible_unit(self, value):
+        with pytest.raises(u.UnitConversionError) as exc:
+            make_quantity(value, "s")
+        assert f"Unit {value.unit}" in str(exc.value)
+        assert "requested unit s" in str(exc.value)
+
+    @pytest.mark.parametrize("unit", ["m", u.m, "length"])
+    def test_existing_quantity_compatible_unit_is_not_converted(self, unit):
+        result = make_quantity(5 * u.km, unit, unit_lookup={"length": "m"})
+        assert result.value == 5
+        assert result.unit == u.km
+
+    def test_existing_quantity_lookup_incompatible_unit(self):
+        with pytest.raises(u.UnitConversionError, match=r"s.*km"):
+            make_quantity(5 * u.s, "length", unit_lookup=tell.prefunits)
+
+    @pytest.mark.parametrize("unit", [None, "not_a_unit"])
+    def test_existing_quantity_without_recognized_unit(self, unit):
+        result = make_quantity(5 * u.km, unit)
+        assert result.value == 5
+        assert result.unit == u.km
+
+    @pytest.mark.parametrize("unit", ["s", {"distance": "s"}])
+    def test_dict_existing_quantity_incompatible_unit(self, unit):
+        with pytest.raises(u.UnitConversionError) as exc:
+            make_quantity({"distance": 5 * u.km}, unit)
+        assert "field 'distance'" in str(exc.value)
+        assert "Unit km" in str(exc.value)
+        assert "requested unit s" in str(exc.value)
+
+    def test_dict_existing_quantity_compatible_unit_is_not_converted(self):
+        result = make_quantity({"distance": 5 * u.km}, {"distance": "m"})
+        assert result["distance"].value == 5
+        assert result["distance"].unit == u.km
+
+    def test_dict_lookup_incompatible_unit(self):
+        with pytest.raises(u.UnitConversionError) as exc:
+            make_quantity(
+                {"distance": 5 * u.s},
+                {"distance": "length"},
+                unit_lookup=tell.prefunits,
+            )
+        assert "field 'distance'" in str(exc.value)
+        assert "Unit s" in str(exc.value)
+        assert "unit km" in str(exc.value)
+
+    @pytest.mark.parametrize("unit", [None, "not_a_unit"])
+    def test_dict_existing_quantity_without_recognized_unit(self, unit):
+        result = make_quantity({"distance": 5 * u.km}, unit)
+        assert result["distance"].value == 5
+        assert result["distance"].unit == u.km
+
+    def test_equivalencies_are_not_used(self):
+        with u.set_enabled_equivalencies(u.dimensionless_angles()):
+            with pytest.raises(u.UnitConversionError):
+                make_quantity(5 * u.rad, u.one)
+            with pytest.raises(u.UnitConversionError, match="angle"):
+                make_quantity({"angle": 5 * u.rad}, u.one)
+
+    def test_existing_structured_quantity(self):
+        value = make_quantity({"distance": 5 * u.km}, None)
+        assert make_quantity(value, None).unit == value.unit
+        with pytest.raises(u.UnitConversionError):
+            make_quantity(value, u.s)
 
     def test_from_angle(self):
         """Test creating quantity from Angle."""
@@ -99,13 +179,6 @@ class TestMakeQuantity:
         assert q["position"].unit == u.m
         assert q["velocity"].unit == u.m / u.s
 
-    def test_dict_mismatched_keys(self):
-        """Test error when dict keys don't match."""
-        values = {"x": 1.0, "y": 2.0}
-        units = {"x": "m", "z": "s"}  # 'z' instead of 'y'
-        with pytest.raises(ValueError, match="Keys in value dict.*must match"):
-            make_quantity(values, units)
-
     def test_unit_lookup_with_dict(self):
         """Test unit_lookup with dict values."""
         values = {"pos": 100.0, "vel": 10.0}
@@ -121,6 +194,18 @@ class TestMakeQuantity:
         q = make_quantity(values, "m", is_scalar=True)
         assert q.isscalar
         assert_array_equal(q["vec"].value, [1, 2, 3])
+
+    @pytest.mark.parametrize("value", [[1, 2, 3], 5.0])
+    def test_is_scalar_requires_dict(self, value):
+        with pytest.raises(
+            ValueError, match="is_scalar.*only valid when value is a dict"
+        ):
+            make_quantity(value, "m", is_scalar=True)
+
+    @pytest.mark.parametrize("unit", ["m", {}])
+    def test_empty_dict(self, unit):
+        with pytest.raises(ValueError, match="non-empty.*dict"):
+            make_quantity({}, unit)
 
     def test_wrap_existing_quantity(self):
         """Test wrapping an existing Quantity into structured format."""
@@ -228,9 +313,84 @@ class TestChangeUnits:
         assert_array_equal(result.value, [100, 200, 300])
         assert result.unit == u.cm
 
+    def test_nested_structured_quantity(self):
+        q = u.Quantity(
+            np.array(
+                [((1.0, 2.0), 3.0), ((4.0, 5.0), 6.0)],
+                dtype=[
+                    ("state", [("position", "f8"), ("velocity", "f8")]),
+                    ("time", "f8"),
+                ],
+            ),
+            unit=u.StructuredUnit(
+                (
+                    u.StructuredUnit(
+                        (u.km, u.km / u.s), names=("position", "velocity")
+                    ),
+                    u.s,
+                ),
+                names=("state", "time"),
+            ),
+        )
+        result = change_units(q, tell.siunits)
+        assert result.dtype.names == ("state", "time")
+        assert result["state"].dtype.names == ("position", "velocity")
+        assert tuple(result.unit.keys()) == ("state", "time")
+        assert tuple(result.unit["state"].keys()) == ("position", "velocity")
+        assert_array_equal(result["state"]["position"].to_value(u.m), [1000, 4000])
+        assert_array_equal(
+            result["state"]["velocity"].to_value(u.m / u.s), [2000, 5000]
+        )
+        assert_array_equal(result["time"].to_value(u.s), [3, 6])
+        with pytest.raises(ValueError, match="speed"):
+            change_units(q, {"length": u.m, "time": u.s})
+
+    def test_physical_type_order(self):
+        lookup = {"work": u.erg, "torque": u.J, "energy": u.kJ}
+        assert change_units(1 * u.J, lookup).unit == u.kJ
+        q = make_quantity({"energy": 1 * u.J}, None)
+        assert change_units(q, lookup)["energy"].unit == u.kJ
+        assert change_units(1 * u.J, {"work": u.erg}).unit == u.erg
+
+
+class TestNormalizeAngle:
+    @pytest.mark.parametrize("scalar", [True, False])
+    def test_nested_and_excluded_fields(self, scalar):
+        values = np.array(
+            [((190.0, 270.0), 200.0, 5.0)],
+            dtype=[
+                ("nested", [("a", "f8"), ("b", "f8")]),
+                ("c", "f8"),
+                ("distance", "f8"),
+            ],
+        )
+        q = u.Quantity(
+            values[0] if scalar else values,
+            u.StructuredUnit(
+                (u.StructuredUnit((u.deg, u.deg), names=("a", "b")), u.deg, u.km),
+                names=("nested", "c", "distance"),
+            ),
+        )
+        result = tell.normalizeangle(q, exclude=("b",))
+        assert result.isscalar == scalar
+        assert result.dtype.names == q.dtype.names
+        assert result["nested"].dtype.names == q["nested"].dtype.names
+        assert_array_equal(result["nested"]["a"].value, q["nested"]["a"].value - 360)
+        assert_array_equal(result["nested"]["b"].value, q["nested"]["b"].value)
+        assert_array_equal(result["c"].value, q["c"].value - 360)
+        assert_array_equal(result["distance"].value, q["distance"].value)
+        excluded = tell.normalizeangle(q, exclude=("nested",))
+        assert_array_equal(excluded["nested"].value, q["nested"].value)
+        assert_array_equal(excluded["c"].value, q["c"].value - 360)
+        assert tell.normalizeangle(q, exclude=True) is q
+
 
 class TestHstack:
     """Tests for hstack function."""
+
+    def test_empty_input(self):
+        with pytest.raises(ValueError, match="non-empty.*quantities"):
+            hstack([])
 
     def test_scalar_quantities(self):
         """Test stacking scalar structured quantities."""
@@ -288,21 +448,13 @@ class TestHstack:
         assert len(result) == 2
         assert set(result.dtype.names) == {"x", "y", "z"}
 
-        def test_is_scalar_requires_dict(self):
-            """Test that is_scalar=True with non-dict value raises error."""
-            with pytest.raises(
-                ValueError, match="is_scalar.*only valid when value is a dict"
-            ):
-                make_quantity([1, 2, 3], "m", is_scalar=True)
-
-                with pytest.raises(
-                    ValueError, match="is_scalar.*only valid when value is a dict"
-                ):
-                    make_quantity(5.0, "m", is_scalar=True)
-
 
 class TestVstack:
     """Tests for vstack function."""
+
+    def test_empty_input(self):
+        with pytest.raises(ValueError, match="non-empty.*quantities"):
+            vstack([])
 
     def test_array_quantities(self):
         """Test stacking array quantities."""
@@ -350,6 +502,30 @@ class TestVstack:
         q1 = make_quantity({"x": [1, 2]}, "m")
         q2 = make_quantity({"x": [3, 4], "y": [5, 6]}, "m")
 
+        with pytest.raises(ValueError, match="same field names"):
+            vstack([q1, q2])
+
+    def test_mismatched_field_names_with_the_same_units(self):
+        """Different fields but equal units are caught by Tellurion, not
+        left to fail inside Astropy (#163)."""
+        q1 = make_quantity({"x": 1, "y": 2}, "m")
+        q2 = make_quantity({"x": 3, "z": 4}, "m")
+        with pytest.raises(ValueError, match=r"same field names.*\(x, y\), \(x, z\)"):
+            vstack([q1, q2])
+
+    def test_fields_in_another_order(self):
+        """Fields are matched by name, so their order may differ, even when
+        their units do; the result has the first quantity's order."""
+        q1 = make_quantity({"d": [1.0], "t": [2.0]}, {"d": "km", "t": "s"})
+        q2 = make_quantity({"t": [4.0], "d": [3.0]}, {"t": "s", "d": "km"})
+        result = vstack([q1, q2])
+        assert result.dtype.names == ("d", "t")
+        assert_array_equal(result["d"].to_value(u.km), [1, 3])
+        assert_array_equal(result["t"].to_value(u.s), [2, 4])
+
+    def test_mismatched_unit_for_a_field_in_another_order(self):
+        q1 = make_quantity({"d": [1.0], "t": [2.0]}, {"d": "km", "t": "s"})
+        q2 = make_quantity({"t": [4.0], "d": [3.0]}, {"t": "s", "d": "m"})
         with pytest.raises(ValueError, match="same unit structure"):
             vstack([q1, q2])
 
@@ -411,6 +587,12 @@ class TestQuantityToArray:
 
         expected = np.array([[1, 3], [2, 4]])
         assert_array_equal(result, expected)
+
+    def test_does_not_convert_units(self):
+        q = make_quantity(
+            {"meters": 1, "kilometers": 1}, {"meters": "m", "kilometers": "km"}
+        )
+        assert_array_equal(quantity_to_array(q), [1, 1])
 
     def test_2d_structured(self):
         """Test with 2D data in structured quantity."""
@@ -514,6 +696,12 @@ class TestIntegration:
         assert len(phase_space) == 10
         assert phase_space["position"].shape == (10, 3)
         assert phase_space["velocity"].shape == (10, 3)
+
+
+def test_docstring_examples():
+    result = doctest.testmod(quantity_utils)
+    assert result.attempted > 0
+    assert result.failed == 0
 
 
 if __name__ == "__main__":

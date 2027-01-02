@@ -10,6 +10,9 @@ import pytest
 
 import tellurion as tell
 
+# Plot without opening windows, in tests/test_plot.py and the user guide's examples
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 
 def keppvt(name):
     """The sample orbit ``name`` as its Kepler elements (``"kep"``) and its
@@ -17,7 +20,7 @@ def keppvt(name):
     orbits are defined in `tellurion.samples`, shared with the tutorials.
     """
     d = {"kep": tell.sample_orbit(name)}
-    d["pvt"] = tell.pvt(d["kep"])
+    d["pvt"] = d["kep"].pvt()
     d["pvt"].spherical  # noqa: B018 (computes and caches it)
     return d
 
@@ -123,6 +126,14 @@ def pytest_configure(config):
 
 
 def pytest_collection_modifyitems(config, items):
+    # Browser tests download CesiumJS and run a browser: only when asked for,
+    # with -m browser
+    if "browser" not in (config.option.markexpr or ""):
+        skip_browser = pytest.mark.skip(reason="a browser test: run with -m browser")
+        for item in items:
+            if "browser" in item.keywords:
+                item.add_marker(skip_browser)
+
     repo_root = Path(__file__).resolve().parents[1]
     data_path = _find_orekit_data(repo_root)
     if data_path is not None:

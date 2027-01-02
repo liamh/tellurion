@@ -32,9 +32,25 @@ Before opening a pull request, run:
 ruff check tellurion tests
 ruff format --check tellurion tests
 pytest                       # everything, including the tutorials
+pytest -m "not slow"         # a quick check, under 2 minutes: no tests over about 5 s
 pytest -m "not tutorials"    # without the slow tutorial runs
+pytest tests/test_user_guide.py   # only the user guide's examples
+pytest -m browser            # the Cesium viewer in headless Firefox (see below)
 cd docs && python -m sphinx -M html source build -E   # the documentation
 ```
+
+GitHub Actions runs Ruff and the tests marked `not tutorials` on pull requests
+and on pushes to `develop`, with Python 3.11 and 3.13. The Read the Docs build
+executes the published tutorials.
+
+The browser tests (`tests/test_viz_browser.py`) open pages saved from
+the Cesium viewer in headless Firefox and check that the globe loads with
+no errors, shows every object, and moves the satellite as the clock runs.
+They're skipped unless run with `-m browser`, need network access to
+download CesiumJS, and need Playwright's Firefox once:
+`python -m playwright install firefox` (about 330 MB). Run them after
+changing `tellurion/viz/static/`, which no other test exercises in a
+browser.
 
 Ruff checks only `tellurion/` and `tests/`, as the `lint` workflow does.
 Don't run `ruff format` on the tutorials: it rewrites their Colab
@@ -43,6 +59,21 @@ finish without warnings.
 
 Write documentation, comments and messages in US English: *meter*,
 *center*, *behavior*, *maneuver*, *organize*.
+
+## Conventions that vary
+
+Astrodynamics software, standards and books often differ in a sign, a factor,
+a frame or a name. Where they do:
+
+- **Follow Orekit's convention.**
+- **Document how others differ**, in the user guide, where the quantity is
+  explained. Say which convention Tellurion uses, which ones others use, such as
+  CCSDS, GMAT or ODTK, and how to convert from them. Check each against its
+  source.
+
+For example, two-way range is half of the round trip in Orekit, and so in
+Tellurion, but the whole of it in GMAT. A student who doesn't know that is wrong
+by a factor of two.
 
 ## Where examples go
 
@@ -61,8 +92,38 @@ goes inside the `tellurion/` package.
 `demos/obsdemo.py` is the last of the old demos and stays until its
 tutorials are written (#92); don't add to `demos/`.
 
-User-guide examples are being made to run in the test suite (#123). Until
-then, check by hand that a new example runs.
+### User-guide examples
+
+Write a user-guide example as a `.. jupyter-execute::` block, so that it
+runs. The documentation build runs it and shows its output, and
+`tests/test_user_guide.py` runs it with the other tests. Both fail if it
+raises.
+
+- **One namespace per page:** a page's executed blocks run in order and
+  share their variables, so a block can use what an earlier one defined.
+  Define what the examples need in the first block, or in a short setup
+  block, rather than relying on names the page never defines.
+- **Offline:** the test blocks network access. An example that can't run,
+  because it needs the network, credentials or a file the repository doesn't
+  have, is a `.. code-block:: python` directly after a comment giving the
+  reason:
+
+  ```rst
+  .. not run: queries JPL Horizons, which needs network access
+
+  .. code-block:: python
+
+      pvt = tell.horizons(...)
+  ```
+
+  The comment doesn't appear on the page, so say in the text too what the
+  example needs. A test fails on any other Python example that isn't
+  executed, including a `::` literal block that uses Tellurion.
+- **Quick:** keep each example to a few seconds. Use a short span, a few
+  samples or a smaller gravity field to show an option, rather than a run
+  that takes minutes.
+- **Errors on purpose:** an example that shows an error gets the `:raises:`
+  option, and the test then expects it to raise.
 
 ## Writing a tutorial
 

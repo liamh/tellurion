@@ -48,6 +48,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import tellurion as tell
+import tellurion.plot as tplot
 
 # %% [markdown]
 # ## From inertial to Earth-fixed
@@ -60,7 +61,7 @@ leo = tell.sample_orbit("leo1")
 period = leo.elements["period"]
 times = np.arange(0, 3 * period.to_value(u.s), 30) * u.s
 result = tell.propagate(
-    leo, times, forceenv=tell.setgravity(2, 0), propagator="numerical", output="pvt"
+    leo, times, forceenv=tell.setgravity(2, 0), propagator="numerical"
 )
 states = result.pvt()
 states.frame
@@ -105,40 +106,38 @@ track[:3]
 # %% [markdown]
 # ## The ground track
 #
-# Plotting latitude against longitude gives the ground track. Break the line
-# where it wraps from 180° to −180°, so it doesn't draw across the map:
+# Plotting latitude against longitude gives the ground track. The longitude
+# wraps from 180° to −180° as the track crosses the antimeridian, so a plain
+# line plot would draw a line across the whole map there. The line has to be
+# broken at each wrap: {py:func}`~tellurion.plot.plot_groundtrack` does that,
+# with {py:func}`~tellurion.plot.split_at_antimeridian`. It marks the start
+# with a circle and the end with a square, and `revolutions=True` draws each
+# orbit in its own shade, from light for the first to dark for the last:
 
 # %%
-def plot_track(ax, longitude, latitude, **style):
-    """Plot a ground track, breaking it where the longitude wraps."""
-    lon = longitude.to_value(u.deg)
-    lat = latitude.to_value(u.deg)
-    breaks = np.flatnonzero(np.abs(np.diff(lon)) > 180) + 1
-    for lon_part, lat_part in zip(np.split(lon, breaks), np.split(lat, breaks), strict=True):
-        ax.plot(lon_part, lat_part, **style)
-    ax.set_xlim(-180, 180)
-    ax.set_ylim(-90, 90)
-    ax.set_xticks(range(-180, 181, 60))
-    ax.set_yticks(range(-90, 91, 30))
-    ax.set_xlabel("Longitude (degrees)")
-    ax.set_ylabel("Latitude (degrees)")
-    ax.grid(True, alpha=0.3)
-
-
-fig, ax = plt.subplots(figsize=(9, 4.5))
-plot_track(ax, longitude, latitude, color="C0")
-ax.plot(longitude[0].value, latitude[0].value, "o", color="C0")
+ax = tplot.plot_groundtrack(states, revolutions=True)
 ax.set_title("leo1, three orbits")
 plt.show()
+
+# %% [markdown]
+# Here are the first wrap's points from `split_at_antimeridian`: the last
+# point before it, a point on the edge of the map, a NaN, where Matplotlib
+# leaves a gap, a point on the other edge, and the first point after it. The
+# latitude at the edges is interpolated:
+
+# %%
+lon, lat = tplot.split_at_antimeridian(longitude, latitude)
+gap = np.flatnonzero(np.isnan(lon))[0]
+np.column_stack([lon, lat])[gap - 2 : gap + 3]
 
 # %% [markdown]
 # Three things stand out, and each can be checked.
 #
 # ### The track moves west
 #
-# Each orbit's track lies west of the one before, because the Earth turns
-# eastward beneath the orbit. In one orbit the Earth turns through
-# $\omega_E P$; meanwhile $J_2$ turns the orbit's plane westward, at the
+# Each orbit's track, a shade darker, lies west of the one before, because
+# the Earth turns eastward beneath the orbit. In one orbit the Earth turns
+# through $\omega_E P$; meanwhile $J_2$ turns the orbit's plane westward, at the
 # node rate $\dot\Omega$ of the
 # {doc}`Numerical propagation and perturbations <numerical_propagation>`
 # tutorial, so the shift is $(\omega_E - \dot\Omega) P$. Find where the
@@ -198,7 +197,7 @@ plt.show()
 # little, the altitude follows this closely:
 
 # %%
-two_body = tell.propagate(leo, times, propagator="keplerian", output="pvt")
+two_body = tell.propagate(leo, times, propagator="keplerian")
 two_body_track = tell.earth_fixed_to_geodetic(two_body.pvt())
 sin2 = np.sin(two_body_track["latitude"]) ** 2
 slope, intercept = np.polyfit(sin2.value, two_body_track["altitude"].to_value(u.km), 1)
@@ -222,16 +221,17 @@ np.testing.assert_allclose(slope, flattening_term, rtol=0.05)
 # %%
 day = np.arange(0, 86401, 120) * u.s
 tracks = {}
+ax = None  # the first track makes the axes, and the second draws on them
+# The circles mark the starts: geo1's whole track is close to one point.
+# Both tracks end where they start, so there's no end marker.
 for name in ("geo1", "gps1"):
     orbit = tell.propagate(
-        tell.sample_orbit(name), day, propagator="keplerian", output="pvt"
+        tell.sample_orbit(name), day, propagator="keplerian"
     )
     tracks[name] = tell.earth_fixed_to_geodetic(orbit.pvt())
 
-fig, ax = plt.subplots(figsize=(9, 4.5))
-for k, (name, lla) in enumerate(tracks.items()):
-    plot_track(ax, lla["longitude"], lla["latitude"], color=f"C{k}")
-    ax.plot([], [], color=f"C{k}", label=name)  # one legend entry per orbit
+    ax = tplot.plot_groundtrack(orbit, ax=ax, end_marker=False, label=name)
+
 ax.legend()
 ax.set_title("geo1 and gps1, one day")
 plt.show()
@@ -241,7 +241,7 @@ plt.show()
 
 # %%
 gps = tell.sample_orbit("gps1")
-repeat = tell.propagate(gps, [0, 1] * u.sday, propagator="keplerian", output="pvt")
+repeat = tell.propagate(gps, [0, 1] * u.sday, propagator="keplerian")
 ends = tell.earth_fixed_to_geodetic(repeat.pvt())
 drift = (ends["longitude"][1] - ends["longitude"][0]).to(u.deg)
 assert abs(drift) < 0.01 * u.deg

@@ -1,7 +1,10 @@
 """Result types for one-step propagation."""
 
-from collections.abc import Callable
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 from astropy.time import Time
@@ -10,6 +13,9 @@ from astropy.timeseries import TimeSeries
 from . import pvhelper
 from .frame import FrameDescriptor
 from .posvel import PositionVelocityT
+
+if TYPE_CHECKING:
+    from .plotaccess import PlotAccessor
 
 
 @dataclass
@@ -72,6 +78,11 @@ class PropagationEphemeris:
 
     ``start_time`` and ``end_time`` are inclusive absolute bounds. Relative
     query times are measured from ``epoch``, the initial state time.
+
+    An ephemeris pickles, but the copy keeps only its bounds and epoch:
+    evaluating it needs the Orekit propagator, which can't be pickled, so
+    `at` raises. To send results to another process or cache them, evaluate
+    the ephemeris first and pickle the states that `at` returns.
     """
 
     start_time: Time
@@ -80,6 +91,8 @@ class PropagationEphemeris:
     _evaluate: Callable[[object, str], PropagationSample] = field(
         repr=False, compare=False
     )
+    # The osculating trajectory in Orekit, for events of another satellite
+    _provider: object = field(default=None, repr=False, compare=False)
 
     def at(self, times, output="pvt"):
         """Evaluate the trajectory and its requested derivatives.
@@ -105,8 +118,20 @@ class PropagationEphemeris:
         ValueError
             If times are empty, multidimensional, nonfinite or outside the
             bounds, or if ``output`` is unsupported.
+        RuntimeError
+            If the ephemeris was unpickled.
         """
+        if self._evaluate is None:
+            raise RuntimeError(
+                "this ephemeris was unpickled and can't be evaluated: it needs "
+                "the Orekit propagator, which isn't pickled. Evaluate it with "
+                "at() before pickling and pickle those states, or propagate again"
+            )
         return self._evaluate(times, output)
+
+    def __getstate__(self):
+        # Both hold an Orekit propagator, which can't be pickled (#29)
+        return self.__dict__ | {"_evaluate": None, "_provider": None}
 
 
 @dataclass
@@ -151,7 +176,18 @@ class PropagationResult:
         default=None, repr=False, compare=False
     )
 
-    def pvt(self):
+    @property
+    def plot(self) -> PlotAccessor:
+        """Plots of the reached samples: see `~tellurion.core.plotaccess.PlotAccessor`.
+
+        For example, ``result.plot.groundtrack()`` or
+        ``result.plot.skytrack(station)``.
+        """
+        from tellurion.core.plotaccess import PlotAccessor  # noqa: PLC0415
+
+        return PlotAccessor(self)
+
+    def pvt(self) -> PositionVelocityT:
         """Return reached samples as a PVT, or raise if none were retained."""
         if self._sample_pvt is None:
             raise ValueError("no sampled states are retained in this result")
@@ -159,13 +195,13 @@ class PropagationResult:
 
     def ephemeris(
         self,
-        elapsed=True,
-        reftime="epoch",
-        coordinate_type="cartesian",
-        columnnames=None,
-        components=None,
-        pvformats=(pvhelper._pos_format, pvhelper._vel_format),
-    ):
+        elapsed: bool = True,
+        reftime: str | Time | None = "epoch",
+        coordinate_type: str = "cartesian",
+        columnnames: Sequence[str] | None = None,
+        components: bool | None = None,
+        pvformats: Sequence[str] = (pvhelper._pos_format, pvhelper._vel_format),
+    ) -> TimeSeries:
         """Convert reached samples to a table, using PVT ephemeris options.
 
         A scalar sample produces a one-row table. No table is cached, so

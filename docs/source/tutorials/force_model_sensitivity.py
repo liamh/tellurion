@@ -85,7 +85,7 @@ def lvlh_matrix(reference):
 
 
 leo = tell.sample_orbit("leo1")
-initial = tell.pvt(leo)
+initial = leo.pvt()
 T0_inverse = np.linalg.inv(lvlh_matrix(initial))
 
 # %% [markdown]
@@ -98,7 +98,7 @@ T0_inverse = np.linalg.inv(lvlh_matrix(initial))
 # %%
 def stm_lvlh(span, **options):
     """The LVLH STM of leo1 after span, for the given propagation options."""
-    result = tell.propagate(leo, span, events={"stm": True}, output="pvt", **options)
+    result = tell.propagate(leo, span, events={"stm": True}, **options)
     return lvlh_matrix(result.final_state) @ result.final_derivatives.stm @ T0_inverse
 
 
@@ -133,7 +133,7 @@ assert abs(j2[2, 0]) > 0.1
 three_days = np.arange(0, 3 * 1440 + 1, 10) * u.min
 trajectory = tell.propagate(
     leo, three_days, forceenv=tell.setgravity(2, 0), propagator="numerical",
-    events={"stm": True}, output="pvt",
+    events={"stm": True},
 )
 cross_from_radial = np.array(
     [
@@ -186,7 +186,6 @@ nodes = {}
 for name, start in (("reference", initial), ("higher", higher)):
     states = tell.propagate(
         start, three_days, forceenv=tell.setgravity(2, 0), propagator="numerical",
-        output="pvt",
     ).pvt()
     nodes[name] = np.unwrap(states.kepler().elements["raan"].to_value(u.rad))
 fitted = np.polyfit(three_days.to_value(u.s), nodes["higher"] - nodes["reference"], 1)[0]
@@ -210,7 +209,7 @@ drag = tell.dragforce(
 )
 result = tell.propagate(
     leo, 3 * u.day, forceenv=drag, propagator="numerical", events={"stm": True},
-    mode="ephemeris", output="pvt",
+    mode="ephemeris",
 )
 final = result.final_derivatives
 final.parameter_names, final.parameter_jacobian.shape
@@ -251,7 +250,7 @@ errors, lines = [], []
 for change in (0.01, 0.1, 1.0):
     changed = tell.dragforce(tell.setgravity(8, 8), "hp", dragcoef=2.2 + change, dragarea=0.5)
     moved = tell.propagate(
-        leo, 3 * u.day, forceenv=changed, propagator="numerical", output="pvt"
+        leo, 3 * u.day, forceenv=changed, propagator="numerical"
     ).final_state
     actual = (moved.position_vector - result.final_state.position_vector).to_value(u.m)
     predicted = final.parameter_jacobian[:3, 0] * change

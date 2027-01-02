@@ -66,18 +66,18 @@ orbit.time
 # propagate to. Here they are every hour for five hours, given as durations
 # after the initial epoch. `propagator="keplerian"` selects two-body motion,
 # in which only the Earth's central gravity acts, and the orbit keeps the
-# same size, shape and orientation for ever. `output="pvt"` asks for states
-# as a {py:class}`~tellurion.PositionVelocityT`.
+# same size, shape and orientation for ever.
 
 # %%
 hours = np.arange(1, 6) * u.hour
-result = tell.propagate(orbit, hours, propagator="keplerian", output="pvt")
+result = tell.propagate(orbit, hours, propagator="keplerian")
 result
 
 # %% [markdown]
 # The result is a {py:class}`~tellurion.PropagationResult`. `.pvt()` gives the
-# states: the initial state, then one per requested time. These are the hourly
-# states of the {doc}`Orbital state <orbital_state>` tutorial, which the
+# states as a {py:class}`~tellurion.PositionVelocityT`: the initial state, then
+# one per requested time. These are the hourly states of the
+# {doc}`Orbital state <orbital_state>` tutorial, which the
 # {doc}`Orbital elements and conversion <orbital_elements>` tutorial computed
 # by advancing the mean anomaly by hand.
 
@@ -124,7 +124,8 @@ table = result.ephemeris()
 table
 
 # %% [markdown]
-# Without `output="pvt"`, `result.states` is this table straight away. A
+# `result.states` is this table too; with `output="pvt"` in the call, it is the
+# states as a {py:class}`~tellurion.PositionVelocityT` instead. A
 # {py:class}`~tellurion.PositionVelocityT` is better for further calculation, a
 # table for looking at and saving; the
 # {doc}`Working with results <working_with_results>` tutorial covers tables in
@@ -136,8 +137,8 @@ table
 # single time gives just the state at that time, as a single state:
 
 # %%
-three_hours = tell.propagate(orbit, 3 * u.hour, propagator="keplerian", output="pvt")
-three_hours.states
+three_hours = tell.propagate(orbit, 3 * u.hour, propagator="keplerian")
+three_hours.pvt()
 
 # %% [markdown]
 # `include_init` overrides either default: `include_init=True` adds the
@@ -146,10 +147,10 @@ three_hours.states
 
 # %%
 with_initial = tell.propagate(
-    orbit, 3 * u.hour, propagator="keplerian", include_init=True, output="pvt"
+    orbit, 3 * u.hour, propagator="keplerian", include_init=True
 )
 without_initial = tell.propagate(
-    orbit, hours, propagator="keplerian", include_init=False, output="pvt"
+    orbit, hours, propagator="keplerian", include_init=False
 )
 len(with_initial.pvt()), len(without_initial.pvt())
 
@@ -163,7 +164,6 @@ absolute = tell.propagate(
     orbit,
     tell.abstime(["2026-01-01 09:05:00", "2026-01-01 10:35:00"]),
     propagator="keplerian",
-    output="pvt",
 )
 absolute.pvt().time
 
@@ -175,8 +175,8 @@ absolute.pvt().time
 # states:
 
 # %%
-initial = tell.pvt(orbit)
-from_state = tell.propagate(initial, hours, propagator="keplerian", output="pvt")
+initial = orbit.pvt()
+from_state = tell.propagate(initial, hours, propagator="keplerian")
 np.testing.assert_allclose(
     from_state.pvt().position_vector.to_value(u.km),
     states.position_vector.to_value(u.km),
@@ -256,7 +256,7 @@ farthest["distance"], orbit.elements["radapo"]
 
 # %%
 six_hours = tell.propagate(
-    initial, 6 * u.hour, propagator="keplerian", mode="ephemeris", output="pvt"
+    initial, 6 * u.hour, propagator="keplerian", mode="ephemeris"
 )
 trajectory = six_hours.trajectory
 trajectory.start_time, trajectory.end_time
@@ -289,7 +289,7 @@ except ValueError as error:
 
 # %%
 backward = tell.propagate(
-    initial, -np.arange(1, 4) * u.hour, propagator="keplerian", output="pvt"
+    initial, -np.arange(1, 4) * u.hour, propagator="keplerian"
 )
 backward.pvt().time
 
@@ -299,8 +299,8 @@ backward.pvt().time
 
 # %%
 earlier = backward.pvt()[-1]
-again = tell.propagate(earlier, 3 * u.hour, propagator="keplerian", output="pvt")
-offset = np.linalg.norm(again.states.position_vector - initial.position_vector)
+again = tell.propagate(earlier, 3 * u.hour, propagator="keplerian")
+offset = np.linalg.norm(again.pvt().position_vector - initial.position_vector)
 assert offset < 1 * u.mm
 offset.to(u.mm)
 

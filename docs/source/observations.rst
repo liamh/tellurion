@@ -17,9 +17,12 @@ Defining a Station
 ------------------
 
 Create a :class:`~tellurion.Station` from a location, a name, and optionally
-a minimum elevation (default 10°) used for visibility::
+a minimum elevation (default 10°) used for visibility:
+
+.. jupyter-execute::
 
     import astropy.units as u
+    import numpy as np
     import tellurion as tell
 
     # Latitude, longitude, and height above sea level (orthometric).
@@ -31,6 +34,7 @@ a minimum elevation (default 10°) used for visibility::
     antenna = tell.Station(tell.lla(38.9*u.deg, -77.0*u.deg, -20*u.m),
                            "Antenna", minimum_elevation=30*u.deg,
                            height="ellipsoidal")
+    print(mcdonald)
 
 The location is one of:
 
@@ -76,11 +80,14 @@ Greenwich and -22 m at McDonald Observatory.
 is what most published coordinates give. Pass ``height="ellipsoidal"`` when
 the height is above the ellipsoid. An orthometric height is converted when
 the station is used, on the force environment's ``earth_model``, using
-:func:`~tellurion.geoid_height`. You can also compute *N* directly::
+:func:`~tellurion.geoid_height`. You can also compute *N* directly:
+
+.. jupyter-execute::
 
     point = tell.lla(51.4769*u.deg, -0.0005*u.deg, 46*u.m)
-    n = tell.geoid_height(point)              # about 46.6 m, on IERS 2010
+    n = tell.geoid_height(point)              # on IERS 2010
     h = point["altitude"] + n                 # ellipsoidal height
+    print(n, h)
 
 ``geoid_height`` uses only latitude and longitude, accepts any array shape,
 and takes the same ``earth_model`` keyword as the geodetic conversion
@@ -110,7 +117,9 @@ Each entry's source is in ``location.info.meta["source"]``, but the registry
 does not record which kind of height it is, so Tellurion cannot correct it.
 
 For accurate work, take coordinates from an authoritative source and state
-the kind of height::
+the kind of height:
+
+.. jupyter-execute::
 
     # The registry gives McDonald at 2075 m (IRAF, above sea level) but
     # places it 2075 m above the ellipsoid, about 22 m too high.
@@ -126,21 +135,55 @@ Station position and sidereal time
 :func:`~tellurion.site_state` gives the station's position and velocity in
 the environment's celestial (inertial) frame at the requested times. The
 station is fixed on the Earth, so its inertial position changes as the Earth
-rotates and its velocity is the rotation velocity::
+rotates and its velocity is the rotation velocity:
+
+.. jupyter-execute::
 
     times = tell.abstime("2025-01-01T00:00:00") + [0, 10, 20]*u.min
     site = tell.site_state(mcdonald, times, unitlookup=tell.siunits)
-    print(site.name)             # "McDonald"
-    print(site.position_vector)  # m
-    print(site.velocity_vector)  # m/s
+    print(site.name)
+    print(site.position_vector)
+    print(site.velocity_vector)
 
 :func:`~tellurion.siderealtime` gives Greenwich mean sidereal time, or local
 mean sidereal time when a station is given. Local sidereal time is Greenwich
 sidereal time plus the station's east longitude (negative to the west), as in
-Astropy's ``Time.sidereal_time("mean", longitude=...)``::
+Astropy's ``Time.sidereal_time("mean", longitude=...)``:
+
+.. jupyter-execute::
 
     gst = tell.siderealtime(times)
     lst = tell.siderealtime(times, antenna)
+    print(gst)
+    print(lst)
+
+Sidereal time depends on UT1, the Earth's rotation angle as a time, which
+comes from measured Earth orientation data. Tellurion takes that data from
+the files bundled for Orekit, for sidereal time and for every transformation
+between Earth-fixed and inertial frames, so they agree with each other and
+need no network access. :func:`~tellurion.ut1_utc` gives the UT1 − UTC they
+use:
+
+.. jupyter-execute::
+
+    print(tell.ut1_utc(times))
+
+Astropy has its own: ``Time.ut1`` and ``Time.sidereal_time`` download IERS
+tables, whose predictions differ slightly from Orekit's for recent and future
+dates (0.32″ in sidereal time on 2026-12-23, 4.8″ by 2028). To make Astropy
+agree with Tellurion, :func:`~tellurion.with_ut1` returns a copy of a time
+with Tellurion's UT1 − UTC set on it, and needs no download:
+
+.. jupyter-execute::
+
+    bridged = tell.with_ut1(times)
+    print(bridged.ut1.iso)
+    print(bridged.sidereal_time("mean", "greenwich"))  # equal to gst
+
+Orekit's Earth orientation data runs from 1973 to about a year after the
+Orekit data was taken. Outside it, Orekit takes UT1 − UTC as 0, which can be
+off by up to 0.9 s (14″ in sidereal time), and ``ut1_utc`` and ``with_ut1``
+warn. Newer data extends it: see :ref:`orekit-data`.
 
 Observations
 ------------
@@ -166,7 +209,9 @@ velocity vector.
 whose ``station``, ``obs`` and ``time`` fields hold the station, the
 measurements as a structured quantity, and their epoch or epochs. Pass
 ``None`` for measurements that are not present; scalar values can be
-broadcast over a sequence of epochs::
+broadcast over a sequence of epochs:
+
+.. jupyter-execute::
 
     epoch = tell.abstime("2025-01-01T00:00:00")
     measured = tell.azelrange(255*u.deg, 80*u.deg, 1455*u.km, antenna, epoch)
@@ -174,6 +219,8 @@ broadcast over a sequence of epochs::
     # A range-rate-only Doppler measurement.
     doppler = tell.azelrange(None, None, None, antenna, epoch,
                              rangerate=-320*u.m/u.s)
+    print(measured.obs)
+    print(doppler.obs)
 
 Observation to position
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -182,10 +229,13 @@ Observation to position
 range. It returns a :class:`~tellurion.PositionT` tagged with the
 environment's celestial frame, in preferred position units by default
 (``unitlookup=tell.siunits`` requests meters). Any range rate is ignored,
-because a line-of-sight rate does not determine the full velocity::
+because a line-of-sight rate does not determine the full velocity:
+
+.. jupyter-execute::
 
     position = tell.observation_to_position(measured)
     print(position.frame)
+    print(position.position_vector)
 
 Scalar measurements may be broadcast across an observation time series;
 otherwise their shapes must match the time series.
@@ -197,7 +247,9 @@ State to observation
 scalar or series :class:`~tellurion.PositionT` or
 :class:`~tellurion.PositionVelocityT`. Azimuth, elevation and range are
 computed for either; if velocity is present, range rate is also computed,
-accounting for the station's motion with the rotating Earth::
+accounting for the station's motion with the rotating Earth:
+
+.. jupyter-execute::
 
     pvt = tell.pvtcart([7000, 0, 0, 0, 7.5, 0], epoch,
                        frame=tell.FrameDescriptor("Earth", "EME2000"))
@@ -210,9 +262,53 @@ the same observation. An untagged state is assumed to be in the
 environment's celestial frame; tag states explicitly if they use another
 frame. Unsupported frame descriptors raise an error.
 
-This is geometric range rate, not a modeled Doppler frequency. Azimuth and
-elevation rates are not currently returned, so telescope slew-rate
-comparisons require a separate calculation.
+This is geometric range rate, not a modeled Doppler frequency.
+
+.. _station-frame:
+
+The station's frame
+~~~~~~~~~~~~~~~~~~~
+
+A station measures in its own frame: east and north along the horizon, and
+the zenith, perpendicular to the Earth's ellipsoid. ``station.frame`` is that
+frame's :class:`~tellurion.FrameDescriptor`, of kind
+``FrameKind.TOPOCENTRIC``, and a state can be transformed to it like any
+other frame. Its Cartesian coordinates are then east, north and up from the
+station, and its spherical coordinates are ``azim``, ``elev`` and ``range``:
+the azimuth is clockwise from north, so it is 90° minus the spherical
+longitude, which is measured from east toward north. These are the
+definitions :func:`~tellurion.state_to_observation` and
+:func:`~tellurion.observation_to_position` use:
+
+.. jupyter-execute::
+
+    local = pvt.transform_to(antenna.frame)
+    print(local.position_vector)  # east, north, up
+    print(local.spherical)
+
+With velocity, the spherical coordinates include the azimuth and elevation
+rates, ``azim_r`` and ``elev_r``, as well as the range rate, ``range_r``;
+the rates of a telescope's slew. A state saved to HDF5 in a station's frame
+keeps the station and its Earth model, so it can be transformed again once
+loaded.
+
+A station given by latitude, longitude and altitude is placed on an Earth
+model (see :ref:`earth-model`). ``station.frame`` places it on the default,
+IERS 2010; ``station.frame_on(model)`` places it on another, given by name
+or by a force environment, as :func:`~tellurion.state_to_observation` does
+with the same force environment. The descriptor records the model:
+
+.. jupyter-execute::
+
+    wgs84 = tell.ForceEnvironment(earth_model="wgs84")
+    on_wgs84 = pvt.transform_to(antenna.frame_on(wgs84))
+    print(on_wgs84.frame.earth_model)
+    observed = tell.state_to_observation(pvt, antenna, forceenv=wgs84)
+    print(on_wgs84.spherical["range"] - observed.obs["range"])
+    print(np.linalg.norm(on_wgs84.position_vector - local.position_vector).to(u.m))
+
+On WGS84 the station's origin moves by a few tenths of a meter; its axes
+don't, since its geodetic latitude and longitude are the same.
 
 .. _station-visibility:
 
@@ -221,19 +317,25 @@ Visibility events
 
 Pass a sequence of stations in ``events["visibility"]`` to detect when a
 propagated satellite rises above or sets below each station's
-``minimum_elevation``. Station names must be unique::
+``minimum_elevation``. Station names must be unique. Here a low orbit is
+propagated for a day:
 
+.. jupyter-execute::
+
+    initial_state = tell.sample_orbit("leo1").pvt()
+    day = np.arange(0, 1440, 10) * u.min
     events = {
         "altitude": 125*u.km,
         "eclipse": [],
         "visibility": [mcdonald, antenna],
     }
-    result = tell.propagate(initial_state, times, events=events,
-                            propagator="numerical", output="pvt")
+    result = tell.propagate(initial_state, day, events=events,
+                            propagator="numerical")
     print(result.events["visibility"]["McDonald"])
 
 Transition records are keyed by station name, and samples carry a
-``"<name> visibility"`` label. See :ref:`event` for event behavior.
+``"<name> visibility"`` label. See :ref:`event` for event behavior, and
+:ref:`pass-sampling` for more samples during passes.
 
 API Reference
 -------------
@@ -245,6 +347,10 @@ API Reference
 .. autofunction:: tellurion.site_state
 
 .. autofunction:: tellurion.siderealtime
+
+.. autofunction:: tellurion.ut1_utc
+
+.. autofunction:: tellurion.with_ut1
 
 .. autofunction:: tellurion.azelrange
 

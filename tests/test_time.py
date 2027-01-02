@@ -85,6 +85,27 @@ class TestAbstime:
         expected = reftime + total_seconds * u.s
         assert_allclose(t.mjd, expected.mjd, rtol=1e-10)
 
+    @pytest.mark.parametrize(
+        "relative, seconds",
+        [
+            (5 * u.min, [300]),
+            (300, [300]),
+            ("5min", [300]),
+            ([5 * u.min, 600, "15min"], [300, 600, 900]),
+        ],
+    )
+    def test_abstime_string_reftime(self, relative, seconds):
+        reference = astropy.time.Time("2025-01-01T00:00:00", scale="utc")
+        result = atime.abstime(relative, "2025-01-01T00:00:00")
+
+        assert result.scale == "utc"
+        assert_allclose(np.atleast_1d((result - reference).sec), seconds, atol=1e-9)
+
+    @pytest.mark.parametrize("reference", ["not a date", "5min", ""])
+    def test_abstime_invalid_string_reftime(self, reference):
+        with pytest.raises(ValueError, match="reftime"):
+            atime.abstime(5 * u.min, reference)
+
     def test_abstime_list_of_strings(self):
         """Test creating from list of ISO strings."""
         t = atime.abstime(["2025-01-01T00:00:00", "2025-01-02T00:00:00"])
@@ -314,7 +335,8 @@ class TestToArrayFromArray:
     def test_time_object_to_array_method(self):
         """Test Time.to_array() method added by module."""
         t = astropy.time.Time("2025-01-01T00:00:00")
-        result = t.to_array()
+        with pytest.warns(DeprecationWarning, match="t.to_value"):
+            result = t.to_array()
 
         assert isinstance(result, np.ndarray)
         assert_allclose(result[0], t.mjd, rtol=1e-10)
@@ -415,7 +437,8 @@ class TestTimeSeriesFunctions:
         ts = astropy.timeseries.TimeSeries(time=times, data={"value": [1, 2, 3]})
 
         # Test positive offset (from start)
-        result = ts.fromtime(1 * u.hour)
+        with pytest.warns(DeprecationWarning, match="tell.fromtime"):
+            result = ts.fromtime(1 * u.hour)
         assert "from start" in result.colnames[1]
 
     def test_timeseries_fromtime_method_negative(self):
@@ -426,7 +449,8 @@ class TestTimeSeriesFunctions:
         ts = astropy.timeseries.TimeSeries(time=times, data={"value": [1, 2, 3]})
 
         # Test negative offset (from end)
-        result = ts.fromtime(-1 * u.hour)
+        with pytest.warns(DeprecationWarning, match="tell.fromtime"):
+            result = ts.fromtime(-1 * u.hour)
         assert "from end" in result.colnames[1]
 
     def test_timeseries_components_method(self):
@@ -436,7 +460,8 @@ class TestTimeSeriesFunctions:
 
         ts = astropy.timeseries.TimeSeries(time=times, data={"position": positions})
 
-        ts.components("position", remove=True)
+        with pytest.warns(DeprecationWarning, match="ts\\["):
+            ts.components("position", remove=True)
 
         assert "pos x" in ts.colnames
         assert "pos y" in ts.colnames
@@ -450,7 +475,8 @@ class TestTimeSeriesFunctions:
 
         ts = astropy.timeseries.TimeSeries(time=times, data={"velocity": velocities})
 
-        ts.components("velocity", remove=False)
+        with pytest.warns(DeprecationWarning, match="ts\\["):
+            ts.components("velocity", remove=False)
 
         assert "vel x" in ts.colnames
         assert "vel y" in ts.colnames
@@ -558,4 +584,5 @@ class TestArrayTimePrecisionAndScale:
     def test_to_array_scale(self):
         t = astropy.time.Time(60310.5, format="mjd", scale="utc")
         assert_allclose(atime.to_array(t, scale="tt"), [t.tt.mjd], rtol=0, atol=0)
-        assert_allclose(t.to_array(scale="tt"), [t.tt.mjd], rtol=0, atol=0)
+        with pytest.warns(DeprecationWarning, match="t.to_value"):
+            assert_allclose(t.to_array(scale="tt"), [t.tt.mjd], rtol=0, atol=0)

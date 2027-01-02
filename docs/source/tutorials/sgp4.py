@@ -69,6 +69,9 @@ import tellurion as tell
 # sentinel = tell.spacetrack_latest(41335)[41335]  # asks for your login
 # ```
 #
+# If you already have a TLE's text, `tell.MeanElementSetT(tle=text)` makes the
+# same kind of element set from it, without an account.
+#
 # So that this tutorial runs without an account, it loads one such element
 # set, for the Earth-observation satellite Sentinel-3A, saved with the HDF5
 # support of the {doc}`Working with results <working_with_results>`
@@ -113,7 +116,7 @@ print("\n".join(sentinel.tle))
 # %%
 period = sentinel.els["period"]
 day = np.arange(0, 24 * 60 + 1, 2) * u.min
-result = tell.propagate(sentinel, day, output="pvt")
+result = tell.propagate(sentinel, day)
 states = result.pvt()
 result.frame
 
@@ -197,10 +200,12 @@ starts = {"elements as osculating": as_if_osculating, "SGP4 state": states[0]}
 differences = {}
 for label, start in starts.items():
     numerical = tell.propagate(
-        start, later, forceenv=forces, propagator="numerical", output="pvt",
+        start, later, forceenv=forces, propagator="numerical",
         include_init=False,
     ).pvt()
-    differences[label] = tell.magdiff(numerical.position_vector, states[1:].position_vector)
+    differences[label] = np.linalg.norm(
+        numerical.position_vector - states[1:].position_vector, axis=-1
+    )
 
 fig, ax = plt.subplots()
 for label, difference in differences.items():
@@ -234,7 +239,7 @@ assert differences["SGP4 state"].max() < 5 * u.km
 
 # %%
 five_days = np.arange(0, 5 * 24 * 60 + 1, 30) * u.min
-nodes = tell.propagate(sentinel, five_days, output="pvt").pvt().kepler().elements["raan"]
+nodes = tell.propagate(sentinel, five_days).pvt().kepler().elements["raan"]
 rate = np.polyfit(five_days.to_value(u.day), np.unwrap(nodes.to_value(u.rad)), 1)[0]
 node_rate = (rate * u.rad / u.day).to(u.deg / u.day)
 sun_rate = (360 * u.deg / (365.2422 * u.day)).to(u.deg / u.day)

@@ -1,0 +1,91 @@
+# Goals for testing how well an AI assistant writes Tellurion code (#142).
+#
+# `text` is what the assistant is given, after the instructions in prompt.md.
+# `answers` holds each value's name, unit, expected value and tolerance. The
+# values come from references.py. `wrap = 360` compares angles around a circle.
+# Tolerances leave room for a different but reasonable choice, such as another
+# step size, and not for another force model, frame or unit.
+
+[ground_track]
+text = """
+My satellite is in a 412 km by 422 km orbit (perigee and apogee altitude), inclination 51.6 deg, RAAN 40 deg, argument of perigee 30 deg, mean anomaly 10 deg, at 2027-03-20 12:00:00 UTC. With J2 gravity only (no drag), what latitude and longitude is it over exactly one day later?"""
+answers.latitude = { unit = "deg", value = -34.009, tolerance = 0.3 }
+answers.longitude = { unit = "deg, east positive", value = -111.269, tolerance = 0.3, wrap = 360 }
+
+[reentry]
+text = """
+A 300 kg satellite with a 3 m^2 cross section and a drag coefficient of 2.2 is in a 240 km by 270 km orbit (perigee and apogee altitude) at 45 deg inclination on 2027-03-20 12:00:00 UTC; RAAN, argument of perigee and mean anomaly are 0. How many days until it comes down to 125 km altitude? Use J2 gravity and the Harris-Priester atmosphere."""
+answers.days = { unit = "days", value = 5.8858, tolerance = 0.12 }
+
+[look_angles]
+text = """
+At 2027-03-20 12:00:00 UTC a satellite is at x, y, z = -4400, -4100, 3250 km with velocity 5.6, -4.9, 1.4 km/s, in EME2000 (J2000) coordinates. Where should I point an antenna at latitude 26 deg N, longitude 132 deg W, 10 m above sea level? I need the azimuth, elevation and range, without refraction."""
+answers.azimuth = { unit = "deg, clockwise from north", value = 317.636, tolerance = 0.2, wrap = 360 }
+answers.elevation = { unit = "deg", value = 48.943, tolerance = 0.2 }
+answers.range = { unit = "km", value = 598.744, tolerance = 2 }
+
+[transfer]
+text = """
+I want to go from position (7200, 0, 0) km at 2027-03-20 12:00:00 UTC to position (-3000, 9000, 2000) km 50 minutes later, both in EME2000 (J2000) coordinates around the Earth, the short way round. What inertial speed do I need when I leave, and what speed will I arrive with?"""
+answers.departure_speed = { unit = "km/s", value = 7.6797, tolerance = 0.003 }
+answers.arrival_speed = { unit = "km/s", value = 5.5209, tolerance = 0.003 }
+
+[passes]
+text = """
+A satellite is in a circular 550 km orbit at 60 deg inclination, RAAN 100 deg, and at argument of latitude 0, at 2027-03-20 12:00:00 UTC. How many times in the next 24 hours does it rise above 10 deg elevation as seen from Boulder (40.0 deg N, 105.3 deg W, 1650 m), and how many minutes after the start is the first rise? Use J2 gravity only."""
+answers.passes = { unit = "count", value = 4, tolerance = 0 }
+answers.first_rise = { unit = "minutes", value = 32.589, tolerance = 0.2 }
+
+[eclipse]
+text = """
+My satellite is in a circular 600 km orbit at 28.5 deg inclination, RAAN 0, at argument of latitude 0, at 2027-03-20 12:00:00 UTC. How many minutes after that does it first enter the Earth's full shadow (umbra), and how many minutes does it stay in it? Use J2 gravity only."""
+answers.entry = { unit = "minutes", value = 30.414, tolerance = 0.2 }
+answers.duration = { unit = "minutes", value = 35.272, tolerance = 0.2 }
+
+[tle]
+text = """
+Here is a TLE:
+
+1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998
+2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815
+
+What latitude and longitude is the satellite over at 2026-03-17 00:00:00 UTC?"""
+answers.latitude = { unit = "deg", value = 21.884, tolerance = 0.2 }
+answers.longitude = { unit = "deg, east positive", value = -33.379, tolerance = 0.2, wrap = 360 }
+
+[node_drift]
+text = """
+How fast does the orbit plane of a circular 700 km orbit at 98.2 deg inclination turn because of J2? Work it out by propagating for 10 days from 2027-03-20 12:00:00 UTC with J2 gravity only, and give the average drift of the right ascension of the ascending node."""
+answers.drift = { unit = "deg/day, east positive", value = 0.99215, tolerance = 0.006 }
+
+[formation]
+text = """
+At 2027-03-20 12:00:00 UTC two spacecraft are at, in EME2000 (J2000) km and km/s:
+
+chief: position (4500, 5200, 1000), velocity (-4.0, 2.5, 6.0)
+deputy: position (4503, 5198, 1004), velocity (-4.001, 2.502, 6.0)
+
+Where is the deputy relative to the chief, in the chief's radial, along-track and cross-track directions (outward, completing the right-handed set, and along the orbital angular momentum)?"""
+answers.radial = { unit = "km", value = 1.02171, tolerance = 0.005 }
+answers.along = { unit = "km", value = 0.89807, tolerance = 0.005 }
+answers.cross = { unit = "km", value = 5.21053, tolerance = 0.005 }
+
+[elements]
+text = """
+An orbit has a perigee altitude of 500 km and a period of 8 hours, with inclination 63.4 deg, RAAN 0 and argument of perigee 270 deg. What are its eccentricity and apogee altitude, and how fast is the satellite moving when its true anomaly is 90 deg?"""
+answers.eccentricity = { unit = "none", value = 0.661299, tolerance = 0.0005 }
+answers.apogee_altitude = { unit = "km", value = 27358.5, tolerance = 5 }
+answers.speed = { unit = "km/s", value = 7.08086, tolerance = 0.003 }
+
+[earth_fixed]
+text = """
+At 2027-03-20 12:00:00 UTC a satellite's EME2000 (J2000) position is (-2436.45, -2436.45, 6891.037) km and its velocity (5.088, -5.088, 0) km/s. What is its position in Earth-fixed (ITRF) coordinates, and its altitude above the ellipsoid?"""
+answers.x = { unit = "km", value = -2343.79, tolerance = 0.5 }
+answers.y = { unit = "km", value = -2543.63, tolerance = 0.5 }
+answers.z = { unit = "km", value = 6884.44, tolerance = 0.5 }
+answers.altitude = { unit = "km", value = 1343.43, tolerance = 0.5 }
+
+[velocity_error]
+text = """
+My satellite is in a 500 km by 520 km orbit (perigee and apogee altitude), inclination 97.4 deg, RAAN 20 deg, argument of perigee and mean anomaly 0, at 2027-03-20 12:00:00 UTC. If its actual speed at that moment is 1 cm/s faster along its velocity than I think, how far will it be from where I predict one day later? Use J2 gravity only."""
+answers.miss = { unit = "km", value = 2.556, tolerance = 0.05 }

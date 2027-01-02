@@ -8,6 +8,7 @@ convert between unit systems, and stack quantities.
 
 from collections.abc import Mapping
 from typing import Any, Dict, Optional, Sequence, Union
+import warnings
 
 import astropy.coordinates as coord
 import astropy.units as u
@@ -44,6 +45,11 @@ def make_quantity(
     dictionary, allowing you to specify units by their physical type name
     (e.g., "length", "velocity") rather than specific units.
 
+    Existing quantities retain their units and values when the requested unit
+    is compatible. Use `change_units` or `~astropy.units.Quantity.to` to
+    convert them instead. Unrecognized unit names are ignored for existing
+    quantities.
+
     Parameters
     ----------
     value : number, array-like, Quantity, or dict
@@ -54,7 +60,8 @@ def make_quantity(
         - A Unit object or string parseable by `u.Unit()`
         - A physical type name (must be in `unit_lookup`)
         - A dict with same keys as `value` (if `value` is a dict)
-        If None, assumes dimensionless (unit='1').
+        If None, plain values are dimensionless and existing quantities retain
+        their units without a compatibility check.
     is_scalar : bool, optional
         Only applicable when `value` is a dict. If True, treat the entire
         input as a single element in the structured quantity (resulting in
@@ -74,18 +81,34 @@ def make_quantity(
 
     Raises
     ------
+    astropy.units.UnitConversionError
+        If an existing quantity has units incompatible with the requested unit.
     TypeError
         If unable to assign units to the value.
     ValueError
-        If `value` and `unit` are both dicts with mismatched keys.
+        If `value` is an empty dict, or `value` and `unit` are both dicts
+        with mismatched keys.
 
     Examples
     --------
     Create a simple quantity:
 
     >>> import tellurion as tell
+    >>> import astropy.units as u
     >>> tell.make_quantity(5.0, 'meter')
     <Quantity 5. m>
+
+    An existing quantity keeps its compatible unit:
+
+    >>> tell.make_quantity(5 * u.km, 'm')
+    <Quantity 5. km>
+
+    Incompatible units raise an error:
+
+    >>> tell.make_quantity(5 * u.km, 's')
+    Traceback (most recent call last):
+    ...
+    astropy.units.errors.UnitConversionError: Unit km is incompatible with requested unit s.
 
     Create a quantity using physical type lookup:
 
@@ -98,7 +121,7 @@ def make_quantity(
     >>> values = {'x': 1.0, 'y': 2.0}
     >>> units = {'x': 'm', 'y': 'm'}
     >>> tell.make_quantity(values, units)
-    <Quantity (1., 2.) m>
+    <Quantity (1., 2.) (m, m)>
 
     Create a structured quantity with different units:
 
@@ -111,13 +134,13 @@ def make_quantity(
 
     >>> values = {'position': [1, 2, 3]}
     >>> tell.make_quantity(values, 'm', is_scalar=True)
-    <Quantity ([1, 2, 3],) m>
+    <Quantity ([1., 2., 3.],) (m,)>
 
     Wrap an existing Quantity into a structured format:
 
     >>> existing_q = 5.0 * u.m
     >>> tell.make_quantity({'distance': existing_q.value}, existing_q.unit)
-    <Quantity (5.,) m>
+    <Quantity (5.,) (m,)>
 
     Notes
     -----
@@ -129,13 +152,25 @@ def make_quantity(
         unit_lookup = {}
 
     def _quantity_from_value(
-            val: Any, unit_spec: Optional[Union[u.Unit, str]]
+            val: Any, unit_spec: Optional[Union[u.Unit, str]], field: Optional[str] = None
     ) -> u.Quantity:
         """Helper to create a Quantity from a value and unit specification."""
-        # If already a Quantity-like object, convert to Quantity
         if isinstance(val, (u.Quantity, coord.Angle, coord.Longitude,
                            coord.Latitude, coord.Distance)):
-            return u.Quantity(val)
+            quantity = u.Quantity(val)
+            resolved_unit = unit_lookup.get(unit_spec, unit_spec) if isinstance(unit_spec, str) else unit_spec
+            if isinstance(resolved_unit, (str, u.UnitBase)):
+                try:
+                    requested_unit = u.Unit(resolved_unit)
+                except ValueError:
+                    pass
+                else:
+                    if not quantity.unit.is_equivalent(requested_unit, equivalencies=None):
+                        location = f" for field {field!r}" if field is not None else ""
+                        raise u.UnitConversionError(
+                            f"Unit {quantity.unit}{location} is incompatible with requested unit {requested_unit}."
+                        )
+            return quantity
 
         # If unit_spec is a string, try to look it up or parse it
         if isinstance(unit_spec, str):
@@ -166,6 +201,8 @@ def make_quantity(
 
     # Handle dict input - create structured quantity
     if isinstance(value, dict):
+        if not value:
+            raise ValueError("Expected a non-empty value dict.")
         if isinstance(unit, Mapping):
             # Both value and unit are mappings
             # Check that all value keys have corresponding units
@@ -181,13 +218,13 @@ def make_quantity(
 
             # Only use the units that correspond to values
             quants = [
-                _make_structured_quantity(_quantity_from_value(value[key], unit[key]), key, is_scalar)
+                _make_structured_quantity(_quantity_from_value(value[key], unit[key], key), key, is_scalar)
                 for key in value
             ]
         else:
             # value is dict but unit is not - apply same unit to all
             quants = [
-                _make_structured_quantity(_quantity_from_value(value[key], unit), key, is_scalar)
+                _make_structured_quantity(_quantity_from_value(value[key], unit, key), key, is_scalar)
                 for key in value
             ]
         return hstack(quants)
@@ -252,13 +289,15 @@ def change_units(
     -----
     This function uses `astropy.units.get_physical_type()` to determine the
     physical type of each unit. All physical types present in the Quantity
-    must have corresponding entries in `unit_lookup`.
+    must have corresponding entries in `unit_lookup`. If multiple names for
+    a physical type are in the mapping, the first in Astropy's physical type
+    iteration order is used.
 
     """
     def _get_target_unit(unit: u.Unit) -> Optional[u.Unit]:
         """Get the target unit for a given unit based on its physical type."""
         # Get all physical types for this unit
-        physical_types = u.get_physical_type(unit)._physical_type
+        physical_types = u.get_physical_type(unit)
 
         # Try to find a match in unit_lookup
         for phys_type in physical_types:
@@ -268,35 +307,26 @@ def change_units(
 
         return None
 
-    # Handle structured units
-    if isinstance(quantity.unit, u.StructuredUnit):
-        target_units = [_get_target_unit(unit) for unit in quantity.unit.values()]
+    missing_types = []
 
-        if all(tu is not None for tu in target_units):
-            target_structured_unit = u.StructuredUnit(tuple(target_units))
-            return quantity.to(target_structured_unit)
-        else:
-            # Find which physical type is missing
-            missing_types = []
-            for unit in quantity.unit.values():
-                if _get_target_unit(unit) is None:
-                    phys_types = u.get_physical_type(unit)._physical_type
-                    missing_types.extend(phys_types)
-            raise ValueError(
-                f"Physical types {set(missing_types)} not found in unit_lookup. "
-                f"Available types: {set(unit_lookup.keys())}"
-            )
+    def _target_units(unit):
+        if isinstance(unit, u.StructuredUnit):
+            units = tuple(_target_units(field) for field in unit.values())
+            if any(field is None for field in units):
+                return None
+            return u.StructuredUnit(units, names=tuple(unit.keys()))
+        target = _get_target_unit(unit)
+        if target is None:
+            missing_types.extend(u.get_physical_type(unit))
+        return target
 
-    # Handle regular units
-    target_unit = _get_target_unit(quantity.unit)
-    if target_unit is not None:
-        return quantity.to(target_unit)
-    else:
-        phys_types = u.get_physical_type(quantity.unit)._physical_type
+    target_unit = _target_units(quantity.unit)
+    if missing_types:
         raise ValueError(
-            f"Physical types {phys_types} not found in unit_lookup. "
+            f"Physical types {set(missing_types)} not found in unit_lookup. "
             f"Available types: {set(unit_lookup.keys())}"
         )
+    return quantity.to(target_unit)
 
 
 ####################################################################
@@ -386,7 +416,7 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Parameters
     ----------
     quantities : sequence of Quantity
-        Structured Quantities to concatenate. Must all have the same length
+        Non-empty sequence of structured Quantities to concatenate. Must all have the same length
         (if arrays) or all be scalar.
 
     Returns
@@ -398,7 +428,7 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Raises
     ------
     ValueError
-        If quantities have inconsistent lengths (mixing scalars with arrays
+        If the input is empty, or quantities have inconsistent lengths (mixing scalars with arrays
         of different lengths).
 
     Examples
@@ -409,14 +439,14 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     >>> q1 = tell.make_quantity({'x': 5}, 'm')
     >>> q2 = tell.make_quantity({'y': 10}, 'm')
     >>> tell.hstack([q1, q2])
-    <Quantity (5., 10.) m>
+    <Quantity (5., 10.) (m, m)>
 
     Stack two array structured quantities:
 
     >>> q1 = tell.make_quantity({'x': [1, 2, 3]}, 'm')
     >>> q2 = tell.make_quantity({'y': [4, 5, 6]}, 'm')
     >>> tell.hstack([q1, q2])
-    <Quantity [(1., 4.), (2., 5.), (3., 6.)] m>
+    <Quantity [(1., 4.), (2., 5.), (3., 6.)] (m, m)>
 
     Stack quantities with different units:
 
@@ -436,6 +466,9 @@ def hstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     the structured arrays while preserving all field information and units.
 
     """
+    if len(quantities) == 0:
+        raise ValueError("Expected a non-empty sequence of quantities.")
+
     # Check if all are scalar or all have the same length
     is_scalar_list = [q.isscalar for q in quantities]
 
@@ -480,7 +513,7 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Parameters
     ----------
     quantities : sequence of Quantity
-        Structured Quantities to stack. Must all have the same StructuredUnit
+        Non-empty sequence of structured Quantities to stack. Must all have the same StructuredUnit
         (same field names and units for each field).
 
     Returns
@@ -492,7 +525,9 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     Raises
     ------
     ValueError
-        If quantities have different StructuredUnits (different fields or units).
+        If the input is empty, or quantities have different field names or units for a
+        field. The fields may be in different orders: they're matched by
+        name, and the result has the first quantity's order.
 
     Examples
     --------
@@ -502,14 +537,14 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     >>> q1 = tell.make_quantity({'x': [1, 2]}, 'm')
     >>> q2 = tell.make_quantity({'x': [3, 4]}, 'm')
     >>> tell.vstack([q1, q2])
-    <Quantity [(1.,), (2.,), (3.,), (4.,)] m>
+    <Quantity [(1.,), (2.,), (3.,), (4.,)] (m,)>
 
     Stack scalar quantities:
 
     >>> q1 = tell.make_quantity({'x': 5}, 'm')
     >>> q2 = tell.make_quantity({'x': 10}, 'm')
     >>> tell.vstack([q1, q2])
-    <Quantity [(5.,), (10.,)] m>
+    <Quantity [( 5.,), (10.,)] (m,)>
 
     Stack multi-field structured quantities:
 
@@ -530,9 +565,29 @@ def vstack(quantities: Sequence[u.Quantity]) -> u.Quantity:
     converted to 1-element arrays before stacking.
 
     """
-    # Check that all units are the same
+    if len(quantities) == 0:
+        raise ValueError("Expected a non-empty sequence of quantities.")
+
+    # Check that all have the same fields, in any order (#163): StructuredUnits
+    # compare equal when only their field names differ, and stack_arrays then
+    # merges the fields, failing inside Astropy
+    names = [q.dtype.names for q in quantities]
+    if any(set(n or ()) != set(names[0] or ()) for n in names):
+        fields = ["(" + ", ".join(n) + ")" if n else "(none)" for n in names]
+        raise ValueError(
+            f"All structured quantities must have the same field names. "
+            f"Got fields: {', '.join(fields)}"
+        )
+
+    # Check that each field has the same unit, matching the fields by name
     units = [q.unit for q in quantities]
-    if not all(unit == units[0] for unit in units):
+    if names[0]:
+        same = all(
+            q.unit[name] == units[0][name] for q in quantities for name in names[0]
+        )
+    else:
+        same = all(unit == units[0] for unit in units)
+    if not same:
         unit_strs = [str(unit) for unit in units]
         raise ValueError(
             f"All structured quantities must have the same unit structure. "
@@ -597,8 +652,8 @@ def quantity_to_dict(quantity: u.Quantity) -> Dict[str, Any]:
     Convert a regular quantity:
 
     >>> q = 5 * u.m
-    >>> tell.quantity_to_dict(q)
-    {'': 5.0}
+    >>> float(tell.quantity_to_dict(q)[''])
+    5.0
 
     """
     if isinstance(quantity.unit, u.StructuredUnit):
@@ -611,14 +666,17 @@ u.Quantity.to_dict = quantity_to_dict
 def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     """Extract numerical values from a Quantity as a numpy array.
 
-    Converts a Quantity to a pure numpy array, discarding unit information.
+    Converts a Quantity to a pure numpy array, discarding units without
+    converting values. Fields in meters and kilometers retain their
+    respective numerical values.
     For structured Quantities, converts to an unstructured array using
     numpy's structured_to_unstructured function.
 
     .. note::
 
         Importing :mod:`tellurion` monkey-patches this functionality directly onto
-        :class:`astropy.units.Quantity` as :meth:`~astropy.units.Quantity.to_array`.
+        :class:`astropy.units.Quantity` as the deprecated method
+        :meth:`~astropy.units.Quantity.to_array`.
 
     Parameters
     ----------
@@ -660,4 +718,11 @@ def quantity_to_array(quantity: u.Quantity) -> np.ndarray:
     else:
         return quantity.value
 
-u.Quantity.to_array = quantity_to_array
+def _quantity_to_array_method(self):
+    warnings.warn(
+        "Quantity.to_array is deprecated; use tell.quantity_to_array(q) instead.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return quantity_to_array(self)
+
+u.Quantity.to_array = _quantity_to_array_method

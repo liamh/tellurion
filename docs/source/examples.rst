@@ -118,6 +118,14 @@ Further propagation
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/ground_tracks.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/ground_tracks.ipynb>`__
 
+:doc:`tutorials/visualizing_orbits`
+   Show propagated orbits on a CesiumJS globe in the notebook: eclipses
+   coloring an orbit, two-body and J2 orbits drifting apart on one clock,
+   and Sentinel-3A passing over a ground station, read back from the
+   viewer's clock, then save them as a web page and as CZML.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/visualizing_orbits.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/visualizing_orbits.ipynb>`__
+
 :doc:`tutorials/sgp4`
    Propagate a published element set with SGP4, see why its mean elements
    aren't osculating ones, start a numerical propagation from it correctly,
@@ -150,6 +158,27 @@ Applications
    stage coming down.
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/pair_separation.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/pair_separation.ipynb>`__
+
+Teaching
+--------
+
+Tutorials built on :mod:`tellurion.teach`, Tellurion's teaching tools,
+which show how something works rather than doing the work.
+
+:doc:`tutorials/gravity_coefficients`
+   Unnormalized and fully normalized gravity coefficients: J2 and the
+   factor between the two forms checked, and why only the normalized form
+   can hold a detailed gravity model in floating point.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/gravity_coefficients.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/gravity_coefficients.ipynb>`__
+
+:doc:`tutorials/station_geometry`
+   How a station's azimuth, elevation and range locate a satellite: the
+   station's local frame, each measurement a surface drawn on the globe, a
+   half-plane, a cone and a sphere, meeting in a line and a point checked
+   against the satellite, and how an angle's error grows with range.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/station_geometry.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/station_geometry.ipynb>`__
 
 .. toctree::
    :maxdepth: 1
@@ -199,6 +228,7 @@ Applications
 
    tutorials/multibody
    tutorials/ground_tracks
+   tutorials/visualizing_orbits
    tutorials/sgp4
    tutorials/mean_osculating
 
@@ -215,3 +245,11 @@ Applications
    :caption: Applications
 
    tutorials/pair_separation
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+   :caption: Teaching
+
+   tutorials/gravity_coefficients
+   tutorials/station_geometry

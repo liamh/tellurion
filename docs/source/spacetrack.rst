@@ -13,15 +13,15 @@ the `spacetrack <https://github.com/python-astrodynamics/spacetrack>`_
 package (``pip install "tellurion[spacetrack]"``). You need to `create a free
 space-track.org account
 <https://www.space-track.org/auth/createAccount>`_ if you do not
-already have one. The first call prompts for your username and
-password; to avoid that, define ``stclient`` in your Python startup
-file::
+already have one. In a notebook or at a terminal, the first call asks
+for your username and password. To avoid that, or to run where no one can
+answer, such as a script or a web app, set ``SPACETRACK_IDENTITY`` and
+``SPACETRACK_PASSWORD`` or call :func:`~tellurion.set_credentials`; see
+:doc:`credentials`. You can also pass a client explicitly with the
+``stclient`` argument of any function below.
 
-    import spacetrack
-    stclient = spacetrack.SpaceTrackClient(identity="email", password="mypw")
-
-or pass a client explicitly with the ``stclient`` argument of any
-function below.
+If you already have a TLE, you need neither an account nor the package: see
+:ref:`from-tle`.
 
 Three functions are provided:
 
@@ -36,6 +36,8 @@ whose values are :class:`~tellurion.MeanElementSetT`.
 
 Latest element set by NORAD ID
 ==============================
+
+.. not run: needs a Space-Track account
 
 .. code-block:: python
 
@@ -55,6 +57,8 @@ days.
 Element sets over a time range
 ==============================
 
+.. not run: needs a Space-Track account
+
 .. code-block:: python
 
     hist = tell.spacetrack_history(25544, "2026-10-01", "2026-10-07")
@@ -68,7 +72,11 @@ Element sets over a time range
 accepts. Objects with no data in the range are absent from the result.
 
 To keep only objects still in orbit now, use ``in_orbit=True``. This
-first looks up the IDs in ``satcat`` and drops those with a decay date::
+first looks up the IDs in ``satcat`` and drops those with a decay date:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     hist = tell.spacetrack_history([25544, 41335], "2026-10-01",
                                    "2026-10-07", in_orbit=True)
@@ -85,6 +93,8 @@ Comparison, range and pattern values are written with
 Find satellites by name
 -----------------------
 
+.. not run: needs a Space-Track account
+
 .. code-block:: python
 
     import spacetrack.operators as op
@@ -97,7 +107,11 @@ Select by orbit shape
 ---------------------
 
 Highly elliptical orbits, perigee altitude below 500 km and apogee
-altitude above 35000 km::
+altitude above 35000 km:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     sats = tell.spacetrack_query(
         periapsis=op.less_than(500),
@@ -111,7 +125,9 @@ altitude above 35000 km::
 Select by inclination range
 ---------------------------
 
-::
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     polar = tell.spacetrack_query(inclination=op.inclusive_range(97, 99),
                                   limit=50)
@@ -120,12 +136,20 @@ Other request classes
 ---------------------
 
 For classes other than ``gp`` and ``gp_history`` the result is the list
-of raw record dictionaries::
+of raw record dictionaries:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     cat = tell.spacetrack_query("satcat", norad_cat_id=25544, current="Y")
     cat[0]["LAUNCH"]
 
-The ``gp_history`` class can also be queried directly::
+The ``gp_history`` class can also be queried directly:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     h = tell.spacetrack_query("gp_history", norad_cat_id=25544,
                               epoch=op.inclusive_range("2026-10-01",
@@ -140,7 +164,11 @@ The ``gp`` class holds every object that has not been marked decayed.
 That includes lost and deep-space objects whose last element set is
 decades old; for example Giotto (NORAD 15875) has a 1985 epoch.
 ``spacetrack_query`` therefore restricts ``gp`` queries to epochs
-within the last ``recent`` days, **30 by default**::
+within the last ``recent`` days, **30 by default**:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     tell.spacetrack_query(periapsis=op.less_than(500))             # last 30 days
     tell.spacetrack_query(periapsis=op.less_than(500), recent=7)   # last 7 days
@@ -185,7 +213,11 @@ fields as space-track gives them (``MEAN_MOTION_DOT`` and
 a sixth of the second, n̈/6, not the derivatives themselves. Like ``B``
 (B* converted to m²/kg), they matter only to SGP4.
 
-A series supports ``len()``, indexing and iteration, like a numpy array::
+A series supports ``len()``, indexing and iteration, like a numpy array:
+
+.. not run: needs a Space-Track account
+
+.. code-block:: python
 
     iss[-1]                 # newest element set, a single set
     iss[:3]                 # first three, a series
@@ -196,6 +228,37 @@ A series supports ``len()``, indexing and iteration, like a numpy array::
 A single set is not subscriptable.
 
 Missing or null numeric fields in the space-track record become NaN.
+
+.. _from-tle:
+
+An element set from a TLE
+=========================
+
+Give a TLE you already have, such as one from a file, to
+:class:`~tellurion.MeanElementSetT` as a string or a list of lines. The name
+line is optional:
+
+.. jupyter-execute::
+
+    import tellurion as tell
+
+    sentinel = tell.MeanElementSetT(tle="""
+    SENTINEL 3A
+    1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998
+    2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815
+    """)
+    print(sentinel.time.iso, sentinel.els["inc"], sentinel.scdata)
+
+Several TLEs of one object give a time series, in order of epoch. TLEs of
+different objects raise an error, so make an element set for each. So does a
+line with a wrong checksum, which means that it wasn't copied exactly.
+
+A TLE has less than a Space-Track record: no object type, a name only if there
+is a name line, and fewer digits of the eccentricity. Add catalog data with
+``scdata``, such as ``scdata={"name": "SENTINEL 3A", "type": "PAYLOAD"}``. ``sma``,
+``period``, ``peralt`` and ``apoalt`` are computed from the mean motion and
+eccentricity with SGP4's WGS 72 constants, so they can differ by a few meters
+from Space-Track's.
 
 Saving and loading
 ==================

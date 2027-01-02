@@ -4,10 +4,12 @@ Orbital elements in Orekit
 
 import astropy.units as u
 import numpy as np
+from astropy.table import Table
 from astropy.timeseries import TimeSeries
 
 from tellurion.astro import units
 from tellurion.core import element, posvel
+from tellurion.core.propagation import PropagationResult
 from tellurion.ork import convert, ensure_orekit_initialized, force
 from tellurion.ork.frame import (
     _same_origin,
@@ -107,13 +109,105 @@ _eldict = element.sfdict(
 _elphystype = {key: value["phystype"] for key, value in _eldict.items()}
 
 
+def _element_type_for(names):
+    """Choose the element type, for a Cartesian state, that has all ``names``.
+
+    Keplerian is preferred, then equinoctial, then circular, so names that
+    several types share (``sma``, ``inc``, ``raan``) give Keplerian values
+    unless another requested name needs a different type. A name that no type
+    has falls through to Keplerian, which raises KeyError for it.
+    """
+    requested = set(names)
+    known = set(_eldict) | set(_eqdict) | set(_circdict)
+    if not requested <= known:
+        return "keplerian"
+    for kind, names_of_kind in (
+        ("keplerian", _eldict),
+        ("equinoctial", _eqdict),
+        ("circular", _circdict),
+    ):
+        if requested <= set(names_of_kind):
+            return kind
+    raise ValueError(
+        f"elements {sorted(requested)} are not all of one type; request "
+        "Keplerian, equinoctial or circular elements separately"
+    )
+
+
+def _state_series(states):
+    """The states of a series as a list, or None for a single state."""
+    if isinstance(states, element.ElementSetT):
+        if states.time.isscalar:
+            return None
+        return [
+            element.ElementSetT(states.elements[index], states.time[index])
+            for index in range(len(states.time))
+        ]
+    if isinstance(states, posvel.PositionVelocityT):
+        return None if states.position_vector.ndim == 1 else list(states)
+    if isinstance(states, Table):
+        return list(states.pvt())
+    return None
+
+
 def elementval(
     orbstate,
     elt,
     earthrad=None,
     forceenv=force.deffe,
 ):
-    """Compute orbital element(s) from any orbital state representation."""
+    """Compute orbital elements from a state, or from a series of states.
+
+    Parameters
+    ----------
+    orbstate : object
+        A Cartesian state or an element set, single or a series; the table
+        from an ``ephemeris()`` method; or a `~tellurion.PropagationResult`.
+        An element set gives elements of its own type. A Cartesian state
+        gives Keplerian elements, or equinoctial or circular elements when
+        the names need them: for example ``"ex"`` or ``"cex"``.
+    elt : str or list of str
+        The name of an element, or a list of names. Names from more than one
+        of those types in one request raise `ValueError`, except names that
+        the types share (``sma``, ``inc``, ``raan``).
+    earthrad : float, optional
+        The Earth's radius in meters, for altitudes; the default is the
+        force environment's.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the gravitational parameter, the Earth's radius and the
+        frame.
+
+    Returns
+    -------
+    `~astropy.units.Quantity`, list or `~astropy.timeseries.TimeSeries`
+        For a single state, the value, or a list of values for a list of
+        names. For a series, a Quantity with a value for each state, or for
+        a list of names, a TimeSeries with a column for each.
+
+    Examples
+    --------
+    >>> import tellurion as tell
+    >>> orbit = tell.sample_orbit("leo2")
+    >>> period = tell.elementval(orbit, "period")
+    >>> sma, ecc = tell.elementval(orbit, ["sma", "ecc"])
+    """
+    if isinstance(orbstate, PropagationResult):
+        orbstate = orbstate.pvt()
+    series = _state_series(orbstate)
+    if series is not None:
+        names = elt if isinstance(elt, list) else [elt]
+        rows = [_elementval(state, names, earthrad, forceenv) for state in series]
+        if not isinstance(elt, list):
+            return u.Quantity([value for (value,) in rows])
+        return TimeSeries(
+            time=orbstate.time,
+            data=[dict(zip(names, row, strict=True)) for row in rows],
+        )
+    return _elementval(orbstate, elt, earthrad, forceenv)
+
+
+def _elementval(orbstate, elt, earthrad, forceenv):
+    """`elementval` for a single state."""
     if earthrad is None:
         earthrad = force._view_environment(forceenv).earth_radius.si.value
     if element.iskepels(orbstate) or type(orbstate) is KeplerianOrbit:
@@ -125,29 +219,25 @@ def elementval(
     elif element.iscircels(orbstate) or type(orbstate) is CircularOrbit:
         co = _circularorbit(orbstate, forceenv=forceenv)
         return element.statefnval(co, elt, _circdict)
-    else:
-        # PVT or other Cartesian input: convert to Keplerian
-        ko = _keplerianorbit(orbstate, forceenv=forceenv).withCachedPositionAngleType(
-            PositionAngleType.MEAN
+    # PVT or other Cartesian input: convert to the type the names need
+    kind = _element_type_for(elt if isinstance(elt, list) else [elt])
+    if kind == "equinoctial":
+        return element.statefnval(
+            _equinoctialorbit(orbstate, forceenv=forceenv), elt, _eqdict
         )
-        return element.statefnval(ko, elt, _eldict, earthrad)
+    if kind == "circular":
+        return element.statefnval(
+            _circularorbit(orbstate, forceenv=forceenv), elt, _circdict
+        )
+    ko = _keplerianorbit(orbstate, forceenv=forceenv).withCachedPositionAngleType(
+        PositionAngleType.MEAN
+    )
+    return element.statefnval(ko, elt, _eldict, earthrad)
 
 
 def tselements(ephem, elements, forceenv=force.deffe):
-    """Make a time series of selected orbital elements."""
-    return TimeSeries(
-        time=ephem.time,
-        data=[
-            dict(
-                zip(
-                    elements,
-                    elementval(ephrow, elements, forceenv=forceenv),
-                    strict=True,
-                )
-            )
-            for ephrow in ephem.pvt()
-        ],
-    )
+    """Deprecated: `elementval` with a list of names does this (#140)."""
+    return elementval(ephem, list(elements), forceenv=forceenv)
 
 
 # -----------------------------------------
@@ -478,11 +568,28 @@ def _circular(object, forceenv=force.deffe, mean_time_element=True):
 
 
 def pvt(object, forceenv=force.deffe):
-    """The Cartesian state of an element set with an epoch.
+    """Convert an element set with an epoch to a Cartesian state.
 
-    A series of element sets gives a state series. The state is in the
-    force environment's celestial frame (EME2000 by default), which supplies
-    the gravitational parameter, and is tagged with that frame.
+    This is the element set's method, ``orbit.pvt()``; use that.
+
+    Parameters
+    ----------
+    object : `~tellurion.ElementSetT`
+        The element set, or a series of them.
+    forceenv : `~tellurion.ForceEnvironment`, optional
+        Supplies the gravitational parameter and the celestial frame, EME2000 by
+        default.
+
+    Returns
+    -------
+    `~tellurion.PositionVelocityT`
+        The state at the same epoch, or a series, tagged with the celestial
+        frame.
+
+    Raises
+    ------
+    ValueError
+        If ``object`` isn't an element set with an epoch.
     """
     forceenv = force._view_environment(forceenv)
     if element.iskepels(object, True):
@@ -529,7 +636,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
     if isinstance(input, u.Quantity):
         quant = u.Quantity(input)
     else:
-        quant = input * 1.0 * u.rev / u.sday
+        quant = input * 1.0 * units.rev / u.sday
     pdim = u.get_physical_type(quant)
     if pdim == "angular speed":
         s1 = np.cbrt(mu / quant**2)
@@ -539,7 +646,7 @@ def sma(input, altitude=False, forceenv=force.deffe, unitlookup=units.prefunits)
         else:
             return s
     elif pdim == "time":
-        return sma(u.rev / quant, altitude, forceenv, unitlookup)
+        return sma(units.rev / quant, altitude, forceenv, unitlookup)
     elif pdim == "specific energy":
         return (-mu / (2 * quant)).to(unitlookup["length"])
     elif pdim == "length":
