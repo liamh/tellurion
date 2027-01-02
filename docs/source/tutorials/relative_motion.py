@@ -228,7 +228,7 @@ except ValueError as error:
 leo = tell.sample_orbit("leo1")
 period = leo.elements["period"]
 times = np.linspace(0, 3, 3 * 60 + 1)[1:] * period  # 60 steps per orbit
-reference = tell.propagate(leo, times, propagator="keplerian", output="pvt").pvt()
+reference = tell.propagate(leo, times, propagator="keplerian").pvt()
 period.to(u.min)
 
 # %% [markdown]
@@ -246,7 +246,7 @@ follower = tell.kepler(
     orbit_elements | {"ma": leo.elements["ma"] - 0.05 * u.deg}, leo.time
 )
 follower_states = tell.propagate(
-    follower, times, propagator="keplerian", output="pvt"
+    follower, times, propagator="keplerian"
 ).pvt()
 follower_relative = tell.lvlh(follower_states, reference)
 start = follower_relative[0].position_vector.to_value(u.km)
@@ -273,7 +273,7 @@ above = tell.pvtcart(
 )
 above_initial = tell.inv_lvlh(above, leo.pvt())
 above_states = tell.propagate(
-    above_initial, times, propagator="keplerian", output="pvt"
+    above_initial, times, propagator="keplerian"
 ).pvt()
 above_relative = tell.lvlh(above_states, reference)
 
@@ -395,10 +395,10 @@ np.testing.assert_allclose(
 # %%
 span = 60 * period_a
 trajectory_a = tell.propagate(
-    orbit_a, span, propagator="keplerian", mode="ephemeris", output="pvt"
+    orbit_a, span, propagator="keplerian", mode="ephemeris"
 ).trajectory
 trajectory_b = tell.propagate(
-    orbit_b, span, propagator="keplerian", mode="ephemeris", output="pvt"
+    orbit_b, span, propagator="keplerian", mode="ephemeris"
 ).trajectory
 
 

@@ -44,7 +44,7 @@ The examples on this page propagate three revolutions of the
     initial = tell.sample_orbit("leo2").pvt()
     result = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
-                            forceenv=tell.setgravity(5, 0), output="pvt")
+                            forceenv=tell.setgravity(5, 0))
 
 Orbital elements over time
 ==========================
@@ -69,7 +69,7 @@ across the panel. To compare runs, draw them on the same axes:
 .. jupyter-execute::
 
     kepler = tell.propagate(initial, np.arange(0, 290)*u.min,
-                            propagator="keplerian", output="pvt")
+                            propagator="keplerian")
     ax = tplot.plot_elements(result, "raan", label="Brouwer-Lyddane (J2-J5)")
     tplot.plot_elements(kepler, "raan", ax=ax, label="Keplerian")
     ax.legend();
@@ -91,7 +91,7 @@ elements from DSST (see the :doc:`tutorials/mean_osculating` tutorial) give:
 
     mean = tell.propagate(initial, np.linspace(0, 60, 241)*u.day,
                           propagator="dsst", forceenv=tell.setgravity(5, 0),
-                          state_type="mean", output="pvt")
+                          state_type="mean")
     ax = tplot.plot_parametric(mean, "cex", "cey", time_ticks=10*u.day)
     ax.set_aspect("equal")
 
@@ -271,7 +271,7 @@ it should:
 
     closer = tell.propagate(initial, np.arange(0, 290)*u.min,
                             propagator="brouwer-lyddane",
-                            forceenv=tell.setgravity(5, 0), output="pvt",
+                            forceenv=tell.setgravity(5, 0),
                             events={"visibility": {"stations": [kokee],
                                                    "sample every": 5*u.s}})
     ax = tplot.plot_skytrack(closer, kokee, time_ticks=2*u.min)

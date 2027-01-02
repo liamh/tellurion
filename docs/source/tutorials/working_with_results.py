@@ -61,7 +61,7 @@ import tellurion as tell
 # %%
 orbit = tell.sample_orbit("ell2")
 states = tell.propagate(
-    orbit, np.arange(1, 6) * u.hour, propagator="keplerian", output="pvt"
+    orbit, np.arange(1, 6) * u.hour, propagator="keplerian"
 ).pvt()
 len(states), states.time
 
@@ -85,14 +85,13 @@ for state in states[:3]:
 
 # %%
 first = tell.propagate(
-    orbit, np.arange(1, 3) * u.hour, propagator="keplerian", output="pvt"
+    orbit, np.arange(1, 3) * u.hour, propagator="keplerian"
 ).pvt()
 second = tell.propagate(
     orbit,
     np.arange(3, 6) * u.hour,
     propagator="keplerian",
     include_init=False,
-    output="pvt",
 ).pvt()
 first.time, second.time
 
@@ -164,7 +163,7 @@ with_elements[3].pvt()
 
 # %%
 orbit_states = tell.propagate(
-    orbit, np.arange(1, 72) * 5 * u.min, propagator="keplerian", output="pvt"
+    orbit, np.arange(1, 72) * 5 * u.min, propagator="keplerian"
 ).pvt()
 orbit_table = tell.hcat(
     orbit_states.ephemeris(), tell.elementval(orbit_states.ephemeris(), ["ta"])
@@ -192,20 +191,18 @@ plt.show()
 # %%
 leo = tell.sample_orbit("leo1")
 half_hours = np.arange(1, 7) * 30 * u.min
-two_body = tell.propagate(leo, half_hours, propagator="keplerian", output="pvt")
+two_body = tell.propagate(leo, half_hours, propagator="keplerian")
 point_mass = tell.propagate(
     leo,
     half_hours,
     propagator="numerical",
     forceenv=tell.setgravity(0, 0),
-    output="pvt",
 )
 oblate = tell.propagate(
     leo,
     half_hours,
     propagator="numerical",
     forceenv=tell.setgravity(2, 0),
-    output="pvt",
 )
 
 # %% [markdown]

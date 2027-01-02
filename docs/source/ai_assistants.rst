@@ -39,8 +39,9 @@ A prompt to paste
    - Make times with tell.abstime("2027-01-01T00:00:00"); strings are UTC.
    - Make an orbit with tell.kepler({...}, epoch). The names are sma, ecc, inc,
      raan, argper, and ma or ta; altper and altapo can replace sma and ecc.
-   - Propagate with tell.propagate(orbit, times, propagator=..., forceenv=...,
-     output="pvt"), and get the states with result.pvt().
+   - Propagate with tell.propagate(orbit, times, propagator=..., forceenv=...).
+     Show the states with result.ephemeris(), a table, and calculate with
+     result.pvt(), their positions and velocities.
    - Always name the propagator and the forces. Without forceenv there is no
      J2 and no drag. Use forceenv=tell.setgravity(degree, order), and
      tell.dragforce(...) to add drag.
@@ -159,7 +160,7 @@ the node of a 7000 km orbit is several degrees off:
 
     for forces in (tell.setgravity(0, 0), tell.setgravity(2, 0)):
         final = tell.propagate(orbit, 1 * u.day, propagator="numerical",
-                               forceenv=forces, output="pvt").final_state
+                               forceenv=forces).final_state
         print(final.kepler().elements["raan"])
 
 **Taking the result for the states.** :func:`~tellurion.propagate` returns a
@@ -172,8 +173,7 @@ the result, adding it if the list doesn't start there. A single time doesn't.
 
 .. jupyter-execute::
 
-    result = tell.propagate(orbit, [10, 20] * u.min, propagator="keplerian",
-                            output="pvt")
+    result = tell.propagate(orbit, [10, 20] * u.min, propagator="keplerian")
     print(len(result.pvt()))    # the initial state, 10 min and 20 min
 
 **Not noticing an early stop.** An orbit about the Earth stops at an altitude of
