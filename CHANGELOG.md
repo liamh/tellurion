@@ -11,10 +11,6 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
-## [0.3.0] - 2027-01-02
-
-Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
-
 ### Added
 
 - `tellurion.od`, a module for orbit determination, with its first class:
@@ -73,8 +69,50 @@ Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
   biases as `bias=` (#39, #41, #44, #45).
 - The ionosphere, as `corrections={"ionosphere": 2.2*u.GHz}` with the signal's
   frequency, in `od.simulate`, `od.fit` and `od.kalman` (#45).
+- `od.fit(..., propagator=...)` also fits an orbit that is propagated with DSST, or
+  a TLE for SGP4, to measurements or to positions of another orbit.
+  `Fit.mean_elements` has the TLE, and `estimate="bstar"` its drag term (#44).
+- `od.fit` takes `tolerance`, `max_iterations` and `optimizer`
+  (`"levenberg-marquardt"` or `"gauss-newton"`). `Fit.history` has the state and
+  RMS residual of each iteration, and `Fit.residual_history` its residuals (#44).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
+
+### Changed
+
+- **Breaking:** `state_to_observation` and
+  `tellurion.teach.astropy_way.state_to_observation` return
+  `od.Measurements`, with a row for each state in time order, and
+  `observation_to_position` takes it, from one or several stations. For a
+  single state, each value in `obs` is now an array of one (#269).
+
+### Removed
+
+- **Breaking:** `EarthObservationT` and `azelrange`, replaced by
+  `od.Measurements` (#269).
+
+### Migration
+
+| 0.3.0 | Now |
+|---|---|
+| `azelrange(az, el, rng, station, time)` | `od.Measurements(time, station, azim=az, elev=el, range=rng)` |
+| `azelrange(None, None, None, station, time, rangerate=rr)` | `od.Measurements(time, station, rangerate=rr)` |
+| `state_to_observation(state, station).obs["elev"]`, one state | `state_to_observation(state, station).obs["elev"][0]` |
+| `observation.station` (a `Station`) | `observation.stations[name]`; `observation.station` has the names |
+| `isinstance(x, EarthObservationT)` | `isinstance(x, od.Measurements)` |
+
+### Fixed
+
+- `lambert` raises `ValueError` and says why when there is no solution, for
+  times out of order, positions in line with the Earth's center, or too many
+  revolutions. It raised Java exceptions or `AttributeError` (#42).
+
+## [0.3.0] - 2027-01-02
+
+Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
+
+### Added
+
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local
   sidereal time from a longitude, without making a `Station` (#294).
 - `tell.MeanElementSetT(tle=text)` makes an element set from a TLE you already
@@ -148,11 +186,6 @@ Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
   units, defaults, returned objects, errors and an example, which the tests
   now run (#138).
-- **Breaking:** `state_to_observation` and
-  `tellurion.teach.astropy_way.state_to_observation` return
-  `od.Measurements`, with a row for each state in time order, and
-  `observation_to_position` takes it, from one or several stations. For a
-  single state, each value in `obs` is now an array of one (#269).
 - The documentation's warning about Orekit's Brouwer-Lyddane propagator also
   covers its velocities, and says that Orekit 14.0 still has the bug (#109).
 - `make_quantity` rejects existing quantities with incompatible requested
@@ -181,26 +214,8 @@ Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
   `tell.dragforce` or `tell.ForceEnvironment`, and read their attributes. The
   Orekit objects that some keys gave have no public replacement (#218).
 
-### Removed
-
-- **Breaking:** `EarthObservationT` and `azelrange`, replaced by
-  `od.Measurements` (#269).
-
-### Migration
-
-| 0.2.3 | Now |
-|---|---|
-| `azelrange(az, el, rng, station, time)` | `od.Measurements(time, station, azim=az, elev=el, range=rng)` |
-| `azelrange(None, None, None, station, time, rangerate=rr)` | `od.Measurements(time, station, rangerate=rr)` |
-| `state_to_observation(state, station).obs["elev"]`, one state | `state_to_observation(state, station).obs["elev"][0]` |
-| `observation.station` (a `Station`) | `observation.stations[name]`; `observation.station` has the names |
-| `isinstance(x, EarthObservationT)` | `isinstance(x, od.Measurements)` |
-
 ### Fixed
 
-- `lambert` raises `ValueError` and says why when there is no solution, for
-  times out of order, positions in line with the Earth's center, or too many
-  revolutions. It raised Java exceptions or `AttributeError` (#42).
 - Orekit event helpers support stopping handlers, detector wrappers, and fixed
   labels for filtered transitions (#296).
 - `pvtcart` accepts lists and tuples within Cartesian position-velocity tuples

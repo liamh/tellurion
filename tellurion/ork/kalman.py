@@ -2,7 +2,7 @@
 
 import astropy.units as u
 import numpy as np
-from jpype import JDouble, JImplements, JOverride
+from jpype import JImplements, JOverride
 
 from tellurion.core.covariance import Covariance
 from tellurion.core.filtered import Filtered
@@ -16,18 +16,16 @@ from tellurion.core.measurements import (
     _structured,
 )
 from tellurion.core.posvel import pvtcart
-from tellurion.ork import convert, ensure_orekit_initialized, force, frame, prop
+from tellurion.ork import convert, ensure_orekit_initialized, force, prop
 from tellurion.ork.corrections import _check_corrections
-from tellurion.ork.leastsquares import (
-    _check_reject,
-    _check_sigma,
-    _propagator_builder,
-)
+from tellurion.ork.fit_models import _propagator_builder
+from tellurion.ork.leastsquares import _check_reject, _check_sigma
 from tellurion.ork.measurements import (
     _UNITS,
     _computed,
     _od_environment,
     _to_orekit,
+    _turn,
 )
 from tellurion.ork.noise import _density, _process_noise
 from tellurion.ork.parameters import (
@@ -50,7 +48,6 @@ from org.orekit.estimation.sequential import (
     UnscentedKalmanEstimatorBuilder,
 )
 from org.orekit.orbits import OrbitType
-from org.orekit.utils import CartesianDerivativesFilter
 
 
 def kalman(
@@ -114,7 +111,7 @@ def kalman(
             MerweUnscentedTransform(6)
         )
     estimator = builder.addPropagationConfiguration(
-        _propagator_builder(orbit, resolved), _Noise(covariance, density)
+        _propagator_builder(start, resolved), _Noise(covariance, density)
     ).build()
     record = _Record(RtsSmoother(estimator) if smooth else None)
     estimator.setObserver(record)
@@ -191,16 +188,6 @@ def _quantity(columns, measurements):
         column = (columns[name] * _UNITS[name]).to(_RESIDUAL_UNITS[name])
         result[name] = _masked(column, _mask(measured))
     return _structured(result)
-
-
-def _turn(inertial, axes, measurement):
-    """Derivatives of a measured position, with any velocity, in its own frame."""
-    jacobian = JDouble[6, 6]
-    inertial.getTransformTo(
-        frame.resolve_orekit_frame(axes), measurement.getDate()
-    ).getJacobian(CartesianDerivativesFilter.USE_PV, jacobian)
-    size = int(measurement.getDimension())
-    return np.array(jacobian, dtype=float)[:size, :size]
 
 
 def _start(start, sigma, forceenv):

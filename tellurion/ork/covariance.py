@@ -69,6 +69,11 @@ def propagate(state, matrix, parameters, times, forceenv, noise):
     forceenv = force.deffe if forceenv is None else forceenv
     # Biases and station locations don't affect the motion
     drag = "dragcoef" in parameters
+    if "bstar" in parameters:
+        raise ValueError(
+            "a covariance with B* can't be propagated, since only SGP4 uses it; fit "
+            "the TLE without estimating 'bstar'"
+        )
     if drag:
         if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
             raise ValueError(

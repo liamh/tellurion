@@ -59,8 +59,18 @@ class Fit:
         fields of ``measurements.obs``. Angles are in arcseconds, distances in
         meters, speeds in m/s and time differences in nanoseconds. It is masked
         where a sighting lacks a measurement that others have.
-    iterations : int
-        The number of iterations the fit took.
+    history : `~astropy.units.Quantity`
+        What each iteration came to, the start's first: a structured quantity with
+        its ``rms``, and the ``position`` and ``velocity`` of its state.
+    residual_history : `~astropy.units.Quantity`
+        The residuals of each iteration, the start's first, with the fields of
+        ``residuals``. They are masked where the fit left out a measurement.
+    propagator : str
+        The propagator of the fit, such as ``"numerical"``. Use it with ``forceenv``
+        to predict the orbit.
+    mean_elements : `~tellurion.MeanElementSetT` or None
+        The fitted TLE, if the propagator was ``"sgp4"``. Pass it to
+        `tellurion.propagate` instead of ``state``.
     forceenv : `~tellurion.ForceEnvironment`
         The forces of the fit, with the fitted drag coefficient if it estimated
         one. Pass them to `tellurion.propagate` with ``state``.
@@ -70,7 +80,7 @@ class Fit:
         They are still in ``measurements`` and ``residuals``.
     parameters : dict
         What the fit estimated besides the orbit: each value by its name, which is
-        ``"dragcoef"``, the name of a station and a bias, such as
+        ``"dragcoef"`` or ``"bstar"``, the name of a station and a bias, such as
         ``"Maui range_bias"``, or the name of a station and ``east``, ``north`` or
         ``up``, for how far the fit moved it. ``covariance`` and ``sigma`` use the
         same names.
@@ -100,8 +110,11 @@ class Fit:
         covariance,
         measurements,
         residuals,
-        iterations,
+        history,
+        residual_history,
         forceenv,
+        propagator,
+        mean_elements,
         rejected,
         parameters,
         bias,
@@ -111,12 +124,20 @@ class Fit:
         self.covariance = covariance
         self.measurements = measurements
         self.residuals = residuals
-        self.iterations = iterations
+        self.history = history
+        self.residual_history = residual_history
         self.forceenv = forceenv
+        self.propagator = propagator
+        self.mean_elements = mean_elements
         self.rejected = rejected
         self.parameters = parameters
         self.bias = bias
         self.stations = stations
+
+    @property
+    def iterations(self):
+        """The number of iterations the fit took."""
+        return len(self.history) - 1
 
     @property
     def dragcoef(self):
@@ -211,6 +232,8 @@ def _parameter_unit(name):
     what = name.rpartition(" ")[2]
     if what == "dragcoef":
         return u.one
+    if what == "bstar":
+        return u.earthRad**-1
     return u.m if what in _AXES else _BIAS_UNITS[what.removesuffix("_bias")]
 
 

@@ -160,26 +160,30 @@ def _bias_quantities(bias):
 def _check_estimate(estimate, forceenv, measurements):
     """What to estimate besides the orbit.
 
-    Returns whether to estimate the drag coefficient, and the station and name of
-    each of the others: a quantity or ``"clock"`` for its bias, or one of `_AXES`.
+    Returns the parameter of the forces, ``"dragcoef"``, ``"bstar"`` or None, and the
+    station and name of each of the others: a quantity or ``"clock"`` for its bias,
+    or one of `_AXES`.
     """
     if estimate is None:
-        return False, ()
+        return None, ()
     if isinstance(estimate, str):
         estimate = {estimate: None}
     elif not isinstance(estimate, Mapping):
         estimate = dict.fromkeys(estimate)
     stations, measured = measurements.stations, _measured(measurements)
-    drag, chosen = False, []
+    parameter, chosen = None, []
     for what, names in estimate.items():
-        if what == "dragcoef":
-            _check_drag(forceenv)
-            drag = True
+        if what in ("dragcoef", "bstar"):
+            if parameter:
+                raise ValueError("'dragcoef' and 'bstar' are for different propagators")
+            if what == "dragcoef":
+                _check_drag(forceenv)
+            parameter = what
             continue
         quantities = _ESTIMABLE.get(what)
         if quantities is None:
             raise ValueError(
-                f"{what!r} can't be estimated; use 'dragcoef', "
+                f"{what!r} can't be estimated; use 'dragcoef', 'bstar', "
                 + ", ".join(repr(name) for name in _ESTIMABLE)
             )
         every = names is None
@@ -205,7 +209,7 @@ def _check_estimate(estimate, forceenv, measurements):
     # In the order of the stations
     chosen.sort(key=lambda pair: list(stations).index(pair[0]))
     _check_known(chosen, measurements)
-    return drag, tuple(chosen)
+    return parameter, tuple(chosen)
 
 
 _ESTIMABLE = {
