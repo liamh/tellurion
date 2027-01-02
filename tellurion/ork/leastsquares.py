@@ -9,7 +9,7 @@ from tellurion.core.covariance import Covariance
 from tellurion.core.fit import Fit, _residuals
 from tellurion.core.force import ForceEnvironment
 from tellurion.core.integrator import IntegratorOptions
-from tellurion.core.measurements import Measurements, _fields, _mask
+from tellurion.core.measurements import _VECTORS, Measurements, _fields, _mask
 from tellurion.ork import convert, ensure_orekit_initialized, force, prop
 from tellurion.ork.corrections import _check_corrections
 from tellurion.ork.measurements import (
@@ -123,7 +123,9 @@ def _solve(measurements, rejected, start, forceenv, drag, corrections):
         LevenbergMarquardtOptimizer().withInitialStepBoundFactor(_FIRST_STEP),
         _propagator_builder(orbit, resolved),
     )
-    for row, kind, measurement in _to_orekit(measurements, resolved, corrections):
+    for row, kind, measurement in _to_orekit(
+        measurements, resolved, corrections, orbit.getFrame()
+    ):
         if not rejected[kind[0]][row]:
             estimator.addMeasurement(measurement)
     estimator.setParametersConvergenceThreshold(_CONVERGED)
@@ -173,16 +175,19 @@ def _outliers(residuals, sigma, reject):
     """
     result = {}
     for kind in _KINDS:
-        if kind[0] not in residuals:
+        kind = [name for name in kind if name in residuals]
+        if not kind:
             continue
         ratios = []
         for name in kind:
             ratio = np.abs(residuals[name] / sigma[name]).to(u.one)
             missing = _mask(ratio)
-            ratio = np.where(missing, 0, getattr(ratio, "unmasked", ratio).value)
+            ratio = getattr(ratio, "unmasked", ratio).value.reshape(len(missing), -1)
+            ratio[missing] = 0
             typical = np.median(ratio[~missing]) / 0.6745
-            ratios.append(ratio / max(1, typical))
-        # The two angles are one measurement of a direction
+            ratios.append(ratio.max(axis=1) / max(1, typical))
+        # The two angles are one measurement of a direction, and so are the
+        # components of a position and velocity
         result |= dict.fromkeys(kind, np.max(ratios, axis=0) > reject)
     return {name: result[name] for name in residuals}
 
@@ -202,9 +207,12 @@ def _check_measurements(measurements, unknowns, rejected=None):
     """Check the uncertainties, and that there are enough values."""
     _check_sigma(measurements)
     obs = _fields(measurements.obs)
-    count = sum(int(np.sum(~_mask(column))) for column in obs.values())
-    if rejected is not None:
-        count -= sum(int(np.sum(column)) for column in rejected.values())
+    count = 0
+    for name, column in obs.items():
+        known = ~_mask(column)
+        if rejected is not None:
+            known &= ~rejected[name]
+        count += int(np.sum(known)) * (3 if name in _VECTORS else 1)
     if count < unknowns:
         what, least = {
             6: ("an orbit has six unknowns", "six"),
@@ -212,7 +220,7 @@ def _check_measurements(measurements, unknowns, rejected=None):
         }[unknowns]
         raise ValueError(
             f"{what}, so the fit needs at least {least} measured values, not "
-            f"{count}; azimuth and elevation count as two"
+            f"{count}; azimuth and elevation count as two, and a position as three"
         )
 
 

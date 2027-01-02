@@ -1,18 +1,19 @@
-"""A set of ground-station measurements, for orbit determination."""
+"""A set of measurements of a satellite, for orbit determination."""
 
 from collections.abc import Mapping
 
 import astropy.units as u
 import numpy as np
+from astropy import constants
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
 from astropy.utils.masked import Masked
 
 from tellurion.astro import time as atime, units
-from tellurion.core.frame import FrameDescriptor
+from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.geog import Station, _require_station
 
-# Each quantity a station can measure, with its kind of unit
+# Each quantity that can be measured, with its kind of unit
 _QUANTITIES = {
     "azim": "angle",
     "elev": "angle",
@@ -20,7 +21,17 @@ _QUANTITIES = {
     "decl": "angle",
     "range": "length",
     "rangerate": "speed",
+    "twoway_range": "length",
+    "twoway_rangerate": "speed",
+    "position": "length",
+    "velocity": "speed",
 }
+
+# These are vectors, which a receiver on the satellite measures and not a station
+_VECTORS = ("position", "velocity")
+
+# These may be given as Doppler shifts. A signal is shifted once on each way
+_DOPPLER = {"rangerate": 1, "twoway_rangerate": 2}
 
 # How each is shown: angles to 0.4 or 0.04 arcsec, range to 0.1 m, rates to 1 mm/s
 _FORMATS = {
@@ -30,28 +41,34 @@ _FORMATS = {
     "decl": ".5f",
     "range": ".4f",
     "rangerate": ".6f",
+    "twoway_range": ".4f",
+    "twoway_rangerate": ".6f",
+    "position": ".4f",
+    "velocity": ".6f",
 }
 
 # The two angles of a direction, and the key of ``sigma`` for its error on the
 # sky. The first angle is around the sky, and the second from its equator
 _DIRECTIONS = {"angles": ("azim", "elev"), "radec": ("rtasc", "decl")}
 
-# The frames that right ascension and declination may be in, by name. Star
-# catalogs are in the ICRS, whose axes the GCRF has
-_RADEC_FRAMES = {name: name for name in ("GCRF", "EME2000", "TEME", "TOD", "MOD")} | {
+# The frames that directions and positions may be in, by name. Star catalogs are
+# in the ICRS, whose axes the GCRF has
+_FRAMES = {name: name for name in ("GCRF", "EME2000", "TEME", "TOD", "MOD")} | {
     "ICRS": "GCRF",
     "ICRF": "GCRF",
     "J2000": "EME2000",
 }
+_EARTH_FIXED = FrameDescriptor("Earth", "ITRF", FrameKind.BODY_FIXED)
 
 
 class Measurements:
-    """Measurements of one satellite from one or more ground stations.
+    """Measurements of one satellite.
 
     There is one row for each sighting: one station at one time. A sighting
     has azimuth and elevation, right ascension and declination, range, range
-    rate, or any combination of them.
-    Rows are kept in time order.
+    rate, or any combination of them. A row can also be the satellite's own
+    position, and velocity, from a receiver on board. Rows are kept in time
+    order.
 
     Parameters
     ----------
@@ -59,7 +76,8 @@ class Measurements:
         When each sighting was made: a scalar or a one-dimensional series.
     station : `~tellurion.Station` or sequence of `~tellurion.Station`
         The station that made every sighting, or one station for each.
-        Different stations must have different names.
+        Different stations must have different names. Leave it out for
+        ``position`` and ``velocity``.
     azim, elev : Quantity, optional
         Azimuth, clockwise from north, and elevation above the horizon. They
         are given together.
@@ -69,22 +87,41 @@ class Measurements:
     range : Quantity, optional
         One-way distance from the station to the satellite.
     rangerate : Quantity, optional
-        One-way rate of change of range, positive when range increases.
+        One-way rate of change of range, positive when range increases. With
+        ``carrier``, it can be a Doppler shift instead.
+    twoway_range : Quantity, optional
+        The range from the time a signal takes from the station to the satellite
+        and back, as a radar measures: half the distance the signal goes.
+    twoway_rangerate : Quantity, optional
+        The same for range rate: half the rate of change of that distance. With
+        ``carrier``, it can be a Doppler shift instead.
+    position, velocity : Quantity, optional
+        The satellite's position, or its position and velocity, in ``frame``, as
+        a GPS receiver on board finds them. Each has three components, in an
+        array of shape (3,) for one time or (n, 3) for n.
     sigma : dict, optional
         The 1-sigma uncertainty of the measurements, with any of the keys
-        ``"angles"``, ``"radec"``, ``"range"`` and ``"rangerate"``.
+        ``"angles"``, ``"radec"``, and the names of the other measurements, such
+        as ``"range"``.
         ``"angles"`` is the pointing error on the sky, in any direction, of
         azimuth and elevation. It sets the uncertainty of elevation to that
         angle, and of azimuth to that angle divided by the cosine of the
         elevation, because lines of azimuth converge at the zenith.
         ``"radec"`` does the same for right ascension and declination. To set
         the two angles yourself, use ``"azim"`` and ``"elev"``, or ``"rtasc"``
-        and ``"decl"``.
+        and ``"decl"``. ``"position"`` and ``"velocity"`` are the uncertainty of
+        each component, the same for all three.
     frame : str or `~tellurion.FrameDescriptor`, optional
-        The frame of ``rtasc`` and ``decl``: ``"GCRF"``, the default, whose
-        axes are those of star catalogs (the ICRS), ``"EME2000"``, ``"TEME"``,
-        or the true (``"TOD"``) or mean (``"MOD"``) equator and equinox of
-        date.
+        The frame of ``rtasc`` and ``decl``, or of ``position`` and
+        ``velocity``: ``"GCRF"``, the default, whose axes are those of star
+        catalogs (the ICRS), ``"EME2000"``, ``"TEME"``, or the true (``"TOD"``)
+        or mean (``"MOD"``) equator and equinox of date. Positions can also be
+        in ``"ITRF"``, which turns with the Earth.
+    carrier : Quantity, optional
+        The frequency that was transmitted, if ``rangerate`` or
+        ``twoway_rangerate`` is a Doppler shift, in units of frequency: the
+        received frequency minus the transmitted one. It is negative when the
+        satellite moves away. The uncertainty is then a frequency too.
 
     Notes
     -----
@@ -93,6 +130,14 @@ class Measurements:
     measured against the background stars include up to 21 arcseconds of it,
     from the Earth's motion around the Sun. `fit` allows for it with
     ``corrections="aberration"``.
+
+    Doppler shifts are converted to range rates, as for a source and a receiver
+    that move at ordinary speeds: a range rate *v* makes the received frequency
+    1/(1 + v/c) of the transmitted one, and (1 - v/c)/(1 + v/c) on two ways.
+    Relativity changes a one-way rate by up to about 0.1 m/s for a low satellite,
+    nearly constant, as an error of the transmitter's frequency does too.
+    If a transponder on the satellite changes the frequency by a known ratio,
+    divide the received frequency by it first.
 
     Each measurement and uncertainty is a scalar, which applies to every
     sighting, or has one value for each. A number without a unit is in
@@ -122,7 +167,7 @@ class Measurements:
     def __init__(
         self,
         time,
-        station,
+        station=None,
         *,
         azim=None,
         elev=None,
@@ -130,12 +175,16 @@ class Measurements:
         decl=None,
         range=None,
         rangerate=None,
+        twoway_range=None,
+        twoway_rangerate=None,
+        position=None,
+        velocity=None,
         sigma=None,
         frame=None,
+        carrier=None,
     ):
         time = _time_series(time)
         rows = len(time)
-        names, stations = _station_names(station, rows)
         given = {
             "azim": azim,
             "elev": elev,
@@ -143,22 +192,29 @@ class Measurements:
             "decl": decl,
             "range": range,
             "rangerate": rangerate,
+            "twoway_range": twoway_range,
+            "twoway_rangerate": twoway_rangerate,
+            "position": position,
+            "velocity": velocity,
         }
-        columns = {
-            name: _column(name, value, rows)
-            for name, value in given.items()
-            if value is not None
-        }
-        if not columns:
+        given = {name: value for name, value in given.items() if value is not None}
+        if not given:
             raise ValueError(
                 "at least one measurement is required: azim and elev, rtasc and "
-                "decl, range or rangerate"
+                "decl, range, rangerate, twoway_range, twoway_rangerate or position"
             )
+        names, stations = _observers(station, given, rows)
+        if carrier is not None:
+            given, sigma = _from_doppler(given, sigma, carrier)
+        columns = {name: _column(name, value, rows) for name, value in given.items()}
         _check_values(columns)
-        if frame is not None and "rtasc" not in columns:
-            raise ValueError("frame is only for rtasc and decl, which aren't given")
+        if frame is not None and not {"rtasc", "position"} & set(columns):
+            raise ValueError(
+                "frame is only for rtasc and decl, or position, which aren't given"
+            )
         sigma = _sigma_columns(sigma, columns, rows)
-        self._set(time, names, columns, sigma, stations, _radec_frame(frame))
+        frame = _frame(frame, "position" in columns)
+        self._set(time, names, columns, sigma, stations, frame)
 
     def _set(self, time, names, obs, sigma, stations, frame):
         """Hold valid columns, by name, in time order.
@@ -181,7 +237,7 @@ class Measurements:
         self._sigma = _structured(sigma) if sigma else None
         present = set(self._names.tolist())
         self._stations = {k: v for k, v in stations.items() if k in present}
-        self._frame = frame if "rtasc" in obs else None
+        self._frame = frame if {"rtasc", "position"} & set(obs) else None
 
     @classmethod
     def _from_columns(cls, *args):
@@ -196,7 +252,10 @@ class Measurements:
 
     @property
     def station(self):
-        """The name of each sighting's station, as an array."""
+        """The name of each sighting's station, as an array.
+
+        It is empty for a position from the satellite itself.
+        """
         return self._names.copy()
 
     @property
@@ -206,9 +265,9 @@ class Measurements:
 
     @property
     def frame(self):
-        """The frame of ``rtasc`` and ``decl``, or None if there are none.
+        """The frame of ``rtasc`` and ``decl``, and of ``position``.
 
-        A `~tellurion.FrameDescriptor`.
+        A `~tellurion.FrameDescriptor`, or None if there are none of them.
         """
         return self._frame
 
@@ -216,9 +275,9 @@ class Measurements:
     def obs(self):
         """The measured values, as a structured `~astropy.units.Quantity`.
 
-        Its fields are the quantities that were measured, of ``azim``,
-        ``elev``, ``rtasc``, ``decl``, ``range`` and ``rangerate``, so
-        ``obs["elev"]`` is the elevation of each sighting. If a sighting
+        Its fields are the quantities that were measured, with the names that
+        they are given by, so ``obs["elev"]`` is the elevation of each sighting.
+        ``position`` and ``velocity`` have three components. If a sighting
         lacks a measurement that others have, the quantity is masked there.
         """
         return self._obs.copy()
@@ -277,8 +336,9 @@ class Measurements:
             return NotImplemented
         if self._frame and other._frame and self._frame != other._frame:
             raise ValueError(
-                "these have right ascension and declination in different frames, "
-                f"{self._frame.axes} and {other._frame.axes}"
+                "these have directions or positions in different frames, "
+                f"{self._frame.axes} and {other._frame.axes}; for positions, "
+                "transform them first with a state's transform_to method"
             )
         sizes = (len(self), len(other))
         return self._from_columns(
@@ -319,11 +379,18 @@ class Measurements:
         def count(number, noun):
             return f"{number} {noun}{'' if number == 1 else 's'}"
 
-        return (
-            f"Measurements: {count(len(self), 'sighting')} from "
-            f"{count(len(self._stations), 'station')}"
-            + (f", rtasc and decl in {self._frame.axes}" if self._frame else "")
-        )
+        positions = len(self) - int(np.sum(self._names != ""))
+        parts = []
+        if self._stations or not positions:
+            parts.append(
+                f"{count(len(self) - positions, 'sighting')} from "
+                f"{count(len(self._stations), 'station')}"
+            )
+            if "rtasc" in self._obs.dtype.names:
+                parts[0] += f", rtasc and decl in {self._frame.axes}"
+        if positions:
+            parts.append(f"{count(positions, 'position')} in {self._frame.axes}")
+        return f"Measurements: {'; '.join(parts)}"
 
     def ephemeris(self, elapsed=True, reftime="epoch"):
         """Create an Astropy time series, as `PositionVelocityT.ephemeris` does.
@@ -345,7 +412,7 @@ class Measurements:
             ``station``, each measured quantity, and its uncertainty if given,
             such as ``range_sigma``. Its ``meta["stations"]`` is the
             dictionary of stations, and ``meta["frame"]`` is `frame`, if there
-            is right ascension and declination.
+            are directions or positions in one.
         """
         obs, sigma = _fields(self._obs), _fields(self._sigma)
         columns, formats = {}, {}
@@ -359,6 +426,9 @@ class Measurements:
 
     def passes(self, gap=30 * u.min):
         """Split the measurements into passes over each station.
+
+        Positions from the satellite itself are split in the same way, as if
+        from one station.
 
         Parameters
         ----------
@@ -376,7 +446,7 @@ class Measurements:
         if not gap.isscalar or not gap > 0 * u.s:
             raise ValueError("gap must be a single positive time")
         found = []
-        for name in self._stations:
+        for name in np.unique(self._names):
             rows = np.flatnonzero(self._names == name)
             times = self._time[rows]
             breaks = np.flatnonzero((times[1:] - times[:-1]).to(u.s) > gap) + 1
@@ -439,6 +509,28 @@ def _station_names(station, rows):
     return [each.name for each in listed], _merge_stations(listed)
 
 
+def _observers(station, given, rows):
+    """The station's name for each row, and the stations by name.
+
+    A receiver on the satellite has no station, and its name is empty.
+    """
+    vectors = [name for name in _VECTORS if name in given]
+    if not vectors:
+        if station is None:
+            raise ValueError("station is required, for what it measured")
+        return _station_names(station, rows)
+    if len(vectors) < len(given):
+        raise ValueError(
+            "position and velocity are from the satellite, not from a station; make "
+            "separate Measurements of them, and add the two"
+        )
+    if station is not None:
+        raise ValueError(
+            "position and velocity are from the satellite, so leave out station"
+        )
+    return [""] * rows, {}
+
+
 def _merge_stations(stations):
     """Stations by name, which must tell different stations apart."""
     merged = {}
@@ -456,9 +548,13 @@ def _same_station(first, second):
     return first is second or bool(np.all(first == second))
 
 
-def _column(name, value, rows, *, unit=None, label=None):
-    """A quantity with one value for each row, masked where it is missing."""
-    label = label or name
+def _column(name, value, rows, *, unit=None, sigma=False):
+    """A quantity with one value for each row, masked where it is missing.
+
+    A value is a number, or a vector of three. ``sigma`` is for uncertainties,
+    which have one number for each row in any case.
+    """
+    label = f"sigma for {name}" if sigma else name
     preferred = units.prefunits[_QUANTITIES[name]]
     mask = np.asarray(getattr(value, "mask", False))
     value = getattr(value, "unmasked", value)
@@ -476,18 +572,36 @@ def _column(name, value, rows, *, unit=None, label=None):
             f"{label} must be in units of {_QUANTITIES[name]}, such as {preferred}"
         ) from exc
     mask = mask | np.isnan(value.value)
-    if value.shape not in ((), (1,), (rows,)):
+    vector = name in _VECTORS and not sigma
+    if vector:
+        if value.shape not in ((3,), (1, 3), (rows, 3)):
+            raise ValueError(
+                f"{label} has shape {value.shape} for {rows} times; give three "
+                f"components for each time, of shape ({rows}, 3)"
+            )
+    elif value.shape not in ((), (1,), (rows,)):
         raise ValueError(
             f"{label} has shape {value.shape} for {rows} times; give one value, "
             "or one for each time"
         )
-    value = np.broadcast_to(value, (rows,), subok=True).copy()
-    mask = np.broadcast_to(mask, (rows,)).copy()
-    return Masked(value, mask=mask) if np.any(mask) else value
+    shape = (rows, 3) if vector else (rows,)
+    value = np.broadcast_to(value, shape, subok=True).copy()
+    mask = np.broadcast_to(mask, shape)
+    return _masked(value, mask.any(axis=1) if vector else mask)
+
+
+def _masked(column, mask):
+    """A column that is masked in these rows, with all of its components."""
+    if not np.any(mask):
+        return column
+    mask = np.reshape(mask, (-1,) + (1,) * (column.ndim - 1))
+    return Masked(column, mask=np.broadcast_to(mask, column.shape).copy())
 
 
 def _mask(column):
-    return np.broadcast_to(getattr(column, "mask", False), column.shape)
+    """Whether each row of a column is masked."""
+    mask = np.broadcast_to(getattr(column, "mask", False), column.shape)
+    return mask.any(axis=tuple(range(1, mask.ndim)))
 
 
 def _present(column):
@@ -504,6 +618,11 @@ def _check_values(columns):
             raise ValueError(
                 f"{around} and {up} must be given together for each sighting"
             )
+    if "velocity" in columns and (
+        "position" not in columns
+        or np.any(_mask(columns["position"]) & ~_mask(columns["velocity"]))
+    ):
+        raise ValueError("velocity must be given with position")
     for name, column in columns.items():
         columns[name] = column.to(units.prefunits[_QUANTITIES[name]])
         if not np.all(np.isfinite(_present(columns[name]))):
@@ -513,8 +632,9 @@ def _check_values(columns):
             columns[around] = columns[around] % (360 * u.deg)
             if np.any(np.abs(_present(columns[up])) > 90 * u.deg):
                 raise ValueError(f"{up} must be between -90 and 90 degrees")
-    if "range" in columns and np.any(_present(columns["range"]) <= 0 * u.km):
-        raise ValueError("range must be positive")
+    for name in ("range", "twoway_range"):
+        if name in columns and np.any(_present(columns[name]) <= 0 * u.km):
+            raise ValueError(f"{name} must be positive")
     empty = np.all([_mask(column) for column in columns.values()], axis=0)
     if np.any(empty):
         raise ValueError(
@@ -522,18 +642,60 @@ def _check_values(columns):
         )
 
 
-def _radec_frame(frame):
-    """The descriptor of a frame for right ascension and declination."""
-    axes = "GCRF" if frame is None else frame
+def _frame(frame, positions):
+    """The descriptor of a frame for directions, or for positions."""
+    name = "GCRF" if frame is None else frame
     if isinstance(frame, FrameDescriptor):
-        axes = frame.axes if frame == FrameDescriptor("Earth", frame.axes) else None
-    axes = _RADEC_FRAMES.get(axes.strip().upper()) if isinstance(axes, str) else None
-    if axes is None:
+        name = frame.axes
+    known = _FRAMES.get(name.strip().upper()) if isinstance(name, str) else None
+    found = FrameDescriptor("Earth", known) if known else None
+    if positions and isinstance(name, str) and name.strip().upper() == "ITRF":
+        found = _EARTH_FIXED
+    if found is None or (isinstance(frame, FrameDescriptor) and frame != found):
         raise ValueError(
-            "frame must be 'GCRF', 'EME2000', 'TEME', 'TOD' or 'MOD', the frame of "
-            f"rtasc and decl, not {frame!r}"
+            "frame must be 'GCRF', 'EME2000', 'TEME', 'TOD' or 'MOD', "
+            + (
+                "or 'ITRF', the frame of position"
+                if positions
+                else "the frame of rtasc and decl"
+            )
+            + f", not {frame!r}"
         )
-    return FrameDescriptor("Earth", axes)
+    return found
+
+
+def _from_doppler(given, sigma, carrier):
+    """The measurements and uncertainties, with Doppler shifts as range rates."""
+    try:
+        carrier = u.Quantity(carrier).to(u.Hz)
+    except (TypeError, u.UnitConversionError) as exc:
+        raise ValueError("carrier must be a frequency, such as 2.2*u.GHz") from exc
+    if not np.all(np.isfinite(carrier) & (carrier > 0 * u.Hz)):
+        raise ValueError("carrier must be positive")
+    given = dict(given)
+    sigma = dict(sigma) if isinstance(sigma, Mapping) else sigma
+    shifts = [name for name in _DOPPLER if _is_frequency(given.get(name))]
+    if not shifts:
+        raise ValueError(
+            "carrier is for a rangerate or twoway_rangerate that is a Doppler shift, "
+            "in units of frequency"
+        )
+    for name in shifts:
+        ratio = 1 + (given[name] / carrier).to(u.one)
+        if _DOPPLER[name] == 1:
+            given[name] = (constants.c * (1 / ratio - 1)).to(u.km / u.s)
+        else:
+            given[name] = (constants.c * (1 - ratio) / (1 + ratio)).to(u.km / u.s)
+        if isinstance(sigma, dict) and _is_frequency(sigma.get(name)):
+            # The shift is such a small fraction that this is linear
+            error = constants.c * sigma[name] / carrier / _DOPPLER[name]
+            sigma[name] = error.to(u.km / u.s)
+    return given, sigma
+
+
+def _is_frequency(value):
+    unit = getattr(value, "unit", None)
+    return unit is not None and unit.is_equivalent(u.Hz)
 
 
 def _sigma_by_quantity(sigma):
@@ -547,7 +709,7 @@ def _sigma_by_quantity(sigma):
     if unknown:
         raise ValueError(
             f"sigma has no key {min(map(str, unknown))!r}; use 'angles', "
-            "'azim', 'elev', 'radec', 'rtasc', 'decl', 'range' or 'rangerate'"
+            "'radec', " + ", ".join(repr(name) for name in _QUANTITIES)
         )
     given = dict(sigma)
     for key, (around, up) in _DIRECTIONS.items():
@@ -569,7 +731,7 @@ def _sigma_columns(sigma, columns, rows):
     for name, value in given.items():
         if name not in columns:
             raise ValueError(f"sigma is given for {name}, which was not measured")
-        column = _column(name, value, rows, label=f"sigma for {name}")
+        column = _column(name, value, rows, sigma=True)
         good = _present(column)
         if not np.all(np.isfinite(good)) or np.any(good.value <= 0):
             raise ValueError(f"sigma for {name} must be positive and finite")
@@ -579,18 +741,24 @@ def _sigma_columns(sigma, columns, rows):
             if name == around and key in sigma:
                 latitude = getattr(columns[up], "unmasked", columns[up])
                 column = column / np.cos(latitude).value
-        result[name] = Masked(column, mask=mask) if np.any(mask) else column
+        if name in _VECTORS:
+            column = np.repeat(column[:, np.newaxis], 3, axis=1)
+        result[name] = _masked(column, mask)
     return result
 
 
 def _structured(columns):
     """One structured quantity from the columns, masked only if one is."""
     rows = len(next(iter(columns.values())))
-    values = np.empty(rows, dtype=[(name, float) for name in columns])
-    mask = np.empty(rows, dtype=[(name, bool) for name in columns])
+    values, mask = (
+        np.empty(
+            rows, dtype=[(name, kind, col.shape[1:]) for name, col in columns.items()]
+        )
+        for kind in (float, bool)
+    )
     for name, column in columns.items():
         values[name] = getattr(column, "unmasked", column).value
-        mask[name] = _mask(column)
+        mask[name] = np.broadcast_to(getattr(column, "mask", False), column.shape)
     unit = u.StructuredUnit(
         tuple(column.unit for column in columns.values()), names=tuple(columns)
     )
@@ -611,12 +779,14 @@ def _join(first, second, sizes):
     """Join two sets of columns, masked where one set lacks the column."""
     joined = {}
     for name in first | second:
-        unit = (first.get(name, second.get(name))).unit
+        known = first.get(name, second.get(name))
         joined[name] = np.concatenate(
             [
-                Masked(columns[name].to(unit))
+                Masked(columns[name].to(known.unit))
                 if name in columns
-                else Masked(np.full(size, np.nan) * unit, mask=True)
+                else Masked(
+                    np.full((size, *known.shape[1:]), np.nan) * known.unit, mask=True
+                )
                 for columns, size in zip((first, second), sizes, strict=True)
             ]
         )

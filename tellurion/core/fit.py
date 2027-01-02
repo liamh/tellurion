@@ -18,6 +18,10 @@ _RESIDUAL_UNITS = {
     "decl": u.arcsec,
     "range": u.m,
     "rangerate": u.m / u.s,
+    "twoway_range": u.m,
+    "twoway_rangerate": u.m / u.s,
+    "position": u.m,
+    "velocity": u.m / u.s,
 }
 
 
@@ -39,8 +43,8 @@ class Fit:
         The measurements the orbit was fitted to.
     residuals : `~astropy.units.Quantity`
         Measured minus computed values, as a structured quantity with the
-        fields of ``measurements.obs``. Angles are in arcseconds, range in
-        meters and range rate in m/s. It is masked where a sighting lacks a
+        fields of ``measurements.obs``. Angles are in arcseconds, distances in
+        meters and speeds in m/s. It is masked where a sighting lacks a
         measurement that others have.
     iterations : int
         The number of iterations the fit took.
@@ -118,7 +122,7 @@ class Fit:
             _present((column / sigma[name])[~self.rejected[name]]).to_value(u.one)
             for name, column in _fields(self.residuals).items()
         ]
-        return float(np.sqrt(np.mean(np.concatenate(ratios) ** 2)))
+        return float(np.sqrt(np.mean(np.concatenate(ratios, axis=None) ** 2)))
 
     def ephemeris(self, elapsed=True, reftime="epoch"):
         """Create an Astropy time series of the residuals.
@@ -166,11 +170,12 @@ class Fit:
 
 def _rejected_text(rejected):
     """For a title, such as ", 3 measurements rejected"."""
-    # A direction is one measurement, though it has two angles
+    # A direction is one measurement, though it has two angles, and so are a
+    # position and a velocity
     count = sum(
         int(np.sum(rejected[name]))
         for name in rejected.dtype.names
-        if name not in ("azim", "rtasc")
+        if name not in ("azim", "rtasc", "velocity")
     )
     return f", {count} measurement{'' if count == 1 else 's'} rejected" if count else ""
 

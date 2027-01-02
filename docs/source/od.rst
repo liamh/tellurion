@@ -21,8 +21,9 @@ from start to finish, see the tutorial
 Measurements
 ------------
 
-:class:`tellurion.od.Measurements` holds what ground stations measured of
-one satellite. Give it the times, the station, and any of these quantities:
+:class:`tellurion.od.Measurements` holds what was measured of one satellite,
+usually by ground stations. Give it the times, the station, and any of these
+quantities:
 
 * **Azimuth and elevation** (``azim``, ``elev``), given together: the
   direction to the satellite, clockwise from north and above the horizon.
@@ -31,6 +32,11 @@ one satellite. Give it the times, the station, and any of these quantities:
 * **Range** (``range``): the one-way distance to the satellite.
 * **Range rate** (``rangerate``): how fast the range grows, as a Doppler
   shift shows; negative while the satellite approaches.
+* **Two-way range and range rate** (``twoway_range``, ``twoway_rangerate``): the
+  same, from a signal that goes to the satellite and back.
+
+A satellite can also measure its own **position** and **velocity**
+(``position``, ``velocity``), without a station; see :ref:`od-positions`.
 
 .. jupyter-execute::
 
@@ -118,6 +124,62 @@ Because the Earth moves around the Sun at 30 km/s, a satellite seen against the
 stars is displaced from its real direction by up to 21 arcseconds. If your
 measurements have this *aberration* in them, tell the fit, as in
 :ref:`od-corrections`.
+
+Two-way range and Doppler shifts
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A radar times a signal from the station to the satellite and back. So do most
+stations that measure range with a radio, because it takes only one clock. Give
+``twoway_range`` half the length of the round trip, which is how ranges are
+usually reported. It isn't quite equal to the one-way ``range``, because the
+satellite and the station move while the signal is on its way:
+
+.. jupyter-execute::
+
+    both_ways = od.simulate(
+        tell.sample_orbit("leo2"), maui, 20*u.min, step=2*u.min,
+        sigma={"range": 1*u.mm, "twoway_range": 1*u.mm},
+    )
+    print((both_ways.obs["range"] - both_ways.obs["twoway_range"]).to(u.m).round(2))
+
+Range rate is found from the *Doppler shift* of a radio signal. If you have the
+shift itself, the received frequency minus the transmitted one, give it as
+``rangerate``, or ``twoway_rangerate`` for two ways, with the frequency that was
+transmitted, ``carrier``. It is stored as a speed:
+
+.. jupyter-execute::
+
+    beacon = od.Measurements(
+        times, maui, rangerate=[9.1, 7.8, 5.0, 0.4]*u.kHz, carrier=437*u.MHz,
+        sigma={"rangerate": 50*u.Hz},
+    )
+    beacon
+
+The frequency is higher while the satellite approaches, when its range rate is
+negative.
+
+.. _od-positions:
+
+Positions
+~~~~~~~~~
+
+Many satellites have a GPS receiver, which finds the satellite's position, and
+often its velocity. They go in ``position`` and ``velocity``, with a row of three
+components for each time, and ``frame`` says which axes they are in. ``sigma``
+is the uncertainty of each component:
+
+.. jupyter-execute::
+
+    receiver = od.Measurements(
+        times[:2],
+        position=[[3182.1, 5933.7, 1363.5], [3012.6, 6006.5, 1454.1]]*u.km,
+        frame="GCRF", sigma={"position": 10*u.m},
+    )
+    receiver
+
+The frame can be one that turns with the Earth, ``"ITRF"``, which receivers
+usually use. Then ``velocity`` must be relative to the turning Earth too, as a
+receiver gives it.
 
 Selecting and joining
 ~~~~~~~~~~~~~~~~~~~~~
@@ -217,6 +279,16 @@ difference in elevation, using uncertainties too small to matter:
     geometric = tell.state_to_observation(states, maui).obs
     difference = exact.obs["elev"] - geometric["elev"]
     print(np.abs(difference).max().to(u.arcsec))
+
+With ``sigma={"position": 10*u.m}`` and None for the stations,
+:func:`~tellurion.od.simulate` gives the positions from a receiver on the
+satellite instead:
+
+.. jupyter-execute::
+
+    gps = od.simulate(truth, None, 2*u.hour, step=10*u.min, seed=1,
+                      sigma={"position": 10*u.m})
+    print(len(gps), "positions, in", gps.frame.axes)
 
 The atmosphere also bends and delays real signals. That isn't included, and
 nor are biases, which are errors that stay the same from one measurement to
@@ -321,6 +393,19 @@ last result, and then use all the tracking:
 
 The last two are a best case, because the simulated satellite moves under the
 same forces as the fit assumes. A real one doesn't quite.
+
+Positions from a receiver on board are fitted in the same way, and can be added to
+the tracking from stations. Two hours of them, ten minutes apart, do about as well
+as the stations did in 12 hours:
+
+.. jupyter-execute::
+
+    gps = od.simulate(truth, None, 2*u.hour, step=10*u.min, forceenv=gravity,
+                      seed=1, sigma={"position": 10*u.m})
+    for name, data in [("receiver", gps), ("both", gps + tracking)]:
+        fit = od.fit(data, fit2.state, forceenv=gravity)
+        print(f"{name:9} error {true_error(fit.state):.1f}, 1 sigma "
+              f"{np.linalg.norm(fit.sigma['position']):.1f}")
 
 More data can't fix the wrong forces
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

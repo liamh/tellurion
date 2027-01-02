@@ -21,6 +21,7 @@ from tellurion.ork.measurements import _to_orekit
 
 ensure_orekit_initialized()
 
+from java.lang import NullPointerException
 from jpype import JBoolean, JDouble, JInt
 from org.hipparchus.exception import MathRuntimeException
 from org.hipparchus.geometry.euclidean.threed import Vector3D
@@ -381,10 +382,14 @@ def _directions(sightings, forceenv):
 
 
 def _estimate(solver, *arguments):
-    """Orekit's estimate, or the exception that it raised."""
+    """Orekit's estimate, or the exception that it raised.
+
+    `IodGooding` has a null pointer when its steps lead to distances that no
+    orbit joins.
+    """
     try:
         return solver.estimate(*arguments)
-    except (OrekitException, MathRuntimeException) as exc:
+    except (OrekitException, MathRuntimeException, NullPointerException) as exc:
         return exc
 
 
@@ -445,7 +450,9 @@ def _three_sightings(measurements, spacing, method, ranges=False):
     if not isinstance(measurements, Measurements):
         raise TypeError(f"{method} takes od.Measurements, such as od.simulate gives")
     if ranges:
-        known = _measured(measurements, "azim") & _measured(measurements, "range")
+        known = _measured(measurements, "azim") & (
+            _measured(measurements, "range") | _measured(measurements, "twoway_range")
+        )
         needs, what = "azimuth, elevation and range", "angles and range"
     else:
         known = _has_direction(measurements)

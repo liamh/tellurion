@@ -25,7 +25,7 @@ from org.orekit.models.earth.troposphere import ModifiedSaastamoinenModel
 
 # What each correction applies to
 _APPLIES_TO = {
-    "troposphere": ("range", "rangerate"),
+    "troposphere": ("range", "rangerate", "twoway_range", "twoway_rangerate"),
     "refraction": ("elev",),
     "aberration": ("rtasc",),
 }
@@ -61,8 +61,12 @@ def _modifiers(corrections, altitude):
     if "troposphere" in corrections:
         # It adjusts a standard atmosphere at sea level to the station's height
         model = ModifiedSaastamoinenModel.getStandardModel()
-        result["range",] = RangeTroposphericDelayModifier(model)
-        result["rangerate",] = RangeRateTroposphericDelayModifier(model, False)
+        delay = RangeTroposphericDelayModifier(model)
+        # Orekit doubles it for two ways, though its range rate is for one way, as
+        # its range is
+        rate = RangeRateTroposphericDelayModifier(model, False)
+        result |= {("range",): delay, ("twoway_range",): delay}
+        result |= {("rangerate",): rate, ("twoway_rangerate",): rate}
     if "refraction" in corrections:
         # Named for radio, but the model decides, and this one is for light.
         # Orekit's radio model (ITU-R P.834) is for low elevations: at 45
