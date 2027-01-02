@@ -11,6 +11,11 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- `od.Measurements.read` reads the observation files of ExoAnalytic Solutions'
+  telescopes, EOD and EODC (#371).
+
 ## [0.3.0] - 2027-01-02
 
 Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
