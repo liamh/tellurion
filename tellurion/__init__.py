@@ -62,6 +62,7 @@ from tellurion.core import (
     PropagationEphemeris,
     PropagationResult,
     PropagationSample,
+    SRPOptions,
     Station,
     azelrange,
     circular,
@@ -196,7 +197,11 @@ def update_orekit_data(path=None):
 
 
 if TYPE_CHECKING:
-    from tellurion.ork.force import dragforce as dragforce, setgravity as setgravity
+    from tellurion.ork.force import (
+        dragforce as dragforce,
+        setgravity as setgravity,
+        srpforce as srpforce,
+    )
     from tellurion.ork.geog import (
         observation_to_position as observation_to_position,
         state_to_observation as state_to_observation,
@@ -221,6 +226,10 @@ else:
     def dragforce(*args, **kwargs):
         """Add atmospheric drag to an Orekit force environment."""
         return _ork_attr("dragforce")(*args, **kwargs)
+
+    def srpforce(*args, **kwargs):
+        """Add solar radiation pressure to an Orekit force environment."""
+        return _ork_attr("srpforce")(*args, **kwargs)
 
     def state_to_observation(*args, **kwargs):
         """Compute a ground-station observation of a position or state."""
@@ -394,6 +403,7 @@ __all__ = [
     "PropagationEphemeris",
     "PropagationResult",
     "PropagationSample",
+    "SRPOptions",
     "Station",
     "__version__",
     "abstime",
@@ -452,6 +462,7 @@ __all__ = [
     "spacetrack_latest",
     "spacetrack_query",
     "spherical_angle_names",
+    "srpforce",
     "state_to_observation",
     "striptime",
     "tc",

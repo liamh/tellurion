@@ -18,6 +18,7 @@ NAMES = [
     "ForceEnvironment",
     "IntegratorOptions",
     "MeanElementSetT",
+    "SRPOptions",
     "Station",
     "circular",
     "dragforce",
@@ -35,6 +36,7 @@ NAMES = [
     "pvtcart",
     "sample_orbit",
     "setgravity",
+    "srpforce",
     "state_to_observation",
 ]
 

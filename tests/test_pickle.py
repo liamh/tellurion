@@ -170,6 +170,8 @@ _OBJECTS = {
     "IntegratorOptions": tell.IntegratorOptions,
     "MultibodyIntegratorOptions": tell.MultibodyIntegratorOptions,
     "DragOptions": lambda: tell.DragOptions("hp", 2.2, 3),
+    "SRPOptions": lambda: tell.SRPOptions(1.3, 20, area_selected=True),
+    "ForceEnvironment with SRP": lambda: tell.srpforce(tell.setgravity(4, 4), 1.3, 20),
     "ForceEnvironment": lambda: tell.dragforce(tell.setgravity(4, 4), "hp", 2.2, 3),
 }
 

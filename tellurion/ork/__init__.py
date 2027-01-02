@@ -34,6 +34,7 @@ _EXPORTS = {
     "dragforce": "force",
     "kepleranalytic": "force",
     "setgravity": "force",
+    "srpforce": "force",
     "elementval": "element",
     "pvt": "element",
     "sma": "element",

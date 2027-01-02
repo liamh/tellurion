@@ -18,10 +18,10 @@ in the units-aware style of AstroPy. Tellurion is in early development
   spherical coordinates, Keplerian and equinoctial elements, and conversions
   between them, in Earth-centered, Earth-fixed and other frames.
 - **Propagation:** Keplerian, numerical, Brouwer-Lyddane, DSST, SGP4 and
-  multibody propagators. Earth orbits use the Earth's gravity field and
-  atmospheric drag, in numerical and DSST propagation; multibody propagation
-  treats the Sun, Moon and planets as point masses, for
-  trajectories such as lunar transfers. Events such as eclipses, altitude
+  multibody propagators. Earth orbits use the Earth's gravity field,
+  atmospheric drag and solar radiation pressure, in numerical and DSST
+  propagation; multibody propagation treats the Sun, Moon and planets as point
+  masses, for trajectories such as lunar transfers. Events such as eclipses, altitude
   limits and station visibility; results as states or tables, and in
   Earth-fixed coordinates for ground tracks.
 - **Sensitivity:** state-transition matrices and Jacobians with respect to

@@ -9,10 +9,10 @@ Overview of Propagators
    ``propagator='brouwer-lyddane'`` with a gravity field of degree 5 or
    more, e.g. ``setgravity(5, 0)``.
 3. **DSST (semi-analytical)**: ``propagator='dsst'`` with ``setgravity()``
-   and optional ``dragforce()``. Suited to long-term propagation.
+   and optional ``dragforce()`` and ``srpforce()``. Suited to long-term propagation.
 4. **Numerical integration**: ``propagator='numerical'``, selected
    automatically when the environment has a gravity field, with
-   ``setgravity()`` and optional ``dragforce()``.
+   ``setgravity()`` and optional ``dragforce()`` and ``srpforce()``.
 5. **SGP4**: selected automatically when the initial state is a
    ``MeanElementSetT``.
 
@@ -441,6 +441,7 @@ def _check_request(propagator, state_type, integrator_options, events, forceenv)
             )
         integrator_options._validate_for(propagator)
     _check_environment(propagator, forceenv)
+    _check_srp(propagator, forceenv)
     _check_derivatives(propagator, events, forceenv)
 
 
@@ -523,24 +524,34 @@ def _proptime_seconds(proptime, epoch):
     return float((_proptime_end(proptime, reference) - reference).to_value(u.s))
 
 
+def _check_srp(propagator, forceenv):
+    """Reject solar radiation pressure with a propagator that can't include it."""
+    if (
+        propagator not in ("numerical", "dsst")
+        and force._view_environment(forceenv).srp_force is not None
+    ):
+        raise ValueError(
+            f"solar radiation pressure is not supported for {propagator}; "
+            "use propagator='numerical' or 'dsst', or a force environment without it"
+        )
+
+
 def _check_derivatives(propagator, events, forceenv):
     """Reject derivatives a propagator cannot provide.
 
     With Tellurion's DSST setup Orekit returns a near-identity STM and no
-    drag Jacobian, and SGP4's harvester fails on Tellurion's states (#58).
-    The Keplerian and Brouwer-Lyddane models have no drag.
+    parameter Jacobian, and SGP4's harvester fails on Tellurion's states
+    (#58). The Keplerian and Brouwer-Lyddane models have no drag.
     """
     if propagator in ("dsst", "sgp4") and (
-        events.get("stm") or force.compute_drag_pjac(forceenv)
+        events.get("stm") or force.compute_pjac(forceenv)
     ):
         raise ValueError(
             f"derivatives are not supported for the {propagator} propagator; "
             "STM is supported for keplerian, numerical, brouwer-lyddane, "
-            "and multibody propagation; drag parameter derivatives need numerical"
+            "and multibody propagation; force parameter derivatives need numerical"
         )
-    if propagator in ("keplerian", "brouwer-lyddane") and force.compute_drag_pjac(
-        forceenv
-    ):
+    if propagator in ("keplerian", "brouwer-lyddane") and force.compute_pjac(forceenv):
         raise ValueError(
             f"drag parameter derivatives are not supported for {propagator}; "
             "disable them or use propagator='numerical'"
@@ -862,6 +873,8 @@ def _build_numerical(initstate, forceenv, options):
     )
     if forceenv.drag_force is not None:
         propagator.addForceModel(forceenv.drag_force)
+    if forceenv.srp_force is not None:
+        propagator.addForceModel(forceenv.srp_force)
     return ork0, propagator
 
 
@@ -987,7 +1000,7 @@ def _configure_propagation(
     detlogs = event._add_pre(
         events, propagator, forceenv, log_altitude=log_altitude, backward=backward
     )
-    compute_pjac = force.compute_drag_pjac(forceenv)
+    compute_pjac = force.compute_pjac(forceenv)
     harvester = None
     if events.get("stm") or compute_pjac:
         if isinstance(propagator, BrouwerLyddanePropagator):
@@ -1262,7 +1275,8 @@ def propagate(
         One of:
 
         * ``"keplerian"``: two-body motion;
-        * ``"numerical"``: numerical integration, with gravity and drag;
+        * ``"numerical"``: numerical integration, with gravity, drag and solar
+          radiation pressure;
         * ``"dsst"``: semianalytic, for long spans and mean elements;
         * ``"brouwer-lyddane"``: analytic, with J2 to J5;
         * ``"sgp4"``: for a TLE;
@@ -1368,8 +1382,9 @@ def propagate(
           These three are unsupported for multibody propagation.
         * ``"stm"``: True for the state transition matrix.
     forceenv : `~tellurion.ForceEnvironment`, optional
-        The forces, from `setgravity` and `dragforce`. The default has the
-        Earth's point mass only: no J2 and no drag.
+        The forces, from `setgravity`, `dragforce` and `srpforce`. The
+        default has the Earth's point mass only: no J2, no drag and no solar
+        radiation pressure.
     state_type : {"osculating", "mean"}, optional
         The kind of state returned. The default is ``"mean"`` for DSST and
         ``"osculating"`` for the others. Only DSST and Brouwer-Lyddane support
@@ -1428,7 +1443,7 @@ def propagate(
 
     See Also
     --------
-    setgravity, dragforce : The forces.
+    setgravity, dragforce, srpforce : The forces.
     kepler, pvtcart : The initial orbit.
     earth_fixed_to_geodetic : Ground track of the states.
     prepare : The first step of two-step propagation.
@@ -1436,9 +1451,9 @@ def propagate(
     Notes
     -----
     The state transition matrix is available for Keplerian, numerical,
-    Brouwer-Lyddane and multibody propagation, and the Jacobians of the drag
-    parameters selected in `dragforce` for numerical propagation. They are
-    derivatives of osculating states, even with mean output.
+    Brouwer-Lyddane and multibody propagation, and the Jacobians of the
+    parameters selected in `dragforce` and `srpforce` for numerical propagation.
+    They are derivatives of osculating states, even with mean output.
 
     Given a generator from `prepare`, this returns the states directly, as a
     table or `~tellurion.PositionVelocityT`, not a result. It then includes the
