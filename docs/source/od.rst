@@ -432,7 +432,10 @@ Laser ranging
 A laser ranging station times a pulse of light to a satellite and back. The ILRS's
 files have *normal points*, each an average over an interval of up to a few minutes, or
 every single range. Files of a day or a month can have several satellites and many
-stations. Passes of stations that you don't give are left out::
+stations. Passes of stations that you don't give are left out:
+
+.. not run: needs a file from the ILRS
+.. code-block:: python
 
     yarragadee = tell.Station(location, "7090")
     tracking = od.Measurements.read(
