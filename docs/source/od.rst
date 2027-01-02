@@ -235,6 +235,60 @@ One TDOA places the satellite somewhere on a hyperboloid, a surface with a fixed
 difference of distances from the two stations. It takes many of them, as the
 satellite moves, to find an orbit.
 
+.. _od-space:
+
+Observers and relays in space
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The observer can be another satellite. :class:`tellurion.od.SpaceObserver` is one
+whose orbit is known: give it a state and a name, and use it in place of a station.
+This telescope in a geosynchronous orbit measures right ascension and declination:
+
+.. jupyter-execute::
+
+    telescope = od.SpaceObserver(tell.sample_orbit("geo1"), "Telescope")
+    from_space = od.simulate(
+        tell.sample_orbit("leo2"), telescope, 2*u.hour, step=10*u.min, seed=1,
+        sigma={"radec": 1*u.arcsec},
+    )
+    from_space
+
+The gap is when the satellite is behind the Earth. A space observer can measure
+all that a station does but azimuth and elevation, since it has no horizon. Its
+``range`` is the distance between the two satellites.
+
+Its orbit is taken as exact. A fit doesn't change it, and doesn't count its
+uncertainty, so an error in it is an error in the result.
+
+.. note::
+
+   A fit finds the orbit of one satellite. It can't yet find two orbits together
+   from the range between them, when neither is well known (`#378
+   <https://github.com/liamh/tellurion/issues/378>`_). Satellites
+   that only ground stations track can be fitted one at a time.
+
+A satellite can also be a *relay*. NASA's TDRS satellites, in geosynchronous
+orbits, pass signals between a station and a low satellite. ``fourway_range`` is
+measured from a signal that goes through the relay to the satellite, and back
+through the relay. It is half of the distance that the signal goes, as two-way
+range is. The relay is ``second_station``:
+
+.. jupyter-execute::
+
+    ground = tell.Station(tell.lla(-7.3*u.deg, 72.4*u.deg, 0*u.km), "Diego Garcia")
+    relay = od.SpaceObserver(tell.sample_orbit("geo1"), "Relay")
+    day = dict(duration=24*u.hour, step=1*u.min, seed=1)
+
+    direct = od.simulate(tell.sample_orbit("leo2"), ground,
+                         sigma={"twoway_range": 5*u.m}, **day)
+    relayed = od.simulate(tell.sample_orbit("leo2"), ground, second_station=relay,
+                          sigma={"fourway_range": 5*u.m}, **day)
+    for name, tracking in [("direct", direct), ("relayed", relayed)]:
+        print(f"{name:8} {len(tracking) / 60:4.1f} hours of the day")
+
+That is why relays are used: from so high up, a relay sees more than half of a low
+orbit, and the station sees the relay all the time.
+
 .. _od-positions:
 
 Positions
@@ -352,6 +406,21 @@ Ansys ODTK:
      - ``RANGE``, path 1,2,3,2,1
      -
      -
+   * - ``fourway_range``
+     -
+     - ``RANGE``, path 1,2,3,2,1
+     -
+     - 4L Range
+   * - ``range``, ``twoway_range`` from space
+     - ``InterSatellitesRange``
+     - ``RANGE``
+     -
+     - SB 1W Range, SB Range
+   * - ``rtasc``, ``decl`` from space
+     -
+     - ``ANGLE_1``, ``ANGLE_2`` of type ``RADEC``
+     -
+     - SB Right Ascension, SB Declination
    * - ``bistatic_range``
      - ``BistaticRange``
      - ``RANGE``, three-way
@@ -404,10 +473,11 @@ The Doppler measurements also differ in detail. Tellurion and Orekit have the ra
 rate at one moment. GMAT's is the average over an interval, and ODTK counts the
 cycles of the signal over one, unless told otherwise.
 
-Tellurion doesn't yet have four-way range, which NASA's TDRS satellites relay
-from the ground to a satellite and back. CCSDS writes its signal path as 1,2,3,2,1,
-and ODTK calls it 4L Range, for its four legs. Orekit and GMAT's page have no such
-name.
+Four-way range is half of the signal's path in Tellurion, for the same reason as
+two-way range. ODTK's 4L Range, named for its four legs, is the time for the whole
+path. In CCSDS files, the path 1,2,3,2,1 is four-way: participant 2 is the relay, or,
+for turn-around range, the satellite. Orekit has no four-way range, so Tellurion
+makes one from its two-way range between the relay and the satellite.
 
 The names are from the source code of Orekit 13.1.9, and these documents, read in
 January 2027: the CCSDS `Tracking Data Message
@@ -1124,6 +1194,8 @@ The methods for a first estimate are in :ref:`iod-api`.
 .. autoclass:: tellurion.od.Measurements
    :members:
    :special-members: __getitem__, __add__
+
+.. autoclass:: tellurion.od.SpaceObserver
 
 .. autofunction:: tellurion.od.fit
 

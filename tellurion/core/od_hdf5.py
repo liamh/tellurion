@@ -1,14 +1,19 @@
 """HDF5 serialization of orbit determination's types."""
 
+import dataclasses
+import json
+
 import astropy.units as u
 import h5py
 import numpy as np
 from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
 
 from tellurion.core.covariance import Covariance
+from tellurion.core.force import DragOptions, ForceEnvironment
 from tellurion.core.frame import FrameDescriptor
 from tellurion.core.measurements import Measurements, _fields, _mask, _masked
 from tellurion.core.posvel_hdf5 import _read_station_attrs, _write_station_attrs
+from tellurion.core.space_observer import SpaceObserver
 
 
 def _covariance_to_hdf5(self, hdf5_handle):
@@ -49,6 +54,36 @@ class _CovarianceDeserializer:
         return new
 
 
+def _write_observer(observer, hdf5_handle):
+    """A station, or an observer in space."""
+    if not isinstance(observer, SpaceObserver):
+        _write_station_attrs(observer, hdf5_handle)
+        return
+    hdf5_handle.attrs["space_observer_name"] = observer.name
+    to_hdf5(observer.state, hdf5_handle.create_group("state"))
+    if observer.forceenv is not None:
+        # Numbers, text and the options for drag
+        hdf5_handle.attrs["forceenv"] = json.dumps(
+            dataclasses.asdict(observer.forceenv)
+        )
+
+
+def _read_observer(hdf5_handle):
+    """The observer written by `_write_observer`."""
+    attrs = hdf5_handle.attrs
+    if "space_observer_name" not in attrs:
+        return _read_station_attrs(attrs)
+    forceenv = None
+    if "forceenv" in attrs:
+        fields = json.loads(attrs["forceenv"])
+        if fields["drag"] is not None:
+            fields["drag"] = DragOptions(**fields["drag"])
+        forceenv = ForceEnvironment(**fields)
+    return SpaceObserver(
+        from_hdf5(hdf5_handle["state"]), attrs["space_observer_name"], forceenv
+    )
+
+
 def _measurements_to_hdf5(self, hdf5_handle):
     """Serialize Measurements to HDF5."""
     hdf5_handle["type_tag"] = "tellurion.core.measurements.Measurements"
@@ -64,7 +99,7 @@ def _measurements_to_hdf5(self, hdf5_handle):
         hdf5_handle["transmit_freq"] = getattr(freq, "unmasked", freq).to_value(u.Hz)
     stations = hdf5_handle.create_group("stations")
     for index, station in enumerate(self._stations.values()):
-        _write_station_attrs(station, stations.create_group(str(index)))
+        _write_observer(station, stations.create_group(str(index)))
     for key, quantity in (("obs", self._obs), ("sigma", self._sigma)):
         group = hdf5_handle.create_group(key)
         for name, column in _fields(quantity).items():
@@ -87,10 +122,7 @@ class _MeasurementsDeserializer:
     @classmethod
     def from_hdf5(cls, hdf5_handle):
         """Deserialize Measurements from HDF5."""
-        stations = [
-            _read_station_attrs(group.attrs)
-            for group in hdf5_handle["stations"].values()
-        ]
+        stations = [_read_observer(group) for group in hdf5_handle["stations"].values()]
         obs, sigma = (
             {
                 name: _masked(

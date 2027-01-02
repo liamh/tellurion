@@ -35,6 +35,7 @@ _APPLIES_TO = {
         "twoway_range",
         "twoway_rangerate",
         "turnaround_range",
+        "fourway_range",
         "bistatic_range",
         "bistatic_rangerate",
         "tdoa",
@@ -66,6 +67,20 @@ def _check_corrections(corrections, quantities):
                 "measure"
             )
     return frozenset(names)
+
+
+def _delay_toward(ground, place, axes, date):
+    """The delay in meters from a station to a place, by the lower atmosphere."""
+    model = ModifiedSaastamoinenModel.getStandardModel()
+    topocentric = ground.getBaseFrame()
+    return float(
+        model.pathDelay(
+            topocentric.getTrackingCoordinates(place, axes, date),
+            topocentric.getPoint(),
+            model.getParameters(date),
+            date,
+        ).getDelay()
+    )
 
 
 def _modifiers(corrections, altitude):

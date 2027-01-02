@@ -19,12 +19,14 @@ from tellurion.core.covariance import Covariance
 from tellurion.core.filtered import Filtered
 from tellurion.core.fit import Fit
 from tellurion.core.measurements import Measurements
+from tellurion.core.space_observer import SpaceObserver
 
 __all__ = [
     "Covariance",
     "Filtered",
     "Fit",
     "Measurements",
+    "SpaceObserver",
     "fit",
     "gauss",
     "gibbs",
@@ -675,9 +677,10 @@ def simulate(
     orbit : `~tellurion.PositionVelocityT` or element set
         The true orbit: anything `tellurion.propagate` takes as an initial
         state. Tracking starts at its epoch.
-    stations : `~tellurion.Station` or sequence of `~tellurion.Station`
+    stations : `~tellurion.Station` or `SpaceObserver`, or a sequence of them
         The stations, with different names. Each one's ``minimum_elevation``
-        sets how low it can see. None for a receiver on the satellite.
+        sets how low it can see; a `SpaceObserver` sees past the Earth's edge. None
+        for a receiver on the satellite.
     duration : `~astropy.units.Quantity`
         How long to track, such as ``12*u.hour``.
     sigma : dict
@@ -693,10 +696,12 @@ def simulate(
     step : `~astropy.units.Quantity`, optional
         Time between sightings during a pass, or between positions, 30 seconds
         by default.
-    second_station : `~tellurion.Station`, optional
+    second_station : `~tellurion.Station` or `SpaceObserver`, optional
         The other station of each of ``stations``, for ``turnaround_range``,
         ``bistatic_range``, ``bistatic_rangerate``, ``tdoa`` and ``fdoa``, as
-        `Measurements` describes. Both must see the satellite.
+        `Measurements` describes. Both must see the satellite. For
+        ``fourway_range`` it is the relay, which the station and the satellite must
+        both see. Simulate that one separately from others.
     transmit_freq : `~astropy.units.Quantity`, optional
         The frequency that the satellite sends, for ``fdoa``.
     forceenv : `~tellurion.ForceEnvironment`, optional

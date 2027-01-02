@@ -11,7 +11,8 @@ from astropy.utils.masked import Masked
 
 from tellurion.astro import time as atime, units
 from tellurion.core.frame import FrameDescriptor, FrameKind
-from tellurion.core.geog import Station, _require_station
+from tellurion.core.geog import Station
+from tellurion.core.space_observer import SpaceObserver
 
 # Each quantity that can be measured, with its kind of unit
 _QUANTITIES = {
@@ -24,6 +25,7 @@ _QUANTITIES = {
     "twoway_range": "length",
     "twoway_rangerate": "speed",
     "turnaround_range": "length",
+    "fourway_range": "length",
     "bistatic_range": "length",
     "bistatic_rangerate": "speed",
     "tdoa": "time",
@@ -39,6 +41,7 @@ _VECTORS = ("position", "velocity")
 # These take a second station
 _TWO_STATIONS = (
     "turnaround_range",
+    "fourway_range",
     "bistatic_range",
     "bistatic_rangerate",
     "tdoa",
@@ -65,6 +68,7 @@ _FORMATS = {
     "twoway_range": ".4f",
     "twoway_rangerate": ".6f",
     "turnaround_range": ".4f",
+    "fourway_range": ".4f",
     "bistatic_range": ".4f",
     "bistatic_rangerate": ".6f",
     "tdoa": ".10f",
@@ -100,13 +104,13 @@ class Measurements:
     ----------
     time : `~astropy.time.Time`
         When each sighting was made: a scalar or a one-dimensional series.
-    station : `~tellurion.Station` or sequence of `~tellurion.Station`
+    station : `~tellurion.Station` or `SpaceObserver`, or a sequence of them
         The station that made every sighting, or one station for each.
         Different stations must have different names. Leave it out for
         ``position`` and ``velocity``.
     azim, elev : Quantity, optional
         Azimuth, clockwise from north, and elevation above the horizon. They
-        are given together.
+        are given together, and are for a station on the ground.
     rtasc, decl : Quantity, optional
         Right ascension and declination of the satellite as seen from the
         station, as a telescope measures. They are given together.
@@ -126,6 +130,10 @@ class Measurements:
         For a signal from ``station`` to the satellite, on to ``second_station``,
         and back the same way: half the distance it goes, so about the sum of the
         two ranges.
+    fourway_range : Quantity, optional
+        For a signal from ``station`` to a relay, the `SpaceObserver` that is
+        ``second_station``, on to the satellite, and back the same way: half the
+        distance it goes. NASA's TDRS satellites are such relays.
     bistatic_range : Quantity, optional
         For a signal that ``second_station`` sends, and ``station`` receives from
         the satellite: the whole distance it goes, which is the sum of the two
@@ -157,10 +165,11 @@ class Measurements:
         the two angles yourself, use ``"azim"`` and ``"elev"``, or ``"rtasc"``
         and ``"decl"``. ``"position"`` and ``"velocity"`` are the uncertainty of
         each component, the same for all three.
-    second_station : `~tellurion.Station` or sequence of `~tellurion.Station`, optional
-        The other station, for ``turnaround_range``, ``bistatic_range``,
-        ``bistatic_rangerate``, ``tdoa`` and ``fdoa``: one for every sighting, or
-        one for each. Times are when the signal arrives at ``station``.
+    second_station : `~tellurion.Station` or `SpaceObserver`, or a sequence, optional
+        The other station, for ``turnaround_range``, ``fourway_range``,
+        ``bistatic_range``, ``bistatic_rangerate``, ``tdoa`` and ``fdoa``: one for
+        every sighting, or one for each. Times are when the signal arrives at
+        ``station``.
     frame : str or `~tellurion.FrameDescriptor`, optional
         The frame of ``rtasc`` and ``decl``, or of ``position`` and
         ``velocity``: ``"GCRF"``, the default, whose axes are those of star
@@ -233,6 +242,7 @@ class Measurements:
         position=None,
         velocity=None,
         turnaround_range=None,
+        fourway_range=None,
         bistatic_range=None,
         bistatic_rangerate=None,
         tdoa=None,
@@ -254,6 +264,7 @@ class Measurements:
             "twoway_range": twoway_range,
             "twoway_rangerate": twoway_rangerate,
             "turnaround_range": turnaround_range,
+            "fourway_range": fourway_range,
             "bistatic_range": bistatic_range,
             "bistatic_rangerate": bistatic_rangerate,
             "tdoa": tdoa,
@@ -284,6 +295,7 @@ class Measurements:
             raise ValueError("fdoa needs transmit_freq, the frequency that was sent")
         columns = {name: _column(name, value, rows) for name, value in given.items()}
         _check_values(columns)
+        _check_observers(columns, names, second, stations)
         if frame is not None and not {"rtasc", "position"} & set(columns):
             raise ValueError(
                 "frame is only for rtasc and decl, or position, which aren't given"
@@ -618,7 +630,7 @@ def _time_series(time):
 
 def _station_names(station, rows):
     """The station's name for each row, and the stations by name."""
-    if isinstance(station, Station):
+    if isinstance(station, (Station, SpaceObserver)):
         return [station.name] * rows, {station.name: station}
     try:
         listed = list(station)
@@ -676,6 +688,35 @@ def _second_observers(station, names, stations, given, rows):
             "from a station and back to it, use twoway_range or twoway_rangerate"
         )
     return second, stations
+
+
+def _require_station(station):
+    if not isinstance(station, (Station, SpaceObserver)):
+        raise TypeError("station must be a tell.Station or an od.SpaceObserver")
+    return station
+
+
+def _check_observers(columns, names, second, stations):
+    """Check that only stations have a horizon, and only satellites are relays."""
+
+    def find(quantity, observers, kind):
+        """The name of an observer of this kind that measured the quantity."""
+        known = ~_mask(columns[quantity]) if quantity in columns else []
+        for row in np.flatnonzero(known):
+            if isinstance(stations[observers[row]], kind):
+                return observers[row]
+        return None
+
+    if name := find("azim", names, SpaceObserver):
+        raise ValueError(
+            "azimuth and elevation are from a station's horizon, which "
+            f"{name} doesn't have, because it is in space; use rtasc and decl"
+        )
+    if name := find("fourway_range", second, Station):
+        raise ValueError(
+            "fourway_range is through a relay in space, an od.SpaceObserver, and "
+            f"{name} is on the ground; use turnaround_range"
+        )
 
 
 def _merge_stations(stations):
@@ -788,7 +829,13 @@ def _check_values(columns):
             columns[around] = columns[around] % (360 * u.deg)
             if np.any(np.abs(_present(columns[up])) > 90 * u.deg):
                 raise ValueError(f"{up} must be between -90 and 90 degrees")
-    for name in ("range", "twoway_range", "turnaround_range", "bistatic_range"):
+    for name in (
+        "range",
+        "twoway_range",
+        "turnaround_range",
+        "fourway_range",
+        "bistatic_range",
+    ):
         if name in columns and np.any(_present(columns[name]) <= 0 * u.km):
             raise ValueError(f"{name} must be positive")
     empty = np.all([_mask(column) for column in columns.values()], axis=0)
