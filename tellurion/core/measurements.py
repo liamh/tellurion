@@ -10,6 +10,7 @@ from astropy.timeseries import TimeSeries
 from astropy.utils.masked import Masked
 
 from tellurion.astro import time as atime, units
+from tellurion.core import measurement_files
 from tellurion.core.frame import FrameDescriptor, FrameKind
 from tellurion.core.geog import Station
 from tellurion.core.space_observer import SpaceObserver
@@ -338,6 +339,55 @@ class Measurements:
         present = {*self._names.tolist(), *self._second.tolist()}
         self._stations = {k: v for k, v in stations.items() if k in present}
         self._frame = frame if {"rtasc", "position"} & set(obs) else None
+
+    @classmethod
+    def read(cls, file, format=None, *, target=None):
+        """Read measurements from a tracking file.
+
+        Parameters
+        ----------
+        file : str, path or file object
+            The file's path, or an open file.
+        format : str, optional
+            The format of the file: ``"eod"`` or ``"eodc"``, which ExoAnalytic
+            Solutions uses for observations by its telescopes. By default, the
+            file's extension says which.
+        target : int or str, optional
+            The satellite to read, by its number in the file. It is required if
+            the file has more than one.
+
+        Returns
+        -------
+        `Measurements`
+            The sightings of one satellite.
+
+        Raises
+        ------
+        ValueError
+            If the format isn't known, the file doesn't follow it, or the file has
+            several targets and none of them is chosen.
+
+        Notes
+        -----
+        ExoAnalytic's files give right ascension and declination. In an EOD file
+        they have stellar aberration in them, so use
+        ``corrections="aberration"`` in `fit`. In an EODC file it was already
+        removed, so don't.
+
+        The time of each sighting is when the light arrived, as `fit` expects.
+        Each station is named by its sensor's number, and placed at its height
+        above the WGS84 ellipsoid. The uncertainty is the file's, as ``"radec"``,
+        the error on the sky in any direction. ExoAnalytic describes it as an
+        upper bound. Azimuth, elevation and the magnitudes are not read.
+
+        Examples
+        --------
+        >>> from tellurion import od
+        >>> tracking = od.Measurements.read(
+        ...     "night.eodc", target=99999
+        ... )  # doctest: +SKIP
+        """
+        return cls(**measurement_files.read(file, format, target=target))
 
     @classmethod
     def _from_columns(cls, *args):

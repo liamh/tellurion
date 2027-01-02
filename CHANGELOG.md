@@ -75,6 +75,8 @@ that heading to the version and date and start a new empty
 - `od.fit` takes `tolerance`, `max_iterations` and `optimizer`
   (`"levenberg-marquardt"` or `"gauss-newton"`). `Fit.history` has the state and
   RMS residual of each iteration, and `Fit.residual_history` its residuals (#44).
+- `od.Measurements.read` reads the observation files of ExoAnalytic Solutions'
+  telescopes, EOD and EODC (#371).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 

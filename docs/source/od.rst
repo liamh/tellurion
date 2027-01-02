@@ -340,6 +340,61 @@ measures only range rate, one revolution later:
 ``tracking.stations`` is a dictionary of the stations by name, so two
 different stations can't share a name.
 
+.. _od-files:
+
+Reading a tracking file
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Tracking also comes in files. What a file looks like, its *format*, is one question,
+and where to get it, its *provider*, is another: many providers can use one format.
+:meth:`Measurements.read <tellurion.od.Measurements.read>` reads these formats, from
+files that you already have:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 42 40
+
+   * - ``format``
+     - Contents
+     - Where the files come from
+   * - ``"eod"``, ``"eodc"``
+     - Right ascension and declination, from telescopes
+     - ExoAnalytic Solutions supplies them. They are not public
+
+The end of the file's name says which format it has, such as ``.eodc``::
+
+    tracking = od.Measurements.read("night.eodc", target=99999)
+
+``target`` is the satellite's number in the file. You can leave it out if the file
+has only one. Here are two lines of a made-up file, given as text instead of a file's
+name, so ``format`` must say what they are:
+
+.. jupyter-execute::
+
+    from io import StringIO
+
+    lines = """
+    101 99999 2461041.9017361111 20.7 -156.3 3050 0 0 52.311 -8.204 0 0 0 0 0 0 5 12.5 0.2
+    101 99999 2461041.9020833333 20.7 -156.3 3050 0 0 54.870 -5.611 0 0 0 0 0 0 5 12.6 0.2
+    """
+    od.Measurements.read(StringIO(lines), format="eodc")
+
+EOD and EODC files differ in one way that matters to a fit:
+
+* ``.eod``: the directions were measured against the stars, and have
+  :ref:`aberration <od-corrections>` in them. Use ``corrections="aberration"`` in
+  :func:`~tellurion.od.fit`.
+* ``.eodc``: aberration was already removed. Don't correct for it again.
+
+Get this right, because the residuals may not warn you. In a test with six simulated
+hours of a geostationary satellite, seen from one telescope, the wrong choice moved
+the fitted orbit by 4.5 km and left the residuals about as small as before.
+
+The file's uncertainty becomes that of the direction on the sky, ``"radec"``.
+ExoAnalytic describes it as an upper bound, and says to judge the accuracy from the
+residuals of a fit. Each station is named by the number of its sensor. The
+magnitudes, which say how bright the satellite was, are not read.
+
 Passes
 ~~~~~~
 
