@@ -53,7 +53,9 @@ that heading to the version and date and start a new empty
 - `od.Measurements`, `od.simulate`, `od.fit` and `od.kalman` also take two-way
   range and range rate (`twoway_range`, `twoway_rangerate`), and a satellite's own
   `position` and `velocity`, as from a GPS receiver. Range rates can be given as
-  Doppler shifts, with their `carrier`. Measurements can be saved with HDF5 (#38).
+  Doppler shifts, with their `transmit_freq`. Measurements can be saved with
+  HDF5 (#38). The guide has a table of the names that Orekit, CCSDS, GMAT and ODTK
+  use.
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local

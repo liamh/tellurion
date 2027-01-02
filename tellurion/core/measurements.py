@@ -88,14 +88,14 @@ class Measurements:
         One-way distance from the station to the satellite.
     rangerate : Quantity, optional
         One-way rate of change of range, positive when range increases. With
-        ``carrier``, it can be a Doppler shift instead.
+        ``transmit_freq``, it can be a Doppler shift instead.
     twoway_range : Quantity, optional
         The range from the time a signal takes from the station to the satellite
         and back, as a radar measures: half the distance the signal goes. Some
         data have the whole distance, which must be divided by two.
     twoway_rangerate : Quantity, optional
         The same for range rate: half the rate of change of that distance. With
-        ``carrier``, it can be a Doppler shift instead.
+        ``transmit_freq``, it can be a Doppler shift instead.
     position, velocity : Quantity, optional
         The satellite's position, or its position and velocity, in ``frame``, as
         a GPS receiver on board finds them. Each has three components, in an
@@ -118,7 +118,7 @@ class Measurements:
         catalogs (the ICRS), ``"EME2000"``, ``"TEME"``, or the true (``"TOD"``)
         or mean (``"MOD"``) equator and equinox of date. Positions can also be
         in ``"ITRF"``, which turns with the Earth.
-    carrier : Quantity, optional
+    transmit_freq : Quantity, optional
         The frequency that was transmitted, if ``rangerate`` or
         ``twoway_rangerate`` is a Doppler shift, in units of frequency: the
         received frequency minus the transmitted one. It is negative when the
@@ -182,7 +182,7 @@ class Measurements:
         velocity=None,
         sigma=None,
         frame=None,
-        carrier=None,
+        transmit_freq=None,
     ):
         time = _time_series(time)
         rows = len(time)
@@ -205,8 +205,8 @@ class Measurements:
                 "decl, range, rangerate, twoway_range, twoway_rangerate or position"
             )
         names, stations = _observers(station, given, rows)
-        if carrier is not None:
-            given, sigma = _from_doppler(given, sigma, carrier)
+        if transmit_freq is not None:
+            given, sigma = _from_doppler(given, sigma, transmit_freq)
         columns = {name: _column(name, value, rows) for name, value in given.items()}
         _check_values(columns)
         if frame is not None and not {"rtasc", "position"} & set(columns):
@@ -665,31 +665,33 @@ def _frame(frame, positions):
     return found
 
 
-def _from_doppler(given, sigma, carrier):
+def _from_doppler(given, sigma, transmit_freq):
     """The measurements and uncertainties, with Doppler shifts as range rates."""
     try:
-        carrier = u.Quantity(carrier).to(u.Hz)
+        transmit_freq = u.Quantity(transmit_freq).to(u.Hz)
     except (TypeError, u.UnitConversionError) as exc:
-        raise ValueError("carrier must be a frequency, such as 2.2*u.GHz") from exc
-    if not np.all(np.isfinite(carrier) & (carrier > 0 * u.Hz)):
-        raise ValueError("carrier must be positive")
+        raise ValueError(
+            "transmit_freq must be a frequency, such as 2.2*u.GHz"
+        ) from exc
+    if not np.all(np.isfinite(transmit_freq) & (transmit_freq > 0 * u.Hz)):
+        raise ValueError("transmit_freq must be positive")
     given = dict(given)
     sigma = dict(sigma) if isinstance(sigma, Mapping) else sigma
     shifts = [name for name in _DOPPLER if _is_frequency(given.get(name))]
     if not shifts:
         raise ValueError(
-            "carrier is for a rangerate or twoway_rangerate that is a Doppler shift, "
-            "in units of frequency"
+            "transmit_freq is for a rangerate or twoway_rangerate that is a Doppler "
+            "shift, in units of frequency"
         )
     for name in shifts:
-        ratio = 1 + (given[name] / carrier).to(u.one)
+        ratio = 1 + (given[name] / transmit_freq).to(u.one)
         if _DOPPLER[name] == 1:
             given[name] = (constants.c * (1 / ratio - 1)).to(u.km / u.s)
         else:
             given[name] = (constants.c * (1 - ratio) / (1 + ratio)).to(u.km / u.s)
         if isinstance(sigma, dict) and _is_frequency(sigma.get(name)):
             # The shift is such a small fraction that this is linear
-            error = constants.c * sigma[name] / carrier / _DOPPLER[name]
+            error = constants.c * sigma[name] / transmit_freq / _DOPPLER[name]
             sigma[name] = error.to(u.km / u.s)
     return given, sigma
 

@@ -146,12 +146,12 @@ satellite and the station move while the signal is on its way:
 Range rate is found from the *Doppler shift* of a radio signal. If you have the
 shift itself, the received frequency minus the transmitted one, give it as
 ``rangerate``, or ``twoway_rangerate`` for two ways, with the frequency that was
-transmitted, ``carrier``. It is stored as a speed:
+transmitted, ``transmit_freq``. It is stored as a speed:
 
 .. jupyter-execute::
 
     beacon = od.Measurements(
-        times, maui, rangerate=[9.1, 7.8, 5.0, 0.4]*u.kHz, carrier=437*u.MHz,
+        times, maui, rangerate=[9.1, 7.8, 5.0, 0.4]*u.kHz, transmit_freq=437*u.MHz,
         sigma={"rangerate": 50*u.Hz},
     )
     beacon
@@ -221,6 +221,97 @@ without a sighting from that station, or another ``gap`` you choose:
 
     for one_pass in tracking.passes():
         print(*one_pass.stations, len(one_pass), one_pass.time[0])
+
+.. _od-terms:
+
+Names used elsewhere
+~~~~~~~~~~~~~~~~~~~~
+
+Other software and standards have their own names for these measurements. Here are
+those of Orekit, which Tellurion uses; the Tracking Data Message, a standard file
+format from CCSDS, the space agencies' standards committee; NASA's GMAT; and
+Ansys ODTK:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 20 24 14 20
+
+   * - Tellurion
+     - Orekit
+     - CCSDS
+     - GMAT
+     - ODTK
+   * - ``azim``, ``elev``
+     - ``AngularAzEl``
+     - ``ANGLE_1``, ``ANGLE_2`` of type ``AZEL``
+     -
+     - Azimuth, Elevation
+   * - ``rtasc``, ``decl``
+     - ``AngularRaDec``
+     - ``ANGLE_1``, ``ANGLE_2`` of type ``RADEC``
+     -
+     - Right Ascension, Declination
+   * - ``range``
+     - ``Range``, one-way
+     - ``RANGE``, one-way
+     -
+     - 1W Range
+   * - ``twoway_range``
+     - ``Range``, two-way
+     - ``RANGE``, two-way
+     - ``Range``
+     - Range
+   * - ``rangerate``
+     - ``RangeRate``, one-way
+     - ``DOPPLER_INSTANTANEOUS``, one-way
+     -
+     - 1W Doppler
+   * - ``twoway_rangerate``
+     - ``RangeRate``, two-way
+     - ``DOPPLER_INSTANTANEOUS``, two-way
+     - ``RangeRate``
+     - Doppler
+   * - ``position``
+     - ``Position``
+     -
+     - ``GPS_PosVec``
+     - CA Nav Sol, DF Nav Sol
+   * - ``position`` and ``velocity``
+     - ``PV``
+     -
+     -
+     -
+   * - ``transmit_freq``
+     -
+     - ``TRANSMIT_FREQ_1``
+     -
+     -
+
+A blank means that we found no such name in the documents listed below, and not
+that the software can't do it. Be careful with two of these:
+
+* **Range** alone often means two-way range, as in GMAT and ODTK. In Tellurion it is
+  one-way.
+* **The value of a two-way range** is half the round trip in Tellurion and Orekit, and
+  the whole of it in GMAT. ODTK lets you choose, and CCSDS leaves it to those who
+  exchange the data.
+
+The Doppler measurements also differ in detail. Tellurion and Orekit have the range
+rate at one moment. GMAT's is the average over an interval, and ODTK counts the
+cycles of the signal over one, unless told otherwise.
+
+Tellurion doesn't yet have four-way range, which NASA's TDRS satellites relay
+from the ground to a satellite and back. CCSDS writes its signal path as 1,2,3,2,1,
+and ODTK calls it 4L Range, for its four legs. Orekit and GMAT's page have no such
+name.
+
+The names are from the source code of Orekit 13.1.9, and these documents, read in
+January 2027: the CCSDS `Tracking Data Message
+<https://public.ccsds.org/Lists/CCSDS%205030P11/503x0p11.pdf>`_ (a draft of its
+second issue), GMAT's `Tracking Data Types for OD
+<https://documentation.help/GMAT/TrackingDataTypes.html>`_, and ODTK's `Measurement
+Types and Statistics
+<https://help.agi.com/odtk/Content/od/ODObjectsSharedAttributesMeasurementStatistics.htm>`_.
 
 .. _od-simulate:
 

@@ -112,19 +112,19 @@ def test_doppler_shift_gives_the_range_rate(dense, name, ways):
         distance[:-4] - 8 * distance[1:-3] + 8 * distance[3:-1] - distance[4:]
     ) / 12
     ratio = 1 - slope / constants.c.value
-    carrier = 2.2 * u.GHz
+    transmit_freq = 2.2 * u.GHz
     shifted = od.Measurements(
         dense.time,
         MAUI,
-        **{name: (ratio - 1) * carrier},
-        carrier=carrier,
+        **{name: (ratio - 1) * transmit_freq},
+        transmit_freq=transmit_freq,
         sigma={name: 1 * u.Hz},
     )
     difference = (shifted.obs[name] - dense.obs[name])[2:-2].to_value(u.m / u.s)
     # The station's own speed leaves less than 1 cm/s. The square of the
     # satellite's speed, v**2/c, would be 15 cm/s
     assert np.max(np.abs(difference)) < 0.012
-    one_hertz = (constants.c / carrier / ways).to_value(u.m / (u.s * u.Hz))
+    one_hertz = (constants.c / transmit_freq / ways).to_value(u.m / (u.s * u.Hz))
     np.testing.assert_allclose(shifted.sigma[name].to_value(u.m / u.s), one_hertz)
 
 
@@ -316,12 +316,12 @@ def test_pickle_and_hdf5(gps, radar, tmp_path):
             "frame is only for",
         ),
         (
-            {"station": MAUI, "rangerate": 1 * u.km / u.s, "carrier": 2 * u.GHz},
-            "carrier is for",
+            {"station": MAUI, "rangerate": 1 * u.km / u.s, "transmit_freq": 2 * u.GHz},
+            "transmit_freq is for",
         ),
         (
-            {"station": MAUI, "rangerate": 1 * u.kHz, "carrier": 2 * u.km},
-            "carrier must be a frequency",
+            {"station": MAUI, "rangerate": 1 * u.kHz, "transmit_freq": 2 * u.km},
+            "transmit_freq must be a frequency",
         ),
         ({"station": MAUI, "twoway_range": -1 * u.km}, "must be positive"),
     ],
