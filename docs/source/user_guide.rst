@@ -61,6 +61,12 @@ States from JPL Horizons and from CCSDS OEM files are covered in
 
 .. toctree::
    :maxdepth: 1
+   :caption: Web apps
+
+   webapp
+
+.. toctree::
+   :maxdepth: 1
    :caption: Teaching
 
    teach
