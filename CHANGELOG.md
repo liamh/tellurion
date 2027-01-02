@@ -11,6 +11,10 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
+Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.
+
 ### Added
 
 - `tellurion.od`, a module for orbit determination, with its first class:
@@ -137,9 +141,8 @@ that heading to the version and date and start a new empty
   `tellurion.plot`, and links to the plotting guide (#333).
 - Document all current Astropy extensions and correct the astro contributor
   note (#282).
-- Internal code, except `samples.py` pending #278, no longer relies on
-  Tellurion's Astropy unit and method patches; they remain available to
-  users (#283).
+- Internal code no longer relies on Tellurion's Astropy unit and method
+  patches; they remain available to users (#283).
 - Main-path argument errors explain the expected input and how to correct
   the call, including units where validated (#139).
 - The docstrings of the core functions, such as `help(tell.propagate)`, give
@@ -159,11 +162,10 @@ that heading to the version and date and start a new empty
   Code comparing it with `"altitude"` must change (#305).
 - `AGENTS.md`: an agent comments on its issue to claim it before it writes any
   code, so that two agents don't do the same work.
-- Multibody propagation now stops at 125 km above the Earth and at the surfaces
-  of its other bodies by default. It used to pass through them. Runs that start
+- **Breaking:** multibody propagation stops at 125 km above the Earth and at the
+  surfaces of its other bodies by default. It used to pass through them. Runs that start
   below a limit raise `ValueError`. Use
   `events={"reentry": None, "collision": False}` for the old behavior (#247).
-
 - The documentation's examples use `tell.propagate`'s default output, a table,
   and ask for `output="pvt"` only where they need it. `result.pvt()` gives the
   states either way (#334).
