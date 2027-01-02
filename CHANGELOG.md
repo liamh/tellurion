@@ -85,6 +85,8 @@ that heading to the version and date and start a new empty
 - **Breaking:** the low-altitude stop's `termination_reason` is `"reentry"`,
   including when configured with the legacy scalar `"altitude"` option.
   Code comparing it with `"altitude"` must change (#305).
+- `AGENTS.md`: an agent comments on its issue to claim it before it writes any
+  code, so that two agents don't do the same work.
 
 ### Deprecated
 
