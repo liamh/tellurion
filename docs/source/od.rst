@@ -224,6 +224,13 @@ much farther Maui is:
 
     print((listening.obs["tdoa"] * constants.c).to(u.km).round(1))
 
+.. note::
+
+   Tellurion subtracts as Orekit does: the first station minus the second. Ansys
+   ODTK, and the CCSDS standard for tracking data files, subtract the other way,
+   the second minus the first. Change the sign of TDOA and FDOA from those, or
+   exchange the stations. :ref:`od-terms` compares the names and conventions.
+
 One TDOA places the satellite somewhere on a hyperboloid, a surface with a fixed
 difference of distances from the two stations. It takes many of them, as the
 satellite moves, to find an orbit.
