@@ -1,7 +1,7 @@
 """The pattern every selector shares: a list of named items the user builds.
 
 `collection` draws an "Add" button and the items, each with buttons to edit
-and remove it. A selector supplies the form for one item, which opens in a
+and delete it. A selector supplies the form for one item, which opens in a
 dialog so that it fits in a sidebar or a narrow column too.
 """
 
@@ -96,7 +96,7 @@ def _replace(items_key, old, item):
     ]
 
 
-def _remove(items_key, item):
+def _delete(items_key, item):
     st.session_state[items_key] = [
         each for each in st.session_state[items_key] if each is not item
     ]
@@ -175,18 +175,18 @@ def collection(
             with st.container():
                 st.markdown(f"**{_plain(item.name)}**  \n:small[{summary(item)}]")
             if st.button(
-                "",
+                "Edit",
                 icon=":material/edit:",
                 help=f"Edit this {noun}",
                 key=f"{key}.edit.{number}",
             ):
                 dialog(item)
             st.button(
-                "",
+                "Delete",
                 icon=":material/delete:",
-                help=f"Remove this {noun}",
-                key=f"{key}.remove.{number}",
-                on_click=_remove,
+                help=f"Delete this {noun}",
+                key=f"{key}.delete.{number}",
+                on_click=_delete,
                 args=(items_key, item),
             )
 
@@ -196,7 +196,7 @@ def collection(
         icon=":material/add:",
         key=f"{key}.add",
         disabled=full,
-        help=f"At most {limit} here: edit or remove one instead." if full else None,
+        help=f"At most {limit} here: edit or delete one instead." if full else None,
     ):
         dialog()
     return list(items)
@@ -207,9 +207,16 @@ def _item_form(items_key, prefix, noun, form, item):
     fields = Form(prefix, item.inputs if item else None)
     name = fields.text("name", "Name", _new_name(items, noun))
     make = form(fields, item)
-    if not st.button(
-        "Save" if item else f"Add {noun}", type="primary", key=f"{prefix}.submit"
-    ):
+    with st.container(horizontal=True):
+        submitted = st.button(
+            "Save" if item else f"Add {noun}", type="primary", key=f"{prefix}.submit"
+        )
+        if item is not None and st.button(
+            f"Delete {noun}", icon=":material/delete:", key=f"{prefix}.delete"
+        ):
+            _delete(items_key, item)
+            st.rerun()
+    if not submitted:
         return
     try:
         name = _checked_name(name, [each for each in items if each is not item], noun)

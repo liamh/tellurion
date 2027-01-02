@@ -35,7 +35,7 @@ Each `Orbit` has its `name`; the orbit as it was `given`, to propagate; its oscu
 
 ## What the selectors share
 
-- **`collection`** keeps the list of named items, with the buttons to add, edit and remove them. A new selector supplies only the form for one item and the function that makes it.
+- **`collection`** keeps the list of named items, with the buttons to add, edit and delete them. A new selector supplies only the form for one item and the function that makes it.
 - **The form opens in a dialog,** so that a selector fits in a sidebar or a narrow column. Mistakes are shown in the form, which stays open.
 - **`TELLURION_LOCK`:** Streamlit runs each user's session in a thread, all sharing one Java runtime, and Tellurion is untested with threads (#220). Hold the lock while calling Tellurion.
 - **Passwords** aren't kept with an item, and don't appear in its code.

@@ -97,7 +97,7 @@ def test_starts_empty_or_with_samples():
     assert [orbit.name for orbit in returned(app)] == ["leo2", "geo1"]
 
 
-def test_add_rename_and_remove():
+def test_add_rename_and_delete():
     app = selector()
     add(app, "sample", sample="leo1")
     add(app, "sample", sample="gps1", name="Navigation")
@@ -109,8 +109,18 @@ def test_add_rename_and_remove():
     submit(app)
     assert [orbit.name for orbit in returned(app)] == ["Station", "Navigation"]
 
-    ok(app.button(key="orbits.remove.0").click().run())
+    ok(app.button(key="orbits.delete.0").click().run())
     assert [orbit.name for orbit in returned(app)] == ["Navigation"]
+
+
+def test_delete_from_the_edit_form():
+    app = selector(default=["leo2", "geo1"])
+    ok(app.button(key="orbits.edit.0").click().run())
+    ok(field(app, ".form1.delete").click().run())
+    assert [orbit.name for orbit in returned(app)] == ["geo1"]
+    # There is nothing to delete yet when adding
+    ok(app.button(key="orbits.add").click().run())
+    assert not [b for b in app.button if b.key.endswith(".form2.delete")]
 
 
 def test_names_are_needed_and_differ():
@@ -128,7 +138,7 @@ def test_limit():
     assert not app.button(key="orbits.add").disabled
     add(app, "sample")
     assert app.button(key="orbits.add").disabled
-    ok(app.button(key="orbits.remove.0").click().run())
+    ok(app.button(key="orbits.delete.0").click().run())
     assert not app.button(key="orbits.add").disabled
 
 
@@ -142,7 +152,7 @@ def test_two_selectors_are_independent():
         st.session_state["returned"] = [first, second]
 
     app = ok(AppTest.from_function(script, default_timeout=60).run())
-    ok(app.button(key="first.remove.0").click().run())
+    ok(app.button(key="first.delete.0").click().run())
     first, second = returned(app)
     assert first == []
     assert [orbit.name for orbit in second] == ["geo1"]
