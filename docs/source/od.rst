@@ -1106,12 +1106,130 @@ rejected before you trust the result. One bad point here and there is normal. If
 all of them are in one pass, the cause may be real: the satellite may have
 maneuvered.
 
+.. _od-propagators:
+
+Other propagators
+~~~~~~~~~~~~~~~~~
+
+The fit has to propagate the orbit to each measurement, many times. By default it
+does so as :func:`tellurion.propagate` does: numerically if there is a gravity
+field, and with two-body motion if not. ``propagator`` chooses another. Each finds the
+orbit that makes its own predictions agree best with the measurements:
+
+.. jupyter-execute::
+
+    for name in ["keplerian", "sgp4", "dsst", "numerical"]:
+        fit = od.fit(tracking, fit2.state, forceenv=gravity, propagator=name)
+        print(f"{name:10} rms {fit.rms:6.2f}, error {true_error(fit.state):8.1f}")
+
+The simulated satellite was propagated numerically, with the same forces, so that one
+is best here. DSST is a semianalytic theory. It computes mean elements, which change
+slowly, and adds the short-period changes, leaving out small ones. SGP4 is the theory
+of TLEs, with a simpler gravity field of its own, so it doesn't use ``forceenv``.
+
+To predict the orbit, use the propagator that it was fitted with, as in
+``tell.propagate(fit.state, times, forceenv=fit.forceenv,
+propagator=fit.propagator)``. With another one, the errors that the fit
+made up for come back.
+
+.. note::
+
+   DSST's drag is less exact than numerical drag, so it fits a different drag
+   coefficient to the same measurements. The Brouwer-Lyddane propagator can't be used
+   for a fit, because Orekit's derivatives for it are wrong there.
+
+.. _od-tle:
+
+Fitting a TLE
+~~~~~~~~~~~~~
+
+The elements in a TLE are made for SGP4. Those of a state, written as a TLE, give
+wrong predictions, because they aren't SGP4's mean elements. To make a TLE, fit one. The
+measurements can be real ones, or positions from a better propagator. Here they
+are those of the true orbit for a day:
+
+.. jupyter-execute::
+
+    day = tell.propagate(truth, np.arange(0, 24*60 + 1, 10)*u.min,
+                         forceenv=gravity, output="pvt").pvt()
+    positions = od.Measurements(day.time, position=day.position_vector,
+                                frame=day.frame, sigma={"position": 1*u.km})
+    fitted = od.fit(positions, truth, propagator="sgp4")
+    print("\n".join(fitted.mean_elements.tle))
+
+``mean_elements`` is a :class:`~tellurion.MeanElementSetT`, which
+:func:`tellurion.propagate` takes. Starting from a state, the catalog number is
+99999, which is no satellite's. To keep a satellite's own number, start from
+an earlier TLE of it: ``od.fit(tracking, satellite)`` uses SGP4 by itself.
+
+How good is the TLE, over that day and the two after it?
+
+.. jupyter-execute::
+
+    import matplotlib.pyplot as plt
+
+    times = np.arange(0, 3*24*60 + 1, 10)*u.min
+    true = tell.propagate(truth, times, forceenv=gravity, output="pvt").pvt()
+    sgp4 = tell.propagate(fitted.mean_elements, times, output="pvt").pvt()
+    off = np.linalg.norm(sgp4.position_vector - true.position_vector, axis=1)
+
+    fig, ax = plt.subplots(layout="constrained")
+    ax.plot(times.to(u.day), off.to(u.km))
+    ax.axvspan(0, 1, alpha=0.2)  # the day that it was fitted to
+    ax.set(xlabel="Time (days)", ylabel="Error of the TLE (km)");
+
+It is off by about a kilometer at most in the shaded day, which is how well SGP4 can
+follow this orbit, and not an error of the fit. The ``sigma`` of the fit doesn't
+know that: it follows from the uncertainties you give.
+
+``estimate="bstar"`` also fits B*, the drag term of SGP4, in units of 1 over the
+Earth's radius, as in a TLE. It makes up for whatever else speeds the satellite up or
+slows it down, so it can be negative. It takes days of measurements of a low orbit.
+
+.. note::
+
+   A TLE has few digits: its angles are rounded to 0.0001°, which is 12 m in a low
+   orbit. The result is that of the TLE as written, so its ``rms`` can be
+   slightly more than the last one in ``history``. The state is at the TLE's
+   epoch, which can differ from the start's by 0.5 ms.
+
+.. _od-convergence:
+
+How the fit gets there
+~~~~~~~~~~~~~~~~~~~~~~
+
+A fit starts from the state you give and improves it step by step. At each step, or
+*iteration*, it computes how the measurements would change with the state, and
+solves for the change that would make the residuals smallest if that were linear. It isn't,
+so it does the same again from the new state. ``history`` has each
+iteration's state and ``rms``, beginning with the start:
+
+.. jupyter-execute::
+
+    near = truth.pvt()
+    far = tell.pvtcart((near.position_vector + 50*u.km, near.velocity_vector),
+                       near.time, frame=near.frame)
+    fit = od.fit(one_pass, far, forceenv=gravity)
+    for number, step in enumerate(fit.history):
+        off = np.linalg.norm(step["position"] - fit.state.position_vector)
+        print(f"{number}  rms {step['rms']:10.3f}   {off.to(u.m):12.3f} from the result")
+
+The closer it is, the faster it gets closer. ``residual_history`` has
+the residuals of each iteration, such as ``fit.residual_history["elev"][0]`` for
+those of the start.
+
+It stops when an iteration changes no component of the position by more than
+``tolerance``, 1 mm by default, and the velocity by no more than has the same effect on
+the orbit's energy. After ``max_iterations`` it gives up. ``optimizer`` chooses between two
+methods. ``"gauss-newton"`` always takes the whole step. ``"levenberg-marquardt"``, the
+default, tries a shorter one if the residuals got larger, so it is safer far from the
+answer.
+
 When a fit fails
 ~~~~~~~~~~~~~~~~
 
-A fit starts from the state you give and improves it step by step. If that
-state is too far from the real orbit, the steps may not converge, which is an
-error, or may lead to a wrong orbit, which has a large ``rms``. Fitting one
+If the starting state is too far from the real orbit, the steps may not converge,
+which is an error, or may lead to a wrong orbit, which has a large ``rms``. Fitting one
 pass first, as above, is the usual remedy.
 
 The measurements must also determine the orbit. They need at least six values,

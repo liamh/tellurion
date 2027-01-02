@@ -21,6 +21,40 @@ from org.orekit.propagation.semianalytical.dsst.forces import (
 )
 
 
+def _force_models(forceenv):
+    """Orekit's DSST force models for a resolved force environment."""
+    models = []
+    degree, order = forceenv.gravity_degree_order or (0, 0)
+    if degree >= 2:
+        models.append(DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized))
+        # DSST's zonal terms are first order in J2. Without the second-order
+        # secular terms, leo2's node drifted 14 km and its position 140 km
+        # along-track in 30 days from numerical propagation (#253).
+        models.append(
+            DSSTJ2SquaredClosedForm(ZeisModel(), forceenv.gravity_unnormalized)
+        )
+        if order > 0:
+            models.append(
+                DSSTTesseral(
+                    forceenv.earth_frame,
+                    forceenv.earth_angular_speed,
+                    forceenv.gravity_unnormalized,
+                )
+            )
+
+    if forceenv.drag_force is not None:
+        models.append(
+            DSSTAtmosphericDrag(forceenv.drag_force, forceenv.earth_mu.si.value)
+        )
+
+    if forceenv.srp_model is not None:
+        srp = DSSTSolarRadiationPressure(
+            forceenv.srp_model, forceenv.crp, forceenv.area, forceenv.mass
+        )
+        models.append(srp)
+    return models
+
+
 def _build_dsst(initstate, forceenv, options, propagation_type):
     """Construct a DSST propagator without propagating it."""
     forceenv = force._view_environment(forceenv)
@@ -30,36 +64,8 @@ def _build_dsst(initstate, forceenv, options, propagation_type):
     propagator = DSSTPropagator(integrator, propagation_type)
     propagator.setInitialState(initial_state)
 
-    degree, order = forceenv.gravity_degree_order or (0, 0)
-    if degree >= 2:
-        propagator.addForceModel(
-            DSSTZonal(forceenv.earth_frame, forceenv.gravity_unnormalized)
-        )
-        # DSST's zonal terms are first order in J2. Without the second-order
-        # secular terms, leo2's node drifted 14 km and its position 140 km
-        # along-track in 30 days from numerical propagation (#253).
-        propagator.addForceModel(
-            DSSTJ2SquaredClosedForm(ZeisModel(), forceenv.gravity_unnormalized)
-        )
-        if order > 0:
-            propagator.addForceModel(
-                DSSTTesseral(
-                    forceenv.earth_frame,
-                    forceenv.earth_angular_speed,
-                    forceenv.gravity_unnormalized,
-                )
-            )
-
-    if forceenv.drag_force is not None:
-        propagator.addForceModel(
-            DSSTAtmosphericDrag(forceenv.drag_force, forceenv.earth_mu.si.value)
-        )
-
-    if forceenv.srp_model is not None:
-        srp = DSSTSolarRadiationPressure(
-            forceenv.srp_model, forceenv.crp, forceenv.area, forceenv.mass
-        )
-        propagator.addForceModel(srp)
+    for model in _force_models(forceenv):
+        propagator.addForceModel(model)
     return ork0, propagator
 
 

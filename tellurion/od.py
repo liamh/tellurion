@@ -43,10 +43,14 @@ def fit(
     start,
     *,
     forceenv=None,
+    propagator="auto",
     estimate=None,
     corrections=None,
     bias=None,
     reject=None,
+    tolerance=1 * u.mm,
+    max_iterations=50,
+    optimizer="levenberg-marquardt",
 ):
     """Fit an orbit to measurements, by batch least squares.
 
@@ -59,17 +63,27 @@ def fit(
     measurements : `Measurements`
         The measurements, from any stations and passes. Each needs an
         uncertainty, its ``sigma``.
-    start : `~tellurion.PositionVelocityT` or `~tellurion.ElementSetT`
+    start : `~tellurion.PositionVelocityT` or element set
         A first estimate of the orbit, such as `gauss` gives, or the
-        ``state`` of an earlier fit. The fitted state is at the same time.
+        ``state`` of an earlier fit. The fitted state is at the same time. To
+        fit a TLE, it can be a `~tellurion.MeanElementSetT`.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
+    propagator : str, optional
+        How to propagate the orbit, with the names that `tellurion.propagate` uses:
+
+        - ``"numerical"`` or ``"dsst"``, with the forces in ``forceenv``;
+        - ``"keplerian"``, for two-body motion;
+        - ``"sgp4"``, to fit a TLE, which doesn't use ``forceenv``;
+        - ``"auto"``, the default: SGP4 for a `~tellurion.MeanElementSetT`,
+          Keplerian if ``forceenv`` has no gravity field, and otherwise numerical.
     estimate : str, sequence of str or dict, optional
         What to estimate besides the orbit. By default, only the orbit.
 
         - ``"dragcoef"``: the drag coefficient, starting from the one in
-          ``forceenv``, which must have drag.
+          ``forceenv``, which must have drag. For numerical and DSST.
+        - ``"bstar"``: the drag term of a TLE, for SGP4.
         - ``"range_bias"``, ``"rangerate_bias"`` and so on: a constant error of
           that quantity, for each station. ``"angles_bias"`` is for azimuth and
           elevation, and ``"radec_bias"`` for right ascension and declination.
@@ -90,6 +104,16 @@ def fit(
     reject : float, optional
         Leave out measurements that are off by more than this many times their
         uncertainty, such as 5. By default, every measurement counts.
+    tolerance : `~astropy.units.Quantity`, optional
+        The fit is done when an iteration changes no component of the position by
+        more than this length, and the velocity by no more than has the same
+        effect on the orbit's energy. The default is 1 mm.
+    max_iterations : int, optional
+        How many iterations to try before giving up. The default is 50.
+    optimizer : {"levenberg-marquardt", "gauss-newton"}, optional
+        How to find the next state to try. Gauss-Newton takes the whole step that
+        the derivatives suggest. Levenberg-Marquardt, the default, shortens a step
+        that makes the residuals larger.
 
     Returns
     -------
@@ -128,6 +152,9 @@ def fit(
     A start that is too far from the real orbit may not converge, or may
     converge to a wrong orbit, with a large `Fit.rms`. It is best to fit one
     pass first, and then start from the result to fit them all.
+
+    Brouwer-Lyddane is not available, because Orekit's derivatives for it are wrong
+    in a fit.
 
     With ``reject``, the orbit is fitted, measurements far from it are left out,
     and it is fitted again, until the same ones are left out. Each time, all of
@@ -168,7 +195,17 @@ def fit(
     from tellurion.ork import leastsquares  # noqa: PLC0415
 
     return leastsquares.fit(
-        measurements, start, forceenv, estimate, corrections, bias, reject
+        measurements,
+        start,
+        forceenv=forceenv,
+        propagator=propagator,
+        estimate=estimate,
+        corrections=corrections,
+        bias=bias,
+        reject=reject,
+        tolerance=tolerance,
+        max_iterations=max_iterations,
+        optimizer=optimizer,
     )
 
 

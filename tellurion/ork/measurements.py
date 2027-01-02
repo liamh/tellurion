@@ -6,6 +6,7 @@ objects. None of it is public; `tellurion.od` has the functions to use.
 
 import astropy.units as u
 import numpy as np
+from jpype import JDouble
 
 from tellurion.core.geog import Station
 from tellurion.core.measurements import (
@@ -63,7 +64,7 @@ from org.orekit.estimation.measurements import (
     RangeRate,
     TurnAroundRange,
 )
-from org.orekit.utils import PVCoordinates
+from org.orekit.utils import CartesianDerivativesFilter, PVCoordinates
 
 # Orekit's measurement objects, by the quantities of Measurements each one has. A
 # position may also be without its velocity
@@ -346,6 +347,16 @@ def _to_orekit(
                 measurement.addModifier(biases[station][kind])
             result.append((row, kind, measurement))
     return result
+
+
+def _turn(inertial, axes, measurement):
+    """Derivatives of a measured position, with any velocity, in its own frame."""
+    jacobian = JDouble[6, 6]
+    inertial.getTransformTo(
+        frame.resolve_orekit_frame(axes), measurement.getDate()
+    ).getJacobian(CartesianDerivativesFilter.USE_PV, jacobian)
+    size = int(measurement.getDimension())
+    return np.array(jacobian, dtype=float)[:size, :size]
 
 
 def _computed(measurements, states, forceenv, corrections=(), bias=None):
