@@ -34,6 +34,8 @@ quantities:
   shift shows; negative while the satellite approaches.
 * **Two-way range and range rate** (``twoway_range``, ``twoway_rangerate``): the
   same, from a signal that goes to the satellite and back.
+* **Measurements with two stations**, such as bistatic range, or the difference
+  between the times that a signal arrives; see :ref:`od-two-stations`.
 
 A satellite can also measure its own **position** and **velocity**
 (``position``, ``velocity``), without a station; see :ref:`od-positions`.
@@ -159,6 +161,80 @@ transmitted, ``transmit_freq``. It is stored as a speed:
 The frequency is higher while the satellite approaches, when its range rate is
 negative.
 
+.. _od-two-stations:
+
+Two stations at once
+~~~~~~~~~~~~~~~~~~~~
+
+Some measurements take two stations. One sends a signal and the other receives it,
+or both listen to the satellite:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 42 34
+
+   * - Measurement
+     - Path of the signal
+     - Value
+   * - ``bistatic_range``
+     - ``second_station``, satellite, ``station``
+     - The **whole** distance
+   * - ``bistatic_rangerate``
+     - The same
+     - The rate of change of the whole distance
+   * - ``turnaround_range``
+     - ``station``, satellite, ``second_station``, satellite, ``station``
+     - **Half** of the distance
+   * - ``tdoa``
+     - From the satellite to each station
+     - Time of arrival at ``station`` minus that at ``second_station``
+   * - ``fdoa``
+     - The same
+     - Frequency received at ``station`` minus that at ``second_station``
+
+The time is always when the signal arrives at ``station``. Bistatic range is the
+whole distance from one station to the satellite and on to the other, the sum of
+the two ranges. It isn't halved, as two-way range is, because the two parts are
+different distances. Turn-around range covers each part twice, so half of it is
+about the same sum.
+
+:func:`~tellurion.od.simulate` can make them, whenever both stations see the
+satellite. TDOA and FDOA, the *time* and *frequency difference of arrival*, need
+only a satellite that sends some signal. Its frequency, ``transmit_freq``, turns
+the difference of the two range rates into one of frequencies:
+
+.. jupyter-execute::
+
+    kauai = tell.Station(tell.lla(22.1*u.deg, -159.7*u.deg, 0*u.km), "Kauai")
+    listening = od.simulate(
+        tell.sample_orbit("leo2"), maui, 20*u.min, step=1*u.min, seed=1,
+        second_station=kauai, transmit_freq=1.5*u.GHz,
+        sigma={"tdoa": 100*u.ns, "fdoa": 1*u.Hz},
+    )
+    listening
+
+The satellite comes from the west, over Kauai first. Its signal arrives there
+before it gets to Maui, so ``tdoa`` starts out positive, and it changes sign when
+the satellite is equally far from both. Multiplied by the speed of light, it is how
+much farther Maui is:
+
+.. jupyter-execute::
+
+    from astropy import constants
+
+    print((listening.obs["tdoa"] * constants.c).to(u.km).round(1))
+
+.. note::
+
+   Tellurion subtracts as Orekit does: the first station minus the second. Ansys
+   ODTK, and the CCSDS standard for tracking data files, subtract the other way,
+   the second minus the first. Change the sign of TDOA and FDOA from those, or
+   exchange the stations. :ref:`od-terms` compares the names and conventions.
+
+One TDOA places the satellite somewhere on a hyperboloid, a surface with a fixed
+difference of distances from the two stations. It takes many of them, as the
+satellite moves, to find an orbit.
+
 .. _od-positions:
 
 Positions
@@ -271,6 +347,31 @@ Ansys ODTK:
      - ``DOPPLER_INSTANTANEOUS``, two-way
      - ``RangeRate``
      - Doppler
+   * - ``turnaround_range``
+     - ``TurnAroundRange``
+     - ``RANGE``, path 1,2,3,2,1
+     -
+     -
+   * - ``bistatic_range``
+     - ``BistaticRange``
+     - ``RANGE``, three-way
+     -
+     - 1W Bistatic Range
+   * - ``bistatic_rangerate``
+     - ``BistaticRangeRate``
+     - ``DOPPLER_INSTANTANEOUS``, three-way
+     -
+     - 1W Bistatic Doppler
+   * - ``tdoa``
+     - ``TDOA``
+     -
+     -
+     - Ground TDOA
+   * - ``fdoa``
+     - ``FDOA``
+     -
+     -
+     - Ground FDOA
    * - ``position``
      - ``Position``
      -
@@ -288,13 +389,16 @@ Ansys ODTK:
      -
 
 A blank means that we found no such name in the documents listed below, and not
-that the software can't do it. Be careful with two of these:
+that the software can't do it. Be careful with three of these:
 
 * **Range** alone often means two-way range, as in GMAT and ODTK. In Tellurion it is
   one-way.
 * **The value of a two-way range** is half the round trip in Tellurion and Orekit, and
   the whole of it in GMAT. ODTK lets you choose, and CCSDS leaves it to those who
   exchange the data.
+* **The sign of TDOA and FDOA** is the first station minus the second in Tellurion and
+  Orekit. In ODTK it is the second minus the first, and so are the differences between
+  two signal paths in CCSDS files. Change the sign, or exchange the stations.
 
 The Doppler measurements also differ in detail. Tellurion and Orekit have the range
 rate at one moment. GMAT's is the average over an interval, and ODTK counts the
@@ -638,7 +742,9 @@ on the way:
 
 * ``"troposphere"``: the lower atmosphere slows a radio signal. The satellite
   seems 2.4 m farther away when it is straight overhead, for a station at sea
-  level, and more than 10 m when it is low in the sky. Range rate changes too.
+  level, and more than 10 m when it is low in the sky. Range rate changes too, and so does ``tdoa``, by the
+  difference between the two stations. ``fdoa`` isn't corrected, because Orekit
+  has no model for it.
 * ``"refraction"``: the atmosphere bends the signal, so the satellite looks
   higher than it is, by about 1 arcminute at 45° elevation and 5 arcminutes at
   10°.

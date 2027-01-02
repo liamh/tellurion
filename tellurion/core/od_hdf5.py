@@ -56,6 +56,12 @@ def _measurements_to_hdf5(self, hdf5_handle):
     hdf5_handle.create_dataset(
         "station", data=self._names.astype(object), dtype=h5py.string_dtype()
     )
+    hdf5_handle.create_dataset(
+        "second_station", data=self._second.astype(object), dtype=h5py.string_dtype()
+    )
+    if self._transmit_freq is not None:
+        freq = self._transmit_freq
+        hdf5_handle["transmit_freq"] = getattr(freq, "unmasked", freq).to_value(u.Hz)
     stations = hdf5_handle.create_group("stations")
     for index, station in enumerate(self._stations.values()):
         _write_station_attrs(station, stations.create_group(str(index)))
@@ -103,4 +109,8 @@ class _MeasurementsDeserializer:
             sigma,
             {station.name: station for station in stations},
             from_hdf5(hdf5_handle["frame"]) if "frame" in hdf5_handle else None,
+            hdf5_handle["second_station"].asstr()[:],
+            np.array(hdf5_handle["transmit_freq"]) * u.Hz
+            if "transmit_freq" in hdf5_handle
+            else None,
         )

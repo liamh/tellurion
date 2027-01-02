@@ -23,17 +23,38 @@ _QUANTITIES = {
     "rangerate": "speed",
     "twoway_range": "length",
     "twoway_rangerate": "speed",
+    "turnaround_range": "length",
+    "bistatic_range": "length",
+    "bistatic_rangerate": "speed",
+    "tdoa": "time",
+    "fdoa": "frequency",
     "position": "length",
     "velocity": "speed",
 }
+_PREFERRED = {**units.prefunits, "frequency": u.Hz}
 
 # These are vectors, which a receiver on the satellite measures and not a station
 _VECTORS = ("position", "velocity")
 
-# These may be given as Doppler shifts. A signal is shifted once on each way
-_DOPPLER = {"rangerate": 1, "twoway_rangerate": 2}
+# These take a second station
+_TWO_STATIONS = (
+    "turnaround_range",
+    "bistatic_range",
+    "bistatic_rangerate",
+    "tdoa",
+    "fdoa",
+)
 
-# How each is shown: angles to 0.4 or 0.04 arcsec, range to 0.1 m, rates to 1 mm/s
+# These may be given as Doppler shifts: how many times the signal is shifted, and
+# how many of those ways the range rate is for
+_DOPPLER = {
+    "rangerate": (1, 1),
+    "twoway_rangerate": (2, 1),
+    "bistatic_rangerate": (2, 2),
+}
+
+# How each is shown: angles to 0.4 or 0.04 arcsec, range to 0.1 m, rates to 1 mm/s,
+# times to 0.1 ns and frequencies to 1 mHz
 _FORMATS = {
     "azim": ".4f",
     "elev": ".4f",
@@ -43,6 +64,11 @@ _FORMATS = {
     "rangerate": ".6f",
     "twoway_range": ".4f",
     "twoway_rangerate": ".6f",
+    "turnaround_range": ".4f",
+    "bistatic_range": ".4f",
+    "bistatic_rangerate": ".6f",
+    "tdoa": ".10f",
+    "fdoa": ".3f",
     "position": ".4f",
     "velocity": ".6f",
 }
@@ -96,6 +122,25 @@ class Measurements:
     twoway_rangerate : Quantity, optional
         The same for range rate: half the rate of change of that distance. With
         ``transmit_freq``, it can be a Doppler shift instead.
+    turnaround_range : Quantity, optional
+        For a signal from ``station`` to the satellite, on to ``second_station``,
+        and back the same way: half the distance it goes, so about the sum of the
+        two ranges.
+    bistatic_range : Quantity, optional
+        For a signal that ``second_station`` sends, and ``station`` receives from
+        the satellite: the whole distance it goes, which is the sum of the two
+        ranges. This isn't halved, as two-way range is.
+    bistatic_rangerate : Quantity, optional
+        The rate of change of that whole distance: the sum of the two range rates.
+        With ``transmit_freq``, it can be a Doppler shift instead.
+    tdoa : Quantity, optional
+        Time difference of arrival of a signal that the satellite sends: when it
+        arrives at ``station``, minus when it arrives at ``second_station``. It is
+        positive when the satellite is closer to the second.
+    fdoa : Quantity, optional
+        Frequency difference of arrival: the frequency received at ``station``
+        minus the one at ``second_station``, for a signal that the satellite sends
+        at ``transmit_freq``.
     position, velocity : Quantity, optional
         The satellite's position, or its position and velocity, in ``frame``, as
         a GPS receiver on board finds them. Each has three components, in an
@@ -112,6 +157,10 @@ class Measurements:
         the two angles yourself, use ``"azim"`` and ``"elev"``, or ``"rtasc"``
         and ``"decl"``. ``"position"`` and ``"velocity"`` are the uncertainty of
         each component, the same for all three.
+    second_station : `~tellurion.Station` or sequence of `~tellurion.Station`, optional
+        The other station, for ``turnaround_range``, ``bistatic_range``,
+        ``bistatic_rangerate``, ``tdoa`` and ``fdoa``: one for every sighting, or
+        one for each. Times are when the signal arrives at ``station``.
     frame : str or `~tellurion.FrameDescriptor`, optional
         The frame of ``rtasc`` and ``decl``, or of ``position`` and
         ``velocity``: ``"GCRF"``, the default, whose axes are those of star
@@ -119,10 +168,11 @@ class Measurements:
         or mean (``"MOD"``) equator and equinox of date. Positions can also be
         in ``"ITRF"``, which turns with the Earth.
     transmit_freq : Quantity, optional
-        The frequency that was transmitted, if ``rangerate`` or
-        ``twoway_rangerate`` is a Doppler shift, in units of frequency: the
-        received frequency minus the transmitted one. It is negative when the
-        satellite moves away. The uncertainty is then a frequency too.
+        The frequency that was transmitted, for ``fdoa``, or if ``rangerate``,
+        ``twoway_rangerate`` or ``bistatic_rangerate`` is a Doppler shift, in units
+        of frequency: the received frequency minus the transmitted one. It is
+        negative when the satellite moves away. The uncertainty is then a frequency
+        too.
 
     Notes
     -----
@@ -134,7 +184,9 @@ class Measurements:
 
     Doppler shifts are converted to range rates, as for a source and a receiver
     that move at ordinary speeds: a range rate *v* makes the received frequency
-    1/(1 + v/c) of the transmitted one, and (1 - v/c)/(1 + v/c) on two ways.
+    1/(1 + v/c) of the transmitted one, and (1 - v/c)/(1 + v/c) on two ways. For a
+    bistatic range rate, which is for both ways, v is half of it. As the two ways
+    differ, this can be off by up to about 10 cm/s for a low satellite.
     Relativity changes a one-way rate by up to about 0.1 m/s for a low satellite,
     nearly constant, as an error of the transmitter's frequency does too.
     If a transponder on the satellite changes the frequency by a known ratio,
@@ -180,7 +232,13 @@ class Measurements:
         twoway_rangerate=None,
         position=None,
         velocity=None,
+        turnaround_range=None,
+        bistatic_range=None,
+        bistatic_rangerate=None,
+        tdoa=None,
+        fdoa=None,
         sigma=None,
+        second_station=None,
         frame=None,
         transmit_freq=None,
     ):
@@ -195,6 +253,11 @@ class Measurements:
             "rangerate": rangerate,
             "twoway_range": twoway_range,
             "twoway_rangerate": twoway_rangerate,
+            "turnaround_range": turnaround_range,
+            "bistatic_range": bistatic_range,
+            "bistatic_rangerate": bistatic_rangerate,
+            "tdoa": tdoa,
+            "fdoa": fdoa,
             "position": position,
             "velocity": velocity,
         }
@@ -202,11 +265,23 @@ class Measurements:
         if not given:
             raise ValueError(
                 "at least one measurement is required: azim and elev, rtasc and "
-                "decl, range, rangerate, twoway_range, twoway_rangerate or position"
+                "decl, "
+                + ", ".join(
+                    name
+                    for name in _QUANTITIES
+                    if name not in ("azim", "elev", "rtasc", "decl", *_VECTORS)
+                )
+                + " or position"
             )
         names, stations = _observers(station, given, rows)
+        second, stations = _second_observers(
+            second_station, names, stations, given, rows
+        )
         if transmit_freq is not None:
+            transmit_freq = _frequency(transmit_freq, rows)
             given, sigma = _from_doppler(given, sigma, transmit_freq)
+        elif "fdoa" in given:
+            raise ValueError("fdoa needs transmit_freq, the frequency that was sent")
         columns = {name: _column(name, value, rows) for name, value in given.items()}
         _check_values(columns)
         if frame is not None and not {"rtasc", "position"} & set(columns):
@@ -215,12 +290,13 @@ class Measurements:
             )
         sigma = _sigma_columns(sigma, columns, rows)
         frame = _frame(frame, "position" in columns)
-        self._set(time, names, columns, sigma, stations, frame)
+        self._set(time, names, columns, sigma, stations, frame, second, transmit_freq)
 
-    def _set(self, time, names, obs, sigma, stations, frame):
+    def _set(self, time, names, obs, sigma, stations, frame, second, transmit_freq):
         """Hold valid columns, by name, in time order.
 
-        A quantity that no sighting has is left out.
+        A quantity that no sighting has is left out, and so are the second
+        station and the frequency where nothing needs them.
         """
         names = np.asarray(names, dtype=str)
         order = time.argsort(kind="stable")
@@ -236,7 +312,18 @@ class Measurements:
         )
         self._obs = _structured(obs)
         self._sigma = _structured(sigma) if sigma else None
-        present = set(self._names.tolist())
+        self._second = np.where(
+            _any_known(obs, _TWO_STATIONS, len(names)),
+            np.asarray(second, dtype=str)[order],
+            "",
+        )
+        self._transmit_freq = None
+        if "fdoa" in obs:
+            self._transmit_freq = _masked(
+                getattr(transmit_freq, "unmasked", transmit_freq)[order],
+                _mask(obs["fdoa"]),
+            )
+        present = {*self._names.tolist(), *self._second.tolist()}
         self._stations = {k: v for k, v in stations.items() if k in present}
         self._frame = frame if {"rtasc", "position"} & set(obs) else None
 
@@ -258,6 +345,23 @@ class Measurements:
         It is empty for a position from the satellite itself.
         """
         return self._names.copy()
+
+    @property
+    def second_station(self):
+        """The name of each sighting's second station, as an array.
+
+        It is empty for measurements that one station makes.
+        """
+        return self._second.copy()
+
+    @property
+    def transmit_freq(self):
+        """The frequency that was transmitted, for each ``fdoa``.
+
+        None if there are none of them. Doppler shifts don't need it, because they
+        are kept as range rates.
+        """
+        return None if self._transmit_freq is None else self._transmit_freq.copy()
 
     @property
     def stations(self):
@@ -329,6 +433,8 @@ class Measurements:
             {name: column[item] for name, column in _fields(self._sigma).items()},
             self._stations,
             self._frame,
+            self._second[item],
+            None if self._transmit_freq is None else self._transmit_freq[item],
         )
 
     def __add__(self, other):
@@ -349,6 +455,14 @@ class Measurements:
             _join(_fields(self._sigma), _fields(other._sigma), sizes),
             _merge_stations([*self._stations.values(), *other._stations.values()]),
             self._frame or other._frame,
+            np.concatenate([self._second, other._second]),
+            _join(
+                *(
+                    {} if each._transmit_freq is None else {"": each._transmit_freq}
+                    for each in (self, other)
+                ),
+                sizes,
+            ).get(""),
         )
 
     def __eq__(self, other):
@@ -364,6 +478,13 @@ class Measurements:
             )
             and bool(np.all(self._time == other._time))
             and np.array_equal(self._names, other._names)
+            and np.array_equal(self._second, other._second)
+            and _equal(
+                *(
+                    {} if each._transmit_freq is None else {"": each._transmit_freq}
+                    for each in (self, other)
+                )
+            )
             and _equal(_fields(self._obs), _fields(other._obs))
             and _equal(_fields(self._sigma), _fields(other._sigma))
         )
@@ -410,8 +531,9 @@ class Measurements:
         -------
         `~astropy.timeseries.TimeSeries`
             One row for each sighting, with its ``time``, the name of its
-            ``station``, each measured quantity, and its uncertainty if given,
-            such as ``range_sigma``. Its ``meta["stations"]`` is the
+            ``station`` and of any ``second_station``, each measured quantity, and
+            its uncertainty if given, such as ``range_sigma``. Its
+            ``meta["stations"]`` is the
             dictionary of stations, and ``meta["frame"]`` is `frame`, if there
             are directions or positions in one.
         """
@@ -463,6 +585,8 @@ def _sighting_series(measurements, columns, formats, elapsed, reftime):
     if measurements.frame is not None:
         ts.meta["frame"] = measurements.frame
     ts["station"] = measurements.station
+    if np.any(measurements.second_station != ""):
+        ts["second_station"] = measurements.second_station
     for name, column in columns.items():
         ts[name] = column
         ts[name].info.format = formats[name]
@@ -532,6 +656,28 @@ def _observers(station, given, rows):
     return [""] * rows, {}
 
 
+def _second_observers(station, names, stations, given, rows):
+    """The second station's name for each row, and all the stations by name."""
+    pairs = [name for name in _TWO_STATIONS if name in given]
+    if station is None:
+        if pairs:
+            raise ValueError(f"{pairs[0]} needs second_station, the other station")
+        return [""] * rows, stations
+    if not pairs:
+        raise ValueError(
+            "second_station is only for " + ", ".join(_TWO_STATIONS) + ", which "
+            "aren't given"
+        )
+    second, others = _station_names(station, rows)
+    stations = _merge_stations([*stations.values(), *others.values()])
+    if any(one == two for one, two in zip(names, second, strict=True)):
+        raise ValueError(
+            "station and second_station are the same; for a signal that goes up "
+            "from a station and back to it, use twoway_range or twoway_rangerate"
+        )
+    return second, stations
+
+
 def _merge_stations(stations):
     """Stations by name, which must tell different stations apart."""
     merged = {}
@@ -556,7 +702,7 @@ def _column(name, value, rows, *, unit=None, sigma=False):
     which have one number for each row in any case.
     """
     label = f"sigma for {name}" if sigma else name
-    preferred = units.prefunits[_QUANTITIES[name]]
+    preferred = _PREFERRED[_QUANTITIES[name]]
     mask = np.asarray(getattr(value, "mask", False))
     value = getattr(value, "unmasked", value)
     if isinstance(value, np.ma.MaskedArray):
@@ -605,6 +751,15 @@ def _mask(column):
     return mask.any(axis=tuple(range(1, mask.ndim)))
 
 
+def _any_known(columns, names, rows):
+    """Whether each row has a value of any of these quantities."""
+    known = np.zeros(rows, bool)
+    for name in names:
+        if name in columns:
+            known |= ~_mask(columns[name])
+    return known
+
+
 def _present(column):
     """The values of a column that are not masked, as a plain Quantity."""
     return getattr(column, "unmasked", column)[~_mask(column)]
@@ -625,7 +780,7 @@ def _check_values(columns):
     ):
         raise ValueError("velocity must be given with position")
     for name, column in columns.items():
-        columns[name] = column.to(units.prefunits[_QUANTITIES[name]])
+        columns[name] = column.to(_PREFERRED[_QUANTITIES[name]])
         if not np.all(np.isfinite(_present(columns[name]))):
             raise ValueError(f"{name} must be finite")
     for around, up in _DIRECTIONS.values():
@@ -633,7 +788,7 @@ def _check_values(columns):
             columns[around] = columns[around] % (360 * u.deg)
             if np.any(np.abs(_present(columns[up])) > 90 * u.deg):
                 raise ValueError(f"{up} must be between -90 and 90 degrees")
-    for name in ("range", "twoway_range"):
+    for name in ("range", "twoway_range", "turnaround_range", "bistatic_range"):
         if name in columns and np.any(_present(columns[name]) <= 0 * u.km):
             raise ValueError(f"{name} must be positive")
     empty = np.all([_mask(column) for column in columns.values()], axis=0)
@@ -665,8 +820,8 @@ def _frame(frame, positions):
     return found
 
 
-def _from_doppler(given, sigma, transmit_freq):
-    """The measurements and uncertainties, with Doppler shifts as range rates."""
+def _frequency(transmit_freq, rows):
+    """The transmitted frequency for each row, in hertz."""
     try:
         transmit_freq = u.Quantity(transmit_freq).to(u.Hz)
     except (TypeError, u.UnitConversionError) as exc:
@@ -675,23 +830,32 @@ def _from_doppler(given, sigma, transmit_freq):
         ) from exc
     if not np.all(np.isfinite(transmit_freq) & (transmit_freq > 0 * u.Hz)):
         raise ValueError("transmit_freq must be positive")
+    if transmit_freq.shape not in ((), (1,), (rows,)):
+        raise ValueError(
+            f"transmit_freq has shape {transmit_freq.shape} for {rows} times; give "
+            "one value, or one for each time"
+        )
+    return np.broadcast_to(transmit_freq, (rows,), subok=True).copy()
+
+
+def _from_doppler(given, sigma, transmit_freq):
+    """The measurements and uncertainties, with Doppler shifts as range rates."""
     given = dict(given)
     sigma = dict(sigma) if isinstance(sigma, Mapping) else sigma
     shifts = [name for name in _DOPPLER if _is_frequency(given.get(name))]
-    if not shifts:
+    if not shifts and "fdoa" not in given:
         raise ValueError(
-            "transmit_freq is for a rangerate or twoway_rangerate that is a Doppler "
-            "shift, in units of frequency"
+            "transmit_freq is for fdoa, or a rangerate, twoway_rangerate or "
+            "bistatic_rangerate that is a Doppler shift, in units of frequency"
         )
     for name in shifts:
         ratio = 1 + (given[name] / transmit_freq).to(u.one)
-        if _DOPPLER[name] == 1:
-            given[name] = (constants.c * (1 / ratio - 1)).to(u.km / u.s)
-        else:
-            given[name] = (constants.c * (1 - ratio) / (1 + ratio)).to(u.km / u.s)
+        times, ways = _DOPPLER[name]
+        slower = 1 / ratio - 1 if times == 1 else (1 - ratio) / (1 + ratio)
+        given[name] = (constants.c * ways * slower).to(u.km / u.s)
         if isinstance(sigma, dict) and _is_frequency(sigma.get(name)):
             # The shift is such a small fraction that this is linear
-            error = constants.c * sigma[name] / transmit_freq / _DOPPLER[name]
+            error = constants.c * sigma[name] / transmit_freq * ways / times
             sigma[name] = error.to(u.km / u.s)
     return given, sigma
 

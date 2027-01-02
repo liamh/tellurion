@@ -658,6 +658,8 @@ def simulate(
     *,
     sigma,
     step=30 * u.s,
+    second_station=None,
+    transmit_freq=None,
     forceenv=None,
     corrections=None,
     seed=None,
@@ -691,6 +693,12 @@ def simulate(
     step : `~astropy.units.Quantity`, optional
         Time between sightings during a pass, or between positions, 30 seconds
         by default.
+    second_station : `~tellurion.Station`, optional
+        The other station of each of ``stations``, for ``turnaround_range``,
+        ``bistatic_range``, ``bistatic_rangerate``, ``tdoa`` and ``fdoa``, as
+        `Measurements` describes. Both must see the satellite.
+    transmit_freq : `~astropy.units.Quantity`, optional
+        The frequency that the satellite sends, for ``fdoa``.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
@@ -699,7 +707,8 @@ def simulate(
         included by default but light time.
 
         - ``"troposphere"``: the lower atmosphere slows a radio signal, which
-          adds to range and range rate.
+          adds to range and range rate, and to ``tdoa`` as the difference between
+          the two stations. It isn't included in ``fdoa``.
         - ``"refraction"``: the atmosphere bends the signal, so the satellite
           looks higher than it is. It adds to elevation.
         - ``"aberration"``: right ascension and declination are measured
@@ -727,7 +736,8 @@ def simulate(
     satellite moves tens of meters. `tellurion.state_to_observation` leaves it
     out, so the two differ slightly. ``range`` and ``rangerate`` are from a signal
     that the satellite sends, and ``twoway_range`` and ``twoway_rangerate`` from
-    one that the station sends, and the satellite returns at once. Positions
+    one that the station sends, and the satellite returns at once. With a second
+    station, the time is when the signal arrives at the first. Positions
     are where the satellite is at that time.
 
     ``corrections`` uses simple models of a standard atmosphere, adjusted to
@@ -774,6 +784,8 @@ def simulate(
         duration,
         sigma=sigma,
         step=step,
+        second_station=second_station,
+        transmit_freq=transmit_freq,
         forceenv=forceenv,
         corrections=corrections,
         seed=seed,

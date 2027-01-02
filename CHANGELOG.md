@@ -54,7 +54,10 @@ that heading to the version and date and start a new empty
   range and range rate (`twoway_range`, `twoway_rangerate`), and a satellite's own
   `position` and `velocity`, as from a GPS receiver. Range rates can be given as
   Doppler shifts, with their `transmit_freq`. Measurements can be saved with
-  HDF5 (#38). The guide has a table of the names that Orekit, CCSDS, GMAT and ODTK
+  HDF5 (#38).
+- Measurements with two stations, in `od.Measurements`, `od.simulate`, `od.fit` and
+  `od.kalman`: `turnaround_range`, `bistatic_range`, `bistatic_rangerate`, `tdoa`
+  and `fdoa`, with the other station as `second_station` (#38). The guide has a table of the names that Orekit, CCSDS, GMAT and ODTK
   use.
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).

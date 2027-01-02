@@ -10,6 +10,7 @@ import numpy as np
 from tellurion.core.geog import Station, _require_station
 from tellurion.core.measurements import (
     _DIRECTIONS,
+    _TWO_STATIONS,
     _VECTORS,
     Measurements,
     _fields,
@@ -30,14 +31,19 @@ ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.estimation.measurements import (
+    FDOA,
     PV,
+    TDOA,
     AngularAzEl,
     AngularRaDec,
+    BistaticRange,
+    BistaticRangeRate,
     GroundStation,
     ObservableSatellite,
     Position,
     Range,
     RangeRate,
+    TurnAroundRange,
 )
 from org.orekit.utils import PVCoordinates
 
@@ -49,6 +55,7 @@ _KINDS = (
     ("rangerate",),
     ("twoway_range",),
     ("twoway_rangerate",),
+    *((name,) for name in _TWO_STATIONS),
     _VECTORS,
 )
 _UNITS = {
@@ -60,6 +67,11 @@ _UNITS = {
     "rangerate": u.m / u.s,
     "twoway_range": u.m,
     "twoway_rangerate": u.m / u.s,
+    "turnaround_range": u.m,
+    "bistatic_range": u.m,
+    "bistatic_rangerate": u.m / u.s,
+    "tdoa": u.s,
+    "fdoa": u.Hz,
     "position": u.m,
     "velocity": u.m / u.s,
 }
@@ -110,6 +122,21 @@ def _orekit_measurement(kind, ground, date, value, sigma, satellite, axes):
     if kind[0].endswith("range"):
         return Range(ground, twoway, date, value[0], sigma[0], 1.0, satellite)
     return RangeRate(ground, date, value[0], sigma[0], 1.0, twoway, satellite)
+
+
+def _two_station_measurement(name, grounds, date, value, sigma, satellite, freq):
+    """One Orekit measurement by two stations, dated when the first receives it."""
+    first, second = grounds
+    rest = (date, value, sigma, 1.0, satellite)
+    if name == "turnaround_range":
+        return TurnAroundRange(first, second, *rest)
+    if name == "bistatic_range":
+        return BistaticRange(second, first, *rest)
+    if name == "bistatic_rangerate":
+        return BistaticRangeRate(second, first, *rest)
+    if name == "tdoa":
+        return TDOA(first, second, *rest)
+    return FDOA(first, second, freq, *rest)
 
 
 def _orekit_position(date, vectors, sigma, satellite, axes, inertial):
@@ -170,6 +197,10 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
         name: _modifiers(corrections, ground.getBaseFrame().getPoint().getAltitude())
         for name, ground in grounds.items()
     }
+    second = measurements.second_station
+    freq = measurements.transmit_freq
+    if freq is not None:
+        freq = getattr(freq, "unmasked", freq).to_value(u.Hz).tolist()
     result = []
     for row, station in enumerate(measurements.station):
         for kind in _KINDS:
@@ -187,15 +218,26 @@ def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
                 )
                 result.append((row, has, measurement))
                 continue
-            measurement = _orekit_measurement(
-                kind,
-                grounds[station],
-                dates[row],
-                [float(values[name][row]) for name in kind],
-                [float(sigmas[name][row]) for name in kind],
-                satellite,
-                axes,
-            )
+            if kind[0] in _TWO_STATIONS:
+                measurement = _two_station_measurement(
+                    kind[0],
+                    (grounds[station], grounds[second[row]]),
+                    dates[row],
+                    float(values[kind[0]][row]),
+                    float(sigmas[kind[0]][row]),
+                    satellite,
+                    freq and freq[row],
+                )
+            else:
+                measurement = _orekit_measurement(
+                    kind,
+                    grounds[station],
+                    dates[row],
+                    [float(values[name][row]) for name in kind],
+                    [float(sigmas[name][row]) for name in kind],
+                    satellite,
+                    axes,
+                )
             if kind in modifiers[station]:
                 measurement.addModifier(modifiers[station][kind])
             result.append((row, kind, measurement))
@@ -288,7 +330,19 @@ def _elevations(states, dates, station, forceenv):
     )
 
 
-def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, seed):
+def simulate(
+    orbit,
+    stations,
+    duration,
+    *,
+    sigma,
+    step,
+    second_station,
+    transmit_freq,
+    forceenv,
+    corrections,
+    seed,
+):
     """See `tellurion.od.simulate`."""
     kinds = {} if sigma is None else _sigma_by_quantity(sigma)
     if not kinds:
@@ -318,6 +372,12 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, s
         _require_station(station)
     if len(_merge_stations(stations)) != len(stations):
         raise ValueError("the same station is given twice")
+    _check_second(second_station, stations, kinds)
+    if (transmit_freq is not None) != ("fdoa" in kinds):
+        raise ValueError(
+            "transmit_freq is the frequency that the satellite sends, for fdoa: give "
+            "both or neither"
+        )
     if any(np.ndim(value) for value in kinds.values()):
         raise ValueError("each sigma must be a single value, for every sighting")
     corrections = _check_corrections(corrections, kinds)
@@ -334,9 +394,14 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, s
     ).pvt()
     rows, seen = [], []
     dates = convert._abstime_to_okad(states.time)
-    for station in stations:
+
+    def sees(station):
         elev = _elevations(states, dates, station, forceenv)
-        above = np.flatnonzero(elev >= station.minimum_elevation)
+        return elev >= station.minimum_elevation
+
+    both = True if second_station is None else sees(second_station)
+    for station in stations:
+        above = np.flatnonzero(sees(station) & both)
         rows += above.tolist()
         seen += [station] * len(above)
     if onboard:
@@ -344,7 +409,9 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, s
     elif not rows:
         raise ValueError(
             "the satellite is never above a station's minimum elevation at the "
-            "times sampled; try a longer duration, a shorter step or other stations"
+            "times sampled"
+            + ("" if second_station is None else ", and the second station's too")
+            + "; try a longer duration, a shorter step or other stations"
         )
     else:
         order = np.argsort(rows, kind="stable")
@@ -352,19 +419,41 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, s
         seen = [seen[i] for i in order]
         states = states[rows]
 
+    others = {"second_station": second_station, "transmit_freq": transmit_freq}
     # Placeholders for the values say what is measured
     blank = Measurements(
         states.time,
         seen,
+        **others,
         **{name: np.ones(3) if name in _VECTORS else 1.0 for name in kinds},
     )
     exact = Measurements(
         states.time,
         seen,
+        **others,
         **_computed(blank, states, forceenv, corrections),
         sigma=sigma,
     )
-    return Measurements(states.time, seen, **_add_noise(exact, rng), sigma=sigma)
+    return Measurements(
+        states.time, seen, **others, **_add_noise(exact, rng), sigma=sigma
+    )
+
+
+def _check_second(second_station, stations, kinds):
+    """Check that there is a second station if, and only if, it is of use."""
+    pairs = [name for name in _TWO_STATIONS if name in kinds]
+    if second_station is None:
+        if pairs:
+            raise ValueError(f"{pairs[0]} needs second_station, the other station")
+        return
+    if not pairs:
+        raise ValueError(
+            "second_station is only for " + ", ".join(_TWO_STATIONS) + ", and sigma "
+            "has none of them"
+        )
+    _require_station(second_station)
+    if len(_merge_stations([*stations, second_station])) == len(stations):
+        raise ValueError("second_station is one of stations; give another one")
 
 
 def _seconds(name, value):

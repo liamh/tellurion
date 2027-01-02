@@ -407,6 +407,9 @@ def observation_to_position(
     cartesian = np.empty((len(observation), 3)) * u.m
     for name, station in observation.stations.items():
         rows = names == name
+        if not np.any(rows):
+            # Only a second station
+            continue
         # In the station's frame, from azimuth, elevation and range, the
         # spherical coordinates of that frame; then to the celestial frame
         local = PositionT(
