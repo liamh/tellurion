@@ -1,4 +1,4 @@
-"""Measurements with Orekit: what a station would measure of an orbit.
+"""Measurements with Orekit: what would be measured of an orbit.
 
 This converts `tellurion.od.Measurements` to and from Orekit's measurement
 objects. None of it is public; `tellurion.od` has the functions to use.
@@ -10,6 +10,7 @@ import numpy as np
 from tellurion.core.geog import Station, _require_station
 from tellurion.core.measurements import (
     _DIRECTIONS,
+    _VECTORS,
     Measurements,
     _fields,
     _mask,
@@ -29,16 +30,27 @@ ensure_orekit_initialized()
 
 from org.hipparchus.geometry.euclidean.threed import Vector3D
 from org.orekit.estimation.measurements import (
+    PV,
     AngularAzEl,
     AngularRaDec,
     GroundStation,
     ObservableSatellite,
+    Position,
     Range,
     RangeRate,
 )
+from org.orekit.utils import PVCoordinates
 
-# Orekit's measurement objects, by the quantities of Measurements each one has
-_KINDS = (*_DIRECTIONS.values(), ("range",), ("rangerate",))
+# Orekit's measurement objects, by the quantities of Measurements each one has. A
+# position may also be without its velocity
+_KINDS = (
+    *_DIRECTIONS.values(),
+    ("range",),
+    ("rangerate",),
+    ("twoway_range",),
+    ("twoway_rangerate",),
+    _VECTORS,
+)
 _UNITS = {
     "azim": u.rad,
     "elev": u.rad,
@@ -46,6 +58,10 @@ _UNITS = {
     "decl": u.rad,
     "range": u.m,
     "rangerate": u.m / u.s,
+    "twoway_range": u.m,
+    "twoway_rangerate": u.m / u.s,
+    "position": u.m,
+    "velocity": u.m / u.s,
 }
 
 
@@ -80,29 +96,49 @@ def _ground_station(station, forceenv, date):
 
 
 def _orekit_measurement(kind, ground, date, value, sigma, satellite, axes):
-    """One Orekit measurement, one-way and dated when the station receives it.
+    """One Orekit measurement by a station, dated when the station receives it.
 
     ``kind`` is one of `_KINDS`; ``value`` and ``sigma`` have a number for each
     of its quantities, in SI units. ``axes`` is the Orekit frame of right
     ascension and declination.
     """
+    twoway = kind[0].startswith("twoway")
     if kind == ("azim", "elev"):
         return AngularAzEl(ground, date, value, sigma, [1.0, 1.0], satellite)
     if kind == ("rtasc", "decl"):
         return AngularRaDec(ground, axes, date, value, sigma, [1.0, 1.0], satellite)
-    if kind == ("range",):
-        return Range(ground, False, date, value[0], sigma[0], 1.0, satellite)
-    return RangeRate(ground, date, value[0], sigma[0], 1.0, False, satellite)
+    if kind[0].endswith("range"):
+        return Range(ground, twoway, date, value[0], sigma[0], 1.0, satellite)
+    return RangeRate(ground, date, value[0], sigma[0], 1.0, twoway, satellite)
 
 
-def _to_orekit(measurements, forceenv, corrections=()):
+def _orekit_position(date, vectors, sigma, satellite, axes, inertial):
+    """Orekit's measurement of a position, with any velocity, in its own frame.
+
+    The uncertainty is the same in every direction, so turning the axes doesn't
+    change it. (The Earth's rotation adds the position's, times 7e-5/s, to that
+    of a velocity relative to the Earth, which is left out.)
+    """
+    moved = axes.getTransformTo(inertial, date).transformPVCoordinates(
+        PVCoordinates(
+            *(Vector3D(*vector.tolist()) for vector in vectors),
+            *[Vector3D.ZERO] * (2 - len(vectors)),
+        )
+    )
+    if len(vectors) == 1:
+        return Position(date, moved.getPosition(), *sigma, 1.0, satellite)
+    return PV(date, moved.getPosition(), moved.getVelocity(), *sigma, 1.0, satellite)
+
+
+def _to_orekit(measurements, forceenv, corrections=(), inertial=None):
     """Orekit's measurements, each with its row and quantities.
 
     Returns a list of ``(row, kind, measurement)``, in time order. A sighting
     gives one for each direction, range and range rate it has. An uncertainty that
     isn't given is 1 SI unit. The measurements have the effects that
     ``corrections`` names, so Orekit's estimates include them, except for
-    aberration, which is removed from the values.
+    aberration, which is removed from the values. ``inertial`` is the Orekit
+    frame for positions, which must be the one that the orbit is propagated in.
     """
     if not len(measurements):
         return []
@@ -119,7 +155,7 @@ def _to_orekit(measurements, forceenv, corrections=()):
         unit = _UNITS[name]
         values[name] = getattr(column, "unmasked", column).to_value(unit)
         present[name] = ~_mask(column)
-        sigmas[name] = np.ones(len(measurements))
+        sigmas[name] = np.ones(column.shape)
         if name in sigma:
             known = ~_mask(sigma[name])
             given = getattr(sigma[name], "unmasked", sigma[name]).to_value(unit)
@@ -137,7 +173,19 @@ def _to_orekit(measurements, forceenv, corrections=()):
     result = []
     for row, station in enumerate(measurements.station):
         for kind in _KINDS:
-            if kind[0] not in values or not present[kind[0]][row]:
+            has = tuple(name for name in kind if name in values and present[name][row])
+            if not has:
+                continue
+            if kind == _VECTORS:
+                measurement = _orekit_position(
+                    dates[row],
+                    [values[name][row] for name in has],
+                    [float(sigmas[name][row, 0]) for name in has],
+                    satellite,
+                    axes,
+                    inertial,
+                )
+                result.append((row, has, measurement))
                 continue
             measurement = _orekit_measurement(
                 kind,
@@ -155,18 +203,30 @@ def _to_orekit(measurements, forceenv, corrections=()):
 
 
 def _computed(measurements, states, forceenv, corrections=()):
-    """What the stations would measure without noise, by quantity.
+    """What would be measured without noise, by quantity.
 
     ``states`` has the satellite's state at each measurement's time, when the
     station receives the signal. Orekit finds the earlier time the signal left
     the satellite. Values are NaN where there is no measurement.
     """
     result = {
-        name: np.full(len(measurements), np.nan) * _UNITS[name]
-        for name in _fields(measurements.obs)
+        name: np.full(column.shape, np.nan) * _UNITS[name]
+        for name, column in _fields(measurements.obs).items()
     }
+    sighted = np.ones(len(measurements), bool)
+    if "position" in result:
+        sighted = _mask(measurements.obs["position"])
+        known = states[~sighted].transform_to(measurements.frame)
+        result["position"][~sighted] = known.position_vector
+        if "velocity" in result:
+            # Also where it wasn't measured, which the mask hides
+            result["velocity"][~sighted] = known.velocity_vector
+    rows = np.flatnonzero(sighted)
     spacecraft = {}
-    for row, kind, measurement in _to_orekit(measurements, forceenv, corrections):
+    for index, kind, measurement in _to_orekit(
+        measurements[sighted], forceenv, corrections
+    ):
+        row = rows[index]
         if row not in spacecraft:
             spacecraft[row] = prop._to_spacecraft_state(states[row], forceenv)
         value = measurement.estimateWithoutDerivatives(
@@ -194,7 +254,7 @@ def _add_noise(measurements, rng):
     """The same measurements, each with a Gaussian error of its uncertainty."""
     obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
     noisy = {
-        name: column + rng.standard_normal(len(measurements)) * sigma[name]
+        name: column + rng.standard_normal(column.shape) * sigma[name]
         for name, column in obs.items()
     }
     for around, up in _DIRECTIONS.values():
@@ -230,19 +290,34 @@ def _elevations(states, dates, station, forceenv):
 
 def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, seed):
     """See `tellurion.od.simulate`."""
-    stations = [stations] if isinstance(stations, Station) else list(stations)
-    if not stations:
-        raise ValueError("at least one station is required")
-    for station in stations:
-        _require_station(station)
-    if len(_merge_stations(stations)) != len(stations):
-        raise ValueError("the same station is given twice")
     kinds = {} if sigma is None else _sigma_by_quantity(sigma)
     if not kinds:
         raise ValueError(
             "sigma must name what the stations measure, such as "
             '{"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s}'
         )
+    onboard = not set(kinds).isdisjoint(_VECTORS)
+    if onboard and not set(kinds).issubset(_VECTORS):
+        raise ValueError(
+            "position and velocity are from the satellite, not from a station; "
+            "simulate them separately, and add the two"
+        )
+    if onboard != (stations is None):
+        raise ValueError(
+            "position and velocity are from the satellite, so give None for stations"
+            if onboard
+            else "at least one station is required, for what it measures"
+        )
+    if onboard:
+        stations = []
+    else:
+        stations = [stations] if isinstance(stations, Station) else list(stations)
+        if not stations:
+            raise ValueError("at least one station is required")
+    for station in stations:
+        _require_station(station)
+    if len(_merge_stations(stations)) != len(stations):
+        raise ValueError("the same station is given twice")
     if any(np.ndim(value) for value in kinds.values()):
         raise ValueError("each sigma must be a single value, for every sighting")
     corrections = _check_corrections(corrections, kinds)
@@ -264,18 +339,25 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, s
         above = np.flatnonzero(elev >= station.minimum_elevation)
         rows += above.tolist()
         seen += [station] * len(above)
-    if not rows:
+    if onboard:
+        seen = None
+    elif not rows:
         raise ValueError(
             "the satellite is never above a station's minimum elevation at the "
             "times sampled; try a longer duration, a shorter step or other stations"
         )
-    order = np.argsort(rows, kind="stable")
-    rows = np.asarray(rows)[order]
-    seen = [seen[i] for i in order]
-    states = states[rows]
+    else:
+        order = np.argsort(rows, kind="stable")
+        rows = np.asarray(rows)[order]
+        seen = [seen[i] for i in order]
+        states = states[rows]
 
-    # Placeholders for the values say what each station measures
-    blank = Measurements(states.time, seen, **dict.fromkeys(kinds, 1.0))
+    # Placeholders for the values say what is measured
+    blank = Measurements(
+        states.time,
+        seen,
+        **{name: np.ones(3) if name in _VECTORS else 1.0 for name in kinds},
+    )
     exact = Measurements(
         states.time,
         seen,

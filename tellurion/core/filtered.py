@@ -114,7 +114,7 @@ class Filtered:
             _present((column / sigma[name])[~self.rejected[name]]).to_value(u.one)
             for name, column in _fields(self.innovations).items()
         ]
-        return float(np.sqrt(np.mean(np.concatenate(ratios) ** 2)))
+        return float(np.sqrt(np.mean(np.concatenate(ratios, axis=None) ** 2)))
 
     def ephemeris(self, elapsed=True, reftime="epoch"):
         """Create an Astropy time series of the innovations.

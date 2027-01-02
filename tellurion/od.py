@@ -662,10 +662,11 @@ def simulate(
     corrections=None,
     seed=None,
 ):
-    """Simulate tracking a satellite from ground stations.
+    """Simulate tracking a satellite, from ground stations or on board.
 
     The orbit is propagated, and each station measures the satellite whenever
-    it is above the station's minimum elevation, with random errors.
+    it is above the station's minimum elevation, with random errors. Or a
+    receiver on the satellite measures its position all the time.
 
     Parameters
     ----------
@@ -674,7 +675,7 @@ def simulate(
         state. Tracking starts at its epoch.
     stations : `~tellurion.Station` or sequence of `~tellurion.Station`
         The stations, with different names. Each one's ``minimum_elevation``
-        sets how low it can see.
+        sets how low it can see. None for a receiver on the satellite.
     duration : `~astropy.units.Quantity`
         How long to track, such as ``12*u.hour``.
     sigma : dict
@@ -682,10 +683,14 @@ def simulate(
         each quantity, with the keys `Measurements` uses. For example,
         ``{"angles": 20*u.arcsec, "rangerate": 5*u.cm/u.s}`` measures azimuth,
         elevation and range rate, but not range, and ``{"radec": 1*u.arcsec}``
-        measures right ascension and declination, in the GCRF. A number without
-        a unit is in `~tellurion.prefunits`: degrees, kilometers or km/s.
+        measures right ascension and declination, in the GCRF.
+        ``{"position": 10*u.m}``, with or without ``"velocity"``, is for a
+        receiver on the satellite, such as a GPS receiver, also in the GCRF. A
+        number without a unit is in `~tellurion.prefunits`: degrees, kilometers
+        or km/s.
     step : `~astropy.units.Quantity`, optional
-        Time between sightings during a pass, 30 seconds by default.
+        Time between sightings during a pass, or between positions, 30 seconds
+        by default.
     forceenv : `~tellurion.ForceEnvironment`, optional
         The forces on the satellite, as for `tellurion.propagate`. The
         default is two-body motion. Point-mass bodies are not supported.
@@ -717,10 +722,13 @@ def simulate(
     Notes
     -----
     The errors are Gaussian and independent, with the given uncertainties and
-    no bias. Measurements are one-way, and dated when the station receives the
-    signal. They include light time, the time the signal took to arrive, in
-    which a low satellite moves tens of meters. `tellurion.state_to_observation`
-    leaves it out, so the two differ slightly.
+    no bias. A station's measurements are dated when it receives the signal.
+    They include light time, the time the signal took to arrive, in which a low
+    satellite moves tens of meters. `tellurion.state_to_observation` leaves it
+    out, so the two differ slightly. ``range`` and ``rangerate`` are from a signal
+    that the satellite sends, and ``twoway_range`` and ``twoway_rangerate`` from
+    one that the station sends, and the satellite returns at once. Positions
+    are where the satellite is at that time.
 
     ``corrections`` uses simple models of a standard atmosphere, adjusted to
     the station's height: Saastamoinen's, as modified in Orekit, for the delay

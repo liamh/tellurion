@@ -1,10 +1,14 @@
 """HDF5 serialization of orbit determination's types."""
 
+import astropy.units as u
+import h5py
 import numpy as np
 from fsc.hdf5_io import from_hdf5, subscribe_hdf5, to_hdf5
 
 from tellurion.core.covariance import Covariance
 from tellurion.core.frame import FrameDescriptor
+from tellurion.core.measurements import Measurements, _fields, _mask, _masked
+from tellurion.core.posvel_hdf5 import _read_station_attrs, _write_station_attrs
 
 
 def _covariance_to_hdf5(self, hdf5_handle):
@@ -43,3 +47,60 @@ class _CovarianceDeserializer:
             else hdf5_handle.attrs["form"] or None
         )
         return new
+
+
+def _measurements_to_hdf5(self, hdf5_handle):
+    """Serialize Measurements to HDF5."""
+    hdf5_handle["type_tag"] = "tellurion.core.measurements.Measurements"
+    to_hdf5(self._time, hdf5_handle.create_group("time"))
+    hdf5_handle.create_dataset(
+        "station", data=self._names.astype(object), dtype=h5py.string_dtype()
+    )
+    stations = hdf5_handle.create_group("stations")
+    for index, station in enumerate(self._stations.values()):
+        _write_station_attrs(station, stations.create_group(str(index)))
+    for key, quantity in (("obs", self._obs), ("sigma", self._sigma)):
+        group = hdf5_handle.create_group(key)
+        for name, column in _fields(quantity).items():
+            value = group.create_dataset(
+                name, data=getattr(column, "unmasked", column).value
+            )
+            value.attrs["unit"] = column.unit.to_string()
+            group[f"{name}_mask"] = _mask(column)
+    if self._frame is not None:
+        to_hdf5(self._frame, hdf5_handle.create_group("frame"))
+
+
+Measurements.to_hdf5 = _measurements_to_hdf5
+
+
+@subscribe_hdf5("tellurion.core.measurements.Measurements", check_on_load=False)
+class _MeasurementsDeserializer:
+    """Deserializer for Measurements"""
+
+    @classmethod
+    def from_hdf5(cls, hdf5_handle):
+        """Deserialize Measurements from HDF5."""
+        stations = [
+            _read_station_attrs(group.attrs)
+            for group in hdf5_handle["stations"].values()
+        ]
+        obs, sigma = (
+            {
+                name: _masked(
+                    np.array(value) * u.Unit(value.attrs["unit"]),
+                    np.array(hdf5_handle[key][f"{name}_mask"]),
+                )
+                for name, value in hdf5_handle[key].items()
+                if not name.endswith("_mask")
+            }
+            for key in ("obs", "sigma")
+        )
+        return Measurements._from_columns(
+            from_hdf5(hdf5_handle["time"]),
+            hdf5_handle["station"].asstr()[:],
+            obs,
+            sigma,
+            {station.name: station for station in stations},
+            from_hdf5(hdf5_handle["frame"]) if "frame" in hdf5_handle else None,
+        )

@@ -2,15 +2,21 @@
 
 import astropy.units as u
 import numpy as np
-from astropy.utils.masked import Masked
-from jpype import JImplements, JOverride
+from jpype import JDouble, JImplements, JOverride
 
 from tellurion.core.covariance import Covariance
 from tellurion.core.filtered import Filtered
 from tellurion.core.fit import _RESIDUAL_UNITS, Fit, _residuals
-from tellurion.core.measurements import Measurements, _fields, _mask, _structured
+from tellurion.core.measurements import (
+    _VECTORS,
+    Measurements,
+    _fields,
+    _mask,
+    _masked,
+    _structured,
+)
 from tellurion.core.posvel import pvtcart
-from tellurion.ork import convert, ensure_orekit_initialized, force, prop
+from tellurion.ork import convert, ensure_orekit_initialized, force, frame, prop
 from tellurion.ork.corrections import _check_corrections
 from tellurion.ork.leastsquares import (
     _check_reject,
@@ -38,6 +44,7 @@ from org.orekit.estimation.sequential import (
     UnscentedKalmanEstimatorBuilder,
 )
 from org.orekit.orbits import OrbitType
+from org.orekit.utils import CartesianDerivativesFilter
 
 
 def kalman(
@@ -73,7 +80,7 @@ def kalman(
             "earlier time"
         )
 
-    entries = _to_orekit(measurements, resolved, corrections)
+    entries = _to_orekit(measurements, resolved, corrections, orbit.getFrame())
     if method == "extended":
         builder = KalmanEstimatorBuilder()
     else:
@@ -111,14 +118,27 @@ def kalman(
         frame=state.frame,
     )
     innovations, spread, rejected = (
-        {name: np.full(len(measurements), fill) for name in _fields(measurements.obs)}
-        for fill in (np.nan, np.nan, False)
+        {
+            name: np.full(column.shape[:dimensions], fill)
+            for name, column in _fields(measurements.obs).items()
+        }
+        for fill, dimensions in ((np.nan, 2), (np.nan, 2), (False, 1))
     )
-    for (row, kind, _), (off, deviation, left_out) in zip(
+    for (row, kind, measurement), (off, matrix, left_out) in zip(
         entries, record.innovations, strict=True
     ):
-        for name, *numbers in zip(kind, off, deviation, strict=True):
-            innovations[name][row], spread[name][row] = numbers
+        if kind[0] in _VECTORS:
+            # From the filter's frame to that of the measurement
+            turn = _turn(orbit.getFrame(), measurements.frame, measurement)
+            off, matrix = turn @ off, turn @ matrix @ turn.T
+        deviation = np.sqrt(np.diag(matrix))
+        for index, name in enumerate(kind):
+            # One component, or the three of a vector
+            part = slice(index, None, len(kind))
+            if name in _VECTORS:
+                part = slice(3 * index, 3 * index + 3)
+            innovations[name][row] = off[part].squeeze()
+            spread[name][row] = deviation[part].squeeze()
             rejected[name][row] = left_out
     return Filtered(
         covariances=Covariance(states, np.array(record.covariances)[chosen]),
@@ -141,9 +161,18 @@ def _quantity(columns, measurements):
     result = {}
     for name, measured in _fields(measurements.obs).items():
         column = (columns[name] * _UNITS[name]).to(_RESIDUAL_UNITS[name])
-        missing = _mask(measured)
-        result[name] = Masked(column, mask=missing) if missing.any() else column
+        result[name] = _masked(column, _mask(measured))
     return _structured(result)
+
+
+def _turn(inertial, axes, measurement):
+    """Derivatives of a measured position, with any velocity, in its own frame."""
+    jacobian = JDouble[6, 6]
+    inertial.getTransformTo(
+        frame.resolve_orekit_frame(axes), measurement.getDate()
+    ).getJacobian(CartesianDerivativesFilter.USE_PV, jacobian)
+    size = int(measurement.getDimension())
+    return np.array(jacobian, dtype=float)[:size, :size]
 
 
 def _start(start, sigma, forceenv):
@@ -257,7 +286,7 @@ class _Record:
         self.innovations.append(
             (
                 measured - np.array(predicted.getEstimatedValue(), dtype=float),
-                np.sqrt(np.diag(spread)),
+                spread,
                 rejected,
             )
         )

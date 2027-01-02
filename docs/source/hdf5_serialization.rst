@@ -81,14 +81,25 @@ Orbital Elements
 Keplerian, equinoctial and circular element sets can be saved, single or
 as a series, and each element keeps its units.
 
-Uncertainty
-~~~~~~~~~~~
+Measurements and Uncertainty
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A :class:`tellurion.od.Covariance`, such as a fit gives, is saved with its state:
+:class:`tellurion.od.Measurements` are saved with their stations and
+uncertainties:
 
 .. jupyter-execute::
 
    from tellurion import od
+
+   maui = tell.Station(tell.lla(20.7*u.deg, -156.3*u.deg, 3*u.km), "Maui")
+   tracking = od.simulate(tell.sample_orbit("leo2"), maui, 1*u.hour,
+                          sigma={"range": 10*u.m})
+   save(tracking, folder / "tracking.hdf5")
+   print(load(folder / "tracking.hdf5") == tracking)
+
+A :class:`tellurion.od.Covariance`, such as a fit gives, is saved with its state:
+
+.. jupyter-execute::
 
    covariance = od.Covariance(pvt, np.diag([10, 10, 10, 0.01, 0.01, 0.01])**2)
    save(covariance, folder / "covariance.hdf5")

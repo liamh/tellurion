@@ -389,9 +389,17 @@ def observation_to_position(
         raise ValueError("there are no sightings to compute a position from")
     forceenv = force._view_environment(forceenv)
     obs = observation.obs
-    for name, label in (("range", "range is"), ("azim", "azimuth and elevation are")):
-        if name not in obs.dtype.names or np.any(_mask(obs[name])):
-            raise ValueError(f"{label} required to compute a position")
+    names = obs.dtype.names
+    if "azim" not in names or np.any(_mask(obs["azim"])):
+        raise ValueError("azimuth and elevation are required to compute a position")
+    # From a sighting with both ranges, the one-way range
+    distance = np.full(len(observation), np.nan) * u.km
+    for name in ("twoway_range", "range"):
+        if name in names:
+            known = ~_mask(obs[name])
+            distance[known] = getattr(obs[name], "unmasked", obs[name])[known]
+    if np.any(np.isnan(distance)):
+        raise ValueError("range is required to compute a position")
     obs = getattr(obs, "unmasked", obs)
     time = observation.time
     names = observation.station
@@ -404,7 +412,11 @@ def observation_to_position(
         local = PositionT(
             time=time[rows],
             spherical=quant.make_quantity(
-                {key: obs[key][rows] for key in ("azim", "elev", "range")},
+                {
+                    "azim": obs["azim"][rows],
+                    "elev": obs["elev"][rows],
+                    "range": distance[rows],
+                },
                 {"azim": "angle", "elev": "angle", "range": "length"},
                 False,
             ),
