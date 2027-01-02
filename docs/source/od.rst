@@ -260,6 +260,13 @@ all that a station does but azimuth and elevation, since it has no horizon. Its
 Its orbit is taken as exact. A fit doesn't change it, and doesn't count its
 uncertainty, so an error in it is an error in the result.
 
+.. note::
+
+   A fit finds the orbit of one satellite. It can't yet find two orbits together
+   from the range between them, when neither is well known (`#378
+   <https://github.com/liamh/tellurion/issues/378>`_). Satellites
+   that only ground stations track can be fitted one at a time.
+
 A satellite can also be a *relay*. NASA's TDRS satellites, in geosynchronous
 orbits, pass signals between a station and a low satellite. ``fourway_range`` is
 measured from a signal that goes through the relay to the satellite, and back
