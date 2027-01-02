@@ -91,7 +91,8 @@ class Measurements:
         ``carrier``, it can be a Doppler shift instead.
     twoway_range : Quantity, optional
         The range from the time a signal takes from the station to the satellite
-        and back, as a radar measures: half the distance the signal goes.
+        and back, as a radar measures: half the distance the signal goes. Some
+        data have the whole distance, which must be divided by two.
     twoway_rangerate : Quantity, optional
         The same for range rate: half the rate of change of that distance. With
         ``carrier``, it can be a Doppler shift instead.

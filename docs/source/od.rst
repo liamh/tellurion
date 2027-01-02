@@ -130,8 +130,9 @@ Two-way range and Doppler shifts
 
 A radar times a signal from the station to the satellite and back. So do most
 stations that measure range with a radio, because it takes only one clock. Give
-``twoway_range`` half the length of the round trip, which is how ranges are
-usually reported. It isn't quite equal to the one-way ``range``, because the
+``twoway_range`` half the length of the round trip, as Orekit does. Other software
+and data files may have the whole round trip, so check, and divide by two if they
+do. Half of it isn't quite equal to the one-way ``range``, because the
 satellite and the station move while the signal is on its way:
 
 .. jupyter-execute::
