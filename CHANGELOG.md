@@ -38,6 +38,10 @@ that heading to the version and date and start a new empty
 - `od.fit(..., estimate="dragcoef")` also fits the drag coefficient. The
   result has `dragcoef`, its uncertainty in `sigma`, and `forceenv`, the forces
   to predict the orbit with (#44).
+- `od.simulate` and `od.fit` take `corrections`, the effects that measurements
+  have in them: `"troposphere"`, `"refraction"` and `"aberration"`.
+  `od.fit(..., reject=5)` leaves out measurements that are more than 5 sigma
+  off, and `Fit.rejected` says which (#45).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local

@@ -17,6 +17,13 @@ from tellurion.core.measurements import (
     _sigma_by_quantity,
 )
 from tellurion.ork import convert, ensure_orekit_initialized, force, frame, geog, prop
+from tellurion.ork.corrections import (
+    _add_aberration,
+    _check_corrections,
+    _earth_velocity,
+    _modifiers,
+    _remove_aberration,
+)
 
 ensure_orekit_initialized()
 
@@ -88,12 +95,14 @@ def _orekit_measurement(kind, ground, date, value, sigma, satellite, axes):
     return RangeRate(ground, date, value[0], sigma[0], 1.0, False, satellite)
 
 
-def _to_orekit(measurements, forceenv):
+def _to_orekit(measurements, forceenv, corrections=()):
     """Orekit's measurements, each with its row and quantities.
 
     Returns a list of ``(row, kind, measurement)``, in time order. A sighting
     gives one for each direction, range and range rate it has. An uncertainty that
-    isn't given is 1 SI unit.
+    isn't given is 1 SI unit. The measurements have the effects that
+    ``corrections`` names, so Orekit's estimates include them, except for
+    aberration, which is removed from the values.
     """
     if not len(measurements):
         return []
@@ -115,11 +124,22 @@ def _to_orekit(measurements, forceenv):
             known = ~_mask(sigma[name])
             given = getattr(sigma[name], "unmasked", sigma[name]).to_value(unit)
             sigmas[name][known] = given[known]
-    return [
-        (
-            row,
-            kind,
-            _orekit_measurement(
+    if "aberration" in corrections and "rtasc" in values:
+        values["rtasc"], values["decl"] = _remove_aberration(
+            values["rtasc"],
+            values["decl"],
+            _earth_velocity(measurements.time, dates, axes),
+        )
+    modifiers = {
+        name: _modifiers(corrections, ground.getBaseFrame().getPoint().getAltitude())
+        for name, ground in grounds.items()
+    }
+    result = []
+    for row, station in enumerate(measurements.station):
+        for kind in _KINDS:
+            if kind[0] not in values or not present[kind[0]][row]:
+                continue
+            measurement = _orekit_measurement(
                 kind,
                 grounds[station],
                 dates[row],
@@ -127,15 +147,14 @@ def _to_orekit(measurements, forceenv):
                 [float(sigmas[name][row]) for name in kind],
                 satellite,
                 axes,
-            ),
-        )
-        for row, station in enumerate(measurements.station)
-        for kind in _KINDS
-        if kind[0] in values and present[kind[0]][row]
-    ]
+            )
+            if kind in modifiers[station]:
+                measurement.addModifier(modifiers[station][kind])
+            result.append((row, kind, measurement))
+    return result
 
 
-def _computed(measurements, states, forceenv):
+def _computed(measurements, states, forceenv, corrections=()):
     """What the stations would measure without noise, by quantity.
 
     ``states`` has the satellite's state at each measurement's time, when the
@@ -147,7 +166,7 @@ def _computed(measurements, states, forceenv):
         for name in _fields(measurements.obs)
     }
     spacecraft = {}
-    for row, kind, measurement in _to_orekit(measurements, forceenv):
+    for row, kind, measurement in _to_orekit(measurements, forceenv, corrections):
         if row not in spacecraft:
             spacecraft[row] = prop._to_spacecraft_state(states[row], forceenv)
         value = measurement.estimateWithoutDerivatives(
@@ -155,6 +174,19 @@ def _computed(measurements, states, forceenv):
         ).getEstimatedValue()
         for name, number in zip(kind, value, strict=True):
             result[name][row] = float(number) * _UNITS[name]
+    if "aberration" in corrections and "rtasc" in result:
+        result["rtasc"], result["decl"] = (
+            angle * u.rad
+            for angle in _add_aberration(
+                result["rtasc"].value,
+                result["decl"].value,
+                _earth_velocity(
+                    measurements.time,
+                    convert._abstime_to_okad(measurements.time),
+                    frame.resolve_orekit_frame(measurements.frame),
+                ),
+            )
+        )
     return result
 
 
@@ -196,7 +228,7 @@ def _elevations(states, dates, station, forceenv):
     )
 
 
-def simulate(orbit, stations, duration, *, sigma, step, forceenv, seed):
+def simulate(orbit, stations, duration, *, sigma, step, forceenv, corrections, seed):
     """See `tellurion.od.simulate`."""
     stations = [stations] if isinstance(stations, Station) else list(stations)
     if not stations:
@@ -213,6 +245,7 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, seed):
         )
     if any(np.ndim(value) for value in kinds.values()):
         raise ValueError("each sigma must be a single value, for every sighting")
+    corrections = _check_corrections(corrections, kinds)
     duration, step = _seconds("duration", duration), _seconds("step", step)
     if step > duration:
         raise ValueError("step must not be longer than duration")
@@ -244,7 +277,10 @@ def simulate(orbit, stations, duration, *, sigma, step, forceenv, seed):
     # Placeholders for the values say what each station measures
     blank = Measurements(states.time, seen, **dict.fromkeys(kinds, 1.0))
     exact = Measurements(
-        states.time, seen, **_computed(blank, states, forceenv), sigma=sigma
+        states.time,
+        seen,
+        **_computed(blank, states, forceenv, corrections),
+        sigma=sigma,
     )
     return Measurements(states.time, seen, **_add_noise(exact, rng), sigma=sigma)
 

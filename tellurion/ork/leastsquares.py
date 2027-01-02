@@ -10,7 +10,13 @@ from tellurion.core.force import ForceEnvironment
 from tellurion.core.integrator import IntegratorOptions
 from tellurion.core.measurements import Measurements, _fields, _mask
 from tellurion.ork import convert, ensure_orekit_initialized, force, prop
-from tellurion.ork.measurements import _computed, _od_environment, _to_orekit
+from tellurion.ork.corrections import _check_corrections
+from tellurion.ork.measurements import (
+    _KINDS,
+    _computed,
+    _od_environment,
+    _to_orekit,
+)
 
 ensure_orekit_initialized()
 
@@ -46,23 +52,78 @@ _WITHOUT_DRAG = (
 )
 
 
-def fit(measurements, start, forceenv, estimate):
+# After this many rounds of rejection, a rejected measurement stays so
+_ROUNDS = 10
+
+
+def fit(measurements, start, forceenv, estimate, corrections, reject):
     """See `tellurion.od.fit`."""
     if not isinstance(measurements, Measurements):
         raise TypeError("fit takes od.Measurements, such as od.simulate gives")
     forceenv = _od_environment(forceenv)
     drag = _estimates_drag(estimate, forceenv)
-    _check_measurements(measurements, 7 if drag else 6)
-    given = forceenv
-    forceenv = _selecting(forceenv, drag)
-    resolved = force._resolve_environment(forceenv)
+    corrections = _check_corrections(corrections, _fields(measurements.obs))
+    reject = _check_reject(reject)
+    unknowns = 7 if drag else 6
+    _check_measurements(measurements, unknowns)
+    sigma = _fields(measurements.sigma)
+    # By name, whether each sighting's value is rejected
+    rejected = {name: np.zeros(len(measurements), bool) for name in sigma}
+    iterations = rounds = 0
+    while True:
+        state, covariance, forceenv, count = _solve(
+            measurements, rejected, start, forceenv, drag, corrections
+        )
+        iterations += count
+        # With nothing selected, for speed
+        forces = _selecting(forceenv, False)
+        residuals = _residuals(
+            measurements,
+            _computed(
+                measurements,
+                _states(state, measurements.time, forces),
+                force._resolve_environment(forces),
+                corrections,
+            ),
+        )
+        if reject is None:
+            break
+        rounds += 1
+        previous, rejected = rejected, _outliers(_fields(residuals), sigma, reject)
+        if rounds > _ROUNDS:
+            rejected = {name: rejected[name] | previous[name] for name in rejected}
+        if all(np.array_equal(rejected[name], previous[name]) for name in rejected):
+            break
+        _check_measurements(measurements, unknowns, rejected)
+        start = state
+    return Fit(
+        state=state,
+        covariance=covariance,
+        measurements=measurements,
+        residuals=residuals,
+        iterations=iterations,
+        forceenv=forceenv,
+        rejected=np.rec.fromarrays(list(rejected.values()), names=list(rejected)).view(
+            np.ndarray
+        ),
+    )
+
+
+def _solve(measurements, rejected, start, forceenv, drag, corrections):
+    """Fit the measurements that aren't rejected.
+
+    Returns the state, the covariance, the forces with any fitted drag
+    coefficient, and the number of iterations.
+    """
+    resolved = force._resolve_environment(_selecting(forceenv, drag))
     orbit = OrbitType.CARTESIAN.convertType(prop._convert_to_orbit(start, resolved))
     estimator = BatchLSEstimator(
         LevenbergMarquardtOptimizer().withInitialStepBoundFactor(_FIRST_STEP),
         _propagator_builder(orbit, resolved),
     )
-    for _, _, measurement in _to_orekit(measurements, resolved):
-        estimator.addMeasurement(measurement)
+    for row, kind, measurement in _to_orekit(measurements, resolved, corrections):
+        if not rejected[kind[0]][row]:
+            estimator.addMeasurement(measurement)
     estimator.setParametersConvergenceThreshold(_CONVERGED)
     estimator.setMaxIterations(_MAX_ITERATIONS)
     estimator.setMaxEvaluations(_MAX_EVALUATIONS)
@@ -76,27 +137,55 @@ def fit(measurements, start, forceenv, estimate):
         ) from exc
     covariance = _covariance(estimator, drag)
     if drag:
-        given = _with_coefficient(given, _fitted_coefficient(estimator))
-        # For the residuals
-        forceenv = _selecting(given, False)
-        resolved = force._resolve_environment(forceenv)
-    state = convert._pvt(propagator.getInitialState().getOrbit())
-    return Fit(
-        state=state,
-        covariance=covariance,
-        measurements=measurements,
-        residuals=_residuals(
-            measurements,
-            _computed(
-                measurements, _states(state, measurements.time, forceenv), resolved
-            ),
-        ),
-        iterations=int(estimator.getIterationsCount()),
-        forceenv=given,
+        forceenv = _with_coefficient(forceenv, _fitted_coefficient(estimator))
+    return (
+        convert._pvt(propagator.getInitialState().getOrbit()),
+        covariance,
+        forceenv,
+        int(estimator.getIterationsCount()),
     )
 
 
-def _check_measurements(measurements, unknowns):
+def _check_reject(reject):
+    """The number of uncertainties, or None."""
+    if reject is None:
+        return None
+    try:
+        reject = float(reject)
+    except (TypeError, ValueError):
+        reject = np.nan
+    if not 1 <= reject < np.inf:
+        raise ValueError(
+            "reject must be a number of uncertainties, 1 or more, such as 5"
+        )
+    return reject
+
+
+def _outliers(residuals, sigma, reject):
+    """Whether each value is off by more than ``reject`` uncertainties.
+
+    If the typical residual of a quantity is larger than its uncertainty, as it
+    is before the fit is good, it counts instead. Otherwise one bad measurement,
+    which pulls the orbit away from the good ones, would have them rejected. The
+    typical residual is the median, scaled to be 1 sigma for Gaussian errors.
+    """
+    result = {}
+    for kind in _KINDS:
+        if kind[0] not in residuals:
+            continue
+        ratios = []
+        for name in kind:
+            ratio = np.abs(residuals[name] / sigma[name]).to(u.one)
+            missing = _mask(ratio)
+            ratio = np.where(missing, 0, getattr(ratio, "unmasked", ratio).value)
+            typical = np.median(ratio[~missing]) / 0.6745
+            ratios.append(ratio / max(1, typical))
+        # The two angles are one measurement of a direction
+        result |= dict.fromkeys(kind, np.max(ratios, axis=0) > reject)
+    return {name: result[name] for name in residuals}
+
+
+def _check_measurements(measurements, unknowns, rejected=None):
     obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
     for name, column in obs.items():
         if name not in sigma or np.any(_mask(sigma[name]) & ~_mask(column)):
@@ -105,6 +194,8 @@ def _check_measurements(measurements, unknowns):
                 f"of {name} has none; give sigma when making the Measurements"
             )
     count = sum(int(np.sum(~_mask(column))) for column in obs.values())
+    if rejected is not None:
+        count -= sum(int(np.sum(column)) for column in rejected.values())
     if count < unknowns:
         what, least = {
             6: ("an orbit has six unknowns", "six"),
