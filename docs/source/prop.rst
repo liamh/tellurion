@@ -1247,8 +1247,8 @@ Other software and standards:
      - The same scale, from 0 to 2. Its default is 1.8; Tellurion's is 1.5.
    * - CCSDS orbit messages (`OPM <https://public.ccsds.org/review/CCSDS%20502.0-P-2.1/502x0p21.pdf>`__)
      - ``SOLAR_RAD_COEFF``, ``SOLAR_RAD_AREA``
-     - ``srpcoef`` and ``srparea``. The standard gives the names :math:`C_R` and
-       :math:`A_R` but no formula.
+     - ``srpcoef`` and ``srparea``, which the standard calls :math:`C_R` and
+       :math:`A_R`.
    * - CCSDS mean elements (`OMM <https://jochimmaene.github.io/ccsds-ndm/ccsds-books/odm.html>`__)
      - ``AGOM``
      - A single number, :math:`A\gamma/m` in m²/kg, with :math:`\gamma` the
