@@ -25,6 +25,7 @@ every function and class, see the :doc:`api`.
    :caption: Propagation and design
 
    prop
+   cr3bp
    lambert
 
 .. toctree::
@@ -44,7 +45,8 @@ every function and class, see the :doc:`api`.
 
 States from JPL Horizons and from CCSDS OEM files are covered in
 :ref:`horizons-queries` and :ref:`oem-files`, and propagating from them in
-:ref:`prop-horizons-oem`.
+:ref:`prop-horizons-oem`. JPL's catalog of three-body periodic orbits is covered in
+:ref:`jpl-periodic-orbits`.
 
 .. toctree::
    :maxdepth: 1

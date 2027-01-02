@@ -118,6 +118,18 @@ Optional; import :mod:`tellurion.viz` separately (see :doc:`viz`).
 * :func:`tellurion.viz.czml_document`
 * :func:`tellurion.viz.write_czml`
 
+Three-Body Problem
+==================
+
+Optional; import :mod:`tellurion.cr3bp` separately (see :doc:`cr3bp`).
+
+* :data:`tellurion.cr3bp.SYSTEMS`
+* :class:`tellurion.cr3bp.System`
+* :class:`tellurion.cr3bp.StateT`
+* :func:`tellurion.cr3bp.propagate`
+* :func:`tellurion.cr3bp.periodic_orbits`
+* :class:`tellurion.cr3bp.PeriodicOrbitT`
+
 Teaching Tools
 ==============
 

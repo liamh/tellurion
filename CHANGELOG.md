@@ -18,6 +18,11 @@ that heading to the version and date and start a new empty
   `tell.SRPOptions`, in the environment's `srp`. Numerical propagation can give
   the derivatives with respect to the coefficient and the area. The other
   propagators raise `ValueError` for it.
+- `tellurion.cr3bp`, a new module for the circular restricted three-body problem
+  (#130). `cr3bp.propagate` propagates a `cr3bp.StateT`, in the frame that turns
+  with two bodies such as the Earth and the Moon, and `cr3bp.periodic_orbits`
+  gets halo orbits and eleven other families from JPL's catalog. Import it
+  separately.
 
 ## [0.3.0] - 2027-01-02
 
