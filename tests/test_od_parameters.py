@@ -135,7 +135,9 @@ def test_fit_finds_the_biases(biased):
     # Those are known in another fit
     again = od.fit(biased, TRUTH, bias=fit.bias)
     assert again.rms == pytest.approx(fit.rms, rel=1e-6)
-    assert again.bias == fit.bias
+    # To rounding, from the change of units
+    for name, value in fit.bias["Maui"].items():
+        assert u.isclose(again.bias["Maui"][name], value, rtol=1e-12)
     assert again.parameters == {}
 
 
