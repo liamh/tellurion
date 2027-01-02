@@ -50,6 +50,8 @@ that heading to the version and date and start a new empty
   numerical propagation, with optional linear `ramp`s. A list of polynomial
   pieces gives any other thrust profile, with a `direction` in place of `dv`.
   `result.events["maneuver"]` has each burn's `"duration"` (#336).
+- Documentation: a maneuvers tutorial, from a low orbit to geostationary orbit and
+  a year of holding it (#316).
 - `tell.Maneuver(..., when="sunlight")` turns an engine with `thrust` off in the
   Earth's shadow, and a function of the state as `when` runs it only on part of
   the orbit. The burn goes on until it has delivered what was asked (#354).

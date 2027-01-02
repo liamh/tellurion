@@ -117,6 +117,13 @@ What you can do
       Stop at or record eclipses, altitude limits and station passes, and
       estimate how long an orbit lasts.
 
+   .. grid-item-card:: Fly maneuvers
+      :link: tutorials/maneuvers
+      :link-type: doc
+
+      Change an orbit with impulsive burns or a real engine, and hold it
+      against the forces that pull it away.
+
    .. grid-item-card:: Plan transfers
       :link: tutorials/lambert1
       :link-type: doc
