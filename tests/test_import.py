@@ -36,6 +36,16 @@ def test_import_teach_does_not_start_the_jvm():
     )
 
 
+def test_import_cr3bp_does_not_start_the_jvm():
+    _run(
+        "import jpype\n"
+        "from tellurion import cr3bp\n"
+        "state = cr3bp.StateT('earth-moon', [0.8, 0, 0], [0, 0.3, 0])\n"
+        "state.jacobi\n"
+        "assert not jpype.isJVMStarted()\n"
+    )
+
+
 def test_astropy_only_work_does_not_start_the_jvm():
     _run(
         "import pickle, jpype, tellurion\n"
