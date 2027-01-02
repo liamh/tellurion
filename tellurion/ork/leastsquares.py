@@ -5,6 +5,7 @@ import dataclasses
 import astropy.units as u
 import numpy as np
 
+from tellurion.core.covariance import Covariance
 from tellurion.core.fit import Fit, _residuals
 from tellurion.core.force import ForceEnvironment
 from tellurion.core.integrator import IntegratorOptions
@@ -76,7 +77,7 @@ def fit(measurements, start, forceenv, estimate, corrections, reject):
         )
         iterations += count
         # With nothing selected, for speed
-        forces = _selecting(forceenv, False)
+        forces = force._selecting(forceenv, False)
         residuals = _residuals(
             measurements,
             _computed(
@@ -97,8 +98,9 @@ def fit(measurements, start, forceenv, estimate, corrections, reject):
         _check_measurements(measurements, unknowns, rejected)
         start = state
     return Fit(
-        state=state,
-        covariance=covariance,
+        covariance=Covariance(
+            state, covariance, _parameters=("dragcoef",) if drag else ()
+        ),
         measurements=measurements,
         residuals=residuals,
         iterations=iterations,
@@ -115,7 +117,7 @@ def _solve(measurements, rejected, start, forceenv, drag, corrections):
     Returns the state, the covariance, the forces with any fitted drag
     coefficient, and the number of iterations.
     """
-    resolved = force._resolve_environment(_selecting(forceenv, drag))
+    resolved = force._resolve_environment(force._selecting(forceenv, drag))
     orbit = OrbitType.CARTESIAN.convertType(prop._convert_to_orbit(start, resolved))
     estimator = BatchLSEstimator(
         LevenbergMarquardtOptimizer().withInitialStepBoundFactor(_FIRST_STEP),
@@ -228,20 +230,6 @@ def _estimates_drag(estimate, forceenv):
     if forceenv.drag.area == 0:
         raise ValueError("the drag coefficient has no effect with a drag area of 0")
     return True
-
-
-def _selecting(forceenv, coefficient):
-    """The same forces, with only the drag coefficient selected, or nothing.
-
-    Orekit estimates the parameters that are selected, and `propagate` computes
-    derivatives for them.
-    """
-    if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
-        return forceenv
-    drag = dataclasses.replace(
-        forceenv.drag, coefficient_selected=coefficient, area_selected=False
-    )
-    return dataclasses.replace(forceenv, drag=drag)
 
 
 def _with_coefficient(forceenv, coefficient):

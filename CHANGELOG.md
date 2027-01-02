@@ -45,6 +45,11 @@ that heading to the version and date and start a new empty
 - `od.kalman` follows an orbit one measurement at a time, with an extended or
   unscented Kalman filter and process noise, and can smooth the result. It
   returns `od.Filtered`, with the state and covariance at each sighting (#46).
+- `od.Covariance`, the uncertainty of a state, which `od.fit` and `od.kalman`
+  give. `to()` converts it to radial, along-track and cross-track axes, other
+  frames or orbital elements, and `propagate()` carries it to other times, with
+  the uncertainty of a fitted drag coefficient and with process noise. It can
+  start a Kalman filter, and be saved with HDF5 or pickle (#43).
 - Tutorial: "Finding an orbit from tracking", from simulated tracking to a
   fitted orbit with its uncertainty (#268).
 - `tellurion.teach.siderealtime(time, longitude=0)` gives Greenwich or local

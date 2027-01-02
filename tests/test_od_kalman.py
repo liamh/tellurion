@@ -93,8 +93,8 @@ def test_result(tracking):
     filtered = od.kalman(tracking, TRUTH, sigma=LOOSE)
     rows = len(tracking)
     assert np.all(filtered.states.time == tracking.time)
-    assert filtered.covariances.shape == (rows, 6, 6)
-    assert np.array_equal(filtered.covariance, filtered.covariances[-1])
+    assert filtered.covariances.matrix.shape == (rows, 6, 6)
+    assert np.array_equal(filtered.covariance, filtered.covariances.matrix[-1])
     assert np.array_equal(filtered.sigma["position"], filtered.sigmas["position"][-1])
     np.testing.assert_allclose(
         filtered.sigma["velocity"].value,
@@ -139,7 +139,9 @@ def test_errors_agree_with_the_covariance():
             filtered.state.position_vector
             - _propagated(TRUTH.pvt(), tracking.time[-1:]).position_vector[0]
         ).to_value(u.m)
-        ratios.append(error @ np.linalg.solve(filtered.covariance[:3, :3], error))
+        ratios.append(
+            error @ np.linalg.solve(filtered.covariance.matrix[:3, :3], error)
+        )
     # Chi-squared with 3 degrees of freedom each: mean 3, deviation 0.7
     assert 1 < np.mean(ratios) < 5
 
@@ -164,12 +166,8 @@ def test_process_noise_keeps_the_filter_open(perturbed):
 
 def test_process_noise_covariance():
     """It agrees with integrating the covariance's differential equation."""
-    from tellurion.ork import (  # noqa: F401 - starts Java  # noqa: PLC0415
-        convert,
-        force,
-        kalman,
-        prop,
-    )
+    from tellurion.ork import force, prop
+    from tellurion.ork.noise import _process_noise
 
     resolved = force._resolve_environment(force.deffe)
     orbit = prop._convert_to_orbit(TRUTH, resolved)
@@ -202,7 +200,7 @@ def test_process_noise_covariance():
             old + h / 6 * (a + 2 * b + 2 * c + d)
             for old, a, b, c, d in zip((y, p), k1, k2, k3, k4, strict=True)
         )
-    found = kalman._process_noise(orbit, duration, density)
+    found = _process_noise(orbit, duration, density)
     scale = np.sqrt(np.diag(p))
     np.testing.assert_allclose(
         found / np.outer(scale, scale), p / np.outer(scale, scale), atol=0.005
@@ -269,7 +267,7 @@ def test_start_from_a_fit_with_drag():
     )
     fit = od.fit(tracking[:-4], low, forceenv=forces, estimate="dragcoef")
     filtered = od.kalman(tracking[:-4], fit)
-    assert filtered.covariance.shape == (6, 6)
+    assert filtered.covariance.matrix.shape == (6, 6)
     assert filtered.forceenv.drag.coefficient == fit.dragcoef
     assert filtered.rms < 1.3
 

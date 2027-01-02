@@ -328,11 +328,11 @@ np.testing.assert_allclose(spread, stated, rtol=0.4)
 
 # %% [markdown]
 # They agree, as closely as 40 tries can show. But the errors of the
-# components aren't independent. The *covariance* matrix, `fit.covariance`, holds that too. In
-# two dimensions it is an ellipse:
+# components aren't independent. The *covariance* matrix,
+# `fit.covariance.matrix`, holds that too. In two dimensions it is an ellipse:
 
 # %%
-matrix = fit.covariance[1:3, 1:3]  # y and z, in square meters
+matrix = fit.covariance.matrix[1:3, 1:3]  # y and z, in square meters
 angle = np.linspace(0, 2 * np.pi, 200)
 circle = np.array([np.cos(angle), np.sin(angle)])
 ellipse = np.linalg.cholesky(matrix) @ circle

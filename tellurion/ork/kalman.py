@@ -5,6 +5,7 @@ import numpy as np
 from astropy.utils.masked import Masked
 from jpype import JImplements, JOverride
 
+from tellurion.core.covariance import Covariance
 from tellurion.core.filtered import Filtered
 from tellurion.core.fit import _RESIDUAL_UNITS, Fit, _residuals
 from tellurion.core.measurements import Measurements, _fields, _mask, _structured
@@ -15,7 +16,6 @@ from tellurion.ork.leastsquares import (
     _check_reject,
     _check_sigma,
     _propagator_builder,
-    _selecting,
 )
 from tellurion.ork.measurements import (
     _UNITS,
@@ -23,6 +23,7 @@ from tellurion.ork.measurements import (
     _od_environment,
     _to_orekit,
 )
+from tellurion.ork.noise import _density, _process_noise
 
 ensure_orekit_initialized()
 
@@ -37,13 +38,6 @@ from org.orekit.estimation.sequential import (
     UnscentedKalmanEstimatorBuilder,
 )
 from org.orekit.orbits import OrbitType
-from org.orekit.propagation.analytical import KeplerianPropagator
-
-# Process noise is summed in steps of this many seconds, in which the
-# satellite's relative motion is nearly a straight line, but not more than this
-# many of them
-_NOISE_STEP = 60.0
-_NOISE_STEPS = 500
 
 
 def kalman(
@@ -61,7 +55,7 @@ def kalman(
     reject = _check_reject(reject)
     density = _density(noise)
     start, covariance, forceenv = _start(start, sigma, forceenv)
-    forceenv = _selecting(_od_environment(forceenv), False)
+    forceenv = force._selecting(_od_environment(forceenv), False)
     resolved = force._resolve_environment(forceenv)
     orbit = OrbitType.CARTESIAN.convertType(prop._convert_to_orbit(start, resolved))
     state = convert._pvt(orbit)
@@ -127,8 +121,7 @@ def kalman(
             innovations[name][row], spread[name][row] = numbers
             rejected[name][row] = left_out
     return Filtered(
-        states=states,
-        covariances=np.array(record.covariances)[chosen],
+        covariances=Covariance(states, np.array(record.covariances)[chosen]),
         measurements=measurements,
         innovations=_quantity(innovations, measurements),
         innovation_sigma=_quantity(spread, measurements),
@@ -155,16 +148,22 @@ def _quantity(columns, measurements):
 
 def _start(start, sigma, forceenv):
     """The state to start from, any covariance it has, and the forces."""
+    if isinstance(start, Covariance):
+        if sigma is not None:
+            raise ValueError("start has an uncertainty already, so leave out sigma")
+        if len(start.matrix.shape) != 2:
+            raise ValueError("start must be the covariance of one state")
+        return start.state, start._own[:6, :6], forceenv
     if not isinstance(start, (Fit, Filtered)):
         if sigma is None:
             raise ValueError(
                 "sigma must say how uncertain the starting state is, such as "
                 '{"position": 10*u.km, "velocity": 10*u.m/u.s}, unless start is '
-                "the result of od.fit or od.kalman"
+                "the result of od.fit or od.kalman, or an od.Covariance"
             )
         return start, None, forceenv
     # Without the drag coefficient, if the fit estimated it
-    covariance = None if sigma is not None else start.covariance[:6, :6]
+    covariance = None if sigma is not None else start.covariance.matrix[:6, :6]
     return (
         start.state,
         covariance,
@@ -190,55 +189,6 @@ def _initial_covariance(sigma):
     if not np.all(np.isfinite(deviations) & (deviations > 0)):
         raise ValueError(f"sigma must be positive, such as {example}")
     return np.diag(deviations**2)
-
-
-def _density(noise):
-    """The process noise in m2/s3."""
-    if noise is None:
-        return 0.0
-    try:
-        density = u.Quantity(noise).to_value(u.m**2 / u.s**3)
-    except (TypeError, u.UnitConversionError) as exc:
-        raise ValueError(
-            "noise must have units of acceleration squared times time, such as "
-            "1e-9*u.m**2/u.s**3"
-        ) from exc
-    if np.ndim(density) or not 0 <= density < np.inf:
-        raise ValueError("noise must be a single number, zero or more")
-    return float(density)
-
-
-def _noise_covariance(seconds, density):
-    """What a random acceleration adds in a short time, on a straight line."""
-    block = [[seconds**3 / 3, seconds**2 / 2], [seconds**2 / 2, seconds]]
-    return density * np.kron(block, np.eye(3))
-
-
-def _process_noise(orbit, seconds, density):
-    """What a random acceleration adds to the covariance over this time.
-
-    The errors it makes grow as they move along the orbit, which two-body
-    motion describes well enough. This matters in the gaps between passes.
-    """
-    steps = int(np.clip(np.ceil(seconds / _NOISE_STEP), 1, _NOISE_STEPS))
-    each = _noise_covariance(seconds / steps, density)
-    if steps == 1:
-        return each
-    propagator = KeplerianPropagator(orbit)
-    harvester = propagator.setupMatricesComputation("stm", None, None)
-    transitions = [
-        np.array(
-            harvester.getStateTransitionMatrix(
-                propagator.propagate(orbit.getDate().shiftedBy(seconds * i / steps))
-            ).getData()
-        )
-        for i in range(1, steps + 1)
-    ]
-    total = np.zeros((6, 6))
-    for transition in transitions:
-        onward = np.linalg.solve(transition.T, transitions[-1].T).T
-        total += onward @ each @ onward.T
-    return (total + total.T) / 2
 
 
 @JImplements("org.orekit.estimation.sequential.CovarianceMatrixProvider")

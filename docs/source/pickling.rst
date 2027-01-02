@@ -30,7 +30,8 @@ These pickle, and come back equal to the original:
 - ground stations and observations: :class:`~tellurion.Station`, positions
   from :func:`~tellurion.lla`, :class:`tellurion.od.Measurements`, and
   orbits fitted to them (:class:`tellurion.od.Fit`,
-  :class:`tellurion.od.Filtered`);
+  :class:`tellurion.od.Filtered`), and their uncertainty
+  (:class:`tellurion.od.Covariance`);
 - configuration: :class:`~tellurion.ForceEnvironment`,
   :class:`~tellurion.DragOptions`, :class:`~tellurion.IntegratorOptions` and
   :class:`~tellurion.MultibodyIntegratorOptions`;

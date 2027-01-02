@@ -409,6 +409,18 @@ def compute_drag_pjac(forceenv):
     )
 
 
+def _selecting(forceenv, coefficient):
+    """The same forces, with only the drag coefficient selected, or nothing.
+
+    Orekit estimates the parameters that are selected, and `propagate` computes
+    derivatives for them.
+    """
+    if not isinstance(forceenv, ForceEnvironment) or forceenv.drag is None:
+        return forceenv
+    drag = replace(forceenv.drag, coefficient_selected=coefficient, area_selected=False)
+    return replace(forceenv, drag=drag)
+
+
 def drag_parameter_columns(forceenv, column_names):
     """Tellurion names and scale factors for Orekit's parameter Jacobian columns.
 
