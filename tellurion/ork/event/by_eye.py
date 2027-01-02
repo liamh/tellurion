@@ -174,45 +174,12 @@ def _add(events, propagator, forceenv, log_altitude, backward):
     return detlogs
 
 
-def _register(detlogs, events, generator):
-    if detlogs:
-        generator["event detectors"][_key] = {
-            name: detector for name, (detector, _) in detlogs.items()
-        }
-
-
-def _post(detlogs, events, generator, reftime, output):
-    if detlogs is None:
-        return
-    results = {}
-    for name, (_, logger) in detlogs.items():
-        table = util._event_transition_table(
-            [logger],
-            f"{name} {_key}",
-            _states,
-            reftime,
-            generator.get("event output frame"),
-            generator.get("event frame descriptor"),
-        )
-        results[name] = table if output == "pvt" or table is None else table.ephemeris()
-    generator[_key] = results
-
-
-def _label(detectors, state):
-    return [
-        (f"{name} {_key}", util._label_positive_count([detector.g(state)], _states))
-        for name, detector in (detectors or {}).items()
-    ]
-
-
 _event_type = util._EventType(
     _key,
     None,
     _validate,
     lambda value: value is not None and bool(value["stations"]),
     _add,
-    _register,
-    _post,
-    _label,
+    *util._station_callbacks(_key, _states),
     result_key=_key,
 )

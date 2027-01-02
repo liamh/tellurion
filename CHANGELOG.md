@@ -65,6 +65,9 @@ that heading to the version and date and start a new empty
 - `events["zone"]` finds when a satellite passes over a region: a polygon, with
   edges straight on a map or along great circles, or a circle around a point
   (#364).
+- `events["sun near"]` and `events["moon near"]` find when the Sun or the Moon is
+  within an angle of the satellite, seen from a station: Sun outages, transits,
+  and when it isn't safe to point a telescope (#369).
 
 ### Changed
 

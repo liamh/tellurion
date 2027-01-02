@@ -73,6 +73,7 @@ import tellurion as tell
 # | `"visibility"` | ground stations whose passes to find | none |
 # | `"max elevation"` | ground stations whose elevation maxima to find | none |
 # | `"visible by eye"` | ground stations in the dark, satellite in sunlight | none |
+# | `"sun near"`, `"moon near"` | the Sun or Moon within an angle of the satellite, from ground stations | none |
 # | `"condition"` | your own conditions, as functions of the state | none |
 # | `"closest approach"` | other satellites, whose closest approaches to find | none |
 # | `"line of sight"` | other satellites: when the Earth blocks the view | none |

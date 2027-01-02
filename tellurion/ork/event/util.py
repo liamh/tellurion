@@ -22,7 +22,7 @@ from org.orekit.propagation.events.handlers import (
     StopOnEvent,
     StopOnIncreasing,
 )
-from org.orekit.utils import TimeStampedPVCoordinates
+from org.orekit.utils import Constants, TimeStampedPVCoordinates
 
 # Largest intervals (s) between checks of an event's switching function.
 # Orekit's default, 600 s, lets a state shorter than that (a LEO pass at a
@@ -61,6 +61,8 @@ _APPROACH_MIN_CHECK = 1.0
 _APPROACH_MAX_CHECK = 86400.0
 
 _GCRF = FramesFactory.getGCRF()
+# For bounds on speed, not for forces (m^3/s^2)
+_EARTH_MU = Constants.WGS84_EARTH_MU
 
 
 @JImplements("org.orekit.propagation.events.intervals.AdaptableInterval")
@@ -253,3 +255,41 @@ def _event_transition_table(
 def _label_positive_count(detectors, labels):
     """The event label for the number of detectors with a positive value."""
     return labels[sum(1 for x in detectors if x is not None and x > 0.0)]
+
+
+def _station_callbacks(key, labels):
+    """The ``register``, ``post`` and ``label`` callbacks for a state that each
+    station has, from a dictionary of (detector, logger) by station name.
+    """
+
+    def register(detlogs, events, generator):
+        if detlogs:
+            generator["event detectors"][key] = {
+                name: detector for name, (detector, _) in detlogs.items()
+            }
+
+    def post(detlogs, events, generator, reftime, output):
+        if detlogs is None:
+            return
+        results = {}
+        for name, (_, logger) in detlogs.items():
+            table = _event_transition_table(
+                [logger],
+                f"{name} {key}",
+                labels,
+                reftime,
+                generator.get("event output frame"),
+                generator.get("event frame descriptor"),
+            )
+            results[name] = (
+                table if output == "pvt" or table is None else table.ephemeris()
+            )
+        generator[key] = results
+
+    def label(detectors, state):
+        return [
+            (f"{name} {key}", _label_positive_count([detector.g(state)], labels))
+            for name, detector in (detectors or {}).items()
+        ]
+
+    return register, post, label

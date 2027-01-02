@@ -772,7 +772,8 @@ The generator records the results under these keys:
   ``gen['visibility'][name]``: eclipse and visibility transitions, when
   requested. ``gen['max elevation'][name]``
   contains requested maxima, or ``None`` if there were none, and
-  ``gen['visible by eye'][name]``, ``gen['zone'][name]`` and
+  ``gen['visible by eye'][name]``, ``gen['sun near'][name]``,
+  ``gen['moon near'][name]``, ``gen['zone'][name]`` and
   ``gen['condition'][name]`` requested
   transitions likewise. ``gen['closest approach'][name]``,
   ``gen['line of sight'][name]`` and ``gen['distance'][name]`` have the events
@@ -1417,12 +1418,12 @@ The dictionary takes the keys ``'altitude'``, ``'reentry'``, ``'collision'``, ``
 ``'node'``, ``'latitude'``, ``'longitude'``, ``'zone'``, ``'beta angle'``, ``'eclipse'``,
 ``'moon eclipse'``, ``'visibility'``,
 ``'max elevation'``,
-``'visible by eye'``, ``'condition'``, ``'closest approach'``,
+``'visible by eye'``, ``'sun near'``, ``'moon near'``, ``'condition'``, ``'closest approach'``,
 ``'line of sight'``, ``'distance'`` and ``'stm'``; any other key raises ``ValueError``. Missing
 keys take their defaults: for Earth propagation a reentry limit of 125 km,
 no altitude, latitude, longitude, zone or beta-angle crossings, and no apsis, node, eclipse,
 visibility, maximum-elevation,
-visible-by-eye, condition or two-satellite events, and no STM. Multibody
+visible-by-eye, Sun-near, Moon-near, condition or two-satellite events, and no STM. Multibody
 propagation has that reentry limit if the Earth is one of its bodies, and
 stops at the surfaces of the others; see :ref:`collision`. So ``{'eclipse': [True, True]}`` is
 enough to add eclipse detection to the defaults.
@@ -1435,8 +1436,8 @@ Events are found by checking each condition at least every 10 s for
 visibility and visibility by eye, every 60 s for eclipse,
 altitude crossings, maximum elevation, closest approach and your own
 conditions, and every 300 s for apsides, nodes and the beta angle. Latitude,
-longitude, zones, eclipses by the Moon, and distance and line of sight to another satellite set their own
-intervals; see :ref:`latitude-longitude`, :ref:`zones`, :ref:`moon-eclipse` and
+longitude, zones, eclipses by the Moon, the Sun or Moon near the satellite, and distance and line of sight to another satellite set their own
+intervals; see :ref:`latitude-longitude`, :ref:`zones`, :ref:`moon-eclipse`, :ref:`sun-near` and
 :ref:`two-satellites`. A state that
 lasts less than that, such as a visibility pass of a few seconds, can be
 missed. The reentry limit is checked every 60 s while the osculating perigee is within 100 km
@@ -1948,6 +1949,59 @@ ellipsoid, as if the Sun were a distant point.
 
 To see these times on a sky track or an access timeline, use ``by_eye=True``;
 see :ref:`plot-by-eye`.
+
+.. _sun-near:
+
+Sun or Moon near the Satellite
+------------------------------
+
+A ground antenna that follows a satellite also picks up radio noise from the
+Sun when the Sun is almost behind it, and a telescope pointed there can be
+damaged. Find these times with ``"sun near"``, which takes the stations and the
+angle between the satellite and the center of the Sun. Around each equinox, the
+Sun passes behind a geostationary satellite once a day for several days, and its
+signal is lost for a few minutes, a *Sun outage*:
+
+.. jupyter-execute::
+
+    college_park = tell.Station(
+        tell.lla(38.99*u.deg, -76.94*u.deg, 50*u.m), "College Park")
+    start = tell.abstime("2027-03-01T00:00:00")
+    below = tell.Station(tell.lla(0*u.deg, -75*u.deg, 0*u.m), "below")
+    up = tell.site_state(below, start).position_vector
+    up = up / np.linalg.norm(up)
+    radius = 42164.17*u.km
+    speed = np.sqrt(398600.4418*u.km**3/u.s**2 / radius).to(u.km/u.s)
+    geo = tell.pvtcart((radius*up, speed*np.cross([0, 0, 1], up)), start)
+    outages = tell.propagate(
+        geo, 10*u.day, propagator="keplerian",
+        events={"sun near": {"stations": [college_park], "within": 1*u.deg}},
+        output="pvt").events["sun near"]["College Park"]
+    for begin, end in zip(outages.time[::2], outages.time[1::2]):
+        print(begin.utc.iso[:16], f"{(end - begin).to_value(u.min):.1f} min")
+
+The angle has no default, because it depends on the antenna or telescope.
+
+``"moon near"`` does the same for the Moon. With 0.27°, about the radius of the
+Sun or the Moon in the sky, either finds *transits*, when the satellite crosses
+in front of the disc. For a satellite in low orbit, a transit lasts about a second
+and is seen only from a narrow strip of the Earth's surface.
+
+The Sun or Moon counts as near while all of these are true:
+
+* it is within the angle of the satellite;
+* the satellite is above the station's minimum elevation;
+* the center of the Sun or Moon is above the horizon.
+
+The results are by station name, or ``None`` if it was never near. The label is
+``ny`` when it starts and ``yn`` when it ends, and each sample has ``n`` or ``y``
+in ``"<station name> sun near"``. The event never stops propagation. The checks
+get closer together as the angle nears its limit, so that even a transit of a
+fraction of a second is found; one that goes less than about 0.01° past the limit
+can be missed.
+
+The directions are geometric, without refraction, light time or aberration.
+Aberration moves the Sun by about 20″, or 0.006°.
 
 .. _own-condition:
 
