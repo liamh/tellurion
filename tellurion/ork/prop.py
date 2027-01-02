@@ -41,6 +41,8 @@ Notes
 Events are configured in the ``events`` dictionary using the following keys:
 
 - ``'reentry'``: Stop at a low-altitude limit, 125 km by default for Earth.
+- ``'collision'``: Stop a multibody run at a body's surface, the default, or at
+  an altitude above it.
 - ``'altitude'``: Record crossings of a height, optionally stopping there.
   A length or None is the legacy way to set or disable the reentry limit.
 - ``'apsis'``: Record or stop at osculating perigees and apogees.
@@ -216,7 +218,9 @@ def prepare(
     events : dict, optional
         Definitions for discrete state transitions. See :ref:`event` for
         details. ``"reentry"`` is a low-altitude stop, 125 km by default for
-        Earth and off for multibody. ``"altitude"`` accepts a dictionary with
+        Earth, including multibody propagation with the Earth as a body.
+        ``"collision"`` stops a multibody run at the other bodies, as in
+        `propagate`. ``"altitude"`` accepts a dictionary with
         a required length ``"at"``, optional ``"direction"`` (``"up"``,
         ``"down"`` or ``"both"``), and ``"stop"`` (default False).
         ``"apsis"`` selects ``"which"`` (``"perigee"``, ``"apogee"`` or
@@ -1264,8 +1268,13 @@ def propagate(
         Events to find and derivatives to compute:
 
         * ``"reentry"``: a nonnegative finite scalar length for the low-altitude
-          stop. The default is 125 km for Earth propagation and no stop for
-          multibody; None or False disables it.
+          stop. The default is 125 km for Earth propagation, and for multibody
+          if the Earth is one of the bodies; None or False disables it.
+        * ``"collision"``: for multibody propagation, where to stop at the
+          bodies other than the Earth. True, the default, is at their surfaces.
+          A dictionary from body names to altitudes, such as
+          ``{"Moon": 50 * u.km}``, changes those limits, and None under a name
+          removes one. False removes all. The bodies are spheres.
         * ``"altitude"``: a dictionary with required finite scalar length
           ``"at"``, ``"direction"`` (``"up"``, ``"down"`` or ``"both"``,
           default ``"both"``), and ``"stop"`` (bool, default False). Direction
@@ -1366,8 +1375,8 @@ def propagate(
         * ``pvt()`` and ``ephemeris()``: the states, as a series or a table;
         * ``final_state``: the state where propagation ended;
         * ``termination_reason``: ``"completed"``, ``"reentry"`` for the
-          low-altitude stop, or ``"altitude"``, ``"apsis"``, ``"node"``,
-          ``"latitude"``, ``"longitude"``, ``"beta angle"``,
+          low-altitude stop, ``"collision"``, or ``"altitude"``,
+          ``"apsis"``, ``"node"``, ``"latitude"``, ``"longitude"``, ``"beta angle"``,
           ``"condition"`` or ``"distance"`` for a stopping event;
           ``unreached_times`` has the times after the stop;
         * ``events``: the transitions, under ``"sun transition"`` for eclipses
@@ -1377,7 +1386,8 @@ def propagate(
           ``"closest approach"``, ``"line of sight"`` and ``"distance"`` by
           the names you gave, ``"apsis"``, ``"node"``, ``"latitude"``,
           ``"longitude"`` and ``"beta angle"`` when requested (None if no
-          events), and ``"reentry"`` when it stopped;
+          events), and ``"reentry"`` or ``"collision"``, with the body's
+          name, when it stopped;
         * ``derivatives``: the state transition matrices and any Jacobians;
         * ``trajectory``: the trajectory, in ephemeris mode.
 
@@ -1413,8 +1423,9 @@ def propagate(
     initial state unless ``include_init=False``, and takes none of the options
     from ``mode`` on, except ``frame`` for multibody propagation.
 
-    Multibody events are found only if requested, including the altitude limit,
-    and use the Earth. See :ref:`propagation` for more on all of these.
+    A multibody run stops at the surfaces of its bodies, and 125 km above the
+    Earth, unless ``events`` says otherwise. Its other events use the
+    Earth. See :ref:`propagation` for more on all of these.
 
     Examples
     --------
