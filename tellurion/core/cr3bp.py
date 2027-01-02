@@ -210,8 +210,12 @@ class StateT:
     ----------
     system : `System`
         The two bodies.
-    pos, vel, time : `~astropy.units.Quantity`
-        The values, in km, km/s and s, unless you gave other units.
+    pos : `~astropy.units.Quantity`
+        Position, in km unless you gave another unit.
+    vel : `~astropy.units.Quantity`
+        Velocity, in km/s unless you gave another unit.
+    time : `~astropy.units.Quantity`
+        Time of each state, in s unless you gave another unit.
 
     Examples
     --------

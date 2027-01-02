@@ -169,7 +169,7 @@ Reference
    :class:`~tellurion.cr3bp.System` by name, such as ``"earth-moon"``.
 
 .. autoclass:: tellurion.cr3bp.System
-   :members:
+   :members: speed, period, primary, secondary, libration_points
 
 .. autoclass:: tellurion.cr3bp.StateT
    :members:

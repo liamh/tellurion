@@ -61,8 +61,10 @@ class PeriodicOrbitT(StateT):
     ----------
     period : `~astropy.units.Quantity`
         In days, unless you gave another unit.
-    stability, family
-        As given.
+    stability : float or `~numpy.ndarray`
+        Stability index.
+    family : str
+        The family.
 
     Notes
     -----
