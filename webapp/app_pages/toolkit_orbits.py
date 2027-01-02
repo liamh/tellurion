@@ -18,17 +18,19 @@ with st.sidebar:
         "Sources", list(SOURCES), default=list(SOURCES), format_func=SOURCES.get
     )
     tables = st.multiselect(
-        "Tables",
+        "Tables at first",
         list(TABLES),
         default=["keplerian", "state"],
         format_func=TABLES.get,
     )
+    choose_tables = st.checkbox("The user can choose tables", value=True)
 
 orbits = orbit_selector(
     limit=1 if one else None,
     sources=sources or list(SOURCES),
     satellite=satellite,
     tables=tables,
+    choose_tables=choose_tables,
     default=["leo2"],
 )
 

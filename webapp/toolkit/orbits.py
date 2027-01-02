@@ -92,6 +92,7 @@ def orbit_selector(
     sources: Sequence[str] = tuple(SOURCES),
     satellite: bool = True,
     tables: Sequence[str] = ("keplerian", "state"),
+    choose_tables: bool = True,
     default: Sequence[str] = (),
 ) -> list[Orbit]:
     """Let the user make orbits, show them, and return them.
@@ -108,8 +109,11 @@ def orbit_selector(
     satellite : bool, optional
         Whether to offer the satellite's mass, area and drag coefficient.
     tables : sequence of str, optional
-        The tables to show below the orbits, from `TABLES`: elements of each
-        type, and the position and velocity. Empty for none.
+        The tables to show below the orbits at first, from `TABLES`: elements
+        of each type, and the position and velocity. Empty for none.
+    choose_tables : bool, optional
+        Whether the user can show and hide tables, including those not in
+        ``tables``. By default, yes.
     default : sequence of str, optional
         Names of sample orbits (`tellurion.SAMPLE_ORBITS`) to start with.
 
@@ -140,6 +144,17 @@ def orbit_selector(
     orbits = collection(
         key, "orbit", form, default=start, limit=limit, summary=_summary
     )
+    if orbits and choose_tables:
+        chosen = st.pills(
+            "Show",
+            list(TABLES),
+            selection_mode="multi",
+            default=list(tables),
+            format_func=TABLES.get,
+            # A new widget if the caller's choice changes, to start from that
+            key=".".join((key, "tables", *tables)),
+        )
+        tables = [table for table in TABLES if table in chosen]
     if orbits and tables:
         show_orbits(orbits, tables)
     return orbits
@@ -670,13 +685,19 @@ def orbit_table(orbits: Sequence[Orbit], table: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+_HEADINGS = {
+    "keplerian": "Keplerian elements",
+    "equinoctial": "Equinoctial elements",
+    "circular": "Circular elements",
+    "state": "Position and velocity",
+}
 _METHODS = {"keplerian": "kepler", "equinoctial": "equinoctial", "circular": "circular"}
 
 
 def show_orbits(
     orbits: Sequence[Orbit], tables: Sequence[str] = ("keplerian", "state")
 ) -> None:
-    """Show tables of the orbits, each in its own tab.
+    """Show tables of the orbits, one below the other.
 
     Parameters
     ----------
@@ -685,9 +706,7 @@ def show_orbits(
     tables : sequence of str, optional
         The tables to show, from `TABLES`.
     """
-    for tab, table in zip(
-        st.tabs([TABLES[table] for table in tables]), tables, strict=True
-    ):
+    for table in tables:
         with TELLURION_LOCK:
             frame = orbit_table(orbits, table)
         digits = {
@@ -696,7 +715,8 @@ def show_orbits(
             )
             for column in frame.columns[2:]
         }
-        tab.dataframe(frame, hide_index=True, column_config=digits)
+        st.markdown(f"**{_HEADINGS[table]}**")
+        st.dataframe(frame, hide_index=True, column_config=digits)
     notes = ["At each orbit's epoch, in EME2000."]
     if any(isinstance(orbit.given, tell.MeanElementSetT) for orbit in orbits):
         notes.append(

@@ -417,7 +417,27 @@ def test_tables():
     assert np.isclose(circular["Inclination (°)"][1], 55)
     hx = np.tan(np.radians(28.5 / 2)) * np.cos(np.radians(40))
     assert np.isclose(equinoctial["Inclination, hx"][0], hx)
-    assert len(selector(default=["leo2"], tables=[]).dataframe) == 0
+
+
+def test_user_chooses_tables():
+    app = selector(default=["leo2"])
+    assert len(app.dataframe) == 2
+    (show,) = app.button_group
+    ok(show.set_value(["circular", "equinoctial"]).run())
+    equinoctial, circular = [table.value for table in app.dataframe]
+    assert "Mean longitude (°)" in equinoctial
+    assert "Mean argument of latitude (°)" in circular
+    (show,) = app.button_group
+    ok(show.set_value([]).run())
+    assert len(app.dataframe) == 0
+
+
+def test_caller_fixes_the_tables():
+    app = selector(default=["leo2"], tables=["state"], choose_tables=False)
+    assert len(app.dataframe) == 1
+    assert len(app.button_group) == 0
+    app = selector(default=["leo2"], tables=[], choose_tables=False)
+    assert len(app.dataframe) == 0
 
 
 def test_warns_of_an_orbit_through_the_earth():

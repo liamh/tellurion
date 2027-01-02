@@ -28,7 +28,8 @@ for orbit in orbit_selector(default=["leo2"]):
 | `limit` | The most orbits allowed. Any number by default. |
 | `sources` | Which of `"elements"`, `"state"`, `"file"`, `"provider"` and `"sample"` to offer |
 | `satellite` | Whether to offer mass, area and drag coefficient |
-| `tables` | Which of `"keplerian"`, `"equinoctial"`, `"circular"` and `"state"` to show |
+| `tables` | Which of `"keplerian"`, `"equinoctial"`, `"circular"` and `"state"` to show at first |
+| `choose_tables` | Whether the user can show and hide those tables. Yes by default. |
 | `default` | Sample orbits to start with |
 
 Each `Orbit` has its `name`; the orbit as it was `given`, to propagate; its osculating `state` at epoch, in EME2000; the `satellite`; and the `code` that makes it. A TLE's `given` propagates with SGP4; use `state` to start another propagator from it.
