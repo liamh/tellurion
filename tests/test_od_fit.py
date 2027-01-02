@@ -137,8 +137,8 @@ def test_the_state_and_its_uncertainty(fitted):
     assert fitted.state.time == TRUTH.time
     assert fitted.state.frame == TRUTH.frame
     tell.propagate(fitted.state, 1 * u.hour)
-    assert fitted.covariance.shape == (6, 6)
-    np.testing.assert_array_equal(fitted.covariance, fitted.covariance.T)
+    assert fitted.covariance.matrix.shape == (6, 6)
+    np.testing.assert_array_equal(fitted.covariance.matrix, fitted.covariance.matrix.T)
     assert np.all(np.linalg.eigvalsh(fitted.covariance) > 0)
     diagonal = np.sqrt(np.diag(fitted.covariance))
     np.testing.assert_allclose(fitted.sigma["position"].to_value(u.m), diagonal[:3])
@@ -211,7 +211,7 @@ def test_drag_is_used_but_not_estimated():
     selected = replace(drag, drag=replace(drag.drag, coefficient_selected=True))
     tracking = _track(3 * u.hour, forceenv=drag)
     fits = [od.fit(tracking, TRUTH, forceenv=f) for f in (drag, selected)]
-    assert fits[1].covariance.shape == (6, 6)
+    assert fits[1].covariance.matrix.shape == (6, 6)
     np.testing.assert_array_equal(fits[0].covariance, fits[1].covariance)
     assert 0.75 < fits[0].rms < 1.25  # 84 values: 1 +- 0.08
     assert selected.drag.coefficient_selected
@@ -253,8 +253,8 @@ def test_drag_coefficient_is_estimated(low_tracking):
     fit = od.fit(low_tracking, LOW, forceenv=given, estimate="dragcoef")
     assert abs(fit.dragcoef - 2.5) < 4 * fit.sigma["dragcoef"] < 0.25
     assert 0.75 < fit.rms < 1.25
-    assert fit.covariance.shape == (7, 7)
-    assert fit.sigma["dragcoef"] == np.sqrt(fit.covariance[6, 6])
+    assert fit.covariance.matrix.shape == (7, 7)
+    assert fit.sigma["dragcoef"] == np.sqrt(fit.covariance.matrix[6, 6])
     assert np.all(np.abs(_error(fit.state, LOW.pvt())) < 5 * _sigmas(fit))
     assert "drag coefficient 2.5" in repr(fit)
     # Only the coefficient differs from the forces that were given

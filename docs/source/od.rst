@@ -380,8 +380,9 @@ All the tracking gives a better position than one pass, and a much better
 velocity: a small error in velocity grows into a large distance in 12 hours,
 so the later passes show it.
 
-``covariance`` is the whole 6×6 matrix, which also says how the errors of the
-components go together. Both assume that the forces are right. When ``rms``
+``covariance`` also says how the errors of the components go together, and how
+they grow with time; see :ref:`od-covariance`. Both assume that the forces are
+right. When ``rms``
 is much more than 1, as for the two-body fit above, the real error is much
 larger than ``sigma``:
 
@@ -562,6 +563,121 @@ The measurements must also determine the orbit. They need at least six values,
 and enough variety: the same direction measured many times is still one
 direction.
 
+.. _od-covariance:
+
+The Uncertainty of an Orbit
+---------------------------
+
+A fit's ``covariance`` is an :class:`od.Covariance <tellurion.od.Covariance>`. Its
+``matrix`` is the 6×6 covariance matrix, in meters and seconds, with a row and a
+column for each of x, y, z, vx, vy and vz. The diagonal has the squares of the
+uncertainties in ``sigma``. The other entries say how the errors go together.
+``correlation`` shows that more plainly, as numbers between -1 and 1:
+
+.. jupyter-execute::
+
+    print(fit2.covariance.correlation.round(2))
+
+Entries far from zero mean that the measurements fix a combination of two
+components better than either one alone.
+
+Along the track and across it
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Uncertainties in x, y and z say little about an orbit. It is more useful to know
+them along axes that move with the satellite: *radial*, away from the Earth;
+*along-track*, the way it is going; and *cross-track*, out of the plane of the
+orbit. :meth:`~tellurion.od.Covariance.to` converts the covariance to them, under the
+name ``"LVLH"``, which are the axes of :func:`tellurion.lvlh`:
+
+.. jupyter-execute::
+
+    print(fit2.covariance.to("LVLH"))
+
+It converts to other forms too, such as another frame, or orbital elements:
+
+.. jupyter-execute::
+
+    print(fit2.covariance.to("kepler"))
+
+The perigee and the mean anomaly are far less certain than the inclination. This
+orbit is nearly circular, so a small error moves its perigee a long way. Their
+errors nearly cancel, because the satellite's position is known well. The
+correlation between them is almost -1:
+
+.. jupyter-execute::
+
+    elements = fit2.covariance.to("kepler")
+    row, column = elements.names.index("argper"), elements.names.index("ma")
+    print(elements.correlation[row, column])
+
+For such orbits, ``"circular"`` and ``"equinoctial"`` elements are a better choice.
+
+How it grows
+~~~~~~~~~~~~
+
+:meth:`~tellurion.od.Covariance.propagate` carries the covariance forward along the
+orbit. Here is what one pass of tracking says about the next 12 hours, and what all
+12 hours of tracking say about them:
+
+.. jupyter-execute::
+
+    hours = np.linspace(0, 12, 145)
+    names = ["Radial", "Along-track", "Cross-track"]
+    fig, axes = plt.subplots(1, 2, sharey=True, layout="constrained")
+    for ax, fit, title in [(axes[0], fit2, "One pass"), (axes[1], fit3, "12 hours")]:
+        ahead = fit.covariance.propagate(hours*u.hour, forceenv=gravity).to("LVLH")
+        for name, line in zip(names, ahead.sigma["position"].to_value(u.m).T):
+            ax.semilogy(hours, line, label=name)
+        ax.set(title=title, xlabel="Time (hours)")
+    axes[0].set_ylabel("1-sigma uncertainty (m)")
+    axes[0].legend();
+
+The along-track uncertainty after one pass grows with every revolution, while the
+others only swing up and down. The reason is the semimajor axis. If it is a little too large, so is
+the period, and the satellite falls farther behind its prediction on each
+revolution. So tracking has to go on for as long as you want to know where the
+satellite is.
+
+Compare that with the real error of the prediction after 12 hours, which
+:func:`tellurion.lvlh` gives in the same axes:
+
+.. jupyter-execute::
+
+    last = fit2.covariance.propagate(12*u.hour, forceenv=gravity).to("LVLH")
+    real = tell.propagate(truth, last.time, forceenv=gravity, output="pvt").pvt()
+    print("expected:", last.sigma["position"].round())
+    print("real:    ", tell.lvlh(real, last.state).position_vector.to(u.m).round())
+
+The real errors should be of about the size expected. They are only one sample,
+so they can be a few times smaller, and sometimes twice as large.
+
+If the fit also solved for the drag coefficient, as in :ref:`od-drag`, the
+covariance includes it. The uncertain drag then adds to the uncertainty of the
+prediction. Give ``propagate`` the fit's own forces:
+
+.. jupyter-execute::
+
+    tomorrow = solved.covariance.propagate(48*u.hour, forceenv=solved.forceenv)
+    print(tomorrow.to("LVLH"))
+
+All of this is for errors small enough for the motion to be linear around the
+estimate, and it still assumes that the forces are right. ``noise`` allows for
+forces that aren't, as the next section explains.
+
+From a matrix of your own
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Make an :class:`od.Covariance <tellurion.od.Covariance>` from a state and a matrix
+in any of these forms. Here is a satellite known to 10 m radially, 100 m along the
+track and 10 m across it:
+
+.. jupyter-execute::
+
+    sizes = np.array([10, 100, 10, 0.1, 0.01, 0.01])  # m and m/s
+    mine = od.Covariance(truth.pvt(), np.diag(sizes**2), "LVLH")
+    print(mine.to("EME2000"))
+
 .. _od-kalman:
 
 Following an Orbit with a Kalman Filter
@@ -582,7 +698,8 @@ So there is always an up-to-date orbit, as a control center needs. Filters also
 have a way to live with forces that aren't quite right, as we'll see.
 
 :func:`tellurion.od.kalman` starts from a state and its uncertainty. A fit to
-the first pass has both, and its forces too. The filter then takes the rest of the
+the first pass has both, and its forces too. (An
+:class:`od.Covariance <tellurion.od.Covariance>` has both as well.) The filter then takes the rest of the
 12 hours of tracking:
 
 .. jupyter-execute::
@@ -593,7 +710,7 @@ the first pass has both, and its forces too. The filter then takes the rest of t
 
 The result is an :class:`od.Filtered <tellurion.od.Filtered>`. ``states`` has the
 estimated state at each sighting, and ``sigmas`` its uncertainty. ``state`` and
-``sigma`` are the last ones. This is how uncertain the position is after each of
+``sigma`` are the last ones, and ``covariances`` and ``covariance`` go with them. This is how uncertain the position is after each of
 the next four passes:
 
 .. jupyter-execute::
@@ -729,6 +846,10 @@ The methods for a first estimate are in :ref:`iod-api`.
 
 .. autoclass:: tellurion.od.Fit
    :members:
+
+.. autoclass:: tellurion.od.Covariance
+   :members:
+   :special-members: __getitem__
 
 .. autofunction:: tellurion.od.kalman
 

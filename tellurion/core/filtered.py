@@ -3,7 +3,7 @@
 import astropy.units as u
 import numpy as np
 
-from tellurion.core.fit import _rejected_text, _state_sigma
+from tellurion.core.fit import _rejected_text
 from tellurion.core.measurements import _fields, _present, _sighting_series
 
 
@@ -15,9 +15,8 @@ class Filtered:
     states : `~tellurion.PositionVelocityT`
         The estimated state at the time of each sighting. A filtered state
         uses the measurements up to then, and a smoothed one uses all of them.
-    covariances : `~numpy.ndarray`
-        The 6×6 covariance of each state, of shape (n, 6, 6), in meters and
-        meters per second, as `Fit.covariance` is.
+    covariances : `Covariance`
+        The covariance of each state. Its ``matrix`` has shape (n, 6, 6).
     measurements : `Measurements`
         The measurements the filter used.
     innovations : `~astropy.units.Quantity`
@@ -59,7 +58,6 @@ class Filtered:
 
     def __init__(
         self,
-        states,
         covariances,
         measurements,
         innovations,
@@ -69,7 +67,7 @@ class Filtered:
         forceenv,
         smoothed,
     ):
-        self.states = states
+        self.states = covariances.state
         self.covariances = covariances
         self.measurements = measurements
         self.innovations = innovations
@@ -86,7 +84,7 @@ class Filtered:
 
     @property
     def covariance(self):
-        """The covariance of `state`."""
+        """The `Covariance` of `state`."""
         return self.covariances[-1]
 
     @property
@@ -96,12 +94,12 @@ class Filtered:
         Its ``position`` and ``velocity`` have the uncertainty of each
         component.
         """
-        return _state_sigma(self.covariance)
+        return self.covariance.sigma
 
     @property
     def sigmas(self):
         """The 1-sigma uncertainty of each of ``states``, like `sigma`."""
-        return _state_sigma(self.covariances)
+        return self.covariances.sigma
 
     @property
     def rms(self):

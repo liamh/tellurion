@@ -133,6 +133,8 @@ try:
     element_hdf5 = import_module("tellurion.core.element_hdf5")
     posvel_hdf5 = import_module("tellurion.core.posvel_hdf5")
     spacetrack_hdf5 = import_module("tellurion.core.spacetrack_hdf5")
+    # Only so that the types of tellurion.od can be saved and loaded
+    import_module("tellurion.core.od_hdf5")
 
     __all__ += ["element_hdf5", "posvel_hdf5", "spacetrack_hdf5"]
 except ImportError:

@@ -30,11 +30,11 @@ class Fit:
         The fitted state, at the epoch of the starting state. Pass it to
         `tellurion.propagate` to predict the orbit, or to `fit` to start
         another fit.
-    covariance : `~numpy.ndarray`
-        The 6×6 covariance of ``state``, in its frame. Rows and columns are in
-        the order x, y, z, vx, vy, vz, in meters and meters per second, as in
-        a state transition matrix. The array does not carry units. If the fit
-        estimated the drag coefficient, that is a seventh row and column.
+    covariance : `Covariance`
+        The covariance of ``state``. Its ``to`` method gives it in other axes or
+        as orbital elements, and ``propagate`` at other times. Its ``matrix`` is
+        6×6, in meters and meters per second. If the fit estimated the drag
+        coefficient, that is a seventh row and column.
     measurements : `Measurements`
         The measurements the orbit was fitted to.
     residuals : `~astropy.units.Quantity`
@@ -69,7 +69,6 @@ class Fit:
 
     def __init__(
         self,
-        state,
         covariance,
         measurements,
         residuals,
@@ -77,7 +76,7 @@ class Fit:
         forceenv,
         rejected,
     ):
-        self.state = state
+        self.state = covariance.state
         self.covariance = covariance
         self.measurements = measurements
         self.residuals = residuals
@@ -88,7 +87,7 @@ class Fit:
     @property
     def dragcoef(self):
         """The fitted drag coefficient, or None if the fit didn't estimate it."""
-        if len(self.covariance) == 6:
+        if "dragcoef" not in self.covariance.names:
             return None
         return self.forceenv.drag.coefficient
 
@@ -102,19 +101,7 @@ class Fit:
         ``dragcoef`` has its uncertainty. They come from the uncertainties of
         the measurements, and assume that the forces are right.
         """
-        deviations = np.sqrt(np.diag(self.covariance))
-        fields = [("position", float, 3), ("velocity", float, 3)]
-        units = [u.m, u.m / u.s]
-        if self.dragcoef is not None:
-            fields.append(("dragcoef", float))
-            units.append(u.one)
-        values = np.empty((), dtype=fields)
-        values["position"], values["velocity"] = deviations[:3], deviations[3:6]
-        if self.dragcoef is not None:
-            values["dragcoef"] = deviations[6]
-        return u.Quantity(
-            values, u.StructuredUnit(tuple(units), names=values.dtype.names)
-        )
+        return self.covariance.sigma
 
     @property
     def rms(self):
@@ -186,19 +173,6 @@ def _rejected_text(rejected):
         if name not in ("azim", "rtasc")
     )
     return f", {count} measurement{'' if count == 1 else 's'} rejected" if count else ""
-
-
-def _state_sigma(covariance):
-    """The uncertainty of a state's position and velocity, or of many states'."""
-    deviations = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
-    values = np.empty(
-        deviations.shape[:-1], dtype=[("position", float, 3), ("velocity", float, 3)]
-    )
-    values["position"] = deviations[..., :3]
-    values["velocity"] = deviations[..., 3:6]
-    return u.Quantity(
-        values, u.StructuredUnit((u.m, u.m / u.s), names=values.dtype.names)
-    )
 
 
 def _residuals(measurements, computed):

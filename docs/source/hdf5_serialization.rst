@@ -81,6 +81,19 @@ Orbital Elements
 Keplerian, equinoctial and circular element sets can be saved, single or
 as a series, and each element keeps its units.
 
+Uncertainty
+~~~~~~~~~~~
+
+A :class:`tellurion.od.Covariance`, such as a fit gives, is saved with its state:
+
+.. jupyter-execute::
+
+   from tellurion import od
+
+   covariance = od.Covariance(pvt, np.diag([10, 10, 10, 0.01, 0.01, 0.01])**2)
+   save(covariance, folder / "covariance.hdf5")
+   print(load(folder / "covariance.hdf5") == covariance)
+
 Nested Structures
 ~~~~~~~~~~~~~~~~~
 

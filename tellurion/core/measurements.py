@@ -395,6 +395,12 @@ def _sighting_series(measurements, columns, formats, elapsed, reftime):
     for name, column in columns.items():
         ts[name] = column
         ts[name].info.format = formats[name]
+    return _add_time_columns(ts, elapsed, reftime)
+
+
+def _add_time_columns(ts, elapsed, reftime):
+    """Add the time since the previous row, and since a reference time."""
+    time = ts.time
     if elapsed:
         steps = [step.quantity_str for step in np.diff(time)]
         ts.add_column(["", *steps][: len(time)], index=1, name="elapsed")

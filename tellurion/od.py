@@ -15,11 +15,13 @@ with Orekit does.
 
 import astropy.units as u
 
+from tellurion.core.covariance import Covariance
 from tellurion.core.filtered import Filtered
 from tellurion.core.fit import Fit
 from tellurion.core.measurements import Measurements
 
 __all__ = [
+    "Covariance",
     "Filtered",
     "Fit",
     "Measurements",
@@ -476,10 +478,11 @@ def kalman(
     ----------
     measurements : `Measurements`
         The measurements, with their uncertainties.
-    start : `Fit`, `Filtered`, `~tellurion.PositionVelocityT` or element set
+    start : `Fit`, `Filtered`, `Covariance`, state or element set
         The state to start from, not later than the first measurement. The
         result of `fit` or of an earlier `kalman` comes with its uncertainty and
-        forces. Leave out the measurements that it has already used.
+        forces, and a `Covariance` with its uncertainty. Leave out the
+        measurements that it has already used.
     sigma : dict, optional
         The 1-sigma uncertainty of the starting state, such as
         ``{"position": 10*u.km, "velocity": 10*u.m/u.s}``, in each component.
