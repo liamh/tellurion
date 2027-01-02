@@ -360,9 +360,10 @@ files that you already have:
    * - ``"tdm"``
      - Tracking Data Message, the standard of CCSDS, the space agencies' standards
        committee. It can have most kinds of tracking
-     - No archive is only for these. JAXA's `DARTS
-       <https://darts.isas.jaxa.jp/en/rawdata>`_ archive lists tracking of several of
-       its spacecraft as TDM files, from Sakigake in 1985 to Geotail
+     - Mostly from whoever tracks the satellite: we know of no public archive with
+       files that Tellurion can use. JAXA's `files of deep-space missions
+       <https://data.darts.isas.jaxa.jp/pub/orbits/>`_ are real examples of the
+       format, but see below
    * - ``"crd"``
      - Consolidated Laser Ranging Data, the format of the International Laser
        Ranging Service (ILRS)
@@ -418,7 +419,12 @@ them, so give ``sigma``:
     )
 
 Files from deep-space stations often have the frequency that was received, or range in
-units that depend on it (``RU``), instead of kilometers. Tellurion doesn't read those.
+units that depend on it (``RU``), instead of kilometers. Tellurion doesn't read those,
+nor ranges that are ambiguous, where only the remainder after dividing by
+``RANGE_MODULUS`` is known. JAXA's files of Sakigake, Suisei, Hiten and Geotail have
+only such ranges and received frequencies. Its files of IKAROS also have
+``DOPPLER_INTEGRATED``, but in mm/s, as comparing it with the ranges shows, where the
+standard has km/s. Reading one is an error, as the satellite would be faster than light.
 
 Laser ranging
 ^^^^^^^^^^^^^

@@ -302,6 +302,12 @@ def _read_segment(metadata, data, target, stations, halved, sightings, skipped):
         if name is None:
             skipped.add(keyword)
             continue
+        if keyword.startswith("DOPPLER") and abs(value) >= _C:
+            # JAXA's files of IKAROS have mm/s
+            raise ValueError(
+                f"{keyword} at {date} is faster than light. A TDM has it in km/s, "
+                "so this file seems to have another unit"
+            )
         if keyword == "RANGE":
             if metadata.getRangeUnits() == RangeUnits.RU:
                 skipped.add("RANGE in range units (RU)")

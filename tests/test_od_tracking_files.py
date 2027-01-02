@@ -216,6 +216,13 @@ def test_stations_and_target():
         read(text, sigma={"range": 1 * u.m})
 
 
+@pytest.mark.parametrize("keyword", ["DOPPLER_INTEGRATED", "DOPPLER_INSTANTANEOUS"])
+def test_range_rate_in_another_unit(keyword):
+    # As in JAXA's files of IKAROS, which have mm/s
+    with pytest.raises(ValueError, match="faster than light"):
+        read(tdm([(keyword, "09:38:30", 9.05e6)], "INTEGRATION_INTERVAL = 10"))
+
+
 def test_invalid_tdm():
     with pytest.raises(ValueError, match="isn't a valid TDM file"):
         read("nonsense")
