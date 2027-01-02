@@ -1,4 +1,5 @@
-# For app hosts (Streamlit Community Cloud, Hugging Face Spaces).
+# For app hosts (Streamlit Community Cloud).
 # Java comes with Tellurion's jdk4py dependency; see common.use_bundled_java_if_needed.
-tellurion>=0.2.0
-streamlit>=1.68
+# The extras are for the orbit selector's files and providers.
+tellurion[oem,spacetrack,horizons]>=0.3.0
+streamlit>=1.69

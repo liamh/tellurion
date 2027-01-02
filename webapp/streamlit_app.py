@@ -24,6 +24,13 @@ pages = {
             default=True,
         ),
     ],
+    "Toolkit": [
+        st.Page(
+            "app_pages/toolkit_orbits.py",
+            title="Orbit selector",
+            icon=":material/orbit:",
+        ),
+    ],
 }
 
 st.navigation(pages).run()

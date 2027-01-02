@@ -101,6 +101,7 @@ dev = [
     "pytest>=7.0",
     "pytest-cov",
     "jupytext",  # tests/test_tutorials.py reads the tutorials' cells
+    "streamlit>=1.69",  # tests/test_webapp_toolkit.py
     "munch",  # demos/obsdemo.py
     "playwright>=1.40",  # tests/test_viz_browser.py, with -m browser
     "ruff==0.16.0",

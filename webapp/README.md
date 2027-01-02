@@ -18,6 +18,7 @@ streamlit run webapp/streamlit_app.py --server.address localhost
 |---|---|
 | `streamlit_app.py` | Entrypoint: page settings and navigation. The sidebar sections follow the tutorials page. |
 | `app_pages/` | One file per page. |
+| `toolkit/` | Selectors that any page can use: see [its README](toolkit/README.md). |
 | `common.py` | Shared pieces: orbit and propagation inputs, cached propagation, the code shown in each page's Code tab, the ground-track map, and checks. |
 
 Streamlit puts the entrypoint's directory on `sys.path`, so pages import the shared module as `import common`.
@@ -27,8 +28,9 @@ Streamlit puts the entrypoint's directory on `sys.path`, so pages import the sha
 | Section | Page | From tutorial |
 |---|---|---|
 | Getting started | Orbit explorer | Quickstart |
+| Toolkit | Orbit selector | None: a page to try the selector on |
 
-Each page has:
+Each teaching page has:
 - a short explanation and the key equation;
 - the results, with a Code tab showing the Tellurion calls behind them;
 - a check against a formula, as the tutorial does;
