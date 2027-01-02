@@ -105,7 +105,7 @@ state
 # %%
 times = np.arange(0, 3 * orbit.elements["period"].to_value(u.min), 1) * u.min
 result = tell.propagate(
-    orbit, times, propagator="numerical", forceenv=tell.setgravity(2, 0), output="pvt"
+    orbit, times, propagator="numerical", forceenv=tell.setgravity(2, 0)
 )
 states = result.pvt()
 len(states), states[-1]

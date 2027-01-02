@@ -38,10 +38,9 @@ Pass an initial state and requested times to :func:`tellurion.propagate`:
     result = tell.propagate(initial, [5, 10, 15]*u.min,
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0),
-                            mode='direct', output='pvt')
+                            mode='direct')
+    print(result.states)  # Initial state and reached requested samples
     print(result.initial_state)  # Scalar PVT at the initial epoch
-    print(result.pvt())          # Initial state and reached requested samples
-    table = result.ephemeris(elapsed=False)  # Create a table when needed
     print(result.final_state)  # Actual final state, even if terminated early
     print(result.termination_reason, result.unreached_times)
 
@@ -93,10 +92,10 @@ For example, select DSST or Brouwer-Lyddane with an explicit state type:
 
     dsst = tell.propagate(initial, [5, 10]*u.min, propagator='dsst',
                           forceenv=tell.setgravity(2, 0), state_type='osculating',
-                          mode='direct', output='pvt')
+                          mode='direct')
     bl = tell.propagate(initial, [5, 10]*u.min, propagator='brouwer-lyddane',
                         forceenv=tell.setgravity(5, 0), state_type='mean',
-                        mode='ephemeris', output='pvt')
+                        mode='ephemeris')
     mean_state = bl.trajectory.at(7*u.min).states
 
 For SGP4, supply a scalar ``MeanElementSetT``, made from a TLE (see
@@ -108,7 +107,7 @@ For SGP4, supply a scalar ``MeanElementSetT``, made from a TLE (see
 .. code-block:: python
 
     iss = tell.spacetrack_latest(25544, stclient=stclient)[25544]
-    sgp4 = tell.propagate(iss, [5, 10]*u.min, mode='ephemeris', output='pvt')
+    sgp4 = tell.propagate(iss, [5, 10]*u.min, mode='ephemeris')
     later = sgp4.trajectory.at(7*u.min).states
 
 See :doc:`tutorials/sgp4` for why SGP4's mean elements aren't osculating ones
@@ -204,7 +203,7 @@ includes the reached requested samples, as in direct mode, and a
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0), events=events,
-                            include_init=False, output='pvt')
+                            include_init=False)
     print(result.derivatives.stm.shape)  # (2, 6, 6)
 
     sample = result.trajectory.at([12, 3]*u.min, output='pvt')
@@ -273,7 +272,7 @@ in :func:`~tellurion.dragforce`:
     events = {'reentry': 125*u.km, 'eclipse': [], 'visibility': [], 'stm': True}
     result = tell.propagate(initial, [5, 15]*u.min, mode='ephemeris',
                             propagator='numerical', forceenv=forceenv,
-                            events=events, include_init=False, output='pvt')
+                            events=events, include_init=False)
     print(result.derivatives.time)  # Times aligned with result.states
     print(result.derivatives.stm.shape)  # (2, 6, 6)
     print(result.derivatives.parameter_jacobian.shape)  # (2, 6, 1)
@@ -539,7 +538,7 @@ defaults:
     options = tell.IntegratorOptions(max_step=300*u.s)
     result = tell.propagate(initstate, [10, 40]*u.min, propagator='numerical',
                             forceenv=tell.setgravity(20, 20),
-                            integrator_options=options, output='pvt')
+                            integrator_options=options)
     print(result.states.time.iso)
 
 The same integration controls apply to both the osculating and mean runs
@@ -634,7 +633,7 @@ without the fallback. To check a conversion:
 
     check = tell.propagate(initstate, 0*u.s, propagator='brouwer-lyddane',
                            forceenv=tell.setgravity(5, 0),
-                           integrator_options=options, output='pvt')
+                           integrator_options=options)
     offset = check.final_state.position_vector - initstate.position_vector
 
 Near-circular orbits
@@ -1111,7 +1110,7 @@ objects. A configuration can also be constructed directly:
         drag=tell.DragOptions(model='hp', coefficient=2.2, area=1*u.m**2),
     )
     result = tell.propagate(initial, [5, 10]*u.min,
-                            forceenv=env, propagator='numerical', output='pvt')
+                            forceenv=env, propagator='numerical')
 
 Numeric mass and area are interpreted as kg and m². Supported drag models are
 ``'hp'``, ``'dtm'`` and ``'msis'``. ``coefficient_selected`` and
@@ -1196,7 +1195,7 @@ that a ground track's altitude agrees with the altitude events:
 .. jupyter-execute::
 
     env = tell.setgravity(2, 0, earth_model="wgs84")
-    result = tell.propagate(initial, times, forceenv=env, output="pvt")
+    result = tell.propagate(initial, times, forceenv=env)
     itrf = tell.FrameDescriptor("Earth", "ITRF", tell.FrameKind.BODY_FIXED)
     track = tell.earth_fixed_to_geodetic(result.pvt().transform_to(itrf),
                                          earth_model=env.earth_model)
@@ -1850,7 +1849,7 @@ with ``"sample every"`` to add samples during the passes only:
 
     result = tell.propagate(
         tell.sample_orbit("leo2"), np.arange(0, 181)*u.min,
-        propagator="keplerian", output="pvt",
+        propagator="keplerian",
         events={"visibility": {"stations": stations, "sample every": 5*u.s}})
     print(len(result.states), "states, for 181 times requested")
 
@@ -1977,8 +1976,8 @@ signal is lost for a few minutes, a *Sun outage*:
     geo = tell.pvtcart((radius*up, speed*np.cross([0, 0, 1], up)), start)
     outages = tell.propagate(
         geo, 10*u.day, propagator="keplerian",
-        events={"sun near": {"stations": [college_park], "within": 1*u.deg}},
-        output="pvt").events["sun near"]["College Park"]
+        events={"sun near": {"stations": [college_park], "within": 1*u.deg}})
+    outages = outages.events["sun near"]["College Park"]
     for begin, end in zip(outages.time[::2], outages.time[1::2]):
         print(begin.utc.iso[:16], f"{(end - begin).to_value(u.min):.1f} min")
 
@@ -2159,8 +2158,7 @@ orbit represented by the output, independently of the ``output`` format:
 
     result = tell.propagate(initstate, [6, 12]*u.hour,
                             forceenv=tell.setgravity(5, 0),
-                            propagator='dsst', state_type='osculating',
-                            output='pvt')
+                            propagator='dsst', state_type='osculating')
     print(result.state_type)
 
 ``'osculating'`` is supported for all propagators. ``'mean'`` is supported
@@ -2243,7 +2241,7 @@ its own epoch:
     result = tell.propagate(initial, np.linspace(0, 90, 31)*u.min,
                             propagator='numerical',
                             forceenv=tell.setgravity(2, 0),
-                            mode='direct', output='pvt')
+                            mode='direct')
     earth_fixed = result.pvt().transform_to(itrf)
     print(earth_fixed.position_vector)  # ECEF position
     print(earth_fixed.velocity_vector)  # velocity relative to the rotating Earth
@@ -2418,8 +2416,8 @@ First, initialize the primary and secondary states and propagate them.
     init_s = tell.pvtcart(icsec, tell.abstime('2025-01-01T00:00:00'))
 
     steps = np.linspace(5.0 * u.minute, 60.0 * u.minute, 12)
-    primary_series = tell.propagate(init_p, steps, output='pvt').pvt()
-    secondary_series = tell.propagate(init_s, steps, output='pvt').pvt()
+    primary_series = tell.propagate(init_p, steps).pvt()
+    secondary_series = tell.propagate(init_s, steps).pvt()
 
 Secondary ephemeris
 ~~~~~~~~~~~~~~~~~~~
@@ -2501,7 +2499,7 @@ EME2000 and propagated for six days under Sun, Earth and Moon gravity:
 
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
     out = tell.propagate(init, np.linspace(1*u.day, 6*u.day, 6),
-                         forceenv=env, frame=eci, output="pvt")
+                         forceenv=env, frame=eci)
     out.ephemeris().pprint_all(max_width=-1)
 
 The same environment supports the other one-step modes:
@@ -2509,7 +2507,7 @@ The same environment supports the other one-step modes:
 .. jupyter-execute::
 
     result = tell.propagate(init, [1, 6]*u.day, forceenv=env,
-                            mode="ephemeris", frame=eci, output="pvt")
+                            mode="ephemeris", frame=eci)
     intermediate = result.trajectory.at(3*u.day).states
 
 Omitting ``frame=`` returns the states in barycentric ICRF, which is the
@@ -2517,7 +2515,7 @@ natural frame for plotting transfers that leave the Earth-Moon system:
 
 .. jupyter-execute::
 
-    bary = tell.propagate(init, 6*u.day, forceenv=env, output="pvt")
+    bary = tell.propagate(init, 6*u.day, forceenv=env)
     print(bary.frame)                     # Solar System Barycenter / ICRF
 
 Listing the planets near the Earth
@@ -2536,7 +2534,7 @@ time. This compares a geostationary orbit after 5 days with and without them:
     planets = ("Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
     ends = [
         tell.propagate(
-            tell.sample_orbit("geo1").pvt(), 5*u.day, frame=eci, output="pvt",
+            tell.sample_orbit("geo1").pvt(), 5*u.day, frame=eci,
             forceenv=tell.ForceEnvironment(point_mass_bodies=bodies),
         ).final_state.position_vector
         for bodies in (sun_earth_moon, sun_earth_moon + planets)
@@ -2563,8 +2561,7 @@ days under the Sun, Earth, Mars and Jupiter:
         point_mass_bodies=("Sun", "Earth", "Moon", "Mars", "Jupiter"))
     options = tell.MultibodyIntegratorOptions(max_step=1*u.day)
     cruise = tell.propagate(init, np.linspace(10*u.day, 200*u.day, 20),
-                            forceenv=env, integrator_options=options,
-                            output="pvt").pvt()
+                            forceenv=env, integrator_options=options).pvt()
     cruise.ephemeris().pprint_all(max_width=-1)
 
 Position is in kilometers from the solar system barycenter.
@@ -2589,7 +2586,7 @@ Use the existing Earth-event options, supplying only those needed:
     }
     result = tell.propagate(init, [1, 3, 6]*u.day, forceenv=env,
                             events=events, mode="ephemeris",
-                            frame=eci, output="pvt")
+                            frame=eci)
     print(result.events["sun transition"])
     print(result.events["visibility"]["Station"])
     print(result.termination_reason, result.unreached_times)
@@ -2665,7 +2662,7 @@ Request an STM with ``events={"stm": True}``:
 
     result = tell.propagate(init, [1, 3, 6]*u.day, forceenv=env,
                             events={"stm": True}, mode="ephemeris",
-                            frame=eci, output="pvt", include_init=False)
+                            frame=eci, include_init=False)
     stm = result.derivatives.stm             # (3, 6, 6)
     later_stm = result.trajectory.at(2*u.day).derivatives.stm
     final_stm = result.final_derivatives.stm
@@ -2716,7 +2713,7 @@ transforms it to barycentric ICRF, including the Earth's position and velocity:
     init = ref[0]
     env = tell.ForceEnvironment(point_mass_bodies=("Sun", "Earth", "Moon"))
     mine = tell.propagate(init, np.linspace(1*u.hour, 3*u.day, 72),
-                          forceenv=env, output="pvt").pvt()
+                          forceenv=env).pvt()
     mine = mine.transform_to(tell.FrameDescriptor("Earth", "GCRF"))
 
 Comparing ``mine`` with the later Horizons or OEM rows then shows the effect of

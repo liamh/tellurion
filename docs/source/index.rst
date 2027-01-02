@@ -66,7 +66,7 @@ revolutions with the Earth's oblateness, and its track over the ground:
     )
     result = tell.propagate(orbit, np.arange(0, 279) * u.min,
                             propagator="numerical",
-                            forceenv=tell.setgravity(2, 0), output="pvt")
+                            forceenv=tell.setgravity(2, 0))
     tplot.plot_groundtrack(result);
 
 What you can do

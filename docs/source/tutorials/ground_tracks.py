@@ -61,7 +61,7 @@ leo = tell.sample_orbit("leo1")
 period = leo.elements["period"]
 times = np.arange(0, 3 * period.to_value(u.s), 30) * u.s
 result = tell.propagate(
-    leo, times, forceenv=tell.setgravity(2, 0), propagator="numerical", output="pvt"
+    leo, times, forceenv=tell.setgravity(2, 0), propagator="numerical"
 )
 states = result.pvt()
 states.frame
@@ -197,7 +197,7 @@ plt.show()
 # little, the altitude follows this closely:
 
 # %%
-two_body = tell.propagate(leo, times, propagator="keplerian", output="pvt")
+two_body = tell.propagate(leo, times, propagator="keplerian")
 two_body_track = tell.earth_fixed_to_geodetic(two_body.pvt())
 sin2 = np.sin(two_body_track["latitude"]) ** 2
 slope, intercept = np.polyfit(sin2.value, two_body_track["altitude"].to_value(u.km), 1)
@@ -226,7 +226,7 @@ ax = None  # the first track makes the axes, and the second draws on them
 # Both tracks end where they start, so there's no end marker.
 for name in ("geo1", "gps1"):
     orbit = tell.propagate(
-        tell.sample_orbit(name), day, propagator="keplerian", output="pvt"
+        tell.sample_orbit(name), day, propagator="keplerian"
     )
     tracks[name] = tell.earth_fixed_to_geodetic(orbit.pvt())
 
@@ -241,7 +241,7 @@ plt.show()
 
 # %%
 gps = tell.sample_orbit("gps1")
-repeat = tell.propagate(gps, [0, 1] * u.sday, propagator="keplerian", output="pvt")
+repeat = tell.propagate(gps, [0, 1] * u.sday, propagator="keplerian")
 ends = tell.earth_fixed_to_geodetic(repeat.pvt())
 drift = (ends["longitude"][1] - ends["longitude"][0]).to(u.deg)
 assert abs(drift) < 0.01 * u.deg

@@ -189,7 +189,6 @@ vang = tell.sample_orbit("vang1")
 ten_days = np.arange(0, 10 * 1440 + 1, 5) * u.min
 j2_only = tell.propagate(
     vang, ten_days, forceenv=tell.setgravity(2, 0), propagator="numerical",
-    output="pvt",
 )
 elements = j2_only.pvt().kepler().elements
 elapsed = ten_days.to_value(u.day)
@@ -248,10 +247,10 @@ for name in predicted:
 # %%
 three_days = np.arange(0, 3 * 1440 + 1) * u.min
 no_drag = tell.propagate(
-    leo, three_days, forceenv=gravity, propagator="numerical", output="pvt"
+    leo, three_days, forceenv=gravity, propagator="numerical"
 ).pvt()
 dragged = tell.propagate(
-    leo, three_days, forceenv=with_drag, propagator="numerical", output="pvt"
+    leo, three_days, forceenv=with_drag, propagator="numerical"
 ).pvt()
 seconds = three_days.to_value(u.s)
 sma_change = (dragged.kepler().elements["sma"] - no_drag.kepler().elements["sma"]).to(u.m)
@@ -267,7 +266,7 @@ rates = {}
 for model in ("hp", "dtm", "msis"):
     one_day = tell.propagate(
         leo, three_days[:1441], forceenv=tell.dragforce(gravity, model),
-        propagator="numerical", output="pvt",
+        propagator="numerical",
     ).pvt()
     change = (one_day.kepler().elements["sma"] - no_drag[:1441].kepler().elements["sma"]).to(u.m)
     rates[model] = (np.polyfit(seconds[:1441], change.value, 1)[0] * u.m / u.s).to(u.m / u.day)
@@ -338,7 +337,6 @@ def one_day(tolerance):
     return tell.propagate(
         leo, 1 * u.day, forceenv=with_drag, propagator="numerical",
         integrator_options=tell.IntegratorOptions(position_tolerance=tolerance),
-        output="pvt",
     ).final_state
 
 
