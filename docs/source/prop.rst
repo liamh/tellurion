@@ -2093,6 +2093,8 @@ Maneuvers
 
 An impulsive burn changes the velocity at once, without changing the position.
 For an engine that takes time, see :ref:`finite-burns`.
+The :doc:`tutorials/maneuvers` tutorial works through a transfer to geostationary
+orbit and a year of holding it.
 Describe each with a :class:`~tellurion.Maneuver`, and give them to
 :func:`~tellurion.propagate` as ``maneuvers``. This Hohmann transfer takes a
 satellite from a circular orbit of 7000 km radius to geosynchronous radius.

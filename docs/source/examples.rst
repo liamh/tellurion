@@ -148,6 +148,13 @@ Trajectory design
    `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/lambert1.ipynb>`__ |
    `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/lambert1.ipynb>`__
 
+:doc:`tutorials/maneuvers`
+   Take a satellite from a low orbit to geostationary orbit with two burns,
+   see what a small engine changes and how an electric one compares, and hold
+   the orbit against the Sun and the Moon for a year.
+   `Open in Colab <https://colab.research.google.com/github/liamh/tellurion/blob/colab-notebooks/maneuvers.ipynb>`__ |
+   `Download notebook <https://raw.githubusercontent.com/liamh/tellurion/colab-notebooks/maneuvers.ipynb>`__
+
 Applications
 ------------
 
@@ -238,6 +245,7 @@ which show how something works rather than doing the work.
    :caption: Trajectory design
 
    tutorials/lambert1
+   tutorials/maneuvers
 
 .. toctree::
    :maxdepth: 1
