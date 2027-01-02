@@ -827,7 +827,10 @@ def test_single_transition_for_earth_propagator(leo_eci, output):
 def test_multibody_configuration_validation(leo_eci):
     with pytest.raises(ValueError, match="duplicates"):
         tell.ForceEnvironment(point_mass_bodies=("Moon", "moon"))
-    with pytest.raises(ValueError, match="legacy dictionaries"):
+    with (
+        pytest.warns(DeprecationWarning, match="reading a ForceEnvironment"),
+        pytest.raises(ValueError, match="legacy dictionaries"),
+    ):
         dict(ENV)
     with pytest.raises(ValueError, match="harmonics or drag"):
         tell.ForceEnvironment(gravity_degree=2, point_mass_bodies=("Earth",))

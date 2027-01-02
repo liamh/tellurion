@@ -6,7 +6,7 @@ from typing import Any, overload
 
 import astropy.units as u
 
-from tellurion.core.force import DragOptions, ForceEnvironment
+from tellurion.core.force import DragOptions, ForceEnvironment, _warn_legacy
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, earth_model_parameters
 from tellurion.ork import ensure_orekit_initialized
 
@@ -243,6 +243,10 @@ def _resolve_environment(environment):
     if isinstance(environment, ForceEnvironment):
         return _build_environment(environment)
     if isinstance(environment, dict):
+        _warn_legacy(
+            "a dictionary as a force environment is deprecated: use "
+            "tell.setgravity(...), tell.dragforce(...) or tell.ForceEnvironment(...)"
+        )
         return _ResolvedEnvironment.from_legacy(environment)
     raise TypeError(
         f"forceenv must be a ForceEnvironment, not {type(environment).__name__}; "

@@ -2,6 +2,8 @@
 
 import math
 import numbers
+import sys
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
@@ -9,6 +11,22 @@ from functools import cached_property
 import astropy.units as u
 
 from tellurion.core.geodetic import DEFAULT_EARTH_MODEL, normalize_earth_model
+
+
+def _warn_legacy(message):
+    """Warn about the old dictionary interface (#218), at the line that used it.
+
+    Skips Tellurion's own frames and those of `Mapping`, whose ``get`` and
+    ``items`` call `ForceEnvironment` methods.
+    """
+    level, frame = 2, sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__", "").split(".")[0] in (
+        "tellurion",
+        "_collections_abc",
+        "collections",
+    ):
+        level, frame = level + 1, frame.f_back
+    warnings.warn(message, DeprecationWarning, stacklevel=level)
 
 
 def _number(value, name, unit, *, positive=False):
@@ -133,8 +151,8 @@ class ForceEnvironment(Mapping):
     Notes
     -----
     The object is immutable; ``dataclasses.replace`` makes a changed copy.
-    Legacy dictionary keys can be read for compatibility, but aren't the
-    configuration API and can't be assigned. Numerical controls, propagation mode
+    Reading it as a dictionary, with the keys it had before this class existed, is
+    deprecated; use the attributes. Numerical controls, propagation mode
     and events are configured separately, in `propagate`.
 
     Examples
@@ -250,6 +268,14 @@ class ForceEnvironment(Mapping):
     def _legacy_values(self):
         return self._resolved_view.to_legacy()
 
+    def _read_legacy(self):
+        _warn_legacy(
+            "reading a ForceEnvironment as a dictionary is deprecated: use its "
+            "attributes, such as forceenv.gravity_degree, forceenv.mass and "
+            "forceenv.drag. The Orekit objects have no public replacement"
+        )
+        return self._legacy_values
+
     # Cached from Orekit, which can't be pickled; rebuilt when next used (#28)
     _CACHED = ("_resolved_view", "_legacy_values")
 
@@ -261,10 +287,10 @@ class ForceEnvironment(Mapping):
         }
 
     def __getitem__(self, key):
-        return self._legacy_values[key]
+        return self._read_legacy()[key]
 
     def __iter__(self):
-        return iter(self._legacy_values)
+        return iter(self._read_legacy())
 
     def __len__(self):
-        return len(self._legacy_values)
+        return len(self._read_legacy())
