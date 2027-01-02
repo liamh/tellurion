@@ -69,16 +69,25 @@ answer a prompt on the server, and Tellurion doesn't ask. Set the
 environment variables on the server, or pass the credentials from the
 app's own secrets store once, at startup:
 
-.. not run: needs a Space-Track account and a Streamlit app
+.. not run: needs a Cesium ion account and a Streamlit app
 
 .. code-block:: python
 
     import streamlit as st
     import tellurion as tell
 
-    tell.set_credentials("spacetrack", **st.secrets["spacetrack"])
+    tell.set_credentials("cesium_ion", **st.secrets["cesium_ion"])
 
-Every user of the app then shares that account.
+Every user of the app then shares that account, so check that the provider's
+terms allow it. They differ:
+
+- **Space-Track** accounts aren't to be shared: each user needs their own. Use
+  the next section's way instead. To share one, such as with a class, ask
+  `Space-Track <https://www.space-track.org>`_ for permission first.
+- **Cesium ion** tokens reach each user's browser, and those with only public
+  scopes are safe there. Make one for the app alone, and limit it to the app's
+  address; see `Cesium's guide to tokens
+  <https://cesium.com/learn/ion/cesium-ion-access-tokens/>`_.
 
 In a Web App Where Each User Has an Account
 -------------------------------------------

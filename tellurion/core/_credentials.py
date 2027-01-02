@@ -127,6 +127,8 @@ def set_credentials(provider, **values):
     gives them, ahead of environment variables and prompts. Call with no
     values to clear them. Every thread and user of the process shares them:
     for per-user credentials in a web app, use `~tellurion.credentials` instead.
+    Share an account only if the provider allows it. Space-Track doesn't: each
+    user needs their own.
 
     Parameters
     ----------
@@ -138,9 +140,13 @@ def set_credentials(provider, **values):
 
     Examples
     --------
-    In a web app using one shared account, at startup::
+    Your own Space-Track account, for the rest of the process::
 
         tell.set_credentials("spacetrack", identity=..., password=...)
+
+    In a web app, at startup, a Cesium ion token for all its users::
+
+        tell.set_credentials("cesium_ion", token=...)
     """
     spec = _provider(provider)
     with _process_lock:
