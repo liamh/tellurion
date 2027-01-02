@@ -1,11 +1,13 @@
 """Common utility functions to be called by various specific events"""
 
 import itertools
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import astropy.units as u
 import numpy as np
+from jpype import JImplements, JOverride
 
 from tellurion.core.propagation import _as_series
 from tellurion.ork import convert, ensure_orekit_initialized
@@ -54,7 +56,41 @@ _CIRCULAR_ECCENTRICITY_LIMIT = 1e-10
 # once an orbit (see event.prop._AltitudeInterval).
 _ALTITUDE_NEAR_MARGIN = 100e3
 
+# Shortest and longest intervals (s) between checks of the distance to a body
+_APPROACH_MIN_CHECK = 1.0
+_APPROACH_MAX_CHECK = 86400.0
+
 _GCRF = FramesFactory.getGCRF()
+
+
+@JImplements("org.orekit.propagation.events.intervals.AdaptableInterval")
+class _ApproachInterval:
+    """How long until a multibody state could reach ``radius`` (m) from a body.
+
+    Falling to that distance, the spacecraft is fastest on reaching it, with
+    the speed that conserves its two-body energy about the body. The distance
+    left over that speed is the soonest time; half of it allows for the pull
+    of the other bodies.
+    """
+
+    def __init__(self, body, radius, mu):
+        self.body = body
+        self.radius = radius
+        self.mu = mu
+
+    @JOverride
+    def currentInterval(self, state, is_forward):
+        date = state.getDate()
+        frame = state.getFrame()
+        ours = state.getAbsPVA()
+        body = self.body.getPVCoordinates(date, frame)
+        distance = float(state.getPosition().distance(body.getPosition()))
+        speed = float(ours.getVelocity(date, frame).distance(body.getVelocity()))
+        fastest = math.sqrt(
+            speed**2 + 2 * self.mu * abs(1 / self.radius - 1 / max(distance, 1.0))
+        )
+        interval = 0.5 * abs(distance - self.radius) / max(fastest, 1.0)
+        return min(max(interval, _APPROACH_MIN_CHECK), _APPROACH_MAX_CHECK)
 
 
 @dataclass(frozen=True)
