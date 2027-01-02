@@ -11,6 +11,12 @@ that heading to the version and date and start a new empty
 
 ## [Unreleased]
 
+### Added
+
+- `tellurion.webapp`, with the `webapp` extra, for Streamlit apps:
+  `orbit_selector` lets an app's user make any number of named orbits, from
+  elements, a state, a file, a provider or the samples (#381).
+
 ## [0.3.0] - 2027-01-02
 
 Tests: 2678 in all, of which 2624 are quick, 41 slow and 13 browser tests.

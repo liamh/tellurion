@@ -75,6 +75,7 @@ only needed if you want to install dependencies individually:
    pip install "tellurion[plot]" # for tellurion.plot
    pip install "tellurion[maps]" # for tellurion.plot, with Cartopy maps
    pip install "tellurion[viz]" # for tellurion.viz, orbits in CesiumJS
+   pip install "tellurion[webapp]" # for tellurion.webapp, Streamlit apps
    pip install sphinx sphinx-automodapi sphinx-astropy numpydoc # for documentation
 
 Installing with conda

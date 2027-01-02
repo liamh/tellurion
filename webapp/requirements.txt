@@ -1,5 +1,5 @@
 # For app hosts (Streamlit Community Cloud).
 # Java comes with Tellurion's jdk4py dependency; see common.use_bundled_java_if_needed.
-# The extras are for the orbit selector's files and providers.
-tellurion[oem,spacetrack,horizons]>=0.3.0
-streamlit>=1.69
+# From the branch, since no release has tellurion.webapp yet. Once one does, use
+# tellurion[webapp]>= that version.
+tellurion[webapp] @ git+https://github.com/liamh/tellurion@webapp-streamlit

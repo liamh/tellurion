@@ -19,3 +19,4 @@ python:
         - oem     # the Multibody tutorial reads an OEM file
         - maps    # the tutorials' ground tracks are drawn on maps
         - viz     # the Cesium page and the globe tutorial
+        - webapp  # the web app page's API reference

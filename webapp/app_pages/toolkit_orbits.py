@@ -1,12 +1,13 @@
 """Toolkit: try the orbit selector, and see what it returns."""
 
 import streamlit as st
-from toolkit import orbit_selector
-from toolkit.orbits import SOURCES, TABLES
+
+from tellurion.webapp import orbit_selector
+from tellurion.webapp.orbits import SOURCES, TABLES
 
 st.title("Orbit selector")
 st.markdown(
-    "A page to try a part of the toolkit (#381) on. Another page would call "
+    "A page to try a part of `tellurion.webapp` (#381) on. Another page would call "
     "`orbit_selector()` and use the orbits it returns."
 )
 

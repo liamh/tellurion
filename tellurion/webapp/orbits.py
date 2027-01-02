@@ -11,7 +11,8 @@ import pandas as pd
 import streamlit as st
 
 import tellurion as tell
-from toolkit.collection import TELLURION_LOCK, FormError, collection
+
+from .collection import TELLURION_LOCK, FormError, collection
 
 __all__ = ["SOURCES", "TABLES", "Orbit", "Satellite", "orbit_selector"]
 

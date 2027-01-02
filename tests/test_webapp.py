@@ -1,5 +1,7 @@
-"""The web app toolkit's selectors, in Streamlit's test harness (#381)."""
+"""Tests of tellurion.webapp, its selectors in Streamlit's test harness (#381)."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import astropy.units as u
@@ -19,10 +21,33 @@ TLE = """SENTINEL 3A
 2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815"""
 
 
-@pytest.fixture(autouse=True)
-def _webapp_on_path(monkeypatch):
-    # Streamlit puts the entrypoint's folder on the path
-    monkeypatch.syspath_prepend(str(WEBAPP))
+def run_python(code):
+    run = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    return run.stdout.strip().splitlines()[-1]
+
+
+def test_not_imported_with_tellurion():
+    code = "import sys, tellurion; print('streamlit' in sys.modules)"
+    assert run_python(code) == "False"
+
+
+def test_import_does_not_start_java():
+    code = "import jpype, tellurion.webapp; print(jpype.isJVMStarted())"
+    assert run_python(code) == "False"
+
+
+def test_missing_streamlit_names_the_extra():
+    code = (
+        "import sys; sys.modules['streamlit'] = None\n"
+        "try:\n"
+        "    import tellurion.webapp\n"
+        "except ImportError as e:\n"
+        "    print(e)\n"
+    )
+    message = 'needs streamlit: python -m pip install "tellurion[webapp]"'
+    assert message in run_python(code)
 
 
 def selector(**options):
@@ -30,7 +55,8 @@ def selector(**options):
 
     def script(options):
         import streamlit as st
-        from toolkit import orbit_selector
+
+        from tellurion.webapp import orbit_selector
 
         st.session_state["returned"] = orbit_selector(**options)
 
@@ -145,7 +171,8 @@ def test_limit():
 def test_two_selectors_are_independent():
     def script():
         import streamlit as st
-        from toolkit import orbit_selector
+
+        from tellurion.webapp import orbit_selector
 
         first = orbit_selector("first", default=["leo1"])
         second = orbit_selector("second", default=["geo1"])
@@ -164,7 +191,7 @@ def test_two_selectors_are_independent():
 )
 def test_caller_mistakes(options):
     def script(options):
-        from toolkit import orbit_selector
+        from tellurion.webapp import orbit_selector
 
         orbit_selector(**options)
 
@@ -447,7 +474,9 @@ def test_warns_of_an_orbit_through_the_earth():
     assert "perigee altitude is -100 km" in warning.value
 
 
-def test_page():
+def test_page(monkeypatch):
+    # Streamlit puts the entrypoint's folder on the path
+    monkeypatch.syspath_prepend(str(WEBAPP))
     script = str(WEBAPP / "streamlit_app.py")
     app = ok(AppTest.from_file(script, default_timeout=60).run())
     ok(app.switch_page("app_pages/toolkit_orbits.py").run())

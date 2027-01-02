@@ -116,6 +116,15 @@ Optional; import :mod:`tellurion.viz` separately (see :doc:`viz`).
 * :func:`tellurion.viz.czml_document`
 * :func:`tellurion.viz.write_czml`
 
+Web Apps
+========
+
+Optional; import :mod:`tellurion.webapp` separately (see :doc:`webapp`).
+
+* :func:`tellurion.webapp.orbit_selector`
+* :class:`tellurion.webapp.Orbit`
+* :class:`tellurion.webapp.Satellite`
+
 Teaching Tools
 ==============
 
