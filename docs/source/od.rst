@@ -562,6 +562,158 @@ The measurements must also determine the orbit. They need at least six values,
 and enough variety: the same direction measured many times is still one
 direction.
 
+.. _od-kalman:
+
+Following an Orbit with a Kalman Filter
+---------------------------------------
+
+The fit above needs all of the measurements at once. A *Kalman filter* takes them
+one at a time. It keeps an estimate of the state, and a covariance that says how
+uncertain it is. For each measurement, it:
+
+1. **predicts**: it propagates the state and the covariance to the time of the
+   measurement;
+2. **compares** the measurement with what the predicted state would give. The
+   difference is the *innovation*;
+3. **corrects** the state, by more when the prediction is uncertain and by less
+   when the measurement is.
+
+So there is always an up-to-date orbit, as a control center needs. Filters also
+have a way to live with forces that aren't quite right, as we'll see.
+
+:func:`tellurion.od.kalman` starts from a state and its uncertainty. A fit to
+the first pass has both, and its forces too. The filter then takes the rest of the
+12 hours of tracking:
+
+.. jupyter-execute::
+
+    later = tracking[tracking.time > one_pass.time[-1]]
+    filtered = od.kalman(later, fit2)
+    filtered
+
+The result is an :class:`od.Filtered <tellurion.od.Filtered>`. ``states`` has the
+estimated state at each sighting, and ``sigmas`` its uncertainty. ``state`` and
+``sigma`` are the last ones. This is how uncertain the position is after each of
+the next four passes:
+
+.. jupyter-execute::
+
+    for one in later.passes()[:4]:
+        row = np.flatnonzero(filtered.states.time == one.time[-1])[-1]
+        size = np.linalg.norm(filtered.sigmas["position"][row])
+        print(f"{one.time[-1]}  {size:6.1f}")
+
+Measurements make the orbit more certain. Between them the uncertainty grows
+again, because an error in velocity carries the satellite away from where it is
+expected.
+
+Here the filter finds the same orbit as the batch fit of all the tracking did.
+With the right forces, they are two ways to solve the same problem:
+
+.. jupyter-execute::
+
+    def position_errors(states):
+        elapsed = (states.time - truth.time).to(u.s)
+        true = tell.propagate(truth, elapsed, forceenv=gravity,
+                              include_init=False, output="pvt").pvt()
+        return np.linalg.norm(
+            states.position_vector - true.position_vector, axis=1).to(u.m)
+
+    end = (later.time[-1:] - fit3.state.time).to(u.s)
+    batch = tell.propagate(fit3.state, end, forceenv=gravity, include_init=False,
+                           output="pvt").pvt()
+    print("batch: ", position_errors(batch)[0].round(1))
+    print("filter:", position_errors(filtered.states)[-1].round(1))
+
+When the forces are wrong
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+No model of the forces is perfect. Suppose that ours has only the Earth's
+flattening, while the satellite also feels the rest of the gravity field:
+
+.. jupyter-execute::
+
+    flattening = tell.setgravity(2, 0)
+    begin = od.fit(one_pass, start, forceenv=flattening)
+    sure = od.kalman(later, begin)
+    print(f"rms {sure.rms:.1f}")
+    print("expected error:", np.linalg.norm(sure.sigma["position"]).round(1))
+    print("real error:    ", position_errors(sure.states)[-1].round(1))
+
+The filter is sure of itself, and wrong. It thinks that its predictions are nearly
+perfect, so it hardly listens to new measurements. ``rms`` is the sign: it
+compares the innovations with what the filter expects of them, and should be near
+1.
+
+The remedy is *process noise*. It tells the filter that the satellite also feels
+small random accelerations, so that the prediction gets less certain with time:
+
+.. jupyter-execute::
+
+    noise = 1e-6 * u.m**2/u.s**3
+    careful = od.kalman(later, begin, noise=noise)
+    print(f"rms {careful.rms:.2f}")
+    print("expected error:", np.linalg.norm(careful.sigma["position"]).round(1))
+    print("real error:    ", position_errors(careful.states)[-1].round(1))
+
+Its units are those of an acceleration squared times a time. In a time *t*, the
+uncertainty of each component of velocity grows by the square root of
+``noise * t``, which is 6 cm/s in an hour here. Choosing it takes some trial. With
+too little, ``rms`` is much more than 1. With too much, the filter throws away
+what it has learned, and its uncertainty is larger than it needs to be.
+
+Plot the innovations with the uncertainty the filter expects. Without process
+noise, they leave the band:
+
+.. jupyter-execute::
+
+    fig, axes = plt.subplots(2, 1, sharex=True, layout="constrained")
+    hours = (later.time - truth.time).to_value(u.hour)
+    for ax, run, title in [(axes[0], sure, "No process noise"),
+                           (axes[1], careful, "With process noise")]:
+        band = 3 * run.innovation_sigma["rangerate"].to_value(u.m/u.s)
+        ax.fill_between(hours, -band, band, alpha=0.2)
+        ax.plot(hours, run.innovations["rangerate"].to_value(u.m/u.s), ".")
+        ax.set(title=title, ylabel="Innovation (m/s)")
+    axes[1].set_xlabel("Time (hours)");
+
+The shaded band is 3 sigma either side of zero, so nearly all the points should be
+inside it.
+
+Smoothing
+~~~~~~~~~
+
+The filter's first states use few measurements. Once all the tracking is in, a
+*smoother* goes back from the last state to the first, and improves each one with
+the measurements that came after it. Ask for it with ``smooth=True``:
+
+.. jupyter-execute::
+
+    smoothed = od.kalman(later, begin, noise=noise, smooth=True)
+    for name, run in [("filtered", careful), ("smoothed", smoothed)]:
+        print(f"{name}: {np.median(position_errors(run.states)):.1f}")
+
+These are the median errors over all the sightings. The last state is the same in
+both.
+
+A poor start
+~~~~~~~~~~~~
+
+If ``start`` is a state and not a fit, say how uncertain it is:
+
+.. jupyter-execute::
+
+    guess = {"position": 10*u.km, "velocity": 10*u.m/u.s}
+    rough = od.kalman(tracking, truth, sigma=guess, forceenv=gravity)
+    print(f"rms {rough.rms:.2f}")
+
+The filter assumes that the errors are small enough for the motion to be linear
+around the estimate. When the start is off by 100 km or so, they aren't, and the
+filter usually goes wrong. ``method="unscented"`` doesn't make that assumption, and
+usually finds the orbit from there.
+
+``corrections`` and ``reject`` work as they do for :func:`~tellurion.od.fit`.
+
 API Reference
 -------------
 
@@ -576,4 +728,9 @@ The methods for a first estimate are in :ref:`iod-api`.
 .. autofunction:: tellurion.od.fit
 
 .. autoclass:: tellurion.od.Fit
+   :members:
+
+.. autofunction:: tellurion.od.kalman
+
+.. autoclass:: tellurion.od.Filtered
    :members:

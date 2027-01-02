@@ -185,14 +185,21 @@ def _outliers(residuals, sigma, reject):
     return {name: result[name] for name in residuals}
 
 
-def _check_measurements(measurements, unknowns, rejected=None):
+def _check_sigma(measurements):
+    """Check that every measurement has an uncertainty."""
     obs, sigma = _fields(measurements.obs), _fields(measurements.sigma)
     for name, column in obs.items():
         if name not in sigma or np.any(_mask(sigma[name]) & ~_mask(column)):
             raise ValueError(
-                f"the fit weights each measurement by its uncertainty, but some "
+                f"each measurement counts according to its uncertainty, but some "
                 f"of {name} has none; give sigma when making the Measurements"
             )
+
+
+def _check_measurements(measurements, unknowns, rejected=None):
+    """Check the uncertainties, and that there are enough values."""
+    _check_sigma(measurements)
+    obs = _fields(measurements.obs)
     count = sum(int(np.sum(~_mask(column))) for column in obs.values())
     if rejected is not None:
         count -= sum(int(np.sum(column)) for column in rejected.values())

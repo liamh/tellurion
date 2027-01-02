@@ -67,6 +67,8 @@ Import :mod:`tellurion.od` separately (see :doc:`od` and
 * :func:`tellurion.od.simulate`
 * :func:`tellurion.od.fit`
 * :class:`tellurion.od.Fit`
+* :func:`tellurion.od.kalman`
+* :class:`tellurion.od.Filtered`
 * :func:`tellurion.od.gauss`
 * :func:`tellurion.od.gooding`
 * :func:`tellurion.od.laplace`

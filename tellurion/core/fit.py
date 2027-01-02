@@ -162,19 +162,9 @@ class Fit:
         position, velocity = (
             np.linalg.norm(sigma[name]) for name in ("position", "velocity")
         )
-        # A direction is one measurement, though it has two angles
-        count = sum(
-            int(np.sum(self.rejected[name]))
-            for name in self.rejected.dtype.names
-            if name not in ("azim", "rtasc")
-        )
-        rejected = (
-            f", {count} measurement{'' if count == 1 else 's'} rejected"
-            if count
-            else ""
-        )
         return (
-            f"Fit: {len(self.measurements)} sightings{rejected}, weighted RMS "
+            f"Fit: {len(self.measurements)} sightings"
+            f"{_rejected_text(self.rejected)}, weighted RMS "
             f"residual {self.rms:.3g} after {self.iterations} iterations\n"
             f"{self.state}\n"
             f"1-sigma uncertainty: position {position:.3g}, velocity {velocity:.3g}"
@@ -185,6 +175,30 @@ class Fit:
                 f"uncertainty {sigma['dragcoef'].value:.2g}"
             )
         )
+
+
+def _rejected_text(rejected):
+    """For a title, such as ", 3 measurements rejected"."""
+    # A direction is one measurement, though it has two angles
+    count = sum(
+        int(np.sum(rejected[name]))
+        for name in rejected.dtype.names
+        if name not in ("azim", "rtasc")
+    )
+    return f", {count} measurement{'' if count == 1 else 's'} rejected" if count else ""
+
+
+def _state_sigma(covariance):
+    """The uncertainty of a state's position and velocity, or of many states'."""
+    deviations = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
+    values = np.empty(
+        deviations.shape[:-1], dtype=[("position", float, 3), ("velocity", float, 3)]
+    )
+    values["position"] = deviations[..., :3]
+    values["velocity"] = deviations[..., 3:6]
+    return u.Quantity(
+        values, u.StructuredUnit((u.m, u.m / u.s), names=values.dtype.names)
+    )
 
 
 def _residuals(measurements, computed):
