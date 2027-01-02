@@ -104,11 +104,13 @@ def test_format_from_the_extension(tmp_path, extension):
 
 
 def test_unknown_format(tmp_path):
-    with pytest.raises(ValueError, match=r"'night.txt'.*give format.*'eod' or 'eodc'"):
+    with pytest.raises(
+        ValueError, match=r"'night.txt'.*give format.*'eod', 'eodc', 'tdm' or 'crd'"
+    ):
         od.Measurements.read("night.txt")
     with pytest.raises(ValueError, match="give format"):
         od.Measurements.read(io.StringIO(eod_line()))
-    with pytest.raises(ValueError, match="format must be 'eod' or 'eodc', not 'csv'"):
+    with pytest.raises(ValueError, match="format must be 'eod', .*, not 'csv'"):
         read(eod_line(), format="csv")
 
 

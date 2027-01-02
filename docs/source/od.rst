@@ -352,16 +352,109 @@ files that you already have:
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 42 40
+   :widths: 14 40 46
 
    * - ``format``
-     - Contents
-     - Where the files come from
+     - What it is
+     - Where to find files
+   * - ``"tdm"``
+     - Tracking Data Message, the standard of CCSDS, the space agencies' standards
+       committee. It can have most kinds of tracking
+     - Mostly from whoever tracks the satellite: we know of no public archive with
+       files that Tellurion can use. JAXA's `files of deep-space missions
+       <https://data.darts.isas.jaxa.jp/pub/orbits/>`_ are real examples of the
+       format, but see below
+   * - ``"crd"``
+     - Consolidated Laser Ranging Data, the format of the International Laser
+       Ranging Service (ILRS)
+     - The ILRS's two `data centers
+       <https://ilrs.gsfc.nasa.gov/data_and_products/data_centers/index.html>`_, CDDIS
+       and EDC, for many satellites and years
    * - ``"eod"``, ``"eodc"``
-     - Right ascension and declination, from telescopes
+     - Right ascension and declination, from the telescopes of ExoAnalytic Solutions
      - ExoAnalytic Solutions supplies them. They are not public
 
-The end of the file's name says which format it has, such as ``.eodc``::
+The end of a file's name says which format it has, such as ``.tdm``, or ``.npt`` and
+``.frd`` for laser ranging. If it doesn't, give ``format``. Anything in a file that
+isn't read is named in a warning.
+
+Tracking Data Messages
+^^^^^^^^^^^^^^^^^^^^^^
+
+A TDM names the participants, such as a station and a satellite, but doesn't say where
+the stations are. Give them in ``stations``, with the names that the file has. The one
+that is left is the satellite. :meth:`Measurements.write
+<tellurion.od.Measurements.write>` writes a TDM. Here the radar on Maui sees a
+satellite, and the file goes to text instead of the disk:
+
+.. jupyter-execute::
+
+    from io import StringIO
+
+    radar = od.Measurements(
+        times, maui,
+        azim=[231, 228, 223, 215]*u.deg,
+        elev=[15, 20, 26, 33]*u.deg,
+        twoway_range=[1262, 1080, 912, 764]*u.km,
+    )
+    file = StringIO()
+    radar.write(file, "tdm", target="SAT")
+    print(file.getvalue()[-620:])
+
+The ranges in the file are twice as large. In Tellurion, as in Orekit, a two-way range
+is half of the signal's path. The standard leaves the choice to those who exchange a
+file, and both GMAT and ODTK normally have the whole path, so that is what Tellurion
+writes and expects. If your file has half of it, use ``halved=True``. Comparing with a
+rough orbit shows which it is.
+
+To read it back, say where Maui is. A TDM has no uncertainties either, and a fit needs
+them, so give ``sigma``:
+
+.. jupyter-execute::
+
+    file.seek(0)
+    od.Measurements.read(
+        file, "tdm", stations=maui,
+        sigma={"angles": 20*u.arcsec, "twoway_range": 10*u.m},
+    )
+
+Files from deep-space stations often have the frequency that was received, or range in
+units that depend on it (``RU``), instead of kilometers. Tellurion doesn't read those,
+nor ranges that are ambiguous, where only the remainder after dividing by
+``RANGE_MODULUS`` is known. JAXA's files of Sakigake, Suisei, Hiten and Geotail have
+only such ranges and received frequencies. Its files of IKAROS also have
+``DOPPLER_INTEGRATED``, but in mm/s, as comparing it with the ranges shows, where the
+standard has km/s. Reading one is an error, as the satellite would be faster than light.
+
+Laser ranging
+^^^^^^^^^^^^^
+
+A laser ranging station times a pulse of light to a satellite and back. The ILRS's
+files have *normal points*, each an average over an interval of up to a few minutes, or
+every single range. Files of a day or a month can have several satellites and many
+stations. Passes of stations that you don't give are left out:
+
+.. not run: needs a file from the ILRS
+.. code-block:: python
+
+    yarragadee = tell.Station(location, "7090")
+    tracking = od.Measurements.read(
+        "lageos1_202601.npt", stations=yarragadee, sigma={"twoway_range": 1*u.cm}
+    )
+
+A station is named by its four letters or its number, as in the file. Its position
+matters as much as the ranges: an error of 1 m there is an error of up to 1 m in range,
+so use the ILRS's coordinates. Two effects are larger than the ranges' errors:
+
+* **The troposphere.** The model behind ``corrections="troposphere"`` is for radio,
+  which water vapor delays much more than light.
+* **The satellite's size.** Light is reflected from its surface, and the orbit is of
+  its center of mass.
+
+ExoAnalytic's telescopes
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+These files say where each telescope is::
 
     tracking = od.Measurements.read("night.eodc", target=99999)
 
@@ -370,8 +463,6 @@ has only one. Here are two lines of a made-up file, given as text instead of a f
 name, so ``format`` must say what they are:
 
 .. jupyter-execute::
-
-    from io import StringIO
 
     lines = """
     101 99999 2461041.9017361111 20.7 -156.3 3050 0 0 52.311 -8.204 0 0 0 0 0 0 5 12.5 0.2
@@ -488,7 +579,7 @@ Ansys ODTK:
      - 1W Bistatic Doppler
    * - ``tdoa``
      - ``TDOA``
-     -
+     - ``VLBI_DELAY``, ``DOR``
      -
      - Ground TDOA
    * - ``fdoa``

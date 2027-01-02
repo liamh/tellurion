@@ -341,7 +341,16 @@ class Measurements:
         self._frame = frame if {"rtasc", "position"} & set(obs) else None
 
     @classmethod
-    def read(cls, file, format=None, *, target=None):
+    def read(
+        cls,
+        file,
+        format=None,
+        *,
+        target=None,
+        stations=None,
+        sigma=None,
+        halved=False,
+    ):
         """Read measurements from a tracking file.
 
         Parameters
@@ -349,12 +358,32 @@ class Measurements:
         file : str, path or file object
             The file's path, or an open file.
         format : str, optional
-            The format of the file: ``"eod"`` or ``"eodc"``, which ExoAnalytic
-            Solutions uses for observations by its telescopes. By default, the
-            file's extension says which.
+            The format of the file. By default, the file's extension says which.
+
+            - ``"tdm"``: CCSDS Tracking Data Message, versions 1 and 2, as text or
+              XML.
+            - ``"crd"``: the ILRS's format for laser ranging, versions 1 and 2. The
+              extensions ``.npt`` and ``.frd`` mean this format too.
+            - ``"eod"`` or ``"eodc"``: observations by the telescopes of
+              ExoAnalytic Solutions.
         target : int or str, optional
-            The satellite to read, by its number in the file. It is required if
-            the file has more than one.
+            The satellite to read, by its name or number in the file. It is
+            required if the file has more than one. In a CRD file it can be the
+            name, the ILRS's number or the catalog number.
+        stations : `~tellurion.Station` or `SpaceObserver`, or a sequence, optional
+            The stations, for a TDM or CRD file, which names them without saying
+            where they are. Their names must be those in the file. For CRD, a name
+            can also be the station's number, and passes of stations that aren't
+            given are left out.
+        sigma : dict, optional
+            The 1-sigma uncertainty, as for `Measurements`. TDM and CRD files
+            have none that suits a fit. For EOD and EODC files, it replaces the
+            file's.
+        halved : bool, optional
+            For a TDM, whether two-way ranges and range rates in the file are
+            already half of those of the signal's whole path, as in Tellurion. By
+            default they are for the whole path. The standard leaves this to those
+            who exchange the file, so ask its provider.
 
         Returns
         -------
@@ -364,21 +393,41 @@ class Measurements:
         Raises
         ------
         ValueError
-            If the format isn't known, the file doesn't follow it, or the file has
-            several targets and none of them is chosen.
+            If the format isn't known, the file doesn't follow it, a station is
+            missing, or the file has several targets and none of them is chosen.
+
+        Warns
+        -----
+        UserWarning
+            If something in the file was not read, such as weather or signal
+            strength, or a kind of measurement that `Measurements` doesn't have.
+
+        See Also
+        --------
+        write : Write a TDM file.
 
         Notes
         -----
-        ExoAnalytic's files give right ascension and declination. In an EOD file
-        they have stellar aberration in them, so use
-        ``corrections="aberration"`` in `fit`. In an EODC file it was already
-        removed, so don't.
+        **TDM:** ``halved`` is also for turn-around and four-way ranges, but not for
+        bistatic ones, which are whole in Tellurion too. ``DOPPLER_INTEGRATED`` is
+        the mean range rate over an interval. It is read as the range rate in the
+        middle of the interval, which is close for a distant satellite. For a low
+        one they can differ by cm/s with an interval of 1 second, and by m/s with
+        10 seconds. Measurements of received frequency, and range in range units
+        (``RU``), are not read.
 
-        The time of each sighting is when the light arrived, as `fit` expects.
-        Each station is named by its sensor's number, and placed at its height
-        above the WGS84 ellipsoid. The uncertainty is the file's, as ``"radec"``,
-        the error on the sky in any direction. ExoAnalytic describes it as an
-        upper bound. Azimuth, elevation and the magnitudes are not read.
+        **CRD:** the time of flight of the light becomes ``twoway_range``, and the
+        time is moved to when the station received it. Normal points are read if the
+        file has them, and single ranges if not. The ranges are to the reflectors
+        on the satellite, which are some distance from its center of mass.
+
+        **EOD, EODC:** the files have right ascension and declination. In an EOD
+        file they have stellar aberration in them, so use
+        ``corrections="aberration"`` in `fit`. In an EODC file it was already
+        removed, so don't. Each station is named by its sensor's number, and placed
+        at its height above the WGS84 ellipsoid. The uncertainty is the file's, as
+        ``"radec"``, the error on the sky in any direction. ExoAnalytic describes it
+        as an upper bound. Azimuth, elevation and the magnitudes are not read.
 
         Examples
         --------
@@ -387,7 +436,56 @@ class Measurements:
         ...     "night.eodc", target=99999
         ... )  # doctest: +SKIP
         """
-        return cls(**measurement_files.read(file, format, target=target))
+        options = {"target": target, "stations": stations, "sigma": sigma}
+        options = {name: value for name, value in options.items() if value is not None}
+        if halved:
+            options["halved"] = True
+        first, *rest = (
+            cls(**arguments)
+            for arguments in measurement_files.read(file, format, options)
+        )
+        return sum(rest, first)
+
+    def write(self, file, format=None, *, target, halved=False):
+        """Write the measurements to a tracking file.
+
+        Parameters
+        ----------
+        file : str, path or file object
+            The file's path, or a file open for writing text. A file that exists is
+            replaced.
+        format : str, optional
+            ``"tdm"``, for a CCSDS Tracking Data Message, version 2, which is the
+            only format to write. By default, the file's extension says so.
+        target : str
+            A name for the satellite, which measurements don't have.
+        halved : bool, optional
+            Whether to write two-way ranges and range rates as half of those of the
+            signal's whole path, as in Tellurion. By default they are written for
+            the whole path, as GMAT and ODTK have them.
+
+        Raises
+        ------
+        ValueError
+            If there are measurements that the format has no place for: positions
+            and ``fdoa``.
+
+        See Also
+        --------
+        read : Read a file, also in other formats.
+
+        Notes
+        -----
+        A TDM has no place for uncertainties or for where the stations are, so keep
+        them separately.
+
+        Examples
+        --------
+        >>> tracking.write("pass.tdm", target="ISS")  # doctest: +SKIP
+        """
+        measurement_files.write(
+            self, file, format, {"target": target, "halved": halved}
+        )
 
     @classmethod
     def _from_columns(cls, *args):

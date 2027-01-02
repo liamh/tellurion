@@ -15,6 +15,9 @@ that heading to the version and date and start a new empty
 
 - `od.Measurements.read` reads the observation files of ExoAnalytic Solutions'
   telescopes, EOD and EODC (#371).
+- `od.Measurements.read` also reads CCSDS Tracking Data Messages (TDM) and the
+  ILRS's laser ranging files (CRD), and `od.Measurements.write` writes a TDM
+  (#47).
 
 ## [0.3.0] - 2027-01-02
 
