@@ -249,8 +249,7 @@ After a fresh install, run this minimal end-to-end check.
    # Orekit-backed quickstart (explicitly starts JVM + Orekit data)
    tell.init_orekit()
 
-   result = tell.propagate(pvt0, 30.0 * u.minute, propagator="keplerian",
-                           output="pvt")
+   result = tell.propagate(pvt0, 30.0 * u.minute, propagator="keplerian")
    pvtf = result.final_state
    print("Propagation OK; final position [m]:", pvtf.position_vector.si.value)
 

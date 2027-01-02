@@ -67,7 +67,7 @@ print(orbit.elements["period"].to(u.min))  # 92.87 min
 
 times = np.arange(0, 3 * 93, 1) * u.min
 result = tell.propagate(orbit, times, propagator="numerical",
-                        forceenv=tell.setgravity(2, 0), output="pvt")
+                        forceenv=tell.setgravity(2, 0))
 track = tell.earth_fixed_to_geodetic(result.pvt())
 print(track["latitude"].max(), track["altitude"].max().to(u.km))
 ```

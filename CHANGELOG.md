@@ -157,6 +157,10 @@ that heading to the version and date and start a new empty
   below a limit raise `ValueError`. Use
   `events={"reentry": None, "collision": False}` for the old behavior (#247).
 
+- The documentation's examples use `tell.propagate`'s default output, a table,
+  and ask for `output="pvt"` only where they need it. `result.pvt()` gives the
+  states either way (#334).
+
 ### Deprecated
 
 - Six Astropy additions: `Quantity.to_array`, `Quantity.tovector`,

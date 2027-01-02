@@ -569,8 +569,7 @@ For a single state, each value is one entry. Here an orbit is sampled every
 
     initial = tell.sample_orbit("leo1").pvt()
     times = np.arange(0, 100, 5) * u.min
-    sampled = tell.propagate(initial, times, events={"eclipse": [True, True]},
-                             output="pvt").pvt()
+    sampled = tell.propagate(initial, times, events={"eclipse": [True, True]}).pvt()
     print(sampled.aux["eclipse"])
     print(sampled[0].aux["eclipse"])
     print(sampled[10:14].aux["eclipse"])
@@ -684,7 +683,7 @@ example by propagating the first one (see :doc:`prop`):
    import astropy.units as u
 
    smooth = tell.propagate(pvt[0], np.arange(0, 61)*u.min,
-                           propagator="keplerian", output="pvt")
+                           propagator="keplerian")
    ax = smooth.plot.groundtrack()
 
 See :ref:`plotting` for more: orbital elements over time, passes over a

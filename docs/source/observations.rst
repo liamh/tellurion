@@ -335,7 +335,7 @@ propagated for a day:
         "visibility": [mcdonald, antenna],
     }
     result = tell.propagate(initial_state, day, events=events,
-                            propagator="numerical", output="pvt")
+                            propagator="numerical")
     print(result.events["visibility"]["McDonald"])
 
 Transition records are keyed by station name, and samples carry a

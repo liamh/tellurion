@@ -88,8 +88,7 @@ Propagate with two-body motion
 .. jupyter-execute::
 
     minutes = np.arange(0, 181) * u.min
-    two_body = tell.propagate(orbit, minutes, propagator="keplerian",
-                              output="pvt")
+    two_body = tell.propagate(orbit, minutes, propagator="keplerian")
     print(two_body.pvt().position_vector[-1])
 
 More: :doc:`tutorials/propagation_basics`.
@@ -106,7 +105,7 @@ and area in :func:`~tellurion.dragforce`:
     gravity = tell.setgravity(2, 0, mass=500 * u.kg)
     forces = tell.dragforce(gravity, "hp", dragcoef=2.2, dragarea=4 * u.m**2)
     result = tell.propagate(orbit, minutes, propagator="numerical",
-                            forceenv=forces, output="pvt")
+                            forceenv=forces)
     states = result.pvt()
     print(states.position_vector[-1])
     print(result.final_state.time.iso, result.termination_reason)
@@ -143,8 +142,7 @@ sample:
 .. jupyter-execute::
 
     with_stm = tell.propagate(orbit, minutes, propagator="numerical",
-                              forceenv=forces, events={"stm": True},
-                              output="pvt")
+                              forceenv=forces, events={"stm": True})
     print(with_stm.derivatives.stm.shape)
 
 More: :doc:`tutorials/state_transition_matrix`.
@@ -160,7 +158,7 @@ is chosen automatically. From Space-Track, by NORAD catalog number:
 .. code-block:: python
 
     iss = tell.spacetrack_latest(25544)[25544]
-    result = tell.propagate(iss, np.arange(0, 91) * u.min, output="pvt")
+    result = tell.propagate(iss, np.arange(0, 91) * u.min)
 
 If you have the TLE already, give its text to
 :class:`~tellurion.MeanElementSetT`. The name line is optional:
@@ -172,7 +170,7 @@ If you have the TLE already, give its text to
     1 41335U 16011A   26075.29441245  .00000119  00000-0  67121-4 0  9998
     2 41335  98.6216 143.9843 0001241  96.1282 264.0040 14.26736471524815
     """)
-    from_tle = tell.propagate(satellite, np.arange(0, 91) * u.min, output="pvt")
+    from_tle = tell.propagate(satellite, np.arange(0, 91) * u.min)
     print(satellite.time.iso, from_tle.pvt().position_vector[0])
 
 More: :doc:`spacetrack` and :doc:`tutorials/sgp4`.
@@ -186,7 +184,7 @@ another propagator. Don't give the TLE's elements to
 
 .. jupyter-execute::
 
-    start = tell.propagate(satellite, 0 * u.s, output="pvt").final_state
+    start = tell.propagate(satellite, 0 * u.s).final_state
     print(start.position_vector, start.frame.axes)
 
 Convert osculating elements to mean elements
@@ -200,7 +198,7 @@ belong to the theory and gravity field that define them:
     for state_type in ("osculating", "mean"):
         at_epoch = tell.propagate(orbit, 0 * u.s, propagator="dsst",
                                   forceenv=tell.setgravity(5, 0),
-                                  state_type=state_type, output="pvt")
+                                  state_type=state_type)
         print(state_type, at_epoch.final_state.kepler().elements["sma"])
 
 An initial orbit is always read as osculating, except for a TLE. More:
@@ -286,8 +284,7 @@ last, and see when it stopped:
 
     low = tell.sample_orbit("leo3")
     decay = tell.propagate(low, 60 * u.day, propagator="numerical",
-                           forceenv=tell.dragforce(tell.setgravity(2, 0), "hp"),
-                           output="pvt")
+                           forceenv=tell.dragforce(tell.setgravity(2, 0), "hp"))
     print(decay.termination_reason)
     print((decay.final_state.time - decay.initial_state.time).to(u.day))
 

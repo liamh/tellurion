@@ -76,7 +76,7 @@ import tellurion.viz as viz
 initial = tell.sample_orbit("leo2").pvt()
 three_orbits = np.arange(0, 290) * u.min
 leo2 = tell.propagate(
-    initial, three_orbits, events={"eclipse": [True, True]}, output="pvt"
+    initial, three_orbits, events={"eclipse": [True, True]}
 )
 viz.show(leo2, name="leo2")
 
@@ -109,8 +109,8 @@ assert len(colors) == len(transitions) + 1
 
 # %%
 day = np.arange(0, 24 * 60 + 1) * u.min
-two_body = tell.propagate(initial, day, propagator="keplerian", output="pvt")
-with_j2 = tell.propagate(initial, day, forceenv=tell.setgravity(2, 0), output="pvt")
+two_body = tell.propagate(initial, day, propagator="keplerian")
+with_j2 = tell.propagate(initial, day, forceenv=tell.setgravity(2, 0))
 period = tell.elementval(initial, "period")
 recent = {"trail_time": period, "lead_time": 0 * u.s}
 viz.show(

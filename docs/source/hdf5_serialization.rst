@@ -169,7 +169,7 @@ hierarchy and saves each leaf object into a matching group path:
    from astropy_hdf5io import save_recursive, load_recursive
 
    propagated_pvt = tell.propagate(pvt, np.arange(0, 60, 10)*u.min,
-                                   propagator="keplerian", output="pvt").pvt()
+                                   propagator="keplerian").pvt()
    study = {
        "init": {"pvt": pvt, "est": est},
        "propn": {"pvt": propagated_pvt},

@@ -49,7 +49,7 @@ These pickle, and come back equal to the original:
     initial = tell.pvtcart([5740.1326835, 3314.06715, 0.0,
                             -2.7508268, 4.7645718, 5.5016537],
                            tell.abstime("2026-01-01T00:00:00"))
-    result = tell.propagate(initial, [0, 10, 20]*u.min, output="pvt")
+    result = tell.propagate(initial, [0, 10, 20]*u.min)
 
     copy = pickle.loads(pickle.dumps(result))
     print(copy.pvt() == result.pvt())
@@ -89,7 +89,7 @@ worker as a new Python:
 
     def final_state(initial):
         """Runs in a worker: propagate one state for a day."""
-        return tell.propagate(initial, 1*u.day, output="pvt").final_state
+        return tell.propagate(initial, 1*u.day).final_state
 
 
     if __name__ == "__main__":
